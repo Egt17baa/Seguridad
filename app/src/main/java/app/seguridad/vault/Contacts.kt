@@ -196,8 +196,10 @@ sealed interface CardCheck {
     /**
      * 2.1.2, R-24: la tarjeta lleva el nombre normalizado de mi identidad ([entry], su `username`) con otras claves. No es
      * un contacto, así que su aviso es propio (O-5 del Abogado); como [KeysChanged], solo se guarda como contacto nuevo.
+     * Revisión final de la 2.1.2, B2-2: [alsoContact] es el primer contacto que además se llama así (su título o el
+     * nombre de su tarjeta, como en el paso 5), o `null`; su huella guardada se enseña para comparar ([savedFingerprint]).
      */
-    data class NameIsMine(val entry: VaultEntry, val card: Card) : CardCheck
+    data class NameIsMine(val entry: VaultEntry, val card: Card, val alsoContact: VaultEntry? = null) : CardCheck
 }
 
 /**
@@ -206,15 +208,17 @@ sealed interface CardCheck {
  *  2. [CardCheck.SharedKem]: la X-Wing es la de una entrada (un contacto o mi identidad) y la Ed25519 no;
  *  3. [CardCheck.KeysChanged]: la Ed25519 es la de un contacto y la X-Wing no (aunque el nombre difiera);
  *  4. [CardCheck.NameIsMine] (2.1.2, R-24): el nombre, comparado como se ve ([contactNameKey]), es el de mi identidad
- *     (su `username`, el de mi tarjeta), con otras claves;
+ *     (su `username`, el de mi tarjeta), con otras claves; si además es el de un contacto (como en el paso 5), ese
+ *     contacto va en [CardCheck.NameIsMine.alsoContact] (revisión final, B2-2);
  *  5. [CardCheck.KeysChanged]: el nombre, con la misma clave, es el de un contacto (su título o el nombre de su tarjeta)
  *     con otras claves;
  *  6. [CardCheck.New].
  * Un nombre vacío no coincide con nada. Los pasos 4 y 5 usan la misma clave: sin invisibles (ZWJ, ZWNJ…), en NFKC (las
  * letras de ancho completo son las normales), con cada tramo de espacios (también el de no separación) como uno solo y
  * sin distinguir mayúsculas. Un nombre de persona no se trata como un dominio: «bea.ruiz» no es «Bea» (ronda de la tarea
- * 11, M-2). **Límite con nombre:** las letras parecidas de otra escritura (la «е» cirílica en «Bеa») siguen pasando como
- * un nombre distinto (y entonces dan [CardCheck.New]); lo dice [SIMILAR_NAME_WARNING], en el aviso de las claves cambiadas
+ * 11, M-2). **Límite con nombre:** las letras parecidas de otra escritura (la «е» cirílica en «Bеa») y también las de
+ * la latina (revisión final de la 2.1.2, B2-3: la «ı» sin punto, las versalitas como «ʀ» o «ᴀ», una «I» mayúscula por
+ * una «l», «rn» por «m») siguen pasando como un nombre distinto (y entonces dan [CardCheck.New]); lo dice [SIMILAR_NAME_WARNING], en el aviso de las claves cambiadas
  * y en la ficha de cada contacto, y la defensa es la huella y la marca «sin verificar».
  * En cada paso gana la primera entrada de la lista. Los contactos cuya tarjeta no se lee y una identidad rota se saltan.
  * Toda la comparación de claves es con `contentEquals`: son públicas.
@@ -234,9 +238,10 @@ fun checkIncomingCard(card: Card, entries: List<VaultEntry>): CardCheck {
     val name = contactNameKey(card.name)
     if (name.isNotEmpty()) {
         // R-24: my own name with other keys is never a new card: it may be someone posing as me.
-        if (own != null && contactNameKey(own.entry.username) == name) return CardCheck.NameIsMine(own.entry, card)
-        contacts.firstOrNull { contactNameKey(it.entry.title) == name || it.cardName?.let(::contactNameKey) == name }
-            ?.let { return CardCheck.KeysChanged(it.entry, card) }
+        val namesake = contacts.firstOrNull { contactNameKey(it.entry.title) == name || it.cardName?.let(::contactNameKey) == name }
+        // B2-2: a contact with that name too (a namesake who changed phone) gives its saved fingerprint to compare.
+        if (own != null && contactNameKey(own.entry.username) == name) return CardCheck.NameIsMine(own.entry, card, namesake?.entry)
+        namesake?.let { return CardCheck.KeysChanged(it.entry, card) }
     }
     return CardCheck.New(card)
 }

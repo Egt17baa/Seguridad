@@ -213,9 +213,10 @@ private fun savedAsNewFooter(viaQr: Boolean): String = (if (viaQr) {
 /**
  * La huella de la entrada guardada con la que choca [check], para enseñarla junto a la de la tarjeta que llega: la del
  * contacto con las claves cambiadas ([CardCheck.KeysChanged]), o la del contacto o de mi identidad que usa la misma clave
- * de cifrado ([CardCheck.SharedKem], cuyo aviso pide comparar las dos). `null` con los demás resultados (también con
- * [CardCheck.NameIsMine]: mi identidad no es la persona con quien comparar la huella), o si la entrada
- * no se lee. Las huellas son públicas.
+ * de cifrado ([CardCheck.SharedKem], cuyo aviso pide comparar las dos). Con [CardCheck.NameIsMine], solo la del contacto
+ * que además se llama así ([CardCheck.NameIsMine.alsoContact], revisión final de la 2.1.2, B2-2), nunca la de mi
+ * identidad (no es la persona con quien comparar la huella). `null` con los demás resultados, o si la entrada no se lee.
+ * Las huellas son públicas.
  */
 fun savedFingerprint(check: CardCheck): String? = try {
     when (check) {
@@ -223,7 +224,8 @@ fun savedFingerprint(check: CardCheck): String? = try {
         is CardCheck.SharedKem ->
             if (check.entry.type == EntryType.IDENTITY) check.entry.openIdentity().use { fingerprint(it.edPublic, it.kemPublic) }
             else cardFingerprint(check.entry.contactCard())
-        is CardCheck.New, is CardCheck.Same, is CardCheck.NameIsMine -> null
+        is CardCheck.NameIsMine -> check.alsoContact?.let { cardFingerprint(it.contactCard()) }
+        is CardCheck.New, is CardCheck.Same -> null
     }
 } catch (e: CryptoFailure) {
     null

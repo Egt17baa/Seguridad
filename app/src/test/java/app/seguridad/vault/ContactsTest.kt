@@ -416,10 +416,13 @@ class ContactsTest {
             val card = person().card(name)
             assertEquals(name, CardCheck.NameIsMine(me.entry, card), checkIncomingCard(card, entries))
         }
-        // El nombre de mi identidad gana al de un contacto que se llama igual.
+        // El nombre de mi identidad gana al de un contacto que se llama igual. Revisión final de la 2.1.2, B2-2: ese
+        // contacto va también en el resultado, para enseñar su huella guardada y poder compararla.
         val namesake = contactOf(person(), "Bea Ruiz")
         val card = person().card("Bea Ruiz")
-        assertEquals(CardCheck.NameIsMine(me.entry, card), checkIncomingCard(card, listOf(namesake, me.entry)))
+        assertEquals(CardCheck.NameIsMine(me.entry, card, alsoContact = namesake), checkIncomingCard(card, listOf(namesake, me.entry)))
+        val byCardName = contactOf(person(), "Bea Ruiz").copy(title = "Bea del trabajo")
+        assertEquals(CardCheck.NameIsMine(me.entry, card, alsoContact = byCardName), checkIncomingCard(card, listOf(me.entry, byCardName)))
         // La Ed25519 de un contacto gana al nombre: son sus claves cambiadas.
         val luis = person()
         val luisEntry = contactOf(luis, "Luis")

@@ -302,6 +302,12 @@ class ContactsViewTest {
             assertFalse(notice.body.contains("tu contacto"))
         }
         assertNull(savedFingerprint(check))
+        // Revisión final de la 2.1.2, B2-2: con un contacto guardado con ese nombre (un tocayo que cambió de móvil), su
+        // huella guardada, para compararla como con las claves cambiadas.
+        val namesake = person()
+        val withContact = CardCheck.NameIsMine(me.entry, card, alsoContact = contactOf(namesake, "Bea"))
+        assertEquals(namesake.open { fingerprint(it.edPublic, it.kemPublic) }, savedFingerprint(withContact))
+        assertEquals(incomingCardNotice(check, false), incomingCardNotice(withContact, false))
         assertNull(imitatedCardNameText(check))
         val fake = "Bea ✓"
         assertEquals(cardNameImitatesText(fake), imitatedCardNameText(CardCheck.NameIsMine(me.entry, cardOf(person(), fake))))
