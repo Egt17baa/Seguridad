@@ -237,6 +237,8 @@ internal fun signalsOf(p: ParsedLink, uri: String): List<Signal> {
             // The label the browser really connects to is the `xn--` one; a label it could not encode counts too.
             Signal.PUNYCODE -> asciiLabels.any { label -> label.startsWith("xn--") || label.any { it.code > 127 } }
             Signal.IP_HOST -> p.isIp
+            // 2.1.2 (design §6, discarded): only «http». «ws://» and «ftp://» get no such warning: its text (QR_HTTP)
+            // names «http», so it would say something false of them.
             Signal.PLAIN_HTTP -> p.scheme == "http"
             Signal.USERINFO -> p.hasUserInfo
             Signal.ODD_PORT -> p.oddPort

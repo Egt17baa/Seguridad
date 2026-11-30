@@ -261,6 +261,11 @@ internal fun copyExtraTags(entries: List<VaultEntry>, stopAbove: Long = COPY_LIS
  * [MAX_ATTACHMENT_BYTES] each and [MAX_ATTACHMENTS_TOTAL_BYTES] in all. A copy this app made always passes; one written
  * by hand (with its master password) may not. Bounds the work that follows: the attachments hashed are at most
  * [MAX_ATTACHMENTS_TOTAL_BYTES] in all.
+ *
+ * 2.1.2 (design §6, discarded): two entries that list the same attachment id are not refused. Refusing them could leave
+ * unopened a copy that imports today (antiobjective «nothing that opens today stops opening»). A named risk: such a copy
+ * can only be written by hand, with its master password, and each reference is still checked against the file
+ * ([attachmentInCopy]).
  */
 internal fun checkCopyEntries(entries: List<VaultEntry>) {
     // RT-25, part b: the tags over what the screens keep, before anything is built from them (the list's index, its chips).

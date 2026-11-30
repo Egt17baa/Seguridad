@@ -104,7 +104,12 @@ fun encryptStream(
     }
 }
 
-/** Decrypts what [encryptStream] wrote; returns the original file name. Throws [CryptoFailure] on any problem. */
+/**
+ * Decrypts what [encryptStream] wrote; returns the original file name. Throws [CryptoFailure] on any problem.
+ *
+ * 2.1.2 (design §6, discarded): no cap on the size of what is written. A cap would refuse large files that are fine
+ * today; the output goes to a file the user chose or to a temporary copy, and a full disk is already said as such.
+ */
 fun decryptStream(input: InputStream, output: OutputStream, password: CharArray): String =
     decryptStream(input, output, Secret.Password(password))
 

@@ -208,6 +208,12 @@ internal fun encryptFileForNameBytes(
  * [CryptoFailure] la salida tiene un trozo del archivo o todo, sin comprobar: **quien llama tiene que borrarla** (se
  * escribe aparte y solo se da por buena si esta función vuelve) y no enseñar el remitente ni abrir lo escrito.
  *
+ * 2.1.2 (diseño, §6, descartado): no se cambia para comprobar la firma antes de escribir, porque haría falta leer el
+ * archivo dos veces o guardarlo entero en memoria. Por eso **quien la llame tiene que escribir en un temporal propio y no
+ * entregarlo si la firma o el final fallan**. El único que la llama, `decryptReceivedFileToTemp` (`vault/PkActions.kt`),
+ * escribe en una subcarpeta propia de la caché, la borra con cualquier excepción y solo devuelve el archivo y el
+ * remitente si esta función vuelve; el usuario solo lo guarda después, desde ese temporal.
+ *
  * Lanza [CryptoFailure], nunca otra excepción de cifrado (los errores del flujo son los suyos):
  * - [NOT_FOR_ME] si HPKE no lo abre: es de otra persona, o la cabecera o el registro 0 están manipulados;
  * - el rechazo de la cabecera si no es de la suite 1 o no es de un archivo para un contacto;

@@ -167,12 +167,53 @@ class PublishedTextsTest {
             "Novedades" to block("## Google Play, «Novedades»"),
             "README, La 2.1.1" to line("**La 2.1.1**"),
             "README, Aspecto (2.1.1)" to line("- **Aspecto (2.1.1):**"),
-            "README, Pruebas de la 2.1.1" to readme.substringAfter("**Pruebas de la 2.1.1.**").substringBefore("\n## "),
+            // 2.1.2, task 13: «Pruebas de la 2.1.2» follows it, and has its own test (the212ReadmeTextsPromiseNoMore).
+            "README, Pruebas de la 2.1.1" to readme.substringAfter("**Pruebas de la 2.1.1.**").substringBefore("\n## ")
+                .substringBefore("\n**Pruebas de la 2.1.2.**"),
             "ficha" to read("docs/ficha-google-play.md").lines().single { it.startsWith("• Cinco estilos:") },
             // From the source: jvm-check leaves `ui` out; AppearanceTextsTest fixes the same text word for word.
             "STYLE_MORE" to kotlinLiterals(read("app/src/main/java/app/seguridad/ui/screens/AppearanceScreen.kt"))
                 .map { it.second }.single { it.startsWith("En «Cristal», «Vidrio» y «Transparente», la barra de abajo") },
         )
+    }
+
+    /**
+     * 2.1.2, task 13 (O-1 and O-8 of the Abogado's ruling at the start): the new texts of the README («La 2.1.2», the
+     * line «Bloqueo», R-1 of the automatic copy, R-8 of the folder names and «Pruebas de la 2.1.2») never call the review
+     * an audit of anyone, external, independent or «auditada», promise no more than what is tested, and keep to the
+     * owner's forbidden words. «No es una auditoría independiente» is the one allowed denial (O-1).
+     */
+    @Test
+    fun the212ReadmeTextsPromiseNoMore() {
+        val readme = read("README.md")
+        fun line(prefix: String) = readme.lines().single { it.startsWith(prefix) }
+        val r1 = "Si una copia automática se estaba haciendo justo cuando cambias la contraseña maestra, la app la borra al " +
+            "terminar, porque se hizo con la anterior; si no puede, la deja apuntada para que la quiten la rotación o, si " +
+            "lo pides, el reemplazo de las copias."
+        val texts = mapOf(
+            "La 2.1.2" to line("**La 2.1.2**"),
+            "Bloqueo" to line("- **Bloqueo:**"),
+            "Pruebas de la 2.1.2" to readme.substringAfter("**Pruebas de la 2.1.2.**").substringBefore("\n## "),
+        )
+        assertTrue(r1 in readme && r1 in read("docs/privacidad.html"))
+        assertTrue("una carpeta o un grupo con un nombre de más de 1 024 caracteres no pasa a etiqueta, y el elemento entra sin ella" in readme)
+        val banned = listOf(
+            "cloudflare", "auditada", "auditado", "externa", "más segura", "sin vulnerabilidades", "todos los fallos",
+            "todos los hallazgos", "dentro de la carpeta elegida", "de la memoria",
+        )
+        for ((name, text) in texts) {
+            assertTrue(name, text.length > 40)
+            val t = ForbiddenWords.normalise(text).replace("no es una auditoría independiente", "")
+            for (b in banned + "independiente") assertFalse("$name: «$b»", b in t)
+            assertTrue("$name: ${ForbiddenWords.problems(text)}", ForbiddenWords.problems(text).isEmpty())
+            assertTrue("$name: ${claimsIn(text)}", claimsIn(text).isEmpty())
+        }
+        // R-3 of the Abogado: the line says what the app says (LOCK_ON_EXIT_HINT), word for word, and then the picker.
+        val hint = "al salir de la app se bloquea siempre, salvo mientras eliges un archivo o escaneas un QR para ella. En ese " +
+            "caso, y mientras usas otra app en pantalla dividida o en ventana flotante, cuenta el tiempo elegido; con «Al " +
+            "salir», unos 2 minutos."
+        assertTrue(texts.getValue("Bloqueo").startsWith("- **Bloqueo:** $hint"))
+        assertTrue("Al volver del selector, la siguiente salida ya bloquea." in texts.getValue("Bloqueo"))
     }
 
     /** 2.0, O-3 and R-8 of the Abogado Digital: the full description fits Play's 4 000, also if a line break counted twice. */

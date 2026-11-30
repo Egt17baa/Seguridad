@@ -38,7 +38,13 @@ fun generatePassword(o: PasswordOptions, random: SecureRandom = secureRandom): S
     return String(chars)
 }
 
-/** Bits of entropy of a password drawn uniformly from the pool (a tiny over-estimate given the one-of-each rule). */
+/**
+ * Bits of entropy of a password drawn uniformly from the pool: length × log2(pool size). An upper bound, not the exact
+ * value: the one-of-each rule of [generatePassword] makes some strings impossible (those that miss a chosen set) and the
+ * ones with a single character of a set a little likelier. With the four sets, the real Shannon entropy is about 1.1 bits
+ * lower at 8 characters, 0.5 at 12 and 0.2 at the default 20 (2.1.2, R-31: estimated from the exact probability of each
+ * string). The strength shown ([strength]) can then be one step too high only right at a threshold (50, 80 or 100 bits).
+ */
 fun passwordEntropy(o: PasswordOptions): Double {
     val pool = o.sets().sumOf { it.length }
     if (pool == 0) return 0.0
@@ -56,6 +62,14 @@ fun generatePassphrase(list: List<String>, o: PassphraseOptions, random: SecureR
     return if (o.addNumber) base + o.separator + random.nextInt(100) else base
 }
 
+/**
+ * Bits of entropy of a phrase of [generatePassphrase]: words × log2([listSize]), plus log2(100) with the number. Exact for
+ * the EFF list (7 776 words, each drawn uniformly and independently). 2.1.2, R-31: four of its words carry a «-» of their
+ * own («drop-down», «felt-tip», «t-shirt» and «yo-yo»), so with the «-» separator a phrase can look as if it had more
+ * words than it has; the bits are those of the words drawn, never of the pieces between «-». Two different draws never
+ * give the same phrase: «drop», «felt», «tip», «t» and «yo» are not words of the list, so each of those pieces only goes
+ * with its pair. The list is not changed: the rule of a new master password (CRY-A01) reads the same file.
+ */
 fun passphraseEntropy(listSize: Int, o: PassphraseOptions): Double =
     o.words.coerceIn(4, 12) * log2(listSize.toDouble()) + if (o.addNumber) log2(100.0) else 0.0
 

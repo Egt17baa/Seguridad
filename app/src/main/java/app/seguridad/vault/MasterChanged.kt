@@ -14,6 +14,10 @@ import kotlinx.coroutines.launch
  * (M-3). Nothing here is a secret: whether it is open, whether the fingerprint could not be turned off, and when the
  * replacement of the old copies was asked and what it answered. [replace] runs in [scope], so its answer is recorded
  * even when no screen is waiting for it.
+ *
+ * 2.1.2 (design §6, discarded): the offer itself is not saved to disk. If Android closes the app before it is answered,
+ * the offer is lost; a request already asked is saved with its targets ([BackupTargetSettings.replacePending]) and goes on. Saving the offer
+ * would be new state and new texts for a rare case.
  */
 class MasterChanged(
     private val scope: CoroutineScope,

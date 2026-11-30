@@ -17,18 +17,18 @@ Rama `ccr-0aa27f95-u038cd`, desde `main` en `0a08629`. Diseño `docs/superpowers
 | Tarea | Estado |
 |---|---|
 | 1. Registro, informe de la auditoría y visto bueno inicial del Abogado | Hecha |
-| 2. V-1, el documento que devuelve el proveedor de la carpeta de copias | Pendiente |
-| 3. C-1, salir de la app mientras se crea o se importa una bóveda nueva | Pendiente |
-| 4. C-2, la copia hecha con la maestra antigua | Pendiente |
-| 5. C-3, el coste de un nombre de carpeta enorme en JSON | Pendiente |
-| 6. C-4, ZWNJ y ZWJ en un dominio | Pendiente |
-| 7. Refuerzos de la bóveda (R-1 a R-4) | Pendiente |
-| 8. Refuerzos de pantallas y sesiones (R-5 a R-12) | Pendiente |
-| 9. Refuerzos de copias, carpetas y archivos (R-13 a R-20) | Pendiente |
-| 10. Refuerzos de archivos hostiles (R-21 a R-23) | Pendiente |
-| 11. Refuerzos de contactos, campos e imágenes (R-24 a R-28 y R-33) | Pendiente |
+| 2. V-1, el documento que devuelve el proveedor de la carpeta de copias | Hecha |
+| 3. C-1, salir de la app mientras se crea o se importa una bóveda nueva | Hecha |
+| 4. C-2, la copia hecha con la maestra antigua | Hecha |
+| 5. C-3, el coste de un nombre de carpeta enorme en JSON | Hecha |
+| 6. C-4, ZWNJ y ZWJ en un dominio | Hecha |
+| 7. Refuerzos de la bóveda (R-1 a R-4) | Hecha |
+| 8. Refuerzos de pantallas y sesiones (R-5 a R-12) | Hecha |
+| 9. Refuerzos de copias, carpetas y archivos (R-13 a R-20) | Hecha |
+| 10. Refuerzos de archivos hostiles (R-21 a R-23) | Hecha |
+| 11. Refuerzos de contactos, campos e imágenes (R-24 a R-28 y R-33) | Hecha |
 | 12. CI y publicación (R-29 y R-30) | Pendiente |
-| 13. Documentación, versión y cierre del código (R-31 y R-32) | Pendiente |
+| 13. Documentación, versión y cierre del código (R-31 y R-32) | Hecha |
 
 Después de la 13: revisión de la rama, `code-review`, `security-review`, auditoría completa y Abogado final (con la fecha de la política).
 
@@ -44,3 +44,4 @@ Después de la 13: revisión de la rama, `code-review`, `security-review`, audit
 - **Tarea 9 (R-13, R-15 a R-20):** hecha (`ecf0a26`, `8704c19`). La revisión encontró dos Important, arreglados: un temporal con una fecha que no se lee o lejana ya no deja A6 pendiente para siempre (como mucho unas 48 h; el que no se lee nunca se borra ni cuenta), y volver a elegir la misma carpeta escrita de otra manera se acepta y conserva sus listas y su petición (`canAddTarget(uri, except)`, `pastTargets` por `sameFolder`). Aceptado (informativo, N-1): `oldLeft` en memoria va por la URI y se pierde al cambiar su escritura, como al cambiar a otra carpeta; la copia sigue en la lista del destino. **Para el Abogado final:** `AUTO_BACKUP_OLD_NOT_DELETED` sale también cuando un temporal reciente de otra bóveda frena A6 en la misma carpeta (las copias de la lista sí se borraron); confirmar que sigue siendo cierto.
 - **Tarea 10 (R-21 a R-23):** hecha (`2dafc79`, `df71b12`, `ac264ae`). Tope de 65 536 piezas en JPEG y PNG (`MAX_IMAGE_PIECES`, `PHOTO_DAMAGED`); SLIP-0039 rechaza `groupIndex >= groupCount` (`SLIP39_NOT_SAME_SET`; antes, con umbral 1, recomponía sin quejarse); el nombre de un campo propio de Bitwarden queda en una línea (todo control ISO, U+2028 y U+2029 pasan a espacio) y cortado a `MAX_TITLE`. Aceptado: WebP no lleva tope de piezas, porque no guarda listas que crezcan y su tiempo es lineal. **Para el Abogado final:** `SLIP39_NOT_SAME_SET` sale también con un índice de grupo imposible; el nombre de un campo de Bitwarden ya no se guarda tal cual en las notas (el valor sí): mirar si la política o el README dicen «tal cual».
 - **Tarea 11 (R-24 a R-28 y R-33):** hecha (`9e4dcfb`, `982d079`). Una tarjeta con el nombre de tu identidad y otras claves da `CardCheck.NameIsMine`, con título y cuerpo propios (O-5); el nombre sugerido nunca repite un contacto; un campo guardado como oculto nunca se ve en claro en el formulario; las contraseñas anteriores llevan `key`; «Limpiar foto» y «Tachar» ponen a cero los bytes elegidos. **Ruling (controlador, 28-11-2026; lo confirma el director en la revisión final):** los nombres de contactos se comparan con `contactNameKey` (`compareKey` en minúsculas: sin invisibles, NFKC y espacios seguidos como uno), en los pasos 4 (`NameIsMine`) y 5 (claves cambiadas por el nombre de un contacto), y sin quitar `www.` ni el TLD de `normalizeName`, que era para dominios (una tarjeta «ana.com» ya no avisa contra «Ana»: se leen distintas). Límite con nombre: las letras parecidas de otra escritura (la «е» cirílica) siguen pasando; la defensa es la huella. **Para el Abogado final:** el título «Esta tarjeta lleva tu nombre» y su cuerpo; el pie con QR de ese aviso dice «delante de tu contacto» (alternativa: «delante de esa persona»).
+- **Tarea 13 (R-31 y R-32):** hecha. `versionName` 2.1.2; README (la línea «Bloqueo» de R-3, R-1, R-8, las líneas de la CI, «La 2.1.2» y «Pruebas de la 2.1.2»), `docs/PUBLICAR.md` (R-4: `check-tag-order.sh` y `check-manifest.sh` sobre el AAB), la política (R-1, sin cambiar su fecha, O-7), los KDoc del Generador (R-31) y de lo que descarta la §6 del diseño, y el estado de `CLAUDE.md`. **Para el Abogado final:** esos textos, en el informe de la tarea 13.
