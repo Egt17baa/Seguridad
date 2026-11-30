@@ -161,6 +161,49 @@ class LeaveDuringNewVaultTest {
         }
     }
 
+    /**
+     * Final review of 2.1.2, A-5: leaving while made runs (the derivation of «Dos»'s create, parked), after the switch:
+     * the new vault is made, with its name, active and locked (never shown open).
+     */
+    @Test fun leavingDuringCreateVaultMadeLeavesItLocked() = runBlocking {
+        val gate = GateDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val c = AppContainer(tmp.root, tmp.newFolder("cache"), appVersion = "test", appScope = scope, vaultCompute = gate)
+            c.settings.load()
+            c.vault.load()
+            c.vault.create("maestra-de-prueba-uno".toCharArray(), name = "Uno")
+            c.foreground = true
+            val before = c.activeVaultId
+
+            // «Bóveda nueva»: the switch is done, and the derivation of the new vault's create is parked.
+            gate.held = true
+            val made = scope.async { c.createVault("Dos", "maestra-de-prueba-dos".toCharArray()) }
+            withTimeout(10_000) { while (c.activeVaultId == before || gate.parked.isEmpty()) delay(5) }
+            delay(100)
+            assertTrue(c.vault.state.value !is VaultState.Unlocked)
+
+            // MainActivity.onStop, keepOpenOnce false: leaving the app while made runs.
+            c.foreground = false
+            c.lockOnLeave()
+
+            gate.release()
+            val id = made.await()
+            assertNotEquals(before, id)
+            assertEquals(id, c.activeVaultId)
+            assertTrue(vaultFile(c, id).exists())
+            // Never shown open: the lock came before create opened it (its epoch), so there was no lock of an open
+            // vault and no reason is recorded (lastLockReason only matters to screens that saw it open).
+            assertEquals(VaultState.Locked, c.vault.state.value)
+            c.vault.lockIfIdle() // MainActivity.onStart's only lock check
+            assertEquals(VaultState.Locked, c.vault.state.value)
+            c.vault.unlock("maestra-de-prueba-dos".toCharArray())
+            assertEquals("Dos", (c.vault.state.value as VaultState.Unlocked).data.name)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun createVaultWithoutLeavingOpensIt() = runTest {
         val c = AppContainer(tmp.root, tmp.newFolder("cache"), appVersion = "test", appScope = backgroundScope)
         c.settings.load()

@@ -7,6 +7,10 @@ import app.seguridad.crypto.KdfParams
 import app.seguridad.settings.withTargetAdded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -56,6 +60,36 @@ class NoMemoryTest {
 
     private fun note(id: String) = VaultEntry(id, EntryType.NOTE, "Nota $id", notes = "n $id", createdAt = 0, updatedAt = 0)
 
+    /**
+     * Final review of 2.1.2, A-1: the settings as JSON without the A11 clock marks. The highest time seen is the wall
+     * clock's bookkeeping, written in the background (AppContainer.saveClock, in the app's scope) whenever it is due, so
+     * its first write for a vault may land during the import: every `clockHighWaterMs` goes, and then each vault of
+     * `perVault` left empty by that. Anything else of the settings (a vault, a copy target, a request) still counts.
+     */
+    private fun withoutClock(bytes: ByteArray): JsonElement {
+        fun strip(e: JsonElement): JsonElement = when (e) {
+            is JsonObject -> JsonObject(e.filterKeys { it != "clockHighWaterMs" }.mapValues { (k, v) ->
+                val stripped = strip(v)
+                if (k == "perVault" && stripped is JsonObject) JsonObject(stripped.filterValues { it !is JsonObject || it.isNotEmpty() }) else stripped
+            })
+            is JsonArray -> JsonArray(e.map(::strip))
+            else -> e
+        }
+        return strip(Json.parseToJsonElement(bytes.decodeToString()))
+    }
+
+    /** A-1: only the clock marks, and a vault left empty by them, are left out; anything else still counts. */
+    @Test fun withoutClockLeavesOutOnlyTheClock() {
+        fun j(s: String) = withoutClock(s.toByteArray())
+        assertEquals(j("""{"perVault":{}}"""), j("""{"perVault":{"principal":{"clockHighWaterMs":5}}}"""))
+        assertEquals(j("""{"a":1}"""), j("""{"a":1,"clockHighWaterMs":7}"""))
+        assertFalse(j("""{"perVault":{}}""") == j("""{"perVault":{"principal":{"clockHighWaterMs":5,"targets":[]}}}"""))
+        assertFalse(j("""{"perVault":{"principal":{}}}""") == j("""{"perVault":{"otra":{"x":1}}}"""))
+    }
+
+    private fun assertSettingsSameButTheClock(message: String, before: ByteArray) =
+        assertEquals(message, withoutClock(before), withoutClock(File(tmp.root, SETTINGS_FILE).readBytes()))
+
     @Test fun anImportWithoutMemoryChangesNothing() = runTest {
         val c = AppContainer(tmp.root, tmp.newFolder("cache"), appVersion = "test", appScope = backgroundScope)
         c.settings.load()
@@ -70,7 +104,7 @@ class NoMemoryTest {
         failDecode()
         expect(COPY_NO_MEMORY) { c.vault.importReplace(ByteArrayInputStream(copy), master.toCharArray()) }
         assertArrayEquals(vaultBefore, File(dir, "vault.bin").readBytes())
-        assertArrayEquals(settingsBefore, File(tmp.root, SETTINGS_FILE).readBytes())
+        assertSettingsSameButTheClock("settings", settingsBefore) // A-1: the clock mark may be written meanwhile.
         assertTrue("the temporary folder goes", dir.walkTopDown().none { it.name.startsWith("import-") })
         assertTrue(c.vault.state.value is VaultState.Unlocked)
     }
@@ -106,7 +140,7 @@ class NoMemoryTest {
                 assertEquals("$name, $step", COPY_NO_MEMORY, e.message)
             }
             assertArrayEquals("$name, $step", vaultBefore, File(dir, "vault.bin").readBytes())
-            assertArrayEquals("$name, $step", settingsBefore, File(tmp.root, SETTINGS_FILE).readBytes())
+            assertSettingsSameButTheClock("$name, $step", settingsBefore) // A-1.
             assertTrue("$name, $step: the temporary folder goes", tmp.root.walkTopDown().none { it.name.startsWith("import-") })
             assertTrue("$name, $step", c.vault.state.value is VaultState.Unlocked)
         }
@@ -180,9 +214,9 @@ class NoMemoryTest {
             assertEquals("$step", before, c.registry.vaults.value)
             assertEquals("$step", active, c.activeVaultId)
             // The highest time seen (A11) is the wall clock's bookkeeping, saved by startClock whatever happens next: only
-            // it may move; nothing else of the settings changes (no vault, no copy target, no request).
-            val clock = Regex(""""clockHighWaterMs":\d+""")
-            assertEquals("$step", clock.replace(settingsBefore.decodeToString(), ""), clock.replace(File(tmp.root, SETTINGS_FILE).readText(), ""))
+            // it may move, also by its first write for a vault (A-1); nothing else of the settings changes (no vault, no
+            // copy target, no request).
+            assertSettingsSameButTheClock("$step", settingsBefore)
             assertTrue("$step", c.vault.state.value is VaultState.Unlocked)
         }
     }
