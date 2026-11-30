@@ -84,7 +84,7 @@ fun EntryHistoryScreen(store: VaultStore, twoStep: TwoStepCopy, id: String, onBa
                     val old = entry.oldPasswords()
                     if (old.isNotEmpty()) {
                         Text(historyOldPasswords(old.size), style = MaterialTheme.typography.titleSmall)
-                        // 2.1.2, R-27: keyed, so the «Ver» of a row stays with its password when the list changes.
+                        // 2.1.2, R-27: keyed, so the «Mostrar» of a row stays with its password when the list changes.
                         old.forEach { h ->
                             key(h.changedAt) {
                                 val date = java.time.Instant.ofEpochMilli(h.changedAt).atZone(java.time.ZoneId.systemDefault()).format(historyDate)

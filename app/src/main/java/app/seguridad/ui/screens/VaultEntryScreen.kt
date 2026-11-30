@@ -205,7 +205,7 @@ private fun PasswordHistorySection(history: List<PasswordChange>, onCopied: () -
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = !open }) { Text("${if (open) "▾" else "▸"} Contraseñas anteriores (${history.size})") }
     if (open) {
-        // 2.1.2, R-27: keyed, so the «Ver» of a row stays with its password when the list changes.
+        // 2.1.2, R-27: keyed, so the «Mostrar» of a row stays with its password when the list changes.
         history.forEach { h ->
             key(h.changedAt) {
                 val date = java.time.Instant.ofEpochMilli(h.changedAt).atZone(java.time.ZoneId.systemDefault()).format(historyDate)
