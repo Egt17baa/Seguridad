@@ -314,7 +314,8 @@ private fun link(t: String): QrKind? {
     }
     // «www.banco.es» with no scheme: a phone opens it as a web address, so the signals are those of «https://» + text.
     // The scheme is shown as the QR gives it: none. 2.1.2 (design §6, discarded): any other text with no scheme
-    // («banco.es/login») is not read as a link; it would give warnings for text that no phone opens as one.
+    // («banco.es/login») is not read as a link; it would give false warnings for text that a phone does not usually
+    // open as one.
     if (t.length > 4 && t.startsWithIgnoreCase("www.") && t.none { it.isWhitespace() }) {
         val w = parseLink("https://$t")
         return QrKind.Link(t, "", w.host, w.unicodeHost, w.port, signalsOf(w, t))

@@ -209,11 +209,12 @@ class PublishedTextsTest {
             assertTrue("$name: ${claimsIn(text)}", claimsIn(text).isEmpty())
         }
         // R-3 of the Abogado: the line says what the app says (LOCK_ON_EXIT_HINT), word for word, and then the picker.
-        val hint = "al salir de la app se bloquea siempre, salvo mientras eliges un archivo o escaneas un QR para ella. En ese " +
-            "caso, y mientras usas otra app en pantalla dividida o en ventana flotante, cuenta el tiempo elegido; con «Al " +
-            "salir», unos 2 minutos."
+        // Review m-1: the constant itself, so a change of the app's text shows here.
+        val hint = LOCK_ON_EXIT_HINT.replaceFirstChar { it.lowercase() }
         assertTrue(texts.getValue("Bloqueo").startsWith("- **Bloqueo:** $hint"))
         assertTrue("Al volver del selector, la siguiente salida ya bloquea." in texts.getValue("Bloqueo"))
+        // Review m-5: the copy before importing goes to A6's list, never to the rotation's.
+        assertTrue("si era la copia de antes de importar, no se importa nada y, si no se pudo borrar, solo la quita el reemplazo de las copias" in texts.getValue("La 2.1.2"))
     }
 
     /** 2.0, O-3 and R-8 of the Abogado Digital: the full description fits Play's 4 000, also if a line break counted twice. */

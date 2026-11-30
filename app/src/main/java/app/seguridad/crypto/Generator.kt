@@ -40,10 +40,11 @@ fun generatePassword(o: PasswordOptions, random: SecureRandom = secureRandom): S
 
 /**
  * Bits of entropy of a password drawn uniformly from the pool: length × log2(pool size). An upper bound, not the exact
- * value: the one-of-each rule of [generatePassword] makes some strings impossible (those that miss a chosen set) and the
- * ones with a single character of a set a little likelier. With the four sets, the real Shannon entropy is about 1.1 bits
- * lower at 8 characters, 0.5 at 12 and 0.2 at the default 20 (2.1.2, R-31: estimated from the exact probability of each
- * string). The strength shown ([strength]) can then be one step too high only right at a threshold (50, 80 or 100 bits).
+ * value: the one-of-each rule of [generatePassword] makes some strings impossible (those that miss a chosen set) and
+ * makes likelier those with more characters of each chosen set (a string's probability grows with the product of how
+ * many characters of each set it has; one with a single character of a set is less likely). With the four sets, the
+ * real Shannon entropy is about 1.1 bits lower at 8 characters, 0.5 at 12 and 0.2 at the default 20 (2.1.2, R-31:
+ * estimated from the exact probability of each string). The strength shown ([strength]) can then be one step too high only right at a threshold (50, 80 or 100 bits).
  */
 fun passwordEntropy(o: PasswordOptions): Double {
     val pool = o.sets().sumOf { it.length }
