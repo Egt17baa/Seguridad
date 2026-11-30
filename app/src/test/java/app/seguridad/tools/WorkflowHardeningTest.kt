@@ -171,9 +171,14 @@ class WorkflowHardeningTest {
             "grep -vxF -- \"\$tag\"",
             "--sort=-v:refname",
             "sort -V | tail -1",
-            "git merge-base --is-ancestor \"\$prev^{commit}\" \"\$sha\"",
+            // Final review, B2-1: the commit descends from the commit of every earlier vX.Y.Z, not only the newest one, so
+            // a wrong tag left in the repository (its own run refused it) cannot be the only reference.
+            "for t in \$earlier; do",
+            "git merge-base --is-ancestor \"\$t^{commit}\" \"\$sha\"",
+            "no desciende del de \$t: no se firma.",
             "exit 1",
         )) if (needed !in code) problems += "check-tag-order.sh without: $needed"
+        if ("--is-ancestor \"\$prev^{commit}\"" in code) problems += "check-tag-order.sh still checks only the newest earlier tag"
         if ("'v[0-9]*'" in code) problems += "check-tag-order.sh still lists 'v[0-9]*'"
         if ("[0-9]+\\." in code) problems += "check-tag-order.sh still allows leading zeros"
         // Round 2 (m-B, m-C): the success message names the earlier tag, and the redundant equality test is gone.
@@ -221,6 +226,7 @@ class WorkflowHardeningTest {
         assertEquals(emptyList<String>(), tagScript(checkTagOrder))
         assertTrue(tagScript(checkTagOrder.replace("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\$", "[0-9]+\\.[0-9]+\\.[0-9]+\$")).isNotEmpty())
         assertTrue(tagScript(checkTagOrder.replace("git merge-base --is-ancestor", "true")).isNotEmpty())
+        assertTrue(tagScript(checkTagOrder.replace("for t in \$earlier; do", "for t in \$prev; do")).isNotEmpty())
         assertTrue(tagScript(checkTagOrder.replace("grep -vxF", "grep -vx")).isNotEmpty())
         assertTrue(tagScript(checkTagOrder.replace("sort -V", "sort")).isNotEmpty())
     }

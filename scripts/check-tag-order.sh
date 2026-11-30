@@ -10,7 +10,7 @@
 #   - the tag is not exactly vX.Y.Z (lower-case v, three numbers without leading zeros, round 2, m-A): vprueba,
 #     v2.1.2-rc1, v2.01.1 or V2.1.0 are never signed;
 #   - another vX.Y.Z tag is as new or newer (sort -V, as git's v:refname);
-#   - the commit is not a descendant of the commit of the newest earlier vX.Y.Z tag.
+#   - the commit is not a descendant of the commit of every earlier vX.Y.Z tag (final review, B2-1).
 # Only vX.Y.Z tags count as earlier versions: a V2.1.0 in upper case, a v2.1.2-rc1 or a v2.01.1 is ignored, so none
 # blocks the next version. With no earlier vX.Y.Z tag, the first one passes.
 set -euo pipefail
@@ -41,9 +41,14 @@ if [ "$(printf '%s\n%s\n' "$prev" "$tag" | sort -V | tail -1)" != "$tag" ]; then
   exit 1
 fi
 
-if ! git merge-base --is-ancestor "$prev^{commit}" "$sha"; then
-  echo "::error::El commit $sha de $tag no desciende del de $prev: no se firma."
-  exit 1
-fi
+# Final review of 2.1.2, B2-1: the commit descends from the commit of every earlier vX.Y.Z, not only the newest one. A
+# wrong tag that its own run refused stays in the repository; with only the newest as reference, a second wrong tag on
+# an old commit of main would pass. The tags match $re, so splitting $earlier on blanks is safe (no blank, no glob).
+for t in $earlier; do
+  if ! git merge-base --is-ancestor "$t^{commit}" "$sha"; then
+    echo "::error::El commit $sha de $tag no desciende del de $t: no se firma."
+    exit 1
+  fi
+done
 
 echo "La etiqueta $tag es mayor que la anterior ($prev) y su commit desciende del de $prev."
