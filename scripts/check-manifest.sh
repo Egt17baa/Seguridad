@@ -59,6 +59,8 @@ for arg in "$@"; do
 done
 [ -n "$apk" ] || usage
 [ -f "$apk" ] || { echo "check-manifest: no existe el APK o el AAB $apk" >&2; exit 2; }
+# m-5 (2.1.2): the messages name the kind of file they check.
+if [[ "$apk" == *.aab ]]; then file_kind="AAB"; else file_kind="APK"; fi
 
 find_aapt2() {
   if [ -n "${AAPT2:-}" ]; then echo "$AAPT2"; return; fi
@@ -141,7 +143,7 @@ debuggable="$(printf '%s\n' "$components" | awk -F '\t' '$1 == "debuggable" { pr
 debug=false
 if [ "$debuggable" = "true" ]; then
   if [ "$release" = true ]; then
-    fail "--release con un APK debuggable (android:debuggable=true): una release no puede serlo"
+    fail "--release con un $file_kind debuggable (android:debuggable=true): una release no puede serlo"
   else
     debug=true
   fi
@@ -180,7 +182,7 @@ while IFS=$'\t' read -r kind name exported perm filter grant affinity; do
   elif [ "$kind" = "receiver" ] && [ "$name" = "$PROFILE_RECEIVER" ]; then
     [ "$perm" = "android.permission.DUMP" ] || fail "$PROFILE_RECEIVER exportado sin android.permission.DUMP (permission=$perm)"
   elif [ "$debug" = true ] && [ "$kind" = "activity" ] && [ "$name" = "$PREVIEW_ACTIVITY" ]; then
-    echo "check-manifest: $PREVIEW_ACTIVITY exportado, permitido solo porque el APK es debuggable"
+    echo "check-manifest: $PREVIEW_ACTIVITY exportado, permitido solo porque el $file_kind es debuggable"
   else
     fail "componente exportado no permitido: <$kind> $name (android:exported=$exported, intent-filter=$filter)"
   fi
@@ -192,12 +194,12 @@ done <<< "$components"
 expected_sorted="$(printf '%s\n' "$EXPECTED_PERMISSIONS" | LC_ALL=C sort)"
 actual_sorted="$(printf '%s\n' "$perms" | sed '/^$/d' | LC_ALL=C sort)"
 if [ "$expected_sorted" != "$actual_sorted" ]; then
-  fail "los permisos no son exactamente los de la 1.2.2 (- esperado, + en el APK):"
+  fail "los permisos no son exactamente los de la 1.2.2 (- esperado, + en el $file_kind):"
   diff <(printf '%s\n' "$expected_sorted") <(printf '%s\n' "$actual_sorted") | grep '^[<>]' | sed 's/^</  -/; s/^>/  +/' >&2 || true
 fi
 
 if [ "$errors" -ne 0 ]; then
-  echo "check-manifest: $errors error(es) en $apk" >&2
+  echo "check-manifest: $errors error(es) en el $file_kind $apk" >&2
   exit 1
 fi
-echo "check-manifest: OK ($apk$( [ "$debug" = true ] && echo ', debug'))"
+echo "check-manifest: OK ($file_kind $apk$( [ "$debug" = true ] && echo ', debug'))"

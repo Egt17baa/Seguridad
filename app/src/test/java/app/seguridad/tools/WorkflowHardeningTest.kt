@@ -133,27 +133,54 @@ class WorkflowHardeningTest {
         }
         if ("base/manifest/AndroidManifest.xml" !in script || "base/resources.pb" !in script) problems += "check-manifest.sh does not read an AAB"
         val name = "Check that the tag is the newest version"
-        val order = step(y, "build", name)
-        if (order == null) {
-            problems += "build-firma without the tag order step"
-        } else {
+        // Fix round 1 (I-1, m-1 to m-3): both signing jobs run the same script, scripts/check-tag-order.sh, before
+        // building or signing anything, on every v* tag.
+        for ((job, condition, before) in listOf(
+            Triple("build", "if: startsWith(github.ref, 'refs/tags/v') && github.job != 'build'", "Build the release APK"),
+            Triple("play-bundle", "if: startsWith(github.ref, 'refs/tags/v')", "Build signed bundle"),
+        )) {
+            val order = step(y, job, name)
+            if (order == null) {
+                problems += "$job without the tag order step"
+                continue
+            }
             val ifs = order.filter { it.trimStart().startsWith("if:") }.map { it.trim() }
-            if (ifs != listOf("if: startsWith(github.ref, 'refs/tags/v') && github.job != 'build'")) problems += "tag order if: $ifs"
-            val text = order.joinToString("\n")
-            for (needed in listOf(
-                "git tag -l 'v[0-9]*' --sort=-v:refname",
-                "grep -vx \"\$GITHUB_REF_NAME\"",
-                "sort -V | tail -1)\" = \"\$GITHUB_REF_NAME\"",
-                "[ \"\$prev\" != \"\$GITHUB_REF_NAME\" ]",
-                "exit 1",
-            )) if (needed !in text) problems += "tag order without: $needed"
-            val at = stepIndex(y, "build", name)
-            val main = stepIndex(y, "build", "Check that the commit is on main")
-            val sign = stepIndex(y, "build", "Build the release APK")
-            if (main < 0 || at < main || sign < at) problems += "tag order position: main $main, order $at, sign $sign"
+            if (ifs != listOf(condition)) problems += "$job tag order if: $ifs"
+            val run = order.map { it.trim() }
+            if ("bash scripts/check-tag-order.sh" !in run) problems += "$job tag order does not run scripts/check-tag-order.sh: $run"
+            if ("git tag" in run.joinToString("\n")) problems += "$job tag order has its own copy of the logic"
+            val at = stepIndex(y, job, name)
+            val main = stepIndex(y, job, "Check that the commit is on main")
+            val sign = stepIndex(y, job, before)
+            if (main < 0 || at < main || sign < at) problems += "$job tag order position: main $main, order $at, sign $sign"
         }
         return problems
     }
+
+    /** I-1, m-1 and m-2: what scripts/check-tag-order.sh must do (its behaviour is tried on a scratch repo, task 12). */
+    private fun tagScript(script: String): List<String> {
+        val problems = mutableListOf<String>()
+        val code = script.lines().filterNot { it.trimStart().startsWith("#") }.joinToString("\n")
+        val strict = "'^v[0-9]+\\.[0-9]+\\.[0-9]+\$'"
+        for (needed in listOf(
+            "re=$strict",
+            "[[ \"\$tag\" =~ \$re ]]",
+            "grep -E \"\$re\"",
+            "grep -vxF -- \"\$tag\"",
+            "--sort=-v:refname",
+            "sort -V | tail -1",
+            "git merge-base --is-ancestor \"\$prev^{commit}\" \"\$sha\"",
+            "exit 1",
+        )) if (needed !in code) problems += "check-tag-order.sh without: $needed"
+        if ("'v[0-9]*'" in code) problems += "check-tag-order.sh still lists 'v[0-9]*'"
+        return problems
+    }
+
+    /** m-5: no message of check-manifest.sh says «APK» outright: it says the kind of file it checks. */
+    private fun manifestMessages(script: String): List<String> =
+        script.lines().filter { l -> !l.trimStart().startsWith("#") && Regex("(fail|echo) \"").containsMatchIn(l) && "APK" in l && "usage" !in l }
+            .filterNot { "el APK o el AAB" in it || "ruta/al.apk" in it }
+            .map { it.trim() }
 
     @Test fun everyActionIsPinnedToACommit() = assertEquals(emptyList<String>(), pinning(yaml))
 
@@ -176,8 +203,25 @@ class WorkflowHardeningTest {
         assertTrue(bundleAndTagOrder(yaml, checkManifest.replace("base/manifest/AndroidManifest.xml", "x")).isNotEmpty())
         val tagIf = "if: startsWith(github.ref, 'refs/tags/v') && github.job != 'build'"
         assertTrue(bundleAndTagOrder(altered(tagIf, "if: false"), checkManifest).isNotEmpty())
-        assertTrue(bundleAndTagOrder(altered("sort -V | tail -1", "sort | tail -1"), checkManifest).isNotEmpty())
         assertTrue(bundleAndTagOrder(altered("- name: Check that the tag is the newest version", "- name: Something else"), checkManifest).isNotEmpty())
+        val playHead = yaml.substring(yaml.indexOf("  play-bundle:\n"))
+        assertTrue(bundleAndTagOrder(altered(playHead, playHead.replaceFirst("- name: Check that the tag is the newest version", "- name: Something else")), checkManifest).isNotEmpty())
+        assertTrue(bundleAndTagOrder(altered(playHead, playHead.replaceFirst("bash scripts/check-tag-order.sh", "true")), checkManifest).isNotEmpty())
+    }
+
+    private val checkTagOrder = File(repo, "scripts/check-tag-order.sh").let { if (it.isFile) it.readText() else "" }
+
+    @Test fun theTagOrderScriptIsStrict() {
+        assertEquals(emptyList<String>(), tagScript(checkTagOrder))
+        assertTrue(tagScript(checkTagOrder.replace("[0-9]+\\.[0-9]+\\.[0-9]+\$", "[0-9]")).isNotEmpty())
+        assertTrue(tagScript(checkTagOrder.replace("git merge-base --is-ancestor", "true")).isNotEmpty())
+        assertTrue(tagScript(checkTagOrder.replace("grep -vxF", "grep -vx")).isNotEmpty())
+        assertTrue(tagScript(checkTagOrder.replace("sort -V", "sort")).isNotEmpty())
+    }
+
+    @Test fun checkManifestMessagesNameTheKindOfFile() {
+        assertEquals(emptyList<String>(), manifestMessages(checkManifest))
+        assertTrue(manifestMessages("  fail \"--release con un APK debuggable\"").isNotEmpty())
     }
 
     /** The red of each case: a copy of the YAML with one protection taken out. */

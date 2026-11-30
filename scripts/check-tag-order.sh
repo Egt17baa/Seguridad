@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# 2.1.2, R-30 (and its fix round 1: I-1, m-1, m-2, m-3): the CI signs a v* tag only if it is a version that can go up.
+#
+#   GITHUB_REF_NAME=v2.1.2 GITHUB_SHA=<commit> bash scripts/check-tag-order.sh
+#
+# Run by build-firma and play-bundle (.github/workflows/build-apk.yml), on a pushed v* tag, before anything is built or
+# signed. The tags must already be in the checkout (fetch-depth 0, then git fetch --tags --force in the workflow).
+#
+# Fails (exit 1) if:
+#   - the tag is not exactly vX.Y.Z (lower-case v, three numbers): vprueba, v2.1.2-rc1 or V2.1.0 are never signed;
+#   - another vX.Y.Z tag is as new or newer (sort -V, as git's v:refname);
+#   - the commit is not a descendant of the commit of the newest earlier vX.Y.Z tag.
+# Only vX.Y.Z tags count as earlier versions: a V2.1.0 in upper case or a v2.1.2-rc1 is ignored, so neither blocks the
+# next version. With no earlier vX.Y.Z tag, the first one passes.
+set -euo pipefail
+
+tag="${GITHUB_REF_NAME:-}"
+sha="${GITHUB_SHA:-}"
+[ -n "$tag" ] && [ -n "$sha" ] || { echo "::error::check-tag-order: faltan GITHUB_REF_NAME o GITHUB_SHA."; exit 1; }
+
+re='^v[0-9]+\.[0-9]+\.[0-9]+$'
+if ! [[ "$tag" =~ $re ]]; then
+  echo "::error::La etiqueta $tag no es de la forma vX.Y.Z: no se firma."
+  exit 1
+fi
+
+# The earlier versions: every vX.Y.Z tag but this one (fixed string, whole line), newest first. Read whole, without
+# head in a pipe, so that pipefail never sees a SIGPIPE.
+all="$(git tag -l --sort=-v:refname)"
+earlier="$(printf '%s\n' "$all" | { grep -E "$re" || true; } | { grep -vxF -- "$tag" || true; })"
+prev="${earlier%%$'\n'*}"
+
+if [ -z "$prev" ]; then
+  echo "La etiqueta $tag es la primera vX.Y.Z."
+  exit 0
+fi
+
+if [ "$prev" = "$tag" ] || [ "$(printf '%s\n%s\n' "$prev" "$tag" | sort -V | tail -1)" != "$tag" ]; then
+  echo "::error::La etiqueta $tag no es mayor que $prev: no se firma."
+  exit 1
+fi
+
+if ! git merge-base --is-ancestor "$prev^{commit}" "$sha"; then
+  echo "::error::El commit $sha de $tag no desciende del de $prev: no se firma."
+  exit 1
+fi
+
+echo "La etiqueta $tag es mayor que $prev y su commit desciende del de $prev."
