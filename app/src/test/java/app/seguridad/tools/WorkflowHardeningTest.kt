@@ -161,7 +161,9 @@ class WorkflowHardeningTest {
     private fun tagScript(script: String): List<String> {
         val problems = mutableListOf<String>()
         val code = script.lines().filterNot { it.trimStart().startsWith("#") }.joinToString("\n")
-        val strict = "'^v[0-9]+\\.[0-9]+\\.[0-9]+\$'"
+        // Round 2 (m-A): no leading zeros, so v2.01.1 is never signed and never counts as an earlier version.
+        val number = "(0|[1-9][0-9]*)"
+        val strict = "'^v$number\\.$number\\.$number\$'"
         for (needed in listOf(
             "re=$strict",
             "[[ \"\$tag\" =~ \$re ]]",
@@ -173,6 +175,10 @@ class WorkflowHardeningTest {
             "exit 1",
         )) if (needed !in code) problems += "check-tag-order.sh without: $needed"
         if ("'v[0-9]*'" in code) problems += "check-tag-order.sh still lists 'v[0-9]*'"
+        if ("[0-9]+\\." in code) problems += "check-tag-order.sh still allows leading zeros"
+        // Round 2 (m-B, m-C): the success message names the earlier tag, and the redundant equality test is gone.
+        if ("es mayor que la anterior (\$prev) y su commit desciende del de \$prev." !in code) problems += "check-tag-order.sh success message"
+        if ("[ \"\$prev\" = \"\$tag\" ]" in code) problems += "check-tag-order.sh keeps [ \"\$prev\" = \"\$tag\" ]"
         return problems
     }
 
@@ -213,7 +219,7 @@ class WorkflowHardeningTest {
 
     @Test fun theTagOrderScriptIsStrict() {
         assertEquals(emptyList<String>(), tagScript(checkTagOrder))
-        assertTrue(tagScript(checkTagOrder.replace("[0-9]+\\.[0-9]+\\.[0-9]+\$", "[0-9]")).isNotEmpty())
+        assertTrue(tagScript(checkTagOrder.replace("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\$", "[0-9]+\\.[0-9]+\\.[0-9]+\$")).isNotEmpty())
         assertTrue(tagScript(checkTagOrder.replace("git merge-base --is-ancestor", "true")).isNotEmpty())
         assertTrue(tagScript(checkTagOrder.replace("grep -vxF", "grep -vx")).isNotEmpty())
         assertTrue(tagScript(checkTagOrder.replace("sort -V", "sort")).isNotEmpty())

@@ -7,18 +7,19 @@
 # signed. The tags must already be in the checkout (fetch-depth 0, then git fetch --tags --force in the workflow).
 #
 # Fails (exit 1) if:
-#   - the tag is not exactly vX.Y.Z (lower-case v, three numbers): vprueba, v2.1.2-rc1 or V2.1.0 are never signed;
+#   - the tag is not exactly vX.Y.Z (lower-case v, three numbers without leading zeros, round 2, m-A): vprueba,
+#     v2.1.2-rc1, v2.01.1 or V2.1.0 are never signed;
 #   - another vX.Y.Z tag is as new or newer (sort -V, as git's v:refname);
 #   - the commit is not a descendant of the commit of the newest earlier vX.Y.Z tag.
-# Only vX.Y.Z tags count as earlier versions: a V2.1.0 in upper case or a v2.1.2-rc1 is ignored, so neither blocks the
-# next version. With no earlier vX.Y.Z tag, the first one passes.
+# Only vX.Y.Z tags count as earlier versions: a V2.1.0 in upper case, a v2.1.2-rc1 or a v2.01.1 is ignored, so none
+# blocks the next version. With no earlier vX.Y.Z tag, the first one passes.
 set -euo pipefail
 
 tag="${GITHUB_REF_NAME:-}"
 sha="${GITHUB_SHA:-}"
 [ -n "$tag" ] && [ -n "$sha" ] || { echo "::error::check-tag-order: faltan GITHUB_REF_NAME o GITHUB_SHA."; exit 1; }
 
-re='^v[0-9]+\.[0-9]+\.[0-9]+$'
+re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 if ! [[ "$tag" =~ $re ]]; then
   echo "::error::La etiqueta $tag no es de la forma vX.Y.Z: no se firma."
   exit 1
@@ -31,11 +32,11 @@ earlier="$(printf '%s\n' "$all" | { grep -E "$re" || true; } | { grep -vxF -- "$
 prev="${earlier%%$'\n'*}"
 
 if [ -z "$prev" ]; then
-  echo "La etiqueta $tag es la primera vX.Y.Z."
+  echo "La etiqueta $tag es mayor que la anterior (ninguna)."
   exit 0
 fi
 
-if [ "$prev" = "$tag" ] || [ "$(printf '%s\n%s\n' "$prev" "$tag" | sort -V | tail -1)" != "$tag" ]; then
+if [ "$(printf '%s\n%s\n' "$prev" "$tag" | sort -V | tail -1)" != "$tag" ]; then
   echo "::error::La etiqueta $tag no es mayor que $prev: no se firma."
   exit 1
 fi
@@ -45,4 +46,4 @@ if ! git merge-base --is-ancestor "$prev^{commit}" "$sha"; then
   exit 1
 fi
 
-echo "La etiqueta $tag es mayor que $prev y su commit desciende del de $prev."
+echo "La etiqueta $tag es mayor que la anterior ($prev) y su commit desciende del de $prev."
