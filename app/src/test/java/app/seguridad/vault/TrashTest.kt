@@ -120,15 +120,15 @@ class TrashTest {
         s.moveToTrash(setOf("a"))
         assertTrue("The trash keeps its attachments", att.exists())
         // Only what is in the trash is deleted for good.
-        assertEquals(0, s.deleteForever(setOf("b")))
+        assertEquals(0, s.deleteForever(setOf("b"), s.lockEpoch))
         assertEquals(listOf("b"), s.open().entries.map { it.id })
-        assertEquals(1, s.deleteForever(setOf("a")))
+        assertEquals(1, s.deleteForever(setOf("a"), s.lockEpoch))
         assertFalse(att.exists())
         assertTrue(s.open().trash.isEmpty())
         // «Vaciar papelera».
         s.moveToTrash(setOf("b"))
-        assertEquals(1, s.emptyTrash())
-        assertEquals(0, s.emptyTrash())
+        assertEquals(1, s.emptyTrash(s.lockEpoch))
+        assertEquals(0, s.emptyTrash(s.lockEpoch))
         assertTrue(s.open().data.entries.isEmpty())
     }
 

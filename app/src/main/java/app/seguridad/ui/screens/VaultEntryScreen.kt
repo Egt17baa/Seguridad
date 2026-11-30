@@ -345,9 +345,10 @@ fun VaultEntryDetailScreen(
                     OutlinedButton(enabled = !duplicating, onClick = {
                         if (duplicating) return@OutlinedButton
                         duplicating = true
+                        val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
                         scope.launch {
                             try {
-                                duplicated = store.duplicate(entry.id)?.let { it.id to plainReportText(it.title) }
+                                duplicated = store.duplicate(entry.id, since)?.let { it.id to plainReportText(it.title) }
                                 moveError = null
                             } catch (e: CancellationException) {
                                 throw e

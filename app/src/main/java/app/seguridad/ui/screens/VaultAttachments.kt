@@ -169,9 +169,10 @@ internal fun AttachmentsSection(store: VaultStore, entryId: String, attachments:
                 TextButton(onClick = {
                     removing = null
                     busy = true
+                    val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
                     scope.launch {
                         message = try {
-                            if (store.removeAttachment(entryId, ref.id)) true to "Adjunto quitado." else false to "La bóveda se bloqueó: no se ha quitado."
+                            if (store.removeAttachment(entryId, ref.id, since)) true to "Adjunto quitado." else false to "La bóveda se bloqueó: no se ha quitado."
                         } catch (e: Exception) {
                             false to storeSaveErrorText(e, fallback = "No se pudo quitar (¿almacenamiento lleno?)") // CR-6.
                         } finally {

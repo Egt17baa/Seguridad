@@ -230,12 +230,13 @@ private fun ReadyCard(store: VaultStore, ready: Incoming.Ready, text: String, vi
                     onClick = {
                         val saved = (nameCheck as? ContactName.Valid)?.name ?: return@Button
                         busy = true
+                        val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
                         scope.launch {
                             val result = attempt {
                                 val entry = withContext(Dispatchers.Default) {
                                     newContactEntry(ready.card, ready.bytes, System.currentTimeMillis(), viaQr).copy(title = saved)
                                 }
-                                store.upsert(entry)
+                                store.upsert(entry, since)
                             }
                             val failure = saveFailureMessage(result)
                             if (failure == null) onSaved() else snackbar.showSnackbar(failure)

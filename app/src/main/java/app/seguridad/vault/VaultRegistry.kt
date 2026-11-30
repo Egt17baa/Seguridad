@@ -147,6 +147,11 @@ class VaultRegistry(private val filesDir: File, private val io: CoroutineDispatc
      * when the list was read from its file ([fromFile]); a list rebuilt from the folders deletes nothing. Each deletion is
      * checked and tried once more; returns how many folders went. Never `files/vault/`, nor anything not named as an id.
      * Never throws: what is left is tried again at the next start.
+     *
+     * Final review of 2.1.2, B1-3, a named limit: the first vault lives in `files/vault/`, which this never deletes. If
+     * the first vault is deleted (allowed while there are others) and its deletion is cut half way, `files/vault/`
+     * (encrypted) can stay: its settings and its fingerprint key are then not forgotten either (the folder still counts as
+     * there), and a list rebuilt from the folders would show it again, first.
      */
     suspend fun pruneOrphans(): Int = mutex.withLock {
         if (!fromFile) return@withLock 0

@@ -183,10 +183,13 @@ private class CodesViewModel(
      */
     fun write(save: PendingSave) {
         if (!session.beginWrite(save)) return
+        // Final review of 2.1.2, B1-2: the epoch of the tap («Guardar» with the vault open), or of the moment the vault
+        // opened for a save asked while it was locked; a lock in between saves nothing.
+        val since = store.lockEpoch
         viewModelScope.launch {
             var failure = CODES_SAVE_FAILED
             val saved = try {
-                store.upsert(save.entry)
+                store.upsert(save.entry, since)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

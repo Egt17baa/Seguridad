@@ -499,9 +499,10 @@ internal fun EntryList(
                 }
             },
             duplicate = { e ->
+                val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
                 scope.launch {
                     try {
-                        store.duplicate(e.id)?.let { message(duplicatedText(plainReportText(it.title))) }
+                        store.duplicate(e.id, since)?.let { message(duplicatedText(plainReportText(it.title))) }
                     } catch (x: CancellationException) {
                         throw x
                     } catch (x: Exception) {

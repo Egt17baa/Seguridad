@@ -248,4 +248,61 @@ class VaultStoreSinceLockTest {
         assertTrue(s.destroy())
         assertFalse(file.exists())
     }
+
+    // Final review of 2.1.2, B1-2: the irreversible ones (borrar para siempre, vaciar la papelera, borrar el historial,
+    // quitar un adjunto), «Duplicar» and the upserts of contacts, identity and codes take the epoch of the tap too.
+
+    @Test fun deleteForeverAfterALockDeletesNothing() = runTest {
+        val s = open()
+        s.trash(setOf("a", "b"), s.lockEpoch)
+        val since = s.staleEpoch()
+        assertEquals(0, s.deleteForever(setOf("a"), since))
+        assertEquals(setOf("a", "b"), s.data().trash.map { it.id }.toSet())
+        assertEquals(1, s.deleteForever(setOf("a"), s.lockEpoch))
+    }
+
+    @Test fun emptyTrashAfterALockDeletesNothing() = runTest {
+        val s = open()
+        s.trash(setOf("a"), s.lockEpoch)
+        val since = s.staleEpoch()
+        assertEquals(0, s.emptyTrash(since))
+        assertEquals(setOf("a"), s.data().trash.map { it.id }.toSet())
+        assertEquals(1, s.emptyTrash(s.lockEpoch))
+    }
+
+    @Test fun clearHistoryAfterALockClearsNothing() = runTest {
+        val s = open()
+        s.upsert(login("a").copy(title = "Acceso a, otro título"))
+        assertTrue(s.data().live.single { it.id == "a" }.history.isNotEmpty())
+        val since = s.staleEpoch()
+        assertFalse(s.clearHistory("a", since))
+        assertTrue(s.data().live.single { it.id == "a" }.history.isNotEmpty())
+        assertTrue(s.clearHistory("a", s.lockEpoch))
+    }
+
+    @Test fun removeAttachmentAfterALockRemovesNothing() = runTest {
+        val s = open()
+        assertTrue(s.addAttachment("a", ByteArrayInputStream(byteArrayOf(1, 2, 3)), "a.bin"))
+        val ref = s.data().live.single { it.id == "a" }.attachments.single()
+        val since = s.staleEpoch()
+        assertFalse(s.removeAttachment("a", ref.id, since))
+        assertEquals(1, s.data().live.single { it.id == "a" }.attachments.size)
+        assertTrue(s.removeAttachment("a", ref.id, s.lockEpoch))
+    }
+
+    @Test fun duplicateAfterALockMakesNothing() = runTest {
+        val s = open()
+        val since = s.staleEpoch()
+        assertNull(s.duplicate("a", since))
+        assertEquals(2, s.data().live.size)
+        assertNotNull(s.duplicate("a", s.lockEpoch))
+    }
+
+    @Test fun upsertWithTheEpochOfATapBeforeALockSavesNothing() = runTest {
+        val s = open()
+        val since = s.staleEpoch()
+        assertFalse(s.upsert(login("c"), since))
+        assertEquals(setOf("a", "b"), s.data().live.map { it.id }.toSet())
+        assertTrue(s.upsert(login("c"), s.lockEpoch))
+    }
 }

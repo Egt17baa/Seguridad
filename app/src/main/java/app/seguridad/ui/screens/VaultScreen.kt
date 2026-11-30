@@ -513,14 +513,16 @@ private fun UnlockVault(store: VaultStore) {
                 TextButton(onClick = {
                     confirmDestroy = false
                     scope.launch {
-                        // CRY-A02: the fingerprint is off before the vault is deleted.
-                        BiometricVault.disable(context, store.id)
-                        // 1.4.2: where the file pickers opened goes with the vault.
-                        pickerPlaces(context)?.forgetAll()
                         // 2.1.2, R-3: one at a time with the creation, import and deletion of vaults, never cut half
-                        // way, and only of this vault while it is still the active one.
+                        // way, and only of this vault while it is still the active one. Final review, B1-1: the
+                        // fingerprint off (CRY-A02) and the pickers' places forgotten (1.4.2) go inside, once the vault
+                        // is known to be still the active one and before it is deleted; after a switch, nothing.
                         val container = (context.applicationContext as? SeguridadApp)?.container
-                        if (container != null) container.destroyActive(store) else store.destroy()
+                        val before: suspend () -> Unit = {
+                            BiometricVault.disable(context, store.id)
+                            pickerPlaces(context)?.forgetAll()
+                        }
+                        if (container != null) container.destroyActive(store, before) else { before(); store.destroy() }
                     }
                 }) { Text("Borrar bóveda", color = NegativeColor) }
             },

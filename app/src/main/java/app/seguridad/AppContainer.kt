@@ -726,9 +726,21 @@ class AppContainer(
      * ([VaultStore.destroy], never cut half way), one at a time with the creation, import and deletion of vaults
      * ([changingVaults]). False, with nothing deleted, when [store] is no longer the active vault (a switch came first):
      * never another vault than the one the user confirmed.
+     *
+     * Final review of 2.1.2, B1-1: [before] (Android: the fingerprint off, CRY-A02, and the pickers' places forgotten) runs
+     * here, never cut half way, once [store] is known to be the active vault and before it is deleted. With [switching]
+     * held no switch comes between the check and the deletion; a switch that came first touches nothing: false, the
+     * vault, its fingerprint and the places as they were. Locks in the order of [newVault]: [changingVaults], then
+     * [switching], then the vault's own (in [VaultStore.destroy]).
      */
-    suspend fun destroyActive(store: VaultStore): Boolean = withContext(NonCancellable) {
-        changingVaults.withLock { store.destroy() }
+    suspend fun destroyActive(store: VaultStore, before: suspend () -> Unit = {}): Boolean = withContext(NonCancellable) {
+        changingVaults.withLock {
+            switching.withLock {
+                if (activeId != store.id || _activeVault.value !== store) return@withLock false
+                before()
+                store.destroy()
+            }
+        }
     }
 
     /** Undoes a new vault that could not be made: [previous] active again, and nothing of [id] left. Best effort. */

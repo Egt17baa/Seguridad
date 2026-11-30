@@ -58,7 +58,7 @@ class PasswordMarkTest {
         assertTrue(s.addAttachment("e", ByteArrayInputStream("hola".toByteArray()), "hola.txt"))
         val att = s.entry("e").attachments.single().id
         clock += 1_000
-        assertTrue(s.removeAttachment("e", att))
+        assertTrue(s.removeAttachment("e", att, s.lockEpoch))
         val e = s.entry("e")
         assertTrue(e.favorite && "banco" in e.tags && e.updatedAt > old)
         assertEquals("the date of the last change of its password", old, lastPasswordChange(e))
@@ -73,7 +73,7 @@ class PasswordMarkTest {
         clock += 1_000
         s.upsert(s.entry("e").copy(notes = "nota nueva"))
         assertEquals(changed, lastPasswordChange(s.entry("e")))
-        assertTrue(s.clearHistory("e"))
+        assertTrue(s.clearHistory("e", s.lockEpoch))
         val e = s.entry("e")
         assertTrue(e.history.isEmpty() && e.passwordHistory.isEmpty())
         assertEquals(changed, lastPasswordChange(e))
@@ -103,7 +103,7 @@ class PasswordMarkTest {
     @Test fun duplicateKeepsTheDateAsBefore() = runBlocking {
         val s = withEntries(login())
         clock += 1_000
-        val copy = s.duplicate("e")!!
+        val copy = s.duplicate("e", s.lockEpoch)!!
         assertEquals(old, copy.passwordChangedAt)
     }
 

@@ -1002,11 +1002,12 @@ class VaultStore(
      * 2.0, task 5 (design «Duplicar»): a new entry «<título> (copia)» with everything of entry [id] but its attachments,
      * its history and its last use: a new id, made and saved now (in its folder, with its tags, fields, notes and dates).
      * Null, with nothing saved, when [id] is not in the vault (or is in the trash), is the identity or a contact, or the
-     * vault is locked. A copy that does not fit throws [VaultLimitExceeded], as any save.
+     * vault is locked. A copy that does not fit throws [VaultLimitExceeded], as any save. Final review of 2.1.2, B1-2:
+     * null, with nothing saved, when the vault locked since [sinceLock] (the [lockEpoch] of the tap).
      */
-    suspend fun duplicate(id: String): VaultEntry? {
+    suspend fun duplicate(id: String, sinceLock: Int): VaultEntry? {
         var made: VaultEntry? = null
-        val saved = modifyData { data ->
+        val saved = modifyData(sinceLock = sinceLock) { data ->
             made = null
             val source = data.live.firstOrNull { it.id == id && !it.type.isPersonal } ?: return@modifyData null
             val at = now()
@@ -1320,16 +1321,17 @@ class VaultStore(
     /**
      * 2.0, task 3: «Borrar para siempre»: removes from the vault the entries of [ids] that are in the trash (never one
      * that is not); their attachments' files go with the collection after the save. How many went. The copies already
-     * made keep them (Abogado Digital, O-2).
+     * made keep them (Abogado Digital, O-2). Final review of 2.1.2, B1-2: 0, with nothing deleted, when the vault locked
+     * since [sinceLock] (the [lockEpoch] of the tap), also if it was opened again meanwhile.
      */
-    suspend fun deleteForever(ids: Set<String>): Int = removeFromTrash { it.id in ids }
+    suspend fun deleteForever(ids: Set<String>, sinceLock: Int): Int = removeFromTrash(sinceLock) { it.id in ids }
 
-    /** 2.0, task 3: «Vaciar papelera»: [deleteForever] of everything in the trash. */
-    suspend fun emptyTrash(): Int = removeFromTrash { true }
+    /** 2.0, task 3: «Vaciar papelera»: [deleteForever] of everything in the trash, with the epoch of the tap (B1-2). */
+    suspend fun emptyTrash(sinceLock: Int): Int = removeFromTrash(sinceLock) { true }
 
-    private suspend fun removeFromTrash(which: (VaultEntry) -> Boolean): Int {
+    private suspend fun removeFromTrash(sinceLock: Int, which: (VaultEntry) -> Boolean): Int {
         var count = 0
-        modifyData { data ->
+        modifyData(sinceLock = sinceLock) { data ->
             val kept = data.entries.filterNot { it.deletedAt != null && which(it) }
             count = data.entries.size - kept.size
             if (count == 0) null else data.copy(entries = kept)
@@ -1368,9 +1370,10 @@ class VaultStore(
 
     /**
      * 2.0, task 3: «Borrar historial» of entry [entryId] (out of the trash): its versions and the legacy list of old
-     * passwords of 1.4.3. False, with nothing saved, when it had none. The copies already made keep them (O-2).
+     * passwords of 1.4.3. False, with nothing saved, when it had none. The copies already made keep them (O-2). Final
+     * review of 2.1.2, B1-2: false, with nothing saved, when the vault locked since [sinceLock] (the [lockEpoch] of the tap).
      */
-    suspend fun clearHistory(entryId: String): Boolean = modifyData { data ->
+    suspend fun clearHistory(entryId: String, sinceLock: Int): Boolean = modifyData(sinceLock = sinceLock) { data ->
         val e = data.live.firstOrNull { it.id == entryId } ?: return@modifyData null
         val cleared = e.withoutHistory()
         if (cleared === e) null else data.copy(entries = data.entries.map { if (it === e) cleared else it })
@@ -1433,9 +1436,10 @@ class VaultStore(
 
     /**
      * Removes an attachment from entry [entryId]; its file goes with the collection after the save. False if locked
-     * or there is no such attachment, so nothing was saved.
+     * or there is no such attachment, so nothing was saved. Final review of 2.1.2, B1-2: false, with nothing saved, when
+     * the vault locked since [sinceLock] (the [lockEpoch] of the tap), also if it was opened again meanwhile.
      */
-    suspend fun removeAttachment(entryId: String, attachmentId: String): Boolean = modify { list ->
+    suspend fun removeAttachment(entryId: String, attachmentId: String, sinceLock: Int): Boolean = modify(sinceLock = sinceLock) { list ->
         val entry = list.firstOrNull { e -> e.id == entryId && e.attachments.any { it.id == attachmentId } } ?: return@modify null
         list.map { e -> if (e === entry) e.copy(attachments = e.attachments.filterNot { it.id == attachmentId }, updatedAt = now(), passwordChangedAt = frozenPasswordMark(e)) else e }
     }

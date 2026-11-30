@@ -124,9 +124,10 @@ fun EntryHistoryScreen(store: VaultStore, twoStep: TwoStepCopy, id: String, onBa
             confirmButton = {
                 TextButton(onClick = {
                     clearing = false
+                    val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
                     scope.launch {
                         message = try {
-                            if (store.clearHistory(entry.id)) HISTORY_CLEARED to false else null
+                            if (store.clearHistory(entry.id, since)) HISTORY_CLEARED to false else null
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {

@@ -45,7 +45,7 @@ class DuplicateEntryTest {
         val saved = s.open().entries.single()
         assertTrue(saved.history.isNotEmpty() && saved.attachments.isNotEmpty())
         clock += 1_000
-        val copy = s.duplicate("c1")!!
+        val copy = s.duplicate("c1", s.lockEpoch)!!
         assertNotEquals("c1", copy.id)
         assertTrue(isEntryId(copy.id))
         assertEquals("Tarjeta del banco (copia)", copy.title)
@@ -60,11 +60,11 @@ class DuplicateEntryTest {
         // The original keeps its attachment and its history.
         assertEquals(saved, s.open().entries.first { it.id == "c1" })
         // Nothing for an id that is not there, one in the trash, or with the vault locked.
-        assertNull(s.duplicate("no-existe"))
+        assertNull(s.duplicate("no-existe", s.lockEpoch))
         s.moveToTrash(setOf("c1"))
-        assertNull(s.duplicate("c1"))
+        assertNull(s.duplicate("c1", s.lockEpoch))
         s.lock()
-        assertNull(s.duplicate(copy.id))
+        assertNull(s.duplicate(copy.id, s.lockEpoch))
     }
 
     /**
@@ -89,10 +89,10 @@ class DuplicateEntryTest {
         assertTrue(s.upsert(saved().copy(password = "segunda-clave", passwordChangedAt = 5)))
         assertEquals(changedAt, saved().passwordChangedAt)
         clock += 10_000
-        assertTrue(s.clearHistory("l"))
+        assertTrue(s.clearHistory("l", s.lockEpoch))
         assertEquals(changedAt, saved().passwordChangedAt)
         assertEquals(changedAt, lastPasswordChange(saved()))
-        assertEquals(changedAt, s.duplicate("l")!!.passwordChangedAt)
+        assertEquals(changedAt, s.duplicate("l", s.lockEpoch)!!.passwordChangedAt)
         // A version restored with the old password: changed again, now.
         clock += 10_000
         assertTrue(s.upsert(saved().copy(notes = "tercera")))

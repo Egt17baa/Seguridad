@@ -118,7 +118,8 @@ class PlatformSourcesTest {
         val settings = code("ui/screens/SettingsScreen.kt")
         assertTrue("OpenDocumentTree(), place = null" in settings && "picker.launchOrError(folderStart(from ?: settings.targets.lastOrNull()?.uri))" in settings)
         val vault = code("ui/screens/VaultScreen.kt")
-        assertTrue(vault.indexOf("pickerPlaces(context)?.forgetAll()") in 0 until vault.indexOf("container.destroyActive(store)"))
+        // Final review of 2.1.2, B1-1: forgotten inside destroyActive (its before), only of the vault still active.
+        assertTrue(vault.indexOf("pickerPlaces(context)?.forgetAll()") in 0 until vault.indexOf("container.destroyActive(store, before)"))
         // The places kept only in memory go at every lock and unlock (code review of 1.4.2).
         assertTrue(".drop(1).collect { pickerPlaces.forgetSession() }" in code("AppContainer.kt"))
     }
@@ -871,7 +872,7 @@ class PlatformSourcesTest {
                 "Text(moveToTrashTitle(plainReportText(entry.title)))",
                 "\${plainReportText(entries.single().title)}",
                 "entries.joinToString(\", \") { plainReportText(it.title) }",
-                "store.duplicate(entry.id)?.let { it.id to plainReportText(it.title) }",
+                "store.duplicate(entry.id, since)?.let { it.id to plainReportText(it.title) }",
             ),
             // 2.0, task 3: the trash and the versions of an entry.
             "ui/screens/TrashScreen.kt" to listOf(
