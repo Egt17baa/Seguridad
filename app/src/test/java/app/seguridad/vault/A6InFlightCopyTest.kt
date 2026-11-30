@@ -39,6 +39,8 @@ private class InFlightFolder : BackupTarget {
     private var next = 0
     var onWrite: ((String) -> Unit)? = null
     val undeletable = HashSet<String>()
+    /** Final review of 2.1.2, A-3: names kept outside the tree: never listed, and a delete by id does nothing (as SAF). */
+    val outsideTree = HashSet<String>()
 
     fun idOf(n: String) = ids.getOrPut(n) { "doc-${next++}" }
 
@@ -70,10 +72,11 @@ private class InFlightFolder : BackupTarget {
         }
     }
 
-    override fun list(prefix: String) = files.keys.filter { it.startsWith(prefix) }.map { BackupEntry(idOf(it), it) }
+    override fun list(prefix: String) = files.keys.filter { it.startsWith(prefix) && it !in outsideTree }.map { BackupEntry(idOf(it), it) }
 
     override fun delete(id: String) {
         val n = ids.entries.firstOrNull { it.value == id }?.key ?: return
+        if (n in outsideTree) return
         if (n in undeletable) throw IOException("refused")
         files.remove(n)
         ids.remove(n)
@@ -126,11 +129,12 @@ class A6InFlightCopyTest {
         }
 
         /** The next write changes the master password and opens the A6 dialog, as ChangeMaster does; gives the copy's final name. */
-        fun changeMasterDuringNextWrite(cannotDelete: Boolean = false): () -> String {
+        fun changeMasterDuringNextWrite(cannotDelete: Boolean = false, outsideTree: Boolean = false): () -> String {
             var name: String? = null
             target.onWrite = { written ->
                 name = written.removeSuffix(".tmp")
                 if (cannotDelete) target.undeletable += name!!
+                if (outsideTree) target.outsideTree += name!!
                 runBlocking { assertTrue(s.changeMaster(new.toCharArray())) }
                 dialog.changed(fingerprintFailed = false)
             }
@@ -205,6 +209,24 @@ class A6InFlightCopyTest {
         assertNull(answered.answerError)
         assertFalse(inFlight() in k.target.files)
         for ((name, bytes) in k.target.files) assertFalse(name, opensWith(bytes, old))
+    }
+
+    /**
+     * Final review of 2.1.2, A-3: a provider that keeps the copy outside the tree (V-1 takes a document of its authority
+     * that does not hang from it): never listed, and its delete does nothing. It is not counted as deleted: it joins the
+     * lists of A6, as one the folder refused.
+     */
+    @Test fun inFlightCopyNeverListedIsNotCountedAsDeleted() = runTest {
+        val k = Setup(this)
+        runCurrent()
+        with(k) { change("1") }
+        val inFlight = k.changeMasterDuringNextWrite(outsideTree = true)
+        clock += 60_000
+        with(k) { change("2") }
+        val id = k.target.idOf(inFlight())
+        assertTrue(inFlight() in k.target.files)
+        assertTrue(id in k.req.copies)
+        assertTrue(id in k.dialog.state.value.oldCopies.orEmpty())
     }
 
     @Test fun inFlightCopyThatCannotBeDeletedJoinsASavedRequest() = runTest {

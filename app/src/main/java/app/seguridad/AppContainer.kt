@@ -24,6 +24,7 @@ import app.seguridad.settings.RenameNotice
 import app.seguridad.settings.SettingsStore
 import app.seguridad.settings.clockMarkWorthWriting
 import app.seguridad.settings.folderInUse
+import app.seguridad.settings.folderInUseByAnother
 import app.seguridad.settings.backupFolders
 import app.seguridad.settings.listedCopies
 import app.seguridad.settings.resettingClock
@@ -490,6 +491,8 @@ class AppContainer(
             // 2.1.2, C-2: a copy under the password of before that its folder refused to delete joins the A6 dialog of this
             // vault, if it is the one open (only ids; nothing is saved).
             onOldPasswordCopy = { _, copy -> if (masterChangedSlot?.id == id) masterChanged.addOldCopy(copy) },
+            // Final review of 2.1.2, B1-4: R-16's rule only when another vault copies to the same folder.
+            folderShared = { uri -> settings.settings.value.folderInUseByAnother(id, uri) },
         )
 
         /** 2.0, task 3: «Deshacer» after a move to this vault's trash; a lock of this vault (a switch locks it) forgets it. */

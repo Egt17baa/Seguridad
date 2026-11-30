@@ -255,6 +255,13 @@ val VaultSettings.a6Summary: A6Summary get() = a6Summary(targets, a6)
  */
 fun Settings.folderInUse(uri: String): Boolean = perVault.values.any { v -> v.targets.any { sameFolder(it.uri, uri) } }
 
+/**
+ * Final review of 2.1.2, B1-4: whether a target of a vault other than [id] has its copies in the folder [uri] ([sameFolder]):
+ * then a recent temporary copy there may be that vault's ([app.seguridad.vault.AutoBackup]'s rotation, R-16).
+ */
+fun Settings.folderInUseByAnother(id: String, uri: String): Boolean =
+    perVault.any { (other, v) -> other != id && v.targets.any { sameFolder(it.uri, uri) } }
+
 /** Why a target cannot be added ([withTargetAdded]); null when it can. */
 enum class TargetRefusal { TOO_MANY, ALREADY_A_TARGET }
 

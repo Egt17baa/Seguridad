@@ -168,7 +168,7 @@ class AutoBackupTest {
             request = request.copy(replacePending = v)
         }
 
-    private fun TestScope.auto(store: VaultStore, target: BackupTarget?, keep: () -> Int = { 5 }): AutoBackup =
+    private fun TestScope.auto(store: VaultStore, target: BackupTarget?, keep: () -> Int = { 5 }, shared: Boolean = true): AutoBackup =
         oneTargetBackup(
             store,
             folder = { folder },
@@ -188,6 +188,7 @@ class AutoBackupTest {
                 if (r.folder == folder) request = request.withResult(r)
             },
             zone = ZoneOffset.UTC,
+            folderShared = { shared },
         ).also { runCurrent() }
 
     private suspend fun opened(s: VaultStore = store()) = s.apply {
@@ -1595,6 +1596,45 @@ class AutoBackupTest {
         assertFalse("Not a replacement while it is left", result.replaced)
         assertTrue(fresh in target.files)
         assertTrue("The copies listed went all the same", own.none { it in target.files })
+    }
+
+    /**
+     * Final review of 2.1.2, B1-4: with no other vault copying to this folder, every temporary copy with the app's names
+     * and a date is this vault's: a leftover the rotation deletes at once, as in 2.1.1 (a cut copy is not kept 24 hours).
+     * A name whose date cannot be read still stays (round I-1).
+     */
+    @Test fun rotationRemovesAFreshTempWhenNoOtherVaultUsesTheFolder() = runTest {
+        val s = opened()
+        val target = MemoryTarget()
+        val fresh = listOf(
+            "seguridad-auto-20261026-095930.sgbak.tmp",
+            "seguridad-antes-de-importar-20261026-095000.sgbak.tmp",
+            "seguridad-antes-de-2-0-20261025-100001.sgbak.tmp",
+        )
+        fresh.forEach { target.files[it] = byteArrayOf(1) }
+        val notADate = "seguridad-auto-20261399-000000.sgbak.tmp"
+        target.files[notADate] = byteArrayOf(1)
+        auto(s, target, shared = false)
+        s.upsert(note("1"))
+        settle()
+        assertEquals(listOf<String?>(null), errors)
+        assertEquals(setOf(notADate, "seguridad-auto-20261026-100000.sgbak"), target.files.keys)
+    }
+
+    /** B1-4 with A6: with no other vault in the folder, a fresh temporary copy goes and the replacement is done. */
+    @Test fun aFreshTempOfTheOnlyVaultDoesNotHoldUpTheReplacement() = runTest {
+        val s = opened()
+        val target = MemoryTarget()
+        val a = auto(s, target, shared = false)
+        val own = threeCopies(s, target)
+        val fresh = "seguridad-auto-20261026-100100.sgbak.tmp"
+        target.files[fresh] = byteArrayOf(1)
+        clock += 60_000
+        val result = a.replaceOldCopies()
+        assertTrue(result.replaced)
+        assertNull(result.error)
+        assertFalse(fresh in target.files)
+        assertTrue(own.none { it in target.files })
     }
 
     /** 2.1.2, R-16: a temporary copy whose name says more than 24 hours ago is a leftover: the rotation deletes it. */

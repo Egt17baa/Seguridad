@@ -678,6 +678,18 @@ class SettingsTest {
         assertTrue(all.folderInUse(withUser))
         assertFalse(all.folderInUse("content://com.android.externalstorage.documents/tree/primary%3AOtra"))
     }
+    /** Final review of 2.1.2, B1-4: whether another vault (not this one) copies to a folder, compared as [sameFolder]. */
+    @Test fun folderInUseByAnotherOnlyCountsOtherVaults() {
+        val upper = "content://com.android.externalstorage.documents/tree/primary%3ACopias"
+        val lower = "content://com.android.externalstorage.documents/tree/primary%3aCopias"
+        val v = VaultSettings().withTargetAdded(upper, BackupSchedule.ON_CHANGE)
+        val one = Settings(perVault = mapOf(PRIMARY_VAULT_ID to v))
+        assertFalse(one.folderInUseByAnother(PRIMARY_VAULT_ID, upper))
+        val two = Settings(perVault = mapOf(PRIMARY_VAULT_ID to v, "0123456789abcdef0123456789abcdef" to VaultSettings().withTargetAdded(lower, BackupSchedule.ON_CHANGE)))
+        assertTrue(two.folderInUseByAnother(PRIMARY_VAULT_ID, upper))
+        assertTrue(two.folderInUseByAnother("0123456789abcdef0123456789abcdef", upper))
+        assertFalse(two.folderInUseByAnother(PRIMARY_VAULT_ID, "content://com.android.externalstorage.documents/tree/primary%3AOtra"))
+    }
     /**
      * Round I-2: «Cambiar carpeta» to the same folder written another way by the picker (the way back from
      * AUTO_BACKUP_NO_PERMISSION) is accepted, leaves one target with the new spelling and keeps its lists and its request.

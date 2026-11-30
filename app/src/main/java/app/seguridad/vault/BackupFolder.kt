@@ -57,8 +57,10 @@ fun treeKey(uri: String): Pair<String, String>? {
     return m.groupValues[1] to id
 }
 
-// The authority as [TREE] reads it (an optional numeric `<user>@` prefix, then no `/`, `?`, `#` or `@`), then a path.
-private val CONTENT_DOC = Regex("content://(?:\\d+@)?([^/?#@]+)/.*", RegexOption.DOT_MATCHES_ALL)
+// The authority as [TREE] reads it (an optional numeric `<user>@` prefix, then no `/`, `?`, `#` or `@`), then the path of
+// a document as DocumentsContract.isDocumentUri takes it (final review of 2.1.2, A-2): `/document/<id>` or
+// `/tree/<id>/document/<id>`, each id not empty; a query or a fragment after it, as Android ignores them there.
+private val CONTENT_DOC = Regex("content://(?:\\d+@)?([^/?#@]+)/(?:tree/[^/?#]+/)?document/[^/?#]+(?:[?#].*)?", RegexOption.DOT_MATCHES_ALL)
 
 /**
  * 2.1.2, V-1: whether [doc], the URI a provider gave back from createDocument or renameDocument for the copies' folder
@@ -67,7 +69,13 @@ private val CONTENT_DOC = Regex("content://(?:\\d+@)?([^/?#@]+)/.*", RegexOption
  * its own: a `file:` URI would reach Clavero's own files, and another authority another folder the app holds a grant
  * for. The document need not hang from the tree (some providers return `content://<authority>/document/<id>`), and
  * DocumentsContract.isChildDocument is not asked, because the provider itself answers it. Anything that is not such a
- * URI (and a [tree] that is not a tree) is false.
+ * URI (and a [tree] that is not a tree) is false. Final review of 2.1.2, A-2: it must also have the shape of a document
+ * (`/document/<id>` or `/tree/<id>/document/<id>`), so DocumentsContract.getDocumentId never throws on it after the copy
+ * was written.
+ *
+ * A named limit (A-3): a document of the same authority that does not hang from the tree is taken, so a provider that
+ * keeps the copy outside the folder chosen leaves it outside what the copies' list sees; [AutoBackup] then never counts
+ * such a copy as deleted (its id was never listed).
  */
 fun documentOfTree(tree: String, doc: String): Boolean {
     val authority = treeKey(tree)?.first ?: return false

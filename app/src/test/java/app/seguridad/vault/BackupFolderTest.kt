@@ -50,6 +50,32 @@ class BackupFolderTest {
         }
     }
 
+    /**
+     * Final review of 2.1.2, A-2: of the same authority, only the shape of a document (what DocumentsContract.isDocumentUri
+     * takes): `/document/<id>` or `/tree/<id>/document/<id>`, with ids that are not empty. Anything else would pass the
+     * write and then fail at getDocumentId, out of the rename's try, leaving the copy without its record.
+     */
+    @Test fun documentOfTreeRequiresTheShapeOfADocument() {
+        for (s in listOf(
+            "content://com.example.docs/",
+            "content://com.example.docs/x",
+            "content://com.example.docs/document",
+            "content://com.example.docs/document/",
+            "content://com.example.docs/document/1/2",
+            "content://com.example.docs/tree/primary%3ACopias",
+            "content://com.example.docs/tree/primary%3ACopias/document",
+            "content://com.example.docs/tree/primary%3ACopias/document/",
+            "content://com.example.docs/tree//document/1",
+            "content://com.example.docs/tree/a/document/1/2",
+            "content://com.example.docs/DOCUMENT/1",
+            "content://com.example.docs/documents/1",
+        )) {
+            assertFalse(s, documentOfTree(t, s))
+        }
+        assertTrue(documentOfTree(t, "content://com.example.docs/document/primary%3ACopias%2Fa.sgbak"))
+        assertTrue(documentOfTree(t, "content://com.example.docs/tree/otra/document/1"))
+    }
+
     /** A tree that is not one ([treeKey] null) takes no document at all. */
     @Test fun documentOfTreeRefusesWhenTheTreeIsNotATree() {
         assertFalse(documentOfTree("file:///storage/emulated/0/Copias", "content://com.example.docs/document/1"))

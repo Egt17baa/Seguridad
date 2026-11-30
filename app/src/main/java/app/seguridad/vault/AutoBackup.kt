@@ -314,7 +314,8 @@ sealed interface CopyResult {
  * only way to have a copy there at all. A name already in the folder is never reused (the next free second is), so no
  * complete copy is deleted to make room. A target only ever deletes the copies it made itself (its own
  * [BackupTargetSettings.copies], by id, never by name alone) and temporary files with exactly this class's names (2.1.2,
- * R-16: only this copy's own, or one begun more than 24 hours from now, as a nearer one may be another vault's), never the copy
+ * R-16: only this copy's own, or one begun more than 24 hours from now, as a nearer one may be another vault's; final
+ * review, B1-4: any, when no other vault copies to that folder), never the copy
  * just written, and only after a copy was written and checked.
  *
  * Copies are only made from an open vault, where [VaultStore.exportBackup] checks every attachment against its SHA-256:
@@ -371,6 +372,13 @@ class AutoBackup(
      * open now ([MasterChanged.addOldCopy]); must not throw.
      */
     private val onOldPasswordCopy: (folder: String, id: String) -> Unit = { _, _ -> },
+    /**
+     * Final review of 2.1.2, B1-4: whether another vault of the phone has a target in the folder [uri] ([sameFolder]),
+     * read at each rotation. False: every temporary copy with the app's names and a readable date is this vault's, a
+     * leftover deleted at once, as in 2.1.1. True (the default, the safe side): R-16's rule, a temporary copy of the last
+     * [STALE_TEMP_MS] may be the other vault's, being written now.
+     */
+    private val folderShared: (uri: String) -> Boolean = { true },
 ) {
     @Volatile private var a6InMemory: A6State? = null
     private val a6: () -> A6State? = a6 ?: { a6InMemory }
@@ -1000,12 +1008,18 @@ class AutoBackup(
      * checked). Review m-2: if the delete went through but the listing then throws, it is counted as not deleted, on
      * purpose: the copy is then listed and in the A6 lists, and A6 (or the rotation) tries it again, while an id already
      * gone is just forgotten by the next rotation. Never the other way round, which could leave a copy of before unlisted.
+     * Final review of 2.1.2, A-3: false too when [written] was never listed in the folder before the delete (a provider
+     * that keeps the copy outside the tree, which V-1 lets through: [documentOfTree]); its delete by id does nothing there,
+     * so «not listed» after it would not mean deleted.
      */
-    private fun removed(folder: BackupTarget, written: BackupEntry, prefix: String): Boolean = try {
-        folder.delete(written.id)
-        folder.list(prefix).none { it.id == written.id }
-    } catch (e: Exception) {
-        false
+    private fun removed(folder: BackupTarget, written: BackupEntry, prefix: String): Boolean {
+        return try {
+            if (folder.list(prefix).none { it.id == written.id }) return false
+            folder.delete(written.id)
+            folder.list(prefix).none { it.id == written.id }
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /**
@@ -1165,8 +1179,14 @@ class AutoBackup(
         // may be a complete copy under the password of before), so the request stays and a later copy tries again; at the
         // latest [STALE_TEMP_MS] later it is stale and goes, so the request always ends. A name whose date cannot be read
         // was never written by the app: never deleted, and never holding a request up (round I-1).
+        // Final review, B1-4: with no other vault in this folder, a fresh one is this vault's own (a cut copy): it goes too.
         val at = now()
         val temps = present.filter { TEMP_NAME.matches(it.name) || IMPORT_TEMP_NAME.matches(it.name) || UPGRADE_TEMP_NAME.matches(it.name) }
+        val shared = try {
+            folderShared(uri)
+        } catch (e: Exception) {
+            true // Not known: the safe side.
+        }
         val leftovers = ArrayList<String>()
         var freshTemps = false
         for (temp in temps) {
@@ -1174,7 +1194,7 @@ class AutoBackup(
             when {
                 temp.name == newest.name + TEMP_SUFFIX -> leftovers += temp.id
                 age == null -> Unit
-                age > STALE_TEMP_MS -> leftovers += temp.id
+                age > STALE_TEMP_MS || !shared -> leftovers += temp.id
                 else -> freshTemps = true
             }
         }

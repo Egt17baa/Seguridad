@@ -76,6 +76,11 @@ class SafBackupTarget(private val resolver: ContentResolver, private val tree: U
          * its name. 2.1.2, V-1: a new URI that [documentOfTree] does not take is never kept; the document of before
          * (already checked) is deleted, as in any failed copy, and FileNotFoundException is thrown. The checked string is
          * what is kept (Uri.parse), never the Uri object the provider sent.
+         *
+         * Final review of 2.1.2, A-4, a named limit: if the provider renamed the document and gives back a URI that V-1
+         * refuses, the URI of before may no longer exist, so the renamed copy (whole, with its final name) can stay in the
+         * provider without its record, and the next rotation does not touch it (it has not the temporary name). A URI that
+         * was not checked is never deleted, on purpose; only a provider that lies, inside its own storage, gets there.
          */
         override fun rename(to: String) {
             val renamed = saf { DocumentsContract.renameDocument(resolver, doc, to) }?.toString() ?: throw IOException()
