@@ -24,5 +24,7 @@ const a = literalesDeLista('x = listOf(\n    "a", "b (c)",\n    "d",\n)\nfoo(1)'
 const b = literalesDeLista('x = listOf("a", "b (c)", "d")', "x = listOf(");
 assert.deepEqual(a, ["a", "b (c)", "d"]);
 assert.deepEqual(b, a);
-assert.throws(() => literalesDeLista('x = listOf("a"', "x = listOf("));
+assert.throws(() => literalesDeLista('x = listOf("a"', "x = listOf("), /No se cierra/);
+const modulo = await import("./check-textos.mjs"); // importar no corre ni sale
+assert.ok(Array.isArray(modulo.COMPROBACIONES) && modulo.COMPROBACIONES.length >= 1);
 console.log("check-textos.test: todo bien");

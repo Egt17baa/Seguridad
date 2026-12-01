@@ -13,6 +13,7 @@ export function deMain(ruta) {
 
 // Literales de cadena de un `listOf(...)` de Kotlin que sigue a `marca`: de `listOf(` a su `)` de cierre,
 // saltando las cadenas entre comillas; sin depender de la sangría.
+// Solo admite listas de literales de cadena simples (sin comentarios, literales de carácter ni plantillas dentro).
 export function literalesDeLista(texto, marca) {
   const i = texto.indexOf(marca);
   if (i < 0) throw new Error(`No se encuentra «${marca}» en main`);
