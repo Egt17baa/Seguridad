@@ -22,6 +22,8 @@ import app.seguridad.ui.theme.AlertDialog
 import app.seguridad.ui.theme.GlassPanel
 import app.seguridad.ui.theme.PanelLevel
 import app.seguridad.vault.CANCEL
+import app.seguridad.vault.lockedSinceText
+import app.seguridad.vault.SAVE_LOCKED
 import app.seguridad.vault.CODE_COPIED
 import app.seguridad.vault.EMPTY_CREATE_FIRST
 import app.seguridad.vault.EMPTY_IMPORT
@@ -450,7 +452,9 @@ internal fun EntryList(
         val since = store.lockEpoch // 2.1.2, R-4: the epoch of the drop, before the work is launched.
         scope.launch {
             try {
-                if (store.moveEntries(setOf(entry.id), folderId, since) > 0) message(movedTo(currentFolders.firstOrNull { it.id == folderId }?.name?.let { plainReportText(it) }))
+                val moved = store.moveEntries(setOf(entry.id), folderId, since) > 0
+                if (moved) message(movedTo(currentFolders.firstOrNull { it.id == folderId }?.name?.let { plainReportText(it) }))
+                store.lockedSinceText(moved, since, SAVE_LOCKED)?.let(message) // code-review CR-3
             } catch (e: Exception) {
                 message(storeSaveErrorText(e))
             }

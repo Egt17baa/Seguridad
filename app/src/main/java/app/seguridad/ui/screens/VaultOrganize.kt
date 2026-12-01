@@ -61,6 +61,9 @@ import app.seguridad.vault.FOLDER_ALL
 import app.seguridad.vault.FOLDER_DELETE
 import app.seguridad.vault.FOLDER_DELETE_TO_NONE
 import app.seguridad.vault.FOLDER_DELETE_TO_TRASH
+import app.seguridad.vault.lockedSinceText
+import app.seguridad.vault.SAVE_LOCKED
+import app.seguridad.vault.HISTORY_ALL_LOCKED
 import app.seguridad.vault.FOLDER_DELETE_TRASH_NOTE
 import app.seguridad.vault.FOLDER_MOVE
 import app.seguridad.vault.FOLDER_NAME_LABEL
@@ -165,6 +168,8 @@ internal fun OrganizeDialogs(
             val e = data.live.firstOrNull { it.id == d.id } ?: return Gone(onDone)
             FolderPicker(moveToTitle(plainReportText(e.title)), folders, emptySet(), FOLDER_NONE, maxDepth = Int.MAX_VALUE, onDone, store::lockEpoch) { target, since ->
                 val moved = store.moveEntries(setOf(e.id), target, since) > 0
+                // code-review CR-3: undone by a lock (R-4), it says so and the picker stays.
+                store.lockedSinceText(moved, since, SAVE_LOCKED)?.let { throw OrganizeRefused(it) }
                 if (moved) onMessage(movedTo(target?.let { id -> folders.firstOrNull { it.id == id }?.name }?.let { plainReportText(it) }))
                 true
             }
@@ -173,6 +178,7 @@ internal fun OrganizeDialogs(
             if (d.ids.isEmpty()) return Gone(onDone)
             FolderPicker(SELECTION_MOVE, folders, emptySet(), FOLDER_NONE, maxDepth = Int.MAX_VALUE, onDone, store::lockEpoch) { target, since ->
                 val moved = store.moveEntries(d.ids, target, since)
+                store.lockedSinceText(moved > 0, since, SAVE_LOCKED)?.let { throw OrganizeRefused(it) } // CR-3
                 onMessage(movedSelected(moved, target?.let { id -> folders.firstOrNull { it.id == id }?.name }?.let { plainReportText(it) }))
                 list.selection.clear()
                 true
@@ -404,7 +410,12 @@ private fun DeleteFolderDialog(store: VaultStore, f: Folder, folders: List<Folde
                 val since = store.lockEpoch // 2.1.2, R-4 (M-2): the epoch of the tap, before the work is launched.
                 scope.launch {
                     try {
-                        store.deleteFolder(f.id, to, since)
+                        val deleted = store.deleteFolder(f.id, to, since)
+                        // code-review CR-3: undone by a lock (R-4), it says so instead of closing as if it were done.
+                        store.lockedSinceText(deleted, since, HISTORY_ALL_LOCKED)?.let {
+                            error = it
+                            return@launch
+                        }
                         // The list was showing it: it shows the whole vault again.
                         if (list.filter.folderId == f.id) list.filter = list.filter.copy(folderId = null, includeSubfolders = true)
                         onDone()

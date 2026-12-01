@@ -68,6 +68,8 @@ import app.seguridad.ui.theme.ScanQrLabel
 import app.seguridad.tools.codes.getValue
 import app.seguridad.tools.codes.setValue
 import app.seguridad.vault.EntryEditSession
+import app.seguridad.vault.lockedSinceText
+import app.seguridad.vault.SAVE_LOCKED
 import app.seguridad.vault.FormSlot
 import app.seguridad.vault.PASTE_MOVES
 import app.seguridad.vault.PASTE_NO
@@ -370,8 +372,9 @@ fun VaultEntryDetailScreen(
             moving = false
             scope.launch {
                 try {
-                    store.moveEntries(setOf(entry.id), target, since)
-                    moveError = null
+                    val moved = store.moveEntries(setOf(entry.id), target, since)
+                    // code-review CR-3: undone by a lock (R-4), it says so instead of looking done.
+                    moveError = store.lockedSinceText(moved > 0, since, SAVE_LOCKED)
                 } catch (e: Exception) {
                     moveError = storeSaveErrorText(e)
                 }

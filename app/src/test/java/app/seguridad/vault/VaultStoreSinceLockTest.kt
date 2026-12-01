@@ -305,4 +305,25 @@ class VaultStoreSinceLockTest {
         assertEquals(setOf("a", "b"), s.data().live.map { it.id }.toSet())
         assertTrue(s.upsert(login("c"), s.lockEpoch))
     }
+    /**
+     * code-review CR-3: a move or a folder deletion that came back undone because of a lock (R-4) says «La bóveda se
+     * bloqueó…» (texts already in use, HISTORY_ALL_LOCKED and SAVE_LOCKED) instead of closing as if it were done; one
+     * done, or with nothing to change, says nothing.
+     */
+    @Test fun aChangeUndoneByALockSaysSo() = runTest {
+        val s = open()
+        val folder = s.createFolder("Banco", null)!!
+        val since = s.staleEpoch()
+        val moved = s.moveEntries(setOf("a"), folder.id, since)
+        assertEquals(SAVE_LOCKED, s.lockedSinceText(moved > 0, since, SAVE_LOCKED))
+        val deleted = s.deleteFolder(folder.id, FolderDeletion.TRASH, since)
+        assertEquals(HISTORY_ALL_LOCKED, s.lockedSinceText(deleted, since, HISTORY_ALL_LOCKED))
+
+        val now = s.lockEpoch
+        assertNull(s.lockedSinceText(s.moveEntries(setOf("a"), folder.id, now) > 0, now, SAVE_LOCKED))
+        // Nothing to change (already there): 0, but no lock, so no text.
+        assertEquals(0, s.moveEntries(setOf("a"), folder.id, now))
+        assertNull(s.lockedSinceText(false, now, SAVE_LOCKED))
+        assertNull(s.lockedSinceText(s.deleteFolder(folder.id, FolderDeletion.TRASH, now), now, HISTORY_ALL_LOCKED))
+    }
 }
