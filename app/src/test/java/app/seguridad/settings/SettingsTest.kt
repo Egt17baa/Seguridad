@@ -575,6 +575,38 @@ class SettingsTest {
         assertFalse(asked.forgettingAutoBackupCopies().autoBackupReplacePending)
     }
 
+    /**
+     * Director D-3: `AutoBackup.oldAfterListed` (audit FA-01) records a result and then the same one with other
+     * [AutoBackupResult.replaceTargets]; that has to be the same as recording it once with those targets.
+     */
+    @Test fun recordingTheSameResultAgainOnlyChangesTheTargets() {
+        val on = oldVaultSettings(autoBackupUri = folder, autoBackupCopies = listOf("a"), autoBackupCopiesFolder = folder, lastAutoBackupError = "antes")
+        val written = AutoBackupResult(
+            folder, 9L, AUTO_BACKUP_OLD_NOT_DELETED, listOf("a", "n"), replaceTargets = listOf("a"),
+            generation = 1L, importCopies = listOf("i"), mark = "m",
+        )
+        val targets = listOf("a", "n")
+        fun twiceIsOnce(start: VaultSettings, r: AutoBackupResult) {
+            val twice = start.withAutoBackupResult(r, 1L).withAutoBackupResult(r.copy(replaceTargets = targets), 1L)
+            val once = start.withAutoBackupResult(r.copy(replaceTargets = targets), 1L)
+            assertEquals(once, twice)
+        }
+        // No request pending.
+        assertFalse(on.autoBackupReplacePending)
+        twiceIsOnce(on, written)
+        // A request pending, not asked again (newRequest false), with the failure it told.
+        val asked = on.withAutoBackupResult(
+            AutoBackupResult(folder, null, AUTO_BACKUP_REPLACE_WAITS, replaceRequested = true, replaceTargets = listOf("a"), request = "q"),
+        )
+        assertTrue(asked.autoBackupReplacePending)
+        val told = written.copy(toldKey = AUTO_BACKUP_OLD_NOT_DELETED)
+        twiceIsOnce(asked, told)
+        assertEquals(targets, asked.withAutoBackupResult(told.copy(replaceTargets = targets), 1L).autoBackupReplaceTargets)
+        assertEquals(listOf(AUTO_BACKUP_OLD_NOT_DELETED), asked.withAutoBackupResult(told, 1L).withAutoBackupResult(told.copy(replaceTargets = targets), 1L).autoBackupReplaceTold)
+        // Asked again with the vault open (newRequest true), with its request.
+        twiceIsOnce(asked, told.copy(newRequest = true, request = "q2"))
+    }
+
     @Test fun theSameFolderChosenAgainKeepsTheRequestAndAnotherOrOffDropsIt() {
         val asked = oldVaultSettings(autoBackupUri = folder, autoBackupReplacePending = true, autoBackupOffForNewVault = true)
         val same = asked.withFolderChosen(folder)

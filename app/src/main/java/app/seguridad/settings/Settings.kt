@@ -400,7 +400,11 @@ const val AUTO_BACKUP_OFF_NEW_VAULT = "La copia automática se ha desactivado al
  */
 fun VaultSettings.withAutoBackupResult(r: AutoBackupResult, generation: Long? = null): VaultSettings = withTarget(r.folder) { it.withResult(r, generation) }
 
-/** [VaultSettings.withAutoBackupResult] for this target, whatever [AutoBackupResult.folder] says (the caller routed it). */
+/**
+ * [VaultSettings.withAutoBackupResult] for this target, whatever [AutoBackupResult.folder] says (the caller routed it).
+ * `AutoBackup.oldAfterListed` (audit FA-01) records the same result again changing only [AutoBackupResult.replaceTargets]:
+ * everything else has to come out the same (director D-3, fixed by `SettingsTest.recordingTheSameResultAgainOnlyChangesTheTargets`).
+ */
 fun BackupTargetSettings.withResult(r: AutoBackupResult, generation: Long? = null): BackupTargetSettings {
     val stale = r.generation != null && generation != null && r.generation != generation
     return recording(if (stale) r.copy(copies = null, replaced = false, replaceTargets = null, importCopies = null) else r)
