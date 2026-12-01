@@ -299,6 +299,15 @@ class PublishedTextsTest {
         assertEquals("a b «c»", htmlText("<p>a <b>b</b> &laquo;c&raquo;</p>").trim().replace(Regex("\\s+"), " "))
     }
 
+    /** Web task 1 (O-1 del Abogado): the policy says what the website does and what GitHub Pages records. */
+    @Test
+    fun thePolicySaysWhatTheWebDoes() {
+        val text = htmlText(read("docs/privacidad.html")).replace(Regex("\\s+"), " ")
+        for (needle in listOf("Esta web", "GitHub Pages", "dirección IP", "No usa cookies", "no tenemos acceso a esos registros")) {
+            assertTrue("the policy must say «$needle»", needle in text)
+        }
+    }
+
     /** The visible text of [html]: tags and the style block dropped, the few entities it uses decoded. */
     private fun htmlText(html: String): String = html
         .replace(Regex("<style[\\s\\S]*?</style>"), " ")

@@ -165,6 +165,8 @@ Guarda el `.jks` y sus contraseñas en un gestor de contraseñas y en una copia 
 - [ ] *Workflow permissions* de Actions en solo lectura, sin crear ni aprobar PR.
 - [ ] La prueba de una rama con `PRESENTE`/`VACIO` da `VACIO`, y un push directo a `main` se rechaza.
 
+**La web:** con cada versión, repasa la web y el manual de la rama `gh-pages`, como dice su README (y que su copia de la política sea idéntica a `docs/privacidad.html`).
+
 **Compilación local:**
 
 Hace falta `keystore.properties` con la clave de subida: sin ella, `assembleRelease` falla con «Sin clave de subida…». Con `-PfirmaDePrueba=true` se compila igual, pero firmado con la clave de prueba pública, que Google Play no acepta y que no se debe distribuir.

@@ -12,6 +12,8 @@ App Android de seguridad y criptografía, sin cuentas, sin nube propia y sin anu
 
 **Privacidad:** la app no recoge datos. [Política de privacidad](https://egt17baa.github.io/Seguridad/privacidad.html) (fuente: [`docs/privacidad.html`](docs/privacidad.html)).
 
+**Web:** <https://egt17baa.github.io/Seguridad/>
+
 **Identificador:** `io.github.egt17baa.seguridad` desde la 1.1.1 (antes `app.seguridad`). Android lo trata como otra app: para pasar de una versión anterior hay que exportar la bóveda en la antigua e importarla en la nueva (pasos en [`docs/PUBLICAR.md`](docs/PUBLICAR.md#2-descargar-el-apk-instalación-directa)).
 
 ## Funciones
