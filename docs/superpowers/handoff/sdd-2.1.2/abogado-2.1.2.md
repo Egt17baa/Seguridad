@@ -104,7 +104,7 @@ Además he comprobado, de los textos del encargo:
 ## 6. Para el dueño
 
 1. **Las notas** se publican solo con lo que salga bien en «Pruebas de la 2.1.2». Lo que no salga se quita (la de C-1, si falla su prueba en el móvil: m-7).
-2. **El título y la descripción del PR**: sin «auditoría de Cloudflare» (O-1 del principio). Los asuntos de `453eb4e` y `177093c` ya la usan. Cambiarlos exige *force push*, así que quedan como riesgo con nombre, igual que C-2 de la 2.0, salvo que el dueño decida otra cosa. No son texto publicado de la app ni de la ficha.
+2. **El título y la descripción del PR**: sin «auditoría de Cloudflare» (O-1 del principio). Los asuntos de `453eb4e` y `177093c` ya la usan. Cambiarlos exige *force push*, así que quedan como riesgo con nombre, igual que C-2 de la 2.0, salvo que el dueño decida otra cosa. No son texto publicado de la app ni de la ficha. *(Nota posterior, 1-12-2026: el dueño lo decidió; los dos asuntos se reescribieron con* force push *y ya no la usan: `sdd-2.1.2/hashes-reescritos.md`.)*
 3. **La fecha de la política** (O-1), el día de la fusión.
 4. **Si publica en Play**, las «Novedades» del borrador (con R-3, si se aplica), sin nombres ajenos y por debajo de 500 caracteres.
 
