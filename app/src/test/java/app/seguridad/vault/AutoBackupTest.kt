@@ -1596,6 +1596,50 @@ class AutoBackupTest {
         assertFalse("Not a replacement while it is left", result.replaced)
         assertTrue(fresh in target.files)
         assertTrue("The copies listed went all the same", own.none { it in target.files })
+        // R-1 of the Abogado's final ruling: the old ones went, so the text says what is left (no request saved: no retry).
+        assertEquals(AUTO_BACKUP_TEMP_LEFT_NO_RETRY, result.error)
+    }
+
+    /**
+     * R-1 of the Abogado's final ruling: with a saved request, a fresh temporary copy left (and nothing else) says so, and
+     * the next copy tries again; nothing deleted changes. With a target not deleted as well, the text of always.
+     */
+    @Test fun aFreshTempLeftAloneSaysSoAndTheRequestStays() = runTest {
+        val (s, settings, ta) = persistentWithThree()
+        val (target, a) = ta
+        val fresh = "seguridad-auto-20261026-100100.sgbak.tmp"
+        target.files[fresh] = ByteArray(10)
+        s.lock()
+        runCurrent()
+        a.replaceOldCopies()
+        clock += 60_000
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertEquals(setOf(fresh, "seguridad-auto-20261026-100400.sgbak"), target.files.keys.toSet()) // Every target went.
+        assertTrue(settings.settings.value.principal.autoBackupReplacePending)
+        assertEquals(emptyList<String>(), settings.settings.value.principal.autoBackupReplaceTargets)
+        assertEquals(AUTO_BACKUP_TEMP_LEFT, a.replaceOutcome.value!!.error)
+        assertEquals(AUTO_BACKUP_TEMP_LEFT, settings.settings.value.principal.lastAutoBackupError)
+        assertTrue("Se volverá a intentar en la próxima copia." in AUTO_BACKUP_TEMP_LEFT)
+        assertEquals(AUTO_BACKUP_TEMP_LEFT, AUTO_BACKUP_TEMP_LEFT_NO_RETRY + " Se volverá a intentar en la próxima copia.")
+    }
+
+    @Test fun aFreshTempAndATargetLeftSayTheTextOfAlways() = runTest {
+        val (s, settings, ta) = persistentWithThree()
+        val (target, a) = ta
+        val fresh = "seguridad-auto-20261026-100100.sgbak.tmp"
+        target.files[fresh] = ByteArray(10)
+        val stuck = target.files.keys.filter { it.startsWith("seguridad-auto-") && it.endsWith(".sgbak") }.sorted().first()
+        target.undeletable = { it == stuck }
+        s.lock()
+        runCurrent()
+        a.replaceOldCopies()
+        clock += 60_000
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertTrue(fresh in target.files && stuck in target.files)
+        assertTrue(settings.settings.value.principal.autoBackupReplacePending)
+        assertEquals(AUTO_BACKUP_OLD_NOT_DELETED, a.replaceOutcome.value!!.error)
     }
 
     /**

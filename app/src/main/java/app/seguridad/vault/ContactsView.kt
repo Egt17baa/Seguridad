@@ -141,11 +141,13 @@ data class CardNotice(
  *   privada): el texto dice que es una copia falsa de mi clave.
  * - [CardCheck.KeysChanged]: aviso, y solo «Guardar como contacto nuevo»: nunca sustituye al antiguo.
  * - [CardCheck.NameIsMine] (2.1.2, R-24): el mismo aviso y el mismo botón, con un título y un cuerpo propios: mi identidad
- *   no es un contacto que haya cambiado de móvil (O-5 del Abogado).
+ *   no es un contacto que haya cambiado de móvil (O-5 del Abogado). Si además hay un contacto que se llama así y la
+ *   pantalla enseña su huella ([otherFingerprintShown], la de [savedFingerprint]), el cuerpo lo dice al final (R-2 del
+ *   Abogado final).
  *
  * Los nombres que salen de aquí son los **guardados** por el usuario (`VaultEntry.title`); el que trae la tarjeta no se usa.
  */
-fun incomingCardNotice(check: CardCheck, viaQr: Boolean): CardNotice = when (check) {
+fun incomingCardNotice(check: CardCheck, viaQr: Boolean, otherFingerprintShown: Boolean = false): CardNotice = when (check) {
     is CardCheck.New -> if (viaQr) {
         CardNotice(
             NoticeLevel.INFO,
@@ -186,7 +188,9 @@ fun incomingCardNotice(check: CardCheck, viaQr: Boolean): CardNotice = when (che
         "Esta tarjeta lleva tu nombre",
         "Esta tarjeta lleva el mismo nombre que tu identidad, pero trae otras claves: no es tu tarjeta. Puede ser de otra " +
             "persona que se llama igual o de alguien que intenta hacerse pasar por ti. Si la guardas, queda como un contacto " +
-            "nuevo. Compara su huella con esa persona.",
+            "nuevo. Compara su huella con esa persona." +
+            // R-2 of the Abogado's final ruling: only when the screen shows that contact's fingerprint ([savedFingerprint]).
+            if (check.alsoContact != null && otherFingerprintShown) " $NAMESAKE_FINGERPRINT_SHOWN" else "",
         SAVE_AS_NEW_CONTACT,
         footer = savedAsNewFooter(viaQr),
     )
@@ -202,6 +206,9 @@ fun incomingCardNotice(check: CardCheck, viaQr: Boolean): CardNotice = when (che
 }
 
 private const val SAVE_AS_NEW_CONTACT = "Guardar como contacto nuevo"
+
+/** R-2 of the Abogado's final ruling: why «Huella del contacto que ya tienes» shows with a card that has my name. */
+private const val NAMESAKE_FINGERPRINT_SHOWN = "También tienes un contacto que se llama así: abajo ves su huella."
 
 /** The footer of a card that can only be saved as a new contact ([CardCheck.KeysChanged], [CardCheck.NameIsMine]). */
 private fun savedAsNewFooter(viaQr: Boolean): String = (if (viaQr) {

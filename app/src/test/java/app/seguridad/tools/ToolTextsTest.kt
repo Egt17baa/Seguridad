@@ -84,7 +84,7 @@ class ToolTextsTest {
         // The number of texts of each section, exactly: a text that loses its «» would no longer be checked.
         val expected = linkedMapOf(
             "Limpiar foto" to 17, "Tachar en imagen" to 3, "Inspector de QR" to 19, "PIN y códigos" to 2,
-            "Respuestas inventadas" to 6, "StrongBox y pendientes" to 7, "Textos añadidos después del dictamen" to 66,
+            "Respuestas inventadas" to 6, "StrongBox y pendientes" to 7, "Textos añadidos después del dictamen" to 68, // 2.1.2: +2, R-1 of the Abogado's final ruling
             "Textos de la app que no estaban en el dictamen" to 175, // 1.4.2: +45, «Texto mínimo» (with the code review, the audit and the Abogado)
         )
         val sections = annexSections()

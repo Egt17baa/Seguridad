@@ -157,6 +157,17 @@ const val AUTO_BACKUP_OLD_NOT_DELETED =
  */
 const val AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY = "La copia automática se hizo, pero no se pudieron borrar las antiguas."
 
+/**
+ * 2.1.2, R-1 of the Abogado's final ruling: a replacement where every target went and every leftover it tried went, and
+ * all that holds it up is a temporary copy of the last [STALE_TEMP_MS] in a folder shared with another vault (R-16): it
+ * may be another vault's copy being written now, so it is not deleted yet. Only the text changes: what is deleted, and
+ * when, is as with [AUTO_BACKUP_OLD_NOT_DELETED]. The retry is as true as there (the request stays saved, and at the
+ * latest [STALE_TEMP_MS] later that copy is stale and goes); without a request saved, [AUTO_BACKUP_TEMP_LEFT_NO_RETRY].
+ */
+const val AUTO_BACKUP_TEMP_LEFT_NO_RETRY =
+    "La copia automática se hizo, pero en la carpeta queda una copia a medio escribir que aún no se puede borrar."
+const val AUTO_BACKUP_TEMP_LEFT = "$AUTO_BACKUP_TEMP_LEFT_NO_RETRY Se volverá a intentar en la próxima copia."
+
 // «Borrar las copias automáticas anteriores y hacer una nueva» (tras cambiar la contraseña maestra).
 // Only what is true whatever the folder holds: the copies deleted are those the app had listed (COPIAS-2). O-2 (final
 // review of the Abogado Digital): the colon keeps «que la app tenía apuntadas» from being read as said of «contraseña».
@@ -971,8 +982,13 @@ class AutoBackup(
         }
         // R-6: a replacement promises the retry only while its request is saved (read now, after an import that may have
         // dropped it; one that failed puts it back, and then it is tried again).
-        val said = if (replace != null && result.error == AUTO_BACKUP_OLD_NOT_DELETED && target(uri)?.replacePending != true) {
-            result.copy(error = AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY)
+        val noRetry = when (result.error) {
+            AUTO_BACKUP_OLD_NOT_DELETED -> AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY
+            AUTO_BACKUP_TEMP_LEFT -> AUTO_BACKUP_TEMP_LEFT_NO_RETRY // R-1 of the Abogado's final ruling.
+            else -> null
+        }
+        val said = if (replace != null && noRetry != null && target(uri)?.replacePending != true) {
+            result.copy(error = noRetry)
         } else {
             result
         }
@@ -1260,16 +1276,17 @@ class AutoBackup(
         val oldImports = imports.filter { it in doomed }
         val notDeleted = HashSet<String>()
         var failed = false
-        var leftoverLeft = targets != null && freshTemps
+        var leftoverFailed = false
         for (id in old + oldImports + surplus + leftovers) {
             if (store.generation != generation) return Rotation(null, null, 0)
             try {
                 folder.delete(id)
             } catch (e: Exception) {
                 failed = true
-                if (id in leftovers) leftoverLeft = true else notDeleted += id // Still ours: tried again next time.
+                if (id in leftovers) leftoverFailed = true else notDeleted += id // Still ours: tried again next time.
             }
         }
+        val leftoverLeft = leftoverFailed || targets != null && freshTemps
         if (store.generation != generation) return Rotation(null, null, 0)
         val kept = rest.takeLast(keepN - 1).toHashSet()
         val mine = others.filter { it in notDeleted || it in kept } + newest.id
@@ -1283,11 +1300,18 @@ class AutoBackup(
         }
         val targetsLeft = (old + oldImports).filter { it in notDeleted }
         val done = targetsLeft.isEmpty() && !leftoverLeft
+        // R-1 of the Abogado's final ruling: only a fresh temporary copy left (every target and every leftover tried went)
+        // has its own text; anything else not deleted keeps the text of always. What is deleted does not change.
+        val error = when {
+            done -> null
+            targetsLeft.isEmpty() && !leftoverFailed -> AUTO_BACKUP_TEMP_LEFT
+            else -> AUTO_BACKUP_OLD_NOT_DELETED
+        }
         // m2 (CR re-review): a replacement is said by its targets and leftovers only. Once they are all gone it is a
         // success, even if a copy beyond [keep] (made after the change, under the new password) could not be deleted:
         // that one stays listed ([mine]) and the next rotation tries it again, as any normal copy.
         return Rotation(
-            if (done) null else AUTO_BACKUP_OLD_NOT_DELETED, mine, unlisted, targetsLeft, replaceDone = done, importsLeft = importsLeft,
+            error, mine, unlisted, targetsLeft, replaceDone = done, importsLeft = importsLeft,
             deleted = (old + oldImports).count { it !in notDeleted },
         )
     }

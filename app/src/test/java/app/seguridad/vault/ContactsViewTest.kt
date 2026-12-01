@@ -308,6 +308,21 @@ class ContactsViewTest {
         val withContact = CardCheck.NameIsMine(me.entry, card, alsoContact = contactOf(namesake, "Bea"))
         assertEquals(namesake.open { fingerprint(it.edPublic, it.kemPublic) }, savedFingerprint(withContact))
         assertEquals(incomingCardNotice(check, false), incomingCardNotice(withContact, false))
+        // R-2 del Abogado final: solo cuando la pantalla enseña la huella de ese contacto, el cuerpo dice por qué sale.
+        for (viaQr in listOf(true, false)) {
+            val shown = incomingCardNotice(withContact, viaQr, otherFingerprintShown = true)
+            assertEquals(
+                incomingCardNotice(check, viaQr).body + " También tienes un contacto que se llama así: abajo ves su huella.",
+                shown.body,
+            )
+            assertEquals(incomingCardNotice(check, viaQr).copy(body = shown.body), shown)
+            // Sin contacto que se llame así, o sin su huella a la vista, el cuerpo no cambia.
+            assertEquals(incomingCardNotice(check, viaQr), incomingCardNotice(check, viaQr, otherFingerprintShown = true))
+            assertEquals(incomingCardNotice(check, viaQr), incomingCardNotice(withContact, viaQr, otherFingerprintShown = false))
+        }
+        // Las demás tarjetas no cambian con la huella a la vista.
+        val changedCheck = CardCheck.KeysChanged(contactOf(person(), "Bea"), card)
+        assertEquals(incomingCardNotice(changedCheck, true), incomingCardNotice(changedCheck, true, otherFingerprintShown = true))
         assertNull(imitatedCardNameText(check))
         val fake = "Bea ✓"
         assertEquals(cardNameImitatesText(fake), imitatedCardNameText(CardCheck.NameIsMine(me.entry, cardOf(person(), fake))))

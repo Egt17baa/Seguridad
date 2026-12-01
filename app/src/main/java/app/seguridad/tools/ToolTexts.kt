@@ -8,6 +8,8 @@ import app.seguridad.tools.photo.PhotoReport
 import app.seguridad.tools.share.PHOTO_FILE_BASE
 import app.seguridad.vault.AUTO_BACKUP_OLD_NOT_DELETED
 import app.seguridad.vault.AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY
+import app.seguridad.vault.AUTO_BACKUP_TEMP_LEFT
+import app.seguridad.vault.AUTO_BACKUP_TEMP_LEFT_NO_RETRY
 import app.seguridad.vault.AUTO_BACKUP_REPLACED
 import app.seguridad.vault.AUTO_BACKUP_REPLACE_WAITS
 import app.seguridad.vault.IMPORT_SETTINGS_FAILED
@@ -800,4 +802,6 @@ val ALL_TOOL_TEXTS: List<String> = listOf(
     APP_RENAMED_TITLE, APP_RENAMED_TEXT,
     // Final review of the Abogado Digital (R-6), and R-2 and R-5 of the earlier dictamen.
     AUTO_BACKUP_OLD_NOT_DELETED, AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY, PHOTO_LOCATION_MAYBE_HIDDEN, PASSWORD_CHANGE_SECRETS_HINT,
+    // 2.1.2, R-1 of the Abogado's final ruling.
+    AUTO_BACKUP_TEMP_LEFT, AUTO_BACKUP_TEMP_LEFT_NO_RETRY,
 ) + ClipboardClear.entries.map { clipboardHistoryNoticeText(it.seconds) } + ClipboardClear.entries.map { clipboardAboutText(it.seconds) }

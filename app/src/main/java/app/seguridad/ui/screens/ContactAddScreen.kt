@@ -186,7 +186,9 @@ internal fun IncomingCardSection(
 @Composable
 private fun ReadyCard(store: VaultStore, ready: Incoming.Ready, text: String, viaQr: Boolean, snackbar: SnackbarHostState, onSaved: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val notice = remember(ready.check, viaQr) { incomingCardNotice(ready.check, viaQr) }
+    val notice = remember(ready.check, viaQr, ready.otherFingerprint) {
+        incomingCardNotice(ready.check, viaQr, otherFingerprintShown = ready.otherFingerprint != null)
+    }
     val fingerprint = remember(ready.card) { cardFingerprint(ready.card) }
     val imitatedName = remember(ready.check) { imitatedCardNameText(ready.check) }
     // Filled from the card (the name another person chose) and editable: the saved name is the user's own.
