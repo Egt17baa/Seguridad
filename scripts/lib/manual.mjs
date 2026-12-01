@@ -48,7 +48,7 @@ export function palabrasNoPermitidas(texto, nombres, permitidas) {
   return [...fuera];
 }
 
-// Los problemas de los capítulos del manual (tarea 5): que estén `cap-1` … `cap-<n>`, en ese orden, que ninguno diga
+// Los problemas de los capítulos del manual (tarea 5): que estén `cap-1` … `cap-<n>`, una sola vez cada uno y en ese orden, que ninguno diga
 // «Pendiente» (como palabra: «independiente» no cuenta) y que el capítulo de los límites (`cap-<limites.capitulo>`) contenga cada una de `limites.frases`
 // (comparadas en minúsculas y con los espacios seguidos como uno, sobre el texto visible). `seccion` y `textoPlano` son
 // los de web.mjs; se pasan para no importar aquí la web entera.
@@ -56,6 +56,8 @@ export function problemasDeCapitulos(html, n, limites, { seccion, textoPlano }) 
   const fuera = [];
   let antes = -1;
   for (let i = 1; i <= n; i++) {
+    const veces = [...html.matchAll(new RegExp(`<section\\b[^>]*\\bid="cap-${i}"`, "g"))].length;
+    if (veces > 1) fuera.push(`el capítulo ${i} está repetido (${veces} <section id="cap-${i}">)`);
     const pos = html.search(new RegExp(`<section\\b[^>]*\\bid="cap-${i}"`));
     if (pos < 0) {
       fuera.push(`falta el capítulo ${i} (<section id="cap-${i}">)`);

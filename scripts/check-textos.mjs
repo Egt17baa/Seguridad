@@ -298,11 +298,23 @@ export const LIMITES_O4 = {
   ],
 };
 
-// Los 16 capítulos, en orden, ninguno «Pendiente», y el 15 con los límites de O-4.
+// Los 16 capítulos, una vez cada uno y en orden, ninguno «Pendiente», el 15 con los límites de O-4, y esos límites
+// con las mismas palabras que la web.
 function comprobarCapitulos() {
   const h = leer(MANUAL);
   if (h === null) return [`${MANUAL} falta`];
-  return problemasDeCapitulos(h, CAPITULOS, LIMITES_O4, { seccion, textoPlano });
+  const fuera = problemasDeCapitulos(h, CAPITULOS, LIMITES_O4, { seccion, textoPlano });
+  // Las frases salen de «Lo que no puede hacer» de la web: si la web cambia, esta lista se revisa.
+  const web = leer(WEB);
+  if (web === null) return [...fuera, `${WEB} falta`];
+  for (const f of limitesQueNoEstanEn(textoPlano(web))) fuera.push(`«${f}» de LIMITES_O4 no está en ${WEB}`);
+  return fuera;
+}
+
+// Las frases de LIMITES_O4 que no salen en `texto` (comparadas con normalizar).
+export function limitesQueNoEstanEn(texto) {
+  const t = normalizar(texto);
+  return LIMITES_O4.frases.filter((f) => !t.includes(normalizar(f)));
 }
 
 // Las tareas siguientes añaden aquí sus funciones; cada una devuelve la lista de fallos.

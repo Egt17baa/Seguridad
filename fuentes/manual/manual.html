@@ -450,7 +450,7 @@
       <li><b>«La huella ya no abre esta bóveda…»:</b> puede deberse a un cambio de la contraseña maestra, a una copia importada o a datos dañados. Entra con la contraseña maestra y, si quieres, vuelve a activarla.</li>
       <li><b>«La huella no responde: entra con la contraseña maestra y vuelve a activarla»:</b> hazlo así.</li>
       <li><b>La activación se interrumpe al girar el móvil:</b> vuelve a tocar «Activar huella».</li>
-      <li><b>Has olvidado la contraseña maestra:</b> la huella no la sustituye para siempre (cada 7 días la pide). Sin ella, la bóveda no se puede abrir. «He olvidado la contraseña maestra», en la pantalla de bloqueo, borra la bóveda de este móvil para empezar de cero; las copias <code>.sgbak</code> no se borran y se abren con la contraseña con la que se hicieron.</li>
+      <li><b>Has olvidado la contraseña maestra:</b> si la huella aún abre la bóveda, no la borres: cambia la contraseña maestra enseguida (capítulo 15, «Si olvidas la contraseña maestra»). La huella no la sustituye para siempre: a los 7 días la pide. Sin la contraseña ni la huella, la bóveda no se puede abrir. «He olvidado la contraseña maestra», en la pantalla de bloqueo, borra la bóveda de este móvil para empezar de cero; las copias <code>.sgbak</code> no se borran y se abren con la contraseña con la que se hicieron.</li>
     </ul>
   </div>
 </section>
@@ -715,7 +715,7 @@
   <p class="entrada">Muchas webs piden, además de la contraseña, un código de 6 u 8 cifras que cambia cada pocos segundos: es la verificación en dos pasos, o 2FA. Clavero calcula esos códigos y los guarda en la bóveda, cifrados como lo demás.</p>
 
   <h3>La pestaña «Códigos»</h3>
-  <p>La pestaña «Códigos» enseña solo los códigos 2FA de la bóveda abierta, con el título «Códigos 2FA». Si la bóveda está bloqueada, primero pide abrirla, como la pestaña «Bóveda».</p>
+  <p>La pestaña «Códigos» enseña solo las entradas de tipo «Código 2FA» de la bóveda abierta, con el título «Códigos 2FA». El 2FA guardado dentro de un acceso no sale aquí: está en la ficha de ese acceso. Si la bóveda está bloqueada, primero pide abrirla, como la pestaña «Bóveda».</p>
   <ul>
     <li>Cada fila enseña el código y un círculo con los segundos que le quedan.</li>
     <li><b>Toca el código</b> para copiarlo. Verás «Código copiado». Si le quedan menos de 5 segundos, se copia el siguiente: «Copiado el código siguiente».</li>
@@ -812,7 +812,7 @@
     <li>Toca «Cifrar». Con contraseña, verás «Derivando la clave con Argon2id…» unos segundos.</li>
     <li>En «Texto cifrado» tienes el resultado, que empieza por <code>SG1:</code>. «Copiar» lo copia, «Compartir» lo envía con otra app y «Guardar como archivo .txt» lo guarda en un archivo.</li>
   </ol>
-  <p>El texto cifrado se puede guardar o enviar por donde quieras: sin la contraseña o la clave no se puede leer. Después de cifrar, la app quita de la pantalla el texto que escribiste. La contraseña se quita después de cada uso, al cifrar y al descifrar; la clave AES-256 se queda en su campo.</p>
+  <p>El texto cifrado se puede guardar o enviar por donde quieras: para leerlo hace falta la contraseña o la clave. Una contraseña corta o conocida se puede adivinar probando, así que usa una larga o la «Clave AES-256». Después de cifrar, la app quita de la pantalla el texto que escribiste. La contraseña se quita después de cada uso, al cifrar y al descifrar; la clave AES-256 se queda en su campo.</p>
 
   <h3>Descifrar un texto</h3>
   <ol class="pasos">
@@ -855,7 +855,7 @@
       <li><b>«Contraseña incorrecta o datos dañados»</b> (o «Clave incorrecta o texto dañado»): revisa la contraseña o la clave, y que el texto esté completo, desde <code>SG1:</code> hasta el final. La app no dice cuál de las dos cosas falla.</li>
       <li><b>«El texto cifrado debe empezar por SG1:»:</b> falta el principio del texto, o no es un texto cifrado con Clavero.</li>
       <li><b>«No es una clave de 256 bits válida»:</b> la clave tiene que tener 64 letras y cifras (de la «a» a la «f» y del 0 al 9).</li>
-      <li><b>«Esto es para Contactos → Abrir lo recibido»:</b> el archivo se cifró para un contacto, no con contraseña. Toca «Abrir lo recibido» (capítulo 11).</li>
+      <li><b>«Esto es para Contactos → Abrir lo recibido»:</b> el archivo se cifró para un contacto, o es una firma (<code>.sgsig</code>): no se abre con contraseña. Toca «Abrir lo recibido» (capítulo 11).</li>
       <li><b>Has cambiado de pantalla y lo escrito ya no está:</b> se borra solo (arriba). Vuelve a escribirlo.</li>
     </ul>
   </div>
@@ -900,7 +900,7 @@
   </figure>
 
   <h3>Comprobar la huella</h3>
-  <p>La huella son 30 cifras en seis grupos de cinco, calculadas a partir de las claves de la tarjeta. Si alguien cambiara la tarjeta por el camino, la huella sería otra. Por eso, un contacto añadido sin escanear su QR en persona sale como «sin verificar».</p>
+  <p>La huella son 30 cifras en seis grupos de cinco, calculadas a partir de las claves de la tarjeta. Si alguien cambiara la tarjeta por el camino, la huella sería otra. Por eso, un contacto añadido pegando su tarjeta, o desde el «Inspector de QR», sale como «sin verificar». La app no sabe si escaneaste el QR en persona: uno escaneado sale como verificado aunque te lo enseñen en una videollamada o en una foto, así que escanéalo solo delante de tu contacto.</p>
   <ol class="pasos">
     <li>En «Contactos», toca el contacto. Verás «Su huella» y «Compárala con la que ve tu contacto en su móvil».</li>
     <li>Pide a tu contacto que abra «Mi identidad» y te lea «Tu huella», en persona o por llamada.</li>
@@ -1071,7 +1071,7 @@
     <li>Toca «Guardar copia» y elige dónde, o «Compartir» para enviarla con otra app.</li>
     <li>Verás «Copia lista, sin estos datos: …». El original no se ha tocado.</li>
   </ol>
-  <p>La copia se llama <code>copia-de-foto</code>, porque el nombre del archivo también puede decir algo de ti (como la fecha). Lee fotos JPEG, PNG, WebP y HEIC (las HEIC, desde Android 9). Una HEIC se guarda como JPEG, y la copia puede perder algo de calidad. La foto puede ocupar hasta 50 MB.</p>
+  <p>La copia se llama <code>copia-de-foto</code>, porque el nombre del archivo también puede decir algo de ti (como la fecha). Lee fotos JPEG, PNG, WebP y HEIC (las HEIC, desde Android 9). Una HEIC se guarda como JPEG: la copia puede perder algo de calidad y, si la foto pasa de unos 24 megapíxeles, se reduce a ese tamaño. La foto puede ocupar hasta 50 MB.</p>
   <div class="bloque aviso">
     <h4>Lo que no hace</h4>
     <ul>
@@ -1129,7 +1129,7 @@
   <div class="bloque mal">
     <h4>Si algo sale mal</h4>
     <ul>
-      <li><b>«Este formato no se admite. Usa una foto JPEG, PNG, WebP o HEIC.»:</b> la foto tiene otro formato. En Android 8, las HEIC no se pueden leer.</li>
+      <li><b>«Este formato no se admite. Usa una foto JPEG, PNG, WebP o HEIC.»:</b> la foto tiene otro formato. En Android 8 el mensaje es «Este formato no se admite en este móvil. Usa una foto JPEG, PNG o WebP: las HEIC necesitan Android 9 o posterior.».</li>
       <li><b>«La foto ocupa más de 50 MB. No se ha guardado nada.»</b> (o «La imagen ocupa más de 50 MB.»): elige una más pequeña.</li>
       <li><b>«No se ha podido limpiar esta foto: el archivo está dañado o tiene un formato que no conocemos. No se ha guardado nada.»:</b> prueba con otra copia de la foto.</li>
       <li><b>«No hemos encontrado datos que quitar en el archivo que nos ha dado Android.»:</b> aun así, comparte la copia, no el original.</li>
@@ -1152,7 +1152,7 @@
     <dt>«Borrar del portapapeles lo copiado»</dt>
     <dd>«A los 15 s», «A los 45 s» (al empezar) o «A los 90 s». Solo lo vacía en este móvil, no en los dispositivos con los que lo compartas.</dd>
     <dt>«Coste de Argon2id para lo nuevo»</dt>
-    <dd>«Estándar (64 MiB)» o «Alto (128 MiB)». Es cuánto trabajo cuesta convertir una contraseña en clave: cuanto más alto, más lento es cada intento de adivinarla. Es de cada bóveda, y se usa al crearla, al cambiar su contraseña maestra y al cifrar textos y archivos. «Lo cifrado con el coste alto solo se abre en móviles que den a la app al menos 171 MiB de memoria.»: úsalo solo si vas a abrir tus copias en móviles como el tuyo. Con un coste más alto, el archivo de la bóveda sube a él la próxima vez que la abras con la contraseña maestra, si el móvil tiene memoria para ello; nunca se baja. Las copias ya hechas, y los textos y archivos ya cifrados, guardan su coste.</dd>
+    <dd>«Estándar (64 MiB)» o «Alto (128 MiB)». Es cuánto trabajo cuesta convertir una contraseña en clave: cuanto más alto, más lento es cada intento de adivinarla. Es de cada bóveda, y se usa al crearla, al cambiar su contraseña maestra y, con esa bóveda elegida, al cifrar textos y archivos. «Lo cifrado con el coste alto solo se abre en móviles que den a la app al menos 171 MiB de memoria.»: úsalo solo si vas a abrir tus copias en móviles como el tuyo. Con un coste más alto, el archivo de la bóveda sube a él la próxima vez que la abras con la contraseña maestra, si el móvil tiene memoria para ello; nunca se baja. Las copias ya hechas, y los textos y archivos ya cifrados, guardan su coste.</dd>
     <dt>«Aspecto»</dt>
     <dd>Dice el estilo, la paleta y el modo elegidos. «Cambiar el aspecto» abre su pantalla (abajo).</dd>
     <dt>«Modo sencillo»</dt>
@@ -1211,7 +1211,7 @@
   <ul>
     <li><b>Seis con nombre:</b> «Noche» (la de partida), «Océano», «Bosque», «Atardecer», «Grafito» y «Arena».</li>
     <li><b>«Colores del fondo de pantalla»:</b> desde Android 12. Usa los colores que Android calcula del fondo de pantalla; la app no lee la imagen.</li>
-    <li><b>«Personalizado»:</b> elige el «Acento» y el «Fondo» entre doce tonos, y la «Intensidad del cristal» («Baja», «Media» o «Alta»), y toca «Aplicar». La app ajusta los tonos para que el texto tenga contraste suficiente.</li>
+    <li><b>«Personalizado»:</b> elige el «Acento» y el «Fondo» entre doce tonos, y la «Intensidad del cristal» («Baja», «Media» o «Alta»), y toca «Aplicar». Como dice la app: «La app ajusta los tonos para que el texto tenga contraste suficiente.».</li>
   </ul>
 
   <h4>«Transparencias y contraste»</h4>
@@ -1250,7 +1250,7 @@
 
   <h3>Otros límites que conviene saber</h3>
   <ul>
-    <li><b>El portapapeles:</b> la app borra lo que copiaste a los segundos que elijas, pero solo en este móvil. En Android 8 a 12, el teclado puede guardar lo copiado en su historial, y la app no lo borra de ahí (te avisa la primera vez que copias algo secreto).</li>
+    <li><b>El portapapeles:</b> la app borra lo que copiaste a los segundos que elijas (si Android cierra la app antes, al volver a abrirla), pero solo en este móvil. En Android 8 a 12, el teclado puede guardar lo copiado en su historial, y la app no lo borra de ahí (te avisa la primera vez que copias algo secreto).</li>
     <li><b>Las copias:</b> borrar algo de la bóveda o de su papelera no lo borra de las copias ya hechas. Cambiar la contraseña maestra no cambia esas copias: se siguen abriendo con la anterior (capítulo 6).</li>
     <li><b>La copia automática:</b> solo se hace con la app y la bóveda abiertas. Si no abres la app, no hay copia.</li>
     <li><b>«Comprobar una copia»:</b> no dice si es tu copia más reciente ni si tiene lo que cambiaste después.</li>
@@ -1261,6 +1261,7 @@
     <li><b>Inspector de QR y Laboratorio de hashes:</b> que no haya avisos no quiere decir que un QR sea de fiar, y que una huella coincida no dice de quién viene (capítulos 12 y 13).</li>
     <li><b>«Salud de la bóveda»:</b> «Sin problemas detectados.» no quiere decir que tus contraseñas no tengan ningún riesgo (capítulo 8).</li>
     <li><b>Las estimaciones:</b> la fortaleza que calcula la app es una estimación; que acepte una contraseña no quiere decir que nadie pueda adivinarla.</li>
+    <li><b>La huella:</b> quien abra la bóveda con tu huella ve todo lo guardado y puede cambiar la contraseña maestra, porque ese cambio solo pide la nueva. Si eso te preocupa, desactiva la huella (capítulo 5).</li>
   </ul>
 
   <h3>Si pierdes el móvil</h3>
@@ -1277,13 +1278,13 @@
   </div>
 
   <h3>Si olvidas la contraseña maestra</h3>
-  <p>No hay forma de recuperarla ni de abrir la bóveda sin ella.</p>
+  <p>No hay forma de recuperarla. Sin ella, la bóveda solo se abre con la huella, y solo mientras la huella siga sirviendo (abajo).</p>
   <ul>
-    <li><b>Si aún puedes abrir la bóveda con la huella:</b> cambia la contraseña maestra enseguida, en «Ajustes» → «Copia de la bóveda» → «Cambiar contraseña maestra». Solo pide la nueva. Hazlo pronto: cada 7 días la app pide la contraseña maestra en lugar de la huella.</li>
+    <li><b>Si aún puedes abrir la bóveda con la huella:</b> no la borres. Ábrela y cambia la contraseña maestra enseguida, en «Ajustes» → «Copia de la bóveda» → «Cambiar contraseña maestra»: solo pide la nueva. Elige una que vayas a recordar y guárdala aparte antes de tocar «Cambiar», porque la bóveda se bloquea, la huella se desactiva y desde ese momento solo se abre con la nueva. Después, con la contraseña nueva, haz una copia nueva (capítulo 6): las copias de antes siguen pidiendo la contraseña olvidada. No esperes: la huella deja de abrir la bóveda a los 7 días de la última vez que escribiste la contraseña maestra, si el reloj del móvil se atrasa más de 5 minutos o si registras otra huella en Android.</li>
     <li><b>Si recuerdas la contraseña de una copia:</b> las copias <code>.sgbak</code> se abren con la contraseña que tenía la bóveda al hacerlas. Puedes importarla (capítulo 6).</li>
-    <li><b>Si no:</b> en la pantalla «Bóveda bloqueada», «He olvidado la contraseña maestra» lo explica: «Sin la contraseña no hay recuperación». «Borrar bóveda» borra la bóveda de este móvil para empezar de cero. No se puede deshacer. Las copias <code>.sgbak</code> no se borran.</li>
+    <li><b>Si no:</b> en la pantalla «Bóveda bloqueada», toca «He olvidado la contraseña maestra». La app lo explica: «Sin la contraseña no hay recuperación». «Borrar bóveda» borra esta bóveda de este móvil para empezar de cero; si tienes varias, las demás no se tocan. No se puede deshacer. Las copias <code>.sgbak</code> no se borran.</li>
   </ul>
-  <p>Lo mismo vale para lo que cifres con «Cifrar texto», «Cifrar archivo» o «Repartir un secreto»: sin su contraseña o su clave, nadie puede abrirlo.</p>
+  <p>Lo mismo vale para lo que cifres con «Cifrar texto» o «Cifrar archivo»: sin su contraseña o su clave, nadie puede abrirlo. Y lo repartido con «Repartir un secreto» solo se recompone con las partes necesarias y, si pusiste contraseña, con esa misma contraseña.</p>
 
   <div class="bloque mal">
     <h4>Si algo sale mal</h4>
@@ -1347,7 +1348,7 @@
     <dt>Passphrase BIP-39</dt>
     <dd>Una palabra o frase opcional que se añade a una frase semilla y da otra cartera distinta. A veces se llama «palabra 25».</dd>
     <dt>Portapapeles</dt>
-    <dd>Donde Android guarda lo que copias, hasta que lo pegas. Otras apps pueden leerlo mientras está ahí.</dd>
+    <dd>Donde Android guarda lo último que copias, hasta que copias otra cosa o se vacía. Otras apps pueden leerlo mientras está ahí.</dd>
     <dt>Root</dt>
     <dd>Un acceso total al sistema del móvil, por encima de las protecciones de Android. En un móvil con root, otras apps pueden saltarse la separación con la que Android aísla unas apps de otras.</dd>
     <dt>SLIP-0039 (reparto de Shamir)</dt>
@@ -1359,7 +1360,7 @@
     <dt>Suma (SHA-256)</dt>
     <dd>El hash SHA-256 de un archivo, publicado para comprobar una descarga. Capítulo 1.</dd>
     <dt>Suma de control</dt>
-    <dd>Unas cifras o palabras de más, calculadas a partir de las demás, que sirven para detectar errores al copiarlas.</dd>
+    <dd>Unos datos de más (cifras, letras o parte de una palabra), calculados a partir de los demás, que sirven para detectar errores al copiarlos.</dd>
     <dt>TOTP</dt>
     <dd>El tipo de código 2FA que cambia con la hora, cada 30 segundos o así. Es el que calcula Clavero.</dd>
     <dt>WPA y WEP</dt>

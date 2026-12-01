@@ -1,4 +1,5 @@
 // Pruebas de las comprobaciones de textos: node scripts/check-textos.test.mjs
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { problemas, textoDeHtml } from "./lib/palabras.mjs";
 import { literalesDeLista, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
@@ -53,6 +54,8 @@ import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasN
     ["el capítulo 2 está antes que el anterior"]);
   assert.deepEqual(problemasDeCapitulos(cap(1, "uno") + cap(2, "Pendiente.") + cap(3, "otra cámara"), 3, lim, ayudas),
     ["el capítulo 2 dice «Pendiente»", "el capítulo 3 no dice «dispositivo hardware dedicado»"]);
+  assert.deepEqual(problemasDeCapitulos(bien + cap(2, "otra vez"), 3, lim, ayudas),
+    ['el capítulo 2 está repetido (2 <section id="cap-2">)']);
 }
 {
   const nombres = ["Gestor de contraseñas de Google", "Google Authenticator", "Bitwarden", "2FAS"];
@@ -82,4 +85,7 @@ assert.ok(modulo.COMPROBACIONES.length >= 14);
 assert.ok(modulo.COMPROBACIONES.some((c) => c.name === "comprobarCapitulos"));
 assert.equal(modulo.LIMITES_O4.capitulo, 15);
 for (const f of modulo.LIMITES_O4.frases) assert.equal(problemas(f).length, 0);
+assert.deepEqual(modulo.limitesQueNoEstanEn(modulo.LIMITES_O4.frases.join(" ").toUpperCase()), []);
+assert.deepEqual(modulo.limitesQueNoEstanEn("Nada de esto."), modulo.LIMITES_O4.frases);
+assert.deepEqual(modulo.limitesQueNoEstanEn(textoPlano(readFileSync("docs/index.html", "utf8"))), []);
 console.log("check-textos.test: todo bien");
