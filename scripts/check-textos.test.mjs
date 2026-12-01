@@ -89,3 +89,15 @@ assert.deepEqual(modulo.limitesQueNoEstanEn(modulo.LIMITES_O4.frases.join(" ").t
 assert.deepEqual(modulo.limitesQueNoEstanEn("Nada de esto."), modulo.LIMITES_O4.frases);
 assert.deepEqual(modulo.limitesQueNoEstanEn(textoPlano(readFileSync("docs/index.html", "utf8"))), []);
 console.log("check-textos.test: todo bien");
+
+{
+  const { problemasDeSumas } = await import("./lib/manual.mjs");
+  const a = "a".repeat(64), b = "b".repeat(64);
+  const f = { "x.html": a, "x.css": b };
+  assert.deepEqual(problemasDeSumas(`${a}  x.html\n${b}  x.css\n`, f), []);
+  assert.deepEqual(problemasDeSumas(`${b}  x.html\n${b}  x.css\n`, f),
+    ["x.html cambió desde que se hizo el PDF: vuelve a ejecutar node scripts/manual-pdf.mjs"]);
+  assert.deepEqual(problemasDeSumas(`${a}  x.html\n`, f), ["falta x.css"]);
+  assert.deepEqual(problemasDeSumas(`${a}  x.html\n${b}  x.css\n${a}  otra\n`, f), ["otra no es una fuente del manual"]);
+  assert.equal(problemasDeSumas("basura\n", f)[0], "línea que no es de sha256sum: «basura»");
+}

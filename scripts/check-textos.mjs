@@ -1,10 +1,11 @@
 // Comprobaciones de textos de la web: node scripts/check-textos.mjs (sale con 1 si algo falla).
 import { readFileSync, realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { deMain, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
 import { normalizar, problemas } from "./lib/palabras.mjs";
 import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces, capitulosCitados } from "./lib/web.mjs";
-import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas, problemasDeCapitulos } from "./lib/manual.mjs";
+import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas, problemasDeCapitulos, problemasDeSumas } from "./lib/manual.mjs";
 
 // La política de la web es la de main, byte a byte.
 function comprobarPolitica() {
@@ -317,12 +318,38 @@ export function limitesQueNoEstanEn(texto) {
   return LIMITES_O4.frases.filter((f) => !t.includes(normalizar(f)));
 }
 
+// ---- El PDF (tarea 6) ----
+const PDF = "docs/manual/clavero-manual.pdf";
+const SUMAS = "docs/manual/fuente.sha256";
+
+// El PDF existe, es un PDF, y se hizo con el manual y la hoja de estilos de ahora (fuente.sha256); la portada del manual,
+// que comprobarPortadaManual compara con la versión de la app, es entonces la del PDF.
+function comprobarPdfAlDia() {
+  let cabecera;
+  try {
+    cabecera = readFileSync(PDF).subarray(0, 5).toString("latin1");
+  } catch (e) {
+    return [`${PDF} falta (node scripts/manual-pdf.mjs)`];
+  }
+  const fuera = [];
+  if (cabecera !== "%PDF-") fuera.push(`${PDF} no empieza por %PDF-`);
+  const sumas = leer(SUMAS);
+  if (sumas === null) return [...fuera, `${SUMAS} falta (node scripts/manual-pdf.mjs)`];
+  const suma = (r) => createHash("sha256").update(readFileSync(r)).digest("hex");
+  fuera.push(...problemasDeSumas(sumas, { [MANUAL]: suma(MANUAL), [MANUAL_CSS]: suma(MANUAL_CSS) }));
+  const h = leer(MANUAL);
+  const portada = h === null ? null : seccion(h, "portada");
+  const v = versionDeLaApp();
+  if (portada === null || !textoPlano(portada).includes(`Manual de Clavero ${v}`)) fuera.push(`la portada del manual no es la de la versión ${v}`);
+  return fuera;
+}
+
 // Las tareas siguientes añaden aquí sus funciones; cada una devuelve la lista de fallos.
 export const COMPROBACIONES = [
   comprobarPolitica, comprobarPalabrasWeb, comprobarNombresWeb, comprobarNadaDeFuera,
   comprobarLoQuePideElAbogado, comprobarInformesEnlazados, comprobarVersionWeb, comprobarCapitulosCitados,
   comprobarPalabrasManual, comprobarNombresManual, comprobarPortadaManual, comprobarEstructuraManual, comprobarEnlacesManual,
-  comprobarCapitulos,
+  comprobarCapitulos, comprobarPdfAlDia,
 ];
 
 // Solo al ejecutarlo directamente: importarlo no corre nada ni sale.

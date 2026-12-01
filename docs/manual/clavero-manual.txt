@@ -1,0 +1,2422 @@
+Manual de
+Clavero 2.1.2
+Manual de Clavero 2.1.2 · diciembre de 2026
+
+Describe la versión 2.1.2. Si tu app es otra versión, algún texto o
+botón puede ser distinto.
+
+
+Clavero guarda tus contraseñas, tus códigos 2FA y tus archivos
+cifrados en tu móvil Android, sin cuentas, sin nube propia y
+sin anuncios. Este manual explica, paso a paso, cómo se usa
+cada función.
+
+
+Los nombres de los botones van entre comillas, como en la app:
+«Crear bóveda». Las pantallas de los dibujos son ilustraciones con
+datos inventados.
+Índice
+1. Instalar y comprobar la descarga               9. Códigos 2FA
+2. Primeros pasos                              10. Cifrar texto y archivos
+3. La bóveda                                   11. Contactos
+4. Varias bóvedas                              12. Herramientas
+5. Huella y bloqueo                            13. Fotos e Inspector de QR
+6. Copias                                      14. Ajustes y aspecto
+7. Importar de otra app                        15. Lo que no protege
+8. Salud de la bóveda y comprobar filtraciones 16. Glosario
+
+
+
+
+                                              2
+1 Instalar y comprobar la descarga
+Clavero se descarga de su página de GitHub, como un archivo APK. Funciona
+en móviles con Android 8.0 o posterior.
+
+Descargar e instalar
+  1   Abre la página de descargas de Clavero:
+      github.com/Egt17baa/Seguridad/releases/latest.
+
+  2   Descarga los dos archivos de la versión: Clavero-v2.1.2.apk (la app) y Clavero-
+      v2.1.2.apk.sha256 (su suma, para comprobarla).
+
+
+  3   Antes de instalar, comprueba la descarga (abajo, «Comprobar la descarga»).
+
+  4   En el móvil, abre el archivo Clavero-v2.1.2.apk. Android puede pedirte permiso para
+      instalar una app descargada.
+
+  5   Confirma la instalación en la ventana de Android y, al terminar, abre Clavero.
+
+
+
+Comprobar la descarga
+La suma SHA-256 es como la huella de un archivo: si cambia un solo byte, cambia entera.
+Compara la del APK que has descargado con la que trae el archivo .sha256. Tienen que ser
+iguales, letra a letra. Así sabes que el archivo llegó entero y que coincide con lo publicado
+en GitHub.
+
+  En Windows: certutil -hashfile Clavero-v2.1.2.apk SHA256
+  En macOS o Linux: shasum -a 256 Clavero-v2.1.2.apk
+  En un móvil que ya tiene Clavero: con el «Laboratorio de hashes», en la
+  pestaña «Herramientas».
+
+Con el Laboratorio de hashes
+
+  1   En «Herramientas», toca «Laboratorio de hashes». Si no lo ves, apaga «Modo sencillo»
+      en «Ajustes» (capítulo 2).
+
+  2   Toca la pestaña «Archivo», deja elegido «SHA-256» y toca «Elegir archivo». Elige
+      Clavero-v2.1.2.apk.
+
+
+  3   Cuando salga el resultado, copia la suma del archivo .sha256 (las 64 letras y cifras del
+      principio) y pégala en «Huella esperada (hex o Base64)».
+
+  4   Debajo tiene que salir «✓ Coincide».
+
+
+
+                                                3
+                               ← Laboratorio de hashes
+                                Texto     Archivo   HMAC
+
+                                Base64/hex
+
+                                          Elegir archivo
+
+                                Archivo
+                                Clavero-v2.1.2.apk
+
+
+                                Huella esperada (hex o
+                                Base64)
+                                3f9a…0c1e
+
+
+                                SHA-256
+                                3f9a…0c1e ✓ Coincide
+
+
+
+                        Ilustración: la app real puede verse distinta.
+
+
+Las actualizaciones
+Android solo instala una actualización de Clavero si está firmada con la misma clave que
+la app que ya tienes. Una vez instalada la buena, una actualización falsa, firmada con otra
+clave, no puede instalarse encima de ella; Android solo la aceptaría si antes desinstalas la
+tuya. Por eso, la comprobación de la suma importa sobre todo la primera vez.
+
+
+
+Para quien quiera más: la huella del certificado de firma
+Con apksigner verify --print-certs Clavero-v2.1.2.apk (de las herramientas de Android
+para programadores), la línea «Signer #1 certificate SHA-256 digest» tiene que decir:
+
+746398ea37065cf0f3b2aca223fb8cdb79167cb4c53b8d21efe3c0711793df9e
+
+
+
+Si algo sale mal
+   Las sumas no coinciden: no instales ese archivo. Bórralo y vuelve a descargarlo de la
+   página de arriba.
+   Android no deja instalar una actualización encima de la app que tienes: no
+   desinstales Clavero para instalarla. Al desinstalar, Android borra la bóveda del móvil;
+   sin una copia y su contraseña, lo guardado se pierde.
+   Android no deja instalar apps descargadas: busca en los ajustes de Android el
+   permiso para instalar apps desconocidas de la app con la que abriste el archivo.
+
+
+
+
+                                                4
+2 Primeros pasos
+La primera vez que abres Clavero te avisa de dos cosas, te enseña una guía
+corta y te pide que crees tu bóveda con una contraseña maestra.
+
+«Antes de empezar»
+La primera pantalla se llama «Antes de empezar». Dice qué sale del móvil y avisa de
+dos límites:
+
+  «Sin recuperación de la contraseña maestra». Si olvidas la contraseña maestra de
+  la bóveda, o la de algo que cifres, nadie puede recuperar lo guardado: ni tú, ni el autor de
+  la app.
+  Las revisiones. Clavero no ha pasado una auditoría de seguridad independiente. Las
+  revisiones publicadas las ha hecho el propio proyecto.
+
+Léela y toca «Entendido».
+
+
+La guía
+Al empezar, Clavero te enseña una guía de cuatro pantallas: «La contraseña maestra», «La
+copia», «La huella» y «Varias bóvedas». Pasa con «Siguiente», ciérrala con «Saltar» y termina
+con «Entendido». Puedes volver a verla cuando quieras en «Ajustes» → «Guía» → «Ver la guía»,
+con la bóveda abierta o antes de crearla.
+
+
+Crear la bóveda
+La bóveda es donde Clavero guarda tus contraseñas, notas, frases semilla, códigos 2FA y lo
+demás, cifrado con tu contraseña maestra.
+
+  1   Toca la pestaña «Bóveda». Verás «Crea tu bóveda».
+
+  2   Escribe tu contraseña en «Contraseña maestra (mínimo 10 caracteres)».
+
+  3   Vuelve a escribirla en «Repítela».
+
+  4   Marca la casilla «Entiendo que si olvido la contraseña maestra nadie puede recuperar
+      lo que guarde.».
+
+  5   Toca «Crear bóveda». En unos segundos se abre tu bóveda, vacía.
+
+
+
+
+                                               5
+                                  Bóveda
+                                  Crea tu bóveda
+                                  Guarda contraseñas, frases
+                                  semilla, notas y códigos 2FA,
+                                  cifrados en este móvil con tu
+                                  contraseña maestra.
+
+                                   Contraseña maestra (mínimo
+                                   10 caracteres)
+                                   ••••••••••••••••••
+
+
+                                   Repítela
+                                   ••••••••••••••••••
+
+                                  ☑ Entiendo que si olvido la
+                                  contraseña maestra nadie
+                                  puede recuperar lo que guarde.
+
+                                          Crear bóveda
+
+                                       Importar una copia
+                                           exportada
+
+
+
+                           Ilustración: la app real puede verse distinta.
+
+
+La contraseña maestra: qué pide y por qué
+Con la contraseña maestra se calcula la clave que cifra la bóveda. Quien consiga una copia de
+tu bóveda solo puede intentar adivinarla probando contraseñas, una tras otra; cuanto más
+difícil de adivinar sea, más le cuesta. Por eso, una contraseña maestra nueva necesita:
+
+  al menos 10 caracteres;
+  que no sea fácil de adivinar, según una estimación de la app;
+  que no sea una sola palabra conocida, tampoco escrita con cifras en lugar de letras
+  (como «P4ssw0rd»).
+
+Si no cumple, la app lo dice debajo del campo, por ejemplo: «Esta contraseña es fácil de
+adivinar. Usa una frase de 5 o 6 palabras que solo tú conozcas (el Generador te puede dar
+una).». El botón se queda apagado hasta que la contraseña cumple, las dos coinciden y la
+casilla está marcada.
+
+Es una estimación: que la app acepte una contraseña no quiere decir que nadie pueda
+adivinarla. El mejor consejo es el de la app: una frase de 5 o 6 palabras al azar que solo
+tú conozcas.
+
+
+
+
+                                                 6
+  Apúntala en un sitio que solo tú conozcas
+  Si olvidas la contraseña maestra, no hay forma de recuperar lo guardado. Si la apuntas,
+  guárdala en papel en un sitio que solo tú conozcas, y haz copias de la bóveda (capítulo 6).
+  Una copia se abre con la contraseña maestra que tenía la bóveda al hacerla.
+
+
+
+«Modo sencillo»
+Cuando creas la primera bóveda en una instalación nueva, «Modo sencillo» queda encendido.
+Encendido, «Herramientas» enseña solo cifrar texto, cifrar archivo, el generador y la salud de
+la bóveda. No oculta avisos ni ajustes. Al final de «Herramientas» verás: «Hay más
+herramientas. Para verlas, apaga «Modo sencillo» en Ajustes.».
+
+  1   Toca la pestaña «Ajustes».
+
+  2   Busca la sección «Modo sencillo» y toca su interruptor para apagarlo o encenderlo.
+
+Si tu primera bóveda viene de una copia, «Modo sencillo» empieza apagado.
+
+
+Las pestañas
+Abajo hay cinco pestañas: «Bóveda», «Códigos», «Contactos», «Herramientas» y «Ajustes».
+
+
+  Si algo sale mal
+      «No coinciden»: las dos contraseñas no son iguales. Vuelve a escribir la
+      de «Repítela».
+      «Crear bóveda» no se puede tocar: mira el aviso de debajo de la contraseña, que
+      las dos coincidan y que la casilla esté marcada.
+      «No se pudo crear la bóveda. Inténtalo de nuevo.»: vuelve a tocar «Crear
+      bóveda». Comprueba que queda espacio en el móvil.
+      Ya tienes una copia de otra instalación: toca «Importar una copia exportada» en
+      lugar de crear la bóveda (capítulo 6).
+
+
+
+
+                                               7
+3 La bóveda
+En la bóveda guardas cada cosa como una «entrada»: un acceso a una web,
+una nota, una frase semilla, una tarjeta bancaria… Aquí verás cómo
+añadirlas, encontrarlas y ordenarlas.
+
+Añadir una entrada
+  1   Con la bóveda abierta, toca «Añadir», abajo a la derecha.
+
+  2   En «¿Qué quieres guardar?», elige el tipo: «Acceso», «Código 2FA», «Nota», «Frase
+      semilla», «Tarjeta bancaria», «Red wifi», «Licencia», «Pasaporte» u «Otro» («Un acceso
+      vacío con los campos que quieras»).
+
+  3   Escribe un nombre en «Nombre (p. ej. «Correo» o «Cartera»)».
+
+  4   Rellena los campos del tipo (abajo).
+
+  5   Toca «Guardar».
+
+
+Los campos de cada tipo
+Acceso
+  «Usuario o correo», «Contraseña» y «Web». Junto a la contraseña, «Generar una al azar»
+  pone una nueva, y debajo sale su «Fuerza estimada». Si dejas el nombre vacío, se rellena
+  con el dominio de la web, sin conectarse a ella.
+Frase semilla
+  «Palabras de recuperación, separadas por espacios» y, si la usas, «Passphrase BIP-39
+  (opcional)». La app cuenta las palabras: lo habitual son 12, 15, 18, 21 o 24.
+
+Código 2FA
+  Los códigos de verificación de tus cuentas. Tienen su propio capítulo (capítulo 9).
+Tarjeta bancaria
+  «Titular», «Número», «Caducidad», «CVV (opcional)» y «PIN (opcional)».
+Red wifi
+  «Nombre de la red», «Contraseña», «Tipo de seguridad» («WPA/WPA2», «WEP» o «Abierta
+  (sin contraseña)») y «Red oculta».
+
+Licencia
+  «Producto», «Clave», «Correo», «Fecha de compra» y «Caducidad».
+Pasaporte
+  «Número», «País», «Fecha de expedición», «Caducidad» y «Titular».
+
+El número de la tarjeta, el CVV, el PIN, la contraseña del wifi, la clave de la licencia y el número
+del pasaporte se ven ocultos y se copian como una contraseña.
+
+
+
+                                                 8
+En todas las entradas
+  «Añadir campo»: campos tuyos, de tipo «Texto», «Oculto», «Número» o «Fecha»; hasta 30
+  por entrada. Un campo «Oculto» se ve oculto y se copia como una contraseña.
+  Notas: texto libre. Con «Notas con formato: negrita, cursiva, títulos y listas» tienes los
+  botones «Negrita», «Cursiva», «Título» y «Lista».
+  «Etiquetas (separadas por comas)»: palabras para agrupar entradas, como
+  «trabajo, banco».
+  «Favorito»: la entrada sale arriba, en «Favoritos».
+  Caducidad: la fecha en que caduca la entrada. La app te avisa dentro de ella,
+  sin notificaciones.
+
+Si pegas en un campo un enlace de un código 2FA o una frase semilla, la app te pregunta si
+quieres guardarlo como ese tipo, por ejemplo: «Parece una frase semilla. ¿Guardarla como
+frase semilla?». Mira lo que pegas en el campo, no lee el portapapeles.
+
+Si sales del formulario con cambios sin guardar, te pregunta «¿Guardar los cambios?», con
+«Guardar», «Descartar» y «Seguir editando».
+
+
+  Frases semilla
+  Como dice la app: «Nunca escribas esta frase en una web ni se la des a nadie: quien la
+  tenga controla tus fondos.». Y si usas una passphrase, guárdala en un sitio distinto de
+  la frase.
+
+
+
+Ver y copiar
+  1   Toca una entrada de la lista para abrir su ficha.
+
+  2   Junto a cada dato, «Copiar» lo copia y «Mostrar» enseña lo que está oculto («Ocultar»
+      lo vuelve a tapar).
+
+  3   «Ver en grande» enseña una contraseña con letras grandes, para escribirla en
+      otro aparato.
+
+Lo que copias se borra del portapapeles de este móvil al cabo de un tiempo, que eliges en
+«Ajustes» → «Borrar del portapapeles lo copiado» (15, 45 o 90 segundos). Si compartes el
+portapapeles con otros dispositivos, allí puede quedarse.
+
+
+La lista
+  Deslizar a la izquierda una entrada la abre para editarla; a la derecha, la manda a la
+  papelera, después de preguntarte.
+  Mantenerla pulsada empieza a seleccionar varias. Con la selección puedes «Mover a
+  carpeta», «Etiquetar», marcarlas como «Favorita» o mandarlas a la «Papelera».
+  El menú «⋮» de cada entrada tiene «Copiar usuario», «Copiar contraseña», «Copiar
+  2FA», «Editar», «Duplicar», «Mover a…» y «Mover a la papelera» (según lo que tenga
+
+
+                                                9
+  la entrada).
+
+
+
+                                  ● Personal · Cambiar
+                                                                          ⋮
+                                  de bóveda
+
+                                      Buscar
+
+                                      Todo (4)     ★ Favoritas
+
+                                      Débiles     Sin 2FA
+
+                                  Orden: por nombre ▾                Carpetas
+
+                                      Correo
+                                      Acceso · ana@example.com
+
+
+                                      Casa
+                                      Red wifi
+
+
+                                      Tarjeta
+                                      Tarjeta bancaria · ···· 0000
+
+
+                                      Notas del viaje
+                                      Nota
+
+
+                                                               + Añadir
+
+
+
+                           Ilustración: la app real puede verse distinta.
+
+
+Buscar y filtrar
+Escribe en «Buscar». La búsqueda mira el nombre, el usuario, la web (solo su dominio), el
+servicio y la cuenta del 2FA, las etiquetas, las carpetas y los nombres de los campos que no
+están ocultos. Nunca busca en las contraseñas, los campos ocultos, las notas ni las palabras de
+una frase semilla. Perdona alguna errata.
+
+  Filtros de un toque: «Todo», cada tipo, «★ Favoritas», «Débiles», «Sin 2FA» y «Caducan
+  pronto». «Quitar filtros» los quita.
+  Orden: toca «Orden» y elige «Por nombre», «Por modificación», «Por creación» o «Por uso».
+  Vistas: con una búsqueda o un filtro puesto, «Guardar vista» lo guarda con un nombre para
+  volver a él (hasta 50). Borrar una vista no borra ninguna entrada.
+
+
+Carpetas
+  1   En la lista, toca «Carpetas».
+
+  2   Toca «Nueva carpeta», escribe su nombre en «Nombre de la carpeta» y guárdala.
+      Dentro de una carpeta puedes crear una «Nueva subcarpeta».
+
+
+
+
+                                                       10
+  3   Para meter una entrada en una carpeta, abre su ficha y toca «Mover a…», o usa
+      «Mover a…» en su menú «⋮».
+
+Puede haber hasta 500 carpetas, de hasta 5 niveles. En las opciones de cada carpeta están
+«Renombrar», «Mover» y «Borrar carpeta». Al borrar una carpeta, la app te deja elegir qué
+pasa con sus entradas, y te lo explica antes.
+
+
+Etiquetas y favoritos
+Las etiquetas se ponen al editar una entrada, en «Etiquetas (separadas por comas)»; hasta 10
+por entrada. «Colores», en la lista, deja dar uno de 8 colores a cada etiqueta; el nombre se ve
+siempre. Con el interruptor «Favorito», la entrada sale en «Favoritos», arriba de la lista. Las
+últimas que has usado salen en «Recientes».
+
+
+La papelera
+Lo que borras va a la papelera. Justo después sale «Deshacer» durante 5 segundos.
+
+  1   En la bóveda, toca «⋮» («Más opciones») y luego «Papelera». Al lado verás cuántas
+      entradas tiene.
+
+  2   En cada entrada, «Restaurar» la devuelve a la bóveda y «Borrar para siempre» la quita,
+      con sus adjuntos. «Vaciar papelera» las quita todas.
+
+Lo que lleva más de 30 días en la papelera se quita solo al abrir la bóveda. Lo de la papelera
+no sale en la lista, en la búsqueda ni en «Salud», pero va en las copias.
+
+
+  Las copias ya hechas (automáticas o exportadas) pueden conservar lo que borras
+  después. La copia automática quita las más antiguas.
+
+
+
+El historial de una entrada
+Cada guardado que cambia algo deja la versión anterior en su historial: hasta 20 versiones y
+64 KB por entrada; después se quitan las más antiguas. Las contraseñas y los campos ocultos
+siguen ocultos en él.
+
+  1   En la ficha de la entrada, toca «Versiones» (o «Contraseñas anteriores», si solo tiene
+      esas). El número de al lado dice cuántas hay.
+
+  2   Toca «Restaurar esta versión» en la que quieras. Lo que había queda como
+      otra versión.
+
+  3   «Borrar historial» quita sus versiones y sus contraseñas anteriores.
+
+En «Ajustes» → «Historial de las entradas», «Borrar todo el historial» lo borra de todas las
+entradas a la vez.
+
+
+                                                11
+Adjuntos
+  1   Guarda primero la entrada: los adjuntos se añaden a una entrada ya guardada.
+
+
+  2   En la ficha o al editarla, toca «Añadir adjunto» y elige el archivo. Verás «Adjunto cifrado
+      y guardado en la bóveda.».
+
+
+  3   Para sacarlo, toca «Guardar descifrado» y elige dónde. «Quitar» lo borra de la bóveda.
+
+Cada adjunto se cifra con su propia clave. Puede ocupar hasta 5 MB, y todos los de la bóveda
+juntos, hasta 50 MB, contando los de la papelera.
+
+
+  Un adjunto que guardas descifrado queda fuera de la bóveda, sin cifrar, donde lo guardes.
+  Bórralo cuando ya no lo necesites.
+
+
+
+El QR de una red wifi
+Una entrada «Red wifi» puede enseñar un código QR para que otra persona se conecte con la
+cámara de su móvil.
+
+  1   Abre la ficha de la red wifi y toca «Enseñar QR».
+
+  2   Lee el aviso: «Quien vea este código ve la contraseña y puede conectarse a tu wifi.».
+
+  3   Toca «Mostrar QR» y deja que la otra persona lo escanee. «Ocultar QR» lo tapa
+      de nuevo.
+
+Al añadir una «Red wifi», también puedes rellenarla desde el QR de esa red: toca «Escanear
+QR» o «Elegir imagen» encima de los campos. Si la red es solo WPA3, puede que el QR no sirva
+para conectarse.
+
+
+  Si algo sale mal
+      «Ponle un nombre»: la entrada necesita un nombre para guardarse.
+      «La entrada pasa de 64 KB. Acorta sus notas o sus campos.»: la entrada es
+      demasiado grande. Pasa lo largo a un adjunto.
+      «El adjunto pasa de 5 MB. Elige un archivo más pequeño.»: el archivo es
+      demasiado grande para adjuntarlo.
+      No ves «Enseñar QR» funcionando: la red necesita nombre, tipo de seguridad y, si
+      no es abierta, contraseña. La app te dice qué falta y te manda a «Editar».
+      Has borrado algo sin querer: toca «Deshacer» enseguida, o búscalo en la papelera
+      durante 30 días.
+
+
+
+
+                                                12
+4 Varias bóvedas
+Puedes tener hasta 10 bóvedas, por ejemplo una personal y otra del trabajo.
+Cada bóveda tiene su contraseña maestra, su archivo, su huella y su copia
+automática. Solo hay una abierta a la vez.
+
+Ir a la lista de bóvedas
+Arriba en la pestaña «Bóveda», junto al nombre de la bóveda, toca «Cambiar de bóveda».
+También está en la pantalla de bóveda bloqueada. Se abre «Bóvedas».
+
+Antes de abrirla, la lista dice «Bóveda 1», «Bóveda 2»… y su color; el nombre de cada bóveda
+va cifrado dentro de ella y se ve al abrirla. El móvil guarda sin cifrar cuántas bóvedas hay, su
+color y su orden.
+
+
+
+                                  ← Bóvedas
+
+                                   ● Personal
+                                   Abierta
+
+
+                                   ● Bóveda 2
+                                   Elegir
+
+
+                                   ● Bóveda 3
+                                   Elegir
+
+
+                                             Nueva bóveda
+
+
+                                     Importar como bóveda
+                                            nueva
+
+
+
+                           Ilustración: la app real puede verse distinta.
+
+
+Crear otra bóveda
+  1   En «Bóvedas», toca «Nueva bóveda».
+
+  2   Escribe su nombre en «Nombre de la bóveda».
+
+  3   Escribe su contraseña maestra dos veces y marca la casilla, como con la primera
+      (capítulo 2).
+
+  4   Toca «Crear».
+
+
+
+
+                                                  13
+La bóveda abierta se bloquea. La nueva empieza vacía y sin copia automática: elige su carpeta
+en «Ajustes» (capítulo 6).
+
+
+Cambiar de bóveda
+En «Bóvedas», toca «Elegir» en la que quieras y ábrela con su contraseña maestra o su huella.
+Cambiar de bóveda bloquea la que estaba abierta. La pantalla de bloqueo empieza con la
+última que abriste.
+
+
+Nombre, color y orden
+  «Cambiar el nombre»: solo con esa bóveda abierta, porque el nombre va cifrado dentro
+  de ella.
+  «Color»: uno de 8 colores, para distinguirlas antes de abrirlas.
+  «Subir» y «Bajar»: cambian su orden en la lista.
+
+
+Importar una copia como bóveda nueva
+«Importar como bóveda nueva» crea otra bóveda con lo que tiene la copia. No cambia ni borra
+las bóvedas que ya tienes. La bóveda nueva se abre con la contraseña maestra de la copia.
+
+
+Borrar una bóveda
+  1   Abre con su contraseña maestra la bóveda que quieres borrar.
+
+  2   En «Bóvedas», toca «Borrar esta bóveda».
+
+  3   Escribe su contraseña en «Contraseña maestra de esta bóveda» y su nombre donde te
+      lo pide.
+
+  4   Confirma.
+
+
+
+  Se borran de este móvil su archivo, sus adjuntos, su huella y sus ajustes. Las copias
+  ya hechas (automáticas o exportadas) no se borran y se siguen abriendo con su
+  contraseña maestra.
+
+
+
+
+                                              14
+Si algo sale mal
+  «El nombre no coincide: no se ha borrado nada.»: escribe el nombre exactamente
+  como sale.
+  «Para borrar una bóveda, ábrela con su contraseña maestra.»: ábrela primero.
+  «Es la única bóveda: para borrarla, usa «He olvidado la contraseña maestra»
+  en la pantalla de bloqueo.»
+  «Para crear o importar otra bóveda, abre antes una de las que tienes.»: sale si
+  tienes una bóveda vacía y otra con datos. Abre una de las que tienen datos.
+
+
+
+
+                                       15
+5 Huella y bloqueo
+Si tu móvil tiene una huella registrada, puedes abrir la bóveda con ella. Y la
+bóveda se bloquea sola cuando no la usas.
+
+Activar la huella
+  1   Abre la bóveda con la contraseña maestra.
+
+  2   Toca «⋮» («Más opciones»), arriba a la derecha.
+
+  3   Toca «Activar huella». Si no sale, el móvil no tiene registrada una huella que Android
+      admita para esto: regístrala en los ajustes de Android.
+
+  4   Pon el dedo cuando Android te lo pida. Verás «Huella activada».
+
+
+
+                                  ● Personal         Bloquear ⋮
+
+                                           Activar huella
+
+                                           Salud de la bóveda
+
+                                           Papelera (0)
+
+                                           Exportar copia
+                                           cifrada
+
+                                           Importar copia
+
+                                           Importar de otra app
+
+                                           Cambiar contraseña
+                                           maestra
+
+
+
+
+                           Ilustración: la app real puede verse distinta.
+
+
+Abrir con la huella
+En la pantalla «Bóveda bloqueada», la app te pide la huella al llegar; si la cierras, toca «Usar
+huella». Siempre puedes escribir la contraseña maestra y tocar «Desbloquear».
+
+Cada 7 días, la app pide la contraseña maestra en lugar de la huella: «Por seguridad, cada 7
+días hay que escribir la contraseña maestra.». Así no la olvidas.
+
+
+
+
+                                                16
+Dónde está la clave de la huella
+En «Ajustes», la sección «Dónde está la clave de la huella» dice si está en el «Chip de
+seguridad (StrongBox)» o en la «Zona aislada del procesador (TEE)». Son partes del móvil que
+guardan claves aparte del resto del sistema; depende de cada móvil.
+
+
+Desactivar la huella
+Con la bóveda abierta, toca «⋮» y luego «Desactivar huella». Verás «Huella desactivada».
+
+
+El bloqueo
+  A mano: toca «Bloquear», arriba en la bóveda.
+  Al salir de la app: se bloquea, salvo mientras eliges un archivo o escaneas un QR para
+  ella. Con otra app en pantalla dividida o en ventana flotante, cuenta el tiempo elegido.
+  Si no la usas: en «Ajustes» → «Bloquear la bóveda tras no usarla» eliges «Al salir», «1
+  minuto», «5 minutos» o «15 minutos». Al instalarla son 5 minutos.
+
+Con la bóveda bloqueada, para volver a verla hace falta la contraseña maestra o la huella.
+
+
+  Si algo sale mal
+     «La hora del móvil se ha atrasado. Por seguridad, escribe la contraseña
+     maestra.»: la hora del móvil va por detrás de la última que vio la app. Escribe la
+     contraseña maestra.
+     «La huella ya no abre esta bóveda…»: puede deberse a un cambio de la
+     contraseña maestra, a una copia importada o a datos dañados. Entra con la contraseña
+     maestra y, si quieres, vuelve a activarla.
+     «La huella no responde: entra con la contraseña maestra y vuelve a
+     activarla»: hazlo así.
+     La activación se interrumpe al girar el móvil: vuelve a tocar «Activar huella».
+     Has olvidado la contraseña maestra: si la huella aún abre la bóveda, no la borres:
+     cambia la contraseña maestra enseguida (capítulo 15, «Si olvidas la contraseña
+     maestra»). La huella no la sustituye para siempre: a los 7 días la pide. Sin la contraseña
+     ni la huella, la bóveda no se puede abrir. «He olvidado la contraseña maestra», en la
+     pantalla de bloqueo, borra la bóveda de este móvil para empezar de cero; las copias
+     .sgbak no se borran y se abren con la contraseña con la que se hicieron.
+
+
+
+
+                                                  17
+6 Copias
+Una copia es un archivo .sgbak con toda la bóveda y sus adjuntos, cifrado
+con tu contraseña maestra. Con ella recuperas la bóveda si pierdes o
+cambias de móvil. Hazlas a menudo y guarda alguna fuera del móvil.
+
+Exportar una copia
+  1   Con la bóveda abierta, ve a «Ajustes» → «Copia de la bóveda» y toca «Exportar
+      bóveda». También está en la bóveda, en «⋮» → «Exportar copia cifrada».
+
+  2   Elige dónde guardarla. La app propone un nombre como seguridad-
+      boveda-20261201.sgbak.
+
+
+  3   Verás «Copia cifrada guardada. Necesitarás tu contraseña maestra para abrirla.».
+
+
+
+Importar una copia
+Importar una copia reemplaza la bóveda abierta de este móvil por la de la copia. Si quieres
+conservar la que tienes, usa «Importar como bóveda nueva» (capítulo 4).
+
+  1   Ve a «Ajustes» → «Copia de la bóveda» → «Importar copia», o en la bóveda,
+      «⋮» → «Importar copia». Sin bóveda, en «Crea tu bóveda», toca «Importar una
+      copia exportada».
+
+  2   Elige el archivo .sgbak.
+
+  3   Escribe la contraseña en «Contraseña maestra de la copia». Lee el aviso «Se
+      reemplazará la bóveda actual de este móvil por la de la copia.».
+
+  4   Toca «Importar». Verás «Copia importada».
+
+Importar una copia desactiva la huella: después tendrás que volver a activarla.
+
+
+La copia automática
+Guarda una copia cifrada en las carpetas que elijas, tras cada cambio o con calendario.
+
+  1   Ve a «Ajustes» → «Copia automática» y toca «Elegir carpeta». Elige una carpeta con el
+      selector de Android.
+
+  2   Elige cuándo: «Tras cada cambio», «Cada día», «Cada semana» o «Cada mes».
+
+
+
+
+                                              18
+  3   Elige cuántas guardar: «Conservar las 3 últimas», «Conservar las 5 últimas» o
+      «Conservar las 10 últimas».
+
+  4   Si quieres, toca «Hacer una copia ahora». La sección dice la fecha de la «Última copia».
+
+Puedes tener hasta 3 carpetas por bóveda («Añadir otra carpeta»), cada una con su calendario.
+«Cambiar de carpeta» la cambia, y «Desactivar» o «Quitar esta carpeta» deja de copiar en
+ella; las copias ya hechas siguen en ella.
+
+
+
+                                  Ajustes
+
+                                    Carpeta 1 de la copia
+                                    automática
+                                    Carpeta: Copias
+
+
+                                    Tras cada cambio       Cada día
+
+                                    Cada semana        Cada mes
+
+                                    Conservar las 3 últimas
+
+                                    Conservar las 5 últimas
+
+                                  Última copia: 1/12/2026 10:15
+
+                                      Hacer una copia ahora
+
+
+                                        Cambiar de carpeta
+
+
+
+                           Ilustración: la app real puede verse distinta.
+
+
+  Cuándo se hacen
+  Clavero no funciona en segundo plano. Las copias se hacen con la bóveda abierta: «Tras
+  cada cambio», unos segundos después de cada cambio; con calendario, al abrir la app o
+  la bóveda, y solo si la bóveda cambió desde la última copia de esa carpeta. Si no abres la
+  app, no hay copia. Elige carpetas que se sincronicen o que copies fuera del móvil.
+
+  Cada carpeta borra solo sus copias automáticas más antiguas (las que empiezan por
+  seguridad-auto-), nunca otros archivos de la carpeta.
+
+
+
+Comprobar una copia
+Comprueba que una copia .sgbak se abre con su contraseña y que sus adjuntos coinciden, sin
+importarla. No cambia tu bóveda ni tus copias.
+
+  1   Ve a «Ajustes» → «Copia de la bóveda» → «Comprobar una copia».
+
+  2   Toca «Elegir copia» y elige el archivo.
+
+
+
+
+                                                      19
+  3   Escribe su contraseña en «Contraseña maestra de la copia» y toca «Comprobar».
+
+  4   Lee el «Resultado». Si todo va bien: «No se ha encontrado ningún problema: la
+      contraseña abre la copia, sus entradas se leen y todos sus adjuntos coinciden.».
+
+No dice si es tu copia más reciente ni si tiene lo que cambiaste después. «Ajustes» te recuerda
+comprobar una copia: «Aún no has comprobado ninguna copia.» o, pasados 30 días,
+«Comprobaste una copia por última vez hace N días.».
+
+
+Cambiar la contraseña maestra
+  1   Con la bóveda abierta, ve a «Ajustes» → «Copia de la bóveda» → «Cambiar contraseña
+      maestra» (o en la bóveda, «⋮» → «Cambiar contraseña maestra»).
+
+  2   Escribe la nueva en «Nueva contraseña maestra» y repítela. Tiene las mismas reglas
+      que al crear la bóveda (capítulo 2).
+
+  3   Toca «Cambiar». La bóveda se bloquea: ábrela con la contraseña nueva y vuelve a
+      activar la huella si la usabas.
+
+Después sale «Contraseña maestra cambiada». Dice que cambiar la contraseña no cambia las
+copias que ya existen: las copias .sgbak de antes, también las automáticas, se siguen abriendo
+con la contraseña anterior. Si tienes copia automática, ofrece «Hacer una copia nueva y borrar
+las anteriores (automáticas, de antes de importar y de antes de la 2.0)». Toca «Entendido»
+para cerrar.
+
+
+  Si temes que alguien tenga la contraseña anterior y una copia, con las dos puede ver todo
+  lo que guardabas al hacerla: cambia las contraseñas y los códigos 2FA que más te
+  importen. Las copias exportadas a mano, bórralas tú.
+
+  Si usas Contactos, renueva también tu identidad: con una identidad en la bóveda, el
+  mismo aviso lo sugiere y trae el botón «Renovar identidad» (capítulo 11).
+
+
+
+  Si algo sale mal
+      «No se pudo leer el archivo»: vuelve a elegirlo; si está en la nube, descárgalo antes.
+      «No se pudo importar la copia»: comprueba la contraseña. Prueba la copia con
+      «Comprobar una copia».
+      «La copia se hace con la bóveda abierta…»: abre la bóveda y vuelve a pulsar
+      «Hacer una copia ahora».
+      «No se pudo obtener permiso para usar esa carpeta. Elige otra.»: elige
+      otra carpeta.
+      Un error debajo de una carpeta de la copia automática: la app avisa en
+      «Ajustes» y no toca la bóveda. Vuelve a elegir la carpeta o mira si queda espacio.
+
+
+
+
+                                               20
+7 Importar de otra app
+Los nombres de otras apps son marcas de sus titulares. Clavero no tiene relación
+con ellos.
+
+«Importar de otra app» lee un archivo que hayas exportado de otro gestor de
+contraseñas, de un navegador o de una app de 2FA, y añade sus entradas a
+la bóveda abierta. No reemplaza la bóveda. Antes de cambiar nada te
+enseña lo que entra y te pide que lo confirmes.
+
+
+Qué archivos lee
+Clavero reconoce el formato por el contenido, no por el nombre del archivo. Lee:
+
+  las exportaciones en CSV de Chrome, Edge, Brave, el Gestor de contraseñas de Google,
+  Firefox, Apple y Bitwarden, y otros CSV con las columnas de Chrome, también con su
+  carpeta y su 2FA;
+  el JSON de Bitwarden, sin cifrar o «Protegida con contraseña»;
+  el JSON de Aegis y la copia de 2FAS, cifrados o sin cifrar;
+  las listas de enlaces otpauth:// (como el TXT de Aegis), y también los enlaces de
+  exportación de Google Authenticator.
+
+No lee el .zip con adjuntos de Bitwarden ni el HTML de Aegis.
+
+Google Authenticator solo exporta sus códigos como uno o varios códigos QR, y en Android no
+deja hacer captura de esa pantalla. Para traerlos, muestra esos QR en otro dispositivo y
+escanéalos uno a uno con Clavero: en la bóveda, pulsa «Añadir», elige «Código 2FA» y luego
+«Escanear QR».
+
+
+1. En la otra app: exporta
+  1   En los ajustes de esa app, busca la opción de exportar y elige uno de los formatos
+      de arriba.
+
+  2   Si la app deja proteger la exportación con una contraseña, puedes hacerlo; Clavero te
+      la pedirá. En Bitwarden, elige el formato «.json», o «.json (Encrypted)» con el tipo
+      «Protegida con contraseña» (no «Cuenta restringida»).
+
+  3   Guarda el archivo en el móvil.
+
+Los menús de cada app cambian con sus versiones. Si no encuentras la opción, mira la ayuda
+oficial de esa app. Este manual no describe sus pantallas.
+
+
+
+
+                                                21
+  El archivo exportado
+  Clavero no protege el archivo exportado. Un archivo exportado sin contraseña suele estar
+  sin cifrar en tu móvil; si lo protegiste con contraseña, sus entradas siguen cifradas con
+  esa contraseña. En los dos casos puede haber copias en la nube, en la papelera o en
+  otras apps.
+
+
+
+2. En Clavero: importa
+  1   Abre la bóveda y toca «⋮» («Más opciones») → «Importar de otra app». Con la bóveda
+      vacía, también está en «Importar» → «Importar de otra app».
+
+  2   Toca «Elegir archivo» y elige el archivo exportado. Verás «Leyendo el archivo…».
+
+  3   Si el archivo está cifrado, la app te dice qué contraseña necesita. Escríbela en
+      «Contraseña del archivo» y toca «Abrir». No es tu contraseña maestra de Clavero.
+
+  4   Revisa la «Vista previa» (abajo).
+
+  5   Toca «Importar». Antes de guardar, Clavero hace una copia cifrada de la bóveda tal
+      como está.
+
+  6   Al terminar verás «Importación terminada», con lo que ha entrado.
+
+
+
+La vista previa
+  Lo que entra: por ejemplo, «Entran 12 entradas nuevas: 10 accesos y 2 códigos 2FA.».
+  Lo que ya está en la bóveda: para cada uno eliges «Saltar» (la opción de partida),
+  «Conservar los dos» o «Reemplazar». «Para todos:» elige lo mismo para todos.
+  «No entran»: lo que no se importa, con su motivo. No entran, por ejemplo, las passkeys,
+  las claves SSH, los códigos que no son TOTP y los 2FA con ajustes que Clavero no admite.
+  Etiquetas: las carpetas del archivo pasan a etiquetas (como mucho 100 nuevas por
+  importación), y cada entrada lleva una etiqueta de origen, como importado-csv. Las tarjetas
+  y las identidades entran como notas.
+
+«Reemplazar» cambia también el 2FA de la bóveda por el del archivo, si este trae uno: el
+anterior solo queda en la copia de antes de importar. La contraseña anterior queda en el
+historial de la entrada.
+
+
+
+
+                                               22
+                                 ← Importar de otra app
+                                 Vista previa
+
+                                  Entran 12 entradas nuevas:
+                                  10 accesos y 2 códigos 2FA.
+
+
+                                  1 ya está en la bóveda
+                                  Correo · ana@example.com
+                                    Saltar   Conservar los dos
+
+                                    Reemplazar
+
+
+                                  No entran
+                                  Ejemplo: Passkey: Clavero no las
+                                  guarda
+
+
+                                             Importar
+
+
+
+                          Ilustración: la app real puede verse distinta.
+
+
+La copia de antes de importar
+Antes de guardar, Clavero hace una copia cifrada de la bóveda tal como está, con tu
+contraseña maestra: en la carpeta de la copia automática o donde elijas. Sin esa copia no se
+importa nada. Se llama como seguridad-antes-de-importar-20261201-101500.sgbak. Si no
+tienes copia automática, la app te pide «Elegir dónde guardarla». Si la importación no sale
+como esperabas, puedes volver atrás importando esa copia (capítulo 6).
+
+
+3. Quita el archivo exportado
+Al terminar, Clavero ofrece «Quitar el archivo exportado».
+
+  El archivo que has importado sigue en tu móvil, sin cifrar si lo exportaste sin contraseña.
+  Clavero puede intentar borrar ese mismo archivo; algunas apps no lo dejan.
+  No borra las copias que haya en la nube, en la papelera ni en otras apps, y no garantiza que
+  el almacenamiento lo borre físicamente.
+
+Si tocas «No, déjalo», bórralo tú a mano cuando ya no lo necesites, y mira también la papelera
+y la nube.
+
+
+  Lo leído del archivo, la contraseña que escribas y la vista previa se borran si vuelves
+  atrás, si se cierra la app, si la bóveda se bloquea o si estás fuera de esta pantalla más
+  tiempo que el bloqueo de la bóveda (1 minuto como mínimo). Entonces hay que volver
+  a empezar.
+
+
+
+
+                                                  23
+Si algo sale mal
+  «Clavero no reconoce este archivo.»: no es uno de los formatos de arriba. Vuelve a
+  exportar en uno de ellos.
+  «La contraseña no es correcta o el archivo está dañado.»: vuelve a escribir la
+  contraseña con la que lo exportaste.
+  «Esta exportación está cifrada con tu cuenta de Bitwarden y solo Bitwarden
+  puede abrirla.»: vuelve a exportar con el formato «.json», o con «.json (Encrypted)» y
+  el tipo «Protegida con contraseña».
+  «Es un archivo .zip…» o «Es una página HTML…»: Clavero no lee esos archivos.
+  Exporta en JSON, CSV o TXT.
+  «El archivo pasa de 16 MB. Clavero no lo lee.»: el archivo es demasiado grande.
+  «La bóveda ha cambiado desde la vista previa, así que no se ha importado
+  nada. Vuelve a elegir el archivo.»: hazlo así.
+  Un aviso de que no se pudo hacer la copia de antes de importar: no se
+  ha importado nada. Revisa la carpeta de la copia automática en «Ajustes» o elige
+  otro sitio.
+
+
+
+
+                                          24
+8 Salud de la bóveda y
+comprobar filtraciones
+«Salud de la bóveda» te dice qué contraseñas conviene cambiar. Y, solo si tú
+lo pides, comprueba si alguna aparece en filtraciones conocidas.
+
+Abrir «Salud de la bóveda»
+  1   Con la bóveda abierta, toca «⋮» → «Salud de la bóveda». También está en
+      «Herramientas» → «Salud de la bóveda».
+
+  2   Arriba verás cuántas hay de cada problema. Debajo, cada entrada con lo que tiene y
+      «Editar» para cambiarla.
+
+
+
+Qué mira
+Repetida
+  La misma contraseña está en más de un acceso o red wifi.
+
+Débil
+  Según la estimación de la app, es fácil de adivinar.
+
+Antigua (más de un año)
+  La contraseña de un acceso no ha cambiado en más de un año.
+
+Sin 2FA
+  El acceso no tiene un código 2FA guardado en la bóveda.
+
+Filtrada
+  Solo sale después de comprobar filtraciones (abajo).
+
+Mira las contraseñas de los accesos y de las redes wifi; lo de la papelera no cuenta. «Sin
+problemas detectados.» quiere decir que no ha encontrado nada de esto, no que tus
+contraseñas no tengan ningún riesgo.
+
+
+Las sugerencias
+Arriba de «Salud» sale una sugerencia cada vez, como «Cambia 2 contraseñas repetidas» o
+«Comprueba una copia». «Ir» te lleva a arreglarla y «Ahora no» la aparta hasta que vuelvas a
+abrir la bóveda. Ninguna se conecta a internet. Puedes apagarlas en «Ajustes» → «Sugerencias
+de «Salud»» → «Enseñar sugerencias».
+
+
+
+
+                                               25
+                                ← Salud de la bóveda
+
+                                    Cambia 2 contraseñas
+                                    repetidas
+
+                                           Ir            Ahora no
+
+
+                                    Repetida                        2
+                                    Débil                           1
+                                    Antigua (más de un año)         0
+                                    Sin 2FA                         3
+
+                                    Comprobar filtraciones de
+                                          los accesos
+
+
+                                    Correo
+                                    Repetida · Sin 2FA
+
+
+
+
+                         Ilustración: la app real puede verse distinta.
+
+
+Comprobar filtraciones de toda la bóveda
+ 1   En «Salud de la bóveda», toca «Comprobar filtraciones de los accesos (envía solo 5
+     caracteres del hash de cada contraseña)».
+
+ 2   Espera: verás «Comprobando N de M…». «Cancelar» la para.
+
+ 3   Al final verás, por ejemplo, «Comprobación terminada: 1 acceso filtrado.», y la línea
+     «Filtrada» con sus entradas.
+
+
+ 4   Cambia cada contraseña filtrada en su web y después en Clavero.
+
+
+ Qué sale del móvil
+ Comprobar filtraciones (aquí y en «¿Filtrada?») es lo único de la app que se conecta a
+ internet, y solo cuando lo pides. Para cada contraseña, la app calcula su huella SHA-1 y
+ envía solo sus 5 primeros caracteres a Have I Been Pwned, un servicio que reúne
+ contraseñas filtradas. El servicio devuelve las huellas que empiezan igual, y la
+ comparación se hace en tu móvil. Tu contraseña no sale del móvil.
+
+ Solo se comprueban las contraseñas de los accesos. El resultado no se guarda en el móvil:
+ la app lo recuerda hasta que la bóveda se bloquee o abras otra. Las contraseñas añadidas
+ o cambiadas después no están comprobadas.
+
+
+
+
+                                                    26
+Comprobar una sola contraseña
+  1   En «Herramientas», toca «¿Filtrada?». Si no lo ves, apaga «Modo sencillo»
+      en «Ajustes».
+
+
+  2   Escribe la contraseña y toca «Comprobar».
+
+
+  3   Si sale «✓ No aparece en filtraciones conocidas. Aun así, usa una distinta para cada
+      sitio.», no la han encontrado. Si sale «⚠ Aparece N veces en filtraciones. No la uses:
+      cámbiala donde la tengas.», cámbiala.
+
+Funciona igual: solo se envían 5 caracteres de su huella. Lo que escribes se borra al volver
+atrás, al cerrar la app, al bloquear la bóveda o si estás fuera más tiempo que el bloqueo.
+
+
+  Si algo sale mal
+      «No se pudo completar la comprobación (…). Revisa la conexión.»: el móvil no
+      tiene internet o el servicio no responde. Vuelve a intentarlo más tarde.
+      El botón de comprobar está apagado: la bóveda no tiene ningún acceso
+      con contraseña.
+      Has cambiado una contraseña filtrada: deja de salir como «Filtrada», pero la nueva
+      no está comprobada. Vuelve a comprobar cuando termines de cambiarlas.
+
+
+
+
+                                               27
+9 Códigos 2FA
+Muchas webs piden, además de la contraseña, un código de 6 u 8 cifras que
+cambia cada pocos segundos: es la verificación en dos pasos, o 2FA. Clavero
+calcula esos códigos y los guarda en la bóveda, cifrados como lo demás.
+
+La pestaña «Códigos»
+La pestaña «Códigos» enseña solo las entradas de tipo «Código 2FA» de la bóveda abierta, con
+el título «Códigos 2FA». El 2FA guardado dentro de un acceso no sale aquí: está en la ficha de
+ese acceso. Si la bóveda está bloqueada, primero pide abrirla, como la pestaña «Bóveda».
+
+  Cada fila enseña el código y un círculo con los segundos que le quedan.
+  Toca el código para copiarlo. Verás «Código copiado». Si le quedan menos de 5 segundos,
+  se copia el siguiente: «Copiado el código siguiente».
+  Toca la fila para abrir su ficha, con el código en grande y «Caduca en N s».
+
+
+
+                                 Códigos 2FA        Bloquear ⋮
+
+                                  Buscar
+
+
+                                  Correo              123 456
+                                  Correo ·            ◔
+                                  ana@example.com
+
+
+                                  Tienda              480 213
+                                  Tienda ·            ◑
+                                  ana@example.com
+
+
+                                                      + Código
+
+
+
+
+                          Ilustración: la app real puede verse distinta.
+
+
+Añadir un código con su QR
+Cuando una web te deja activar la verificación en dos pasos, te enseña un código QR. Ese QR
+lleva una clave secreta: con ella, Clavero y la web calculan el mismo código a la vez.
+
+  1   En la pestaña «Códigos», toca «Código». (En la pestaña «Bóveda» es «Añadir» →
+      «Código 2FA».)
+
+  2   Toca «Escanear QR». La primera vez, Android te pide permiso para usar la cámara.
+
+
+
+
+                                               28
+  3   Apunta al QR de la web («Apunta al código QR»). Se rellenan «Servicio», «Cuenta», la
+      clave y sus ajustes. Si el nombre estaba vacío, toma el del servicio.
+
+  4   Revisa el nombre y toca «Guardar».
+
+  5   La web suele pedirte un código para terminar: cópialo de Clavero y escríbelo allí.
+
+Si la web te da un enlace que empieza por otpauth:// en lugar del QR, cópialo y toca «Pegar
+enlace». Si escaneas uno de esos QR con el «Inspector de QR» (capítulo 13), «Añadir a la
+bóveda» te lleva a este mismo formulario.
+
+
+Añadir un código a mano
+Algunas webs dan la clave escrita, como una fila de letras y números.
+
+  1   Toca «Código» y escribe un nombre en «Nombre (p. ej. «Correo» o «Cartera»)».
+
+  2   Rellena «Servicio» y «Cuenta» (por ejemplo, el nombre de la web y tu correo).
+
+  3   Escribe la clave en «Clave secreta (Base32)». Los espacios no importan.
+
+  4   Deja «6 dígitos» y «SHA1», salvo que la web diga otra cosa («8 dígitos», «SHA256»
+      o «SHA512»).
+
+  5   Toca «Guardar».
+
+
+  La clave secreta es lo que importa
+  Quien tenga la clave secreta de un 2FA puede calcular sus códigos. En la ficha, «Clave
+  secreta 2FA» sale oculta: «Mostrar» la enseña y «Copiar» la copia como una contraseña.
+  Si la guardas solo en Clavero y pierdes la bóveda y sus copias, pierdes también los
+  códigos: guarda los códigos de recuperación que te dé la web (capítulo 12, «PIN
+  y códigos»).
+
+
+
+Pasar un código a otra app con un QR
+Para llevar un código a otro móvil o a otra app de 2FA, Clavero puede enseñar su QR.
+
+  1   Abre la ficha del código y toca «Mostrar QR para otra app».
+
+  2   Lee el aviso: «Este QR contiene el secreto: muéstralo solo para pasarlo a otra app».
+
+  3   Toca «Mostrar QR» y escanéalo con la otra app, en otro dispositivo.
+
+  4   Cuando termines, toca «Ocultar QR».
+
+
+
+                                               29
+El QR también se oculta solo si sales de la app o si la bóveda se bloquea. Android no deja hacer
+capturas de la pantalla de la app, así que la otra app tiene que escanearlo con una cámara.
+
+
+  Quien vea ese QR, o le haga una foto, tiene la clave secreta. Enséñalo solo para pasarlo, y
+  sin nadie mirando.
+
+
+
+  Si algo sale mal
+     «La clave secreta no es válida (Base32: letras A-Z y números 2-7, al menos
+     16)»: revisa la clave. En Base32 no hay 0, 1, 8 ni 9.
+     «El QR o enlace no es un código 2FA (otpauth://totp/…)»: ese QR no es de un
+     código 2FA.
+     «Este código 2FA usa un algoritmo, un número de dígitos o un periodo que
+     Clavero no admite.»: Clavero calcula códigos de 6 a 8 cifras, que cambian cada 10 a
+     120 segundos, con SHA1, SHA256 o SHA512. Ese no se puede añadir.
+     «2FA no admitido» en la lista: ese código guardado usa un ajuste que Clavero
+     no calcula. Su ficha dice «Clavero no puede calcular este código: usa un ajuste que
+     no admite.».
+     «Sin permiso de cámara: pega el enlace otpauth:// o escribe la clave»: da a
+     Clavero el permiso de la cámara en los ajustes de Android, o añade el código a mano.
+     La web no acepta el código: mira que la hora del móvil sea la correcta. Los códigos
+     dependen de la hora.
+
+
+
+
+                                              30
+10 Cifrar texto y archivos
+Cifrar es convertir un texto o un archivo en algo ilegible que solo se abre con
+una contraseña o una clave. Con «Cifrar texto» y «Cifrar archivo», en la
+pestaña «Herramientas», puedes cifrar algo para enviarlo o guardarlo donde
+quieras. No hace falta la bóveda.
+
+
+Contraseña o clave
+Arriba eliges cómo se protege:
+
+  «Contraseña»: una que escribes tú. Como dice la app: «Se convierte en clave con
+  Argon2id. Usa una larga: una frase de 6 palabras del Generador es ideal.».
+  «Clave AES-256»: 64 letras y cifras al azar. Al cifrar, «Generar clave» crea una y «Copiar
+  clave» la copia. Apúntala y guárdala aparte de lo cifrado.
+
+Debajo, en «Algoritmo», está elegido «AES-256». Puedes dejarlo así. Al descifrar no hay que
+elegirlo: se reconoce solo.
+
+
+  Sin la contraseña o la clave, no hay forma de abrirlo
+  Si olvidas la contraseña o pierdes la clave de algo cifrado, nadie puede recuperarlo: ni tú,
+  ni el autor de la app. Antes de borrar el original, prueba a descifrar lo cifrado.
+
+
+
+Cifrar un texto
+  1   En «Herramientas», toca «Cifrar texto». Deja elegido «Cifrar».
+
+  2   Elige «Texto libre» o «Frase semilla». Con «Frase semilla», la app revisa las palabras:
+      cuántas son, si alguna no es de la lista BIP-39 en inglés y si la suma de control cuadra.
+
+  3   Escribe el texto en «Texto a cifrar» (o las palabras en «Las 12, 18 o 24 palabras de
+      tu cartera»).
+
+  4   Elige «Contraseña» o «Clave AES-256» y escríbela.
+
+  5   Toca «Cifrar». Con contraseña, verás «Derivando la clave con Argon2id…»
+      unos segundos.
+
+  6   En «Texto cifrado» tienes el resultado, que empieza por SG1:. «Copiar» lo copia,
+      «Compartir» lo envía con otra app y «Guardar como archivo .txt» lo guarda en
+      un archivo.
+
+El texto cifrado se puede guardar o enviar por donde quieras: para leerlo hace falta la
+contraseña o la clave. Una contraseña corta o conocida se puede adivinar probando, así que
+
+
+                                               31
+usa una larga o la «Clave AES-256». Después de cifrar, la app quita de la pantalla el texto que
+escribiste. La contraseña se quita después de cada uso, al cifrar y al descifrar; la clave AES-256
+se queda en su campo.
+
+
+Descifrar un texto
+  1   En «Cifrar texto», toca «Descifrar».
+
+  2   Pega el texto en «Texto cifrado (empieza por SG1:)», o toca «Importar archivo .txt» y
+      elige el archivo.
+
+  3   La app dice con qué se cifró, por ejemplo «✓ Cifrado con AES-256 y una contraseña.».
+      Escribe esa contraseña, o la clave.
+
+  4   Toca «Descifrar». En «Texto original» sale el texto; si era una frase semilla, sale como
+      «Frase semilla (N palabras)», con las palabras numeradas.
+
+
+
+Cifrar un archivo
+  1   En «Herramientas», toca «Cifrar archivo». Deja elegido «Cifrar».
+
+  2   Toca «Elegir archivo» y elige el archivo. Sirve cualquier archivo, de cualquier tamaño.
+
+  3   Elige «Contraseña» o «Clave AES-256» y escríbela.
+
+  4   Toca «Cifrar y guardar» y elige dónde guardarlo. La app propone el mismo nombre
+      terminado en .sgenc.
+
+  5   Verás «Archivo cifrado y guardado.». El archivo original no cambia.
+
+
+
+Descifrar un archivo
+  1   En «Cifrar archivo», toca «Descifrar».
+
+  2   Toca «Elegir archivo .sgenc» y elígelo. Verás «Comprobando el archivo…».
+
+  3   Escribe la contraseña o la clave y toca «Descifrar y guardar».
+
+  4   La app comprueba el archivo entero antes de guardar nada («Descifrando y
+      comprobando…»). Después elige dónde guardarlo: propone su nombre original.
+
+  5   Verás «Archivo descifrado y guardado.».
+
+Si alguien ha cambiado el archivo cifrado, o la contraseña no es la correcta, no se guarda nada.
+
+
+                                                32
+  Lo que sacas descifrado
+  Un texto o un archivo descifrado queda sin cifrar donde lo pegues o lo guardes. Bórralo
+  cuando ya no lo necesites. Y si cifras una frase semilla, el texto cifrado solo protege lo que
+  la contraseña proteja: usa una larga.
+
+
+
+Lo que se borra solo
+En estas dos pantallas, lo escrito y el resultado se borran al volver atrás, al cerrar la app, al
+bloquear la bóveda o si estás fuera más tiempo que el bloqueo (1 minuto como mínimo).
+
+
+  Si algo sale mal
+     «Contraseña incorrecta o datos dañados» (o «Clave incorrecta o texto dañado»):
+     revisa la contraseña o la clave, y que el texto esté completo, desde SG1: hasta el final.
+     La app no dice cuál de las dos cosas falla.
+     «El texto cifrado debe empezar por SG1:»: falta el principio del texto, o no es un
+     texto cifrado con Clavero.
+     «No es una clave de 256 bits válida»: la clave tiene que tener 64 letras y cifras (de
+     la «a» a la «f» y del 0 al 9).
+     «Esto es para Contactos → Abrir lo recibido»: el archivo se cifró para un
+     contacto, o es una firma (.sgsig): no se abre con contraseña. Toca «Abrir lo recibido»
+     (capítulo 11).
+     Has cambiado de pantalla y lo escrito ya no está: se borra solo (arriba). Vuelve
+     a escribirlo.
+
+
+
+
+                                                 33
+11 Contactos
+«Contactos» sirve para enviar textos y archivos cifrados a otra persona que
+use Clavero, por el canal que ya uses (un chat, el correo), sin un servidor de
+Clavero de por medio. También sirve para firmar: tu contacto puede
+comprobar que algo es tuyo y que no ha cambiado.
+
+Funciona con dos piezas: tu identidad, que se guarda cifrada en tu bóveda, y la tarjeta de
+cada contacto, que es pública. Necesitas la bóveda abierta.
+
+
+Crear tu identidad
+  1   Toca la pestaña «Contactos» y, arriba, «Mi identidad» («Todavía no la has creado:
+      tócala para crearla»).
+
+
+  2   Si quieres, escribe tu nombre en «Tu nombre en la tarjeta (opcional)». Lo verán tus
+      contactos; puedes dejarlo vacío.
+
+
+  3   Toca «Crear mi identidad».
+
+Después, «Mi identidad» enseña tu tarjeta en un código QR, «Tu huella» y el botón
+«Compartir mi tarjeta». La tarjeta «se comparte como texto: tu nombre y tus claves públicas,
+nada secreto».
+
+
+  Como dice la app: «Si alguien consiguiera tu identidad, podría leer lo que te enviaron
+  antes y firmar en tu nombre.». Tu identidad va en tu bóveda y en sus copias: protégelas
+  con una buena contraseña maestra.
+
+
+
+Añadir un contacto
+La mejor forma es en persona: escanea su QR delante de él.
+
+  1   Tu contacto abre «Contactos» → «Mi identidad» y te enseña su QR.
+
+  2   Tú tocas «Añadir contacto» y luego «Escanear QR», y apuntas a su pantalla.
+
+  3   Revisa lo que sale: «Contacto nuevo», la huella de la tarjeta y «Se guardará como
+      verificado porque has escaneado su QR. Eso solo vale si lo has escaneado delante de
+      tu contacto.».
+
+  4   Escribe o revisa «Nombre del contacto» y toca «Guardar contacto».
+
+Si te ha enviado su tarjeta por un chat, cópiala y toca «Pegar tarjeta». Entonces se guarda «sin
+verificar» hasta que compares la huella (abajo). Lo mismo pasa si la lees con el «Inspector de
+
+
+                                               34
+QR» y tocas «Añadir contacto».
+
+
+
+                                  ← Mi identidad Bloquear
+                                  Para que tus contactos te cifren
+                                  mensajes y para firmar.
+
+                                          Código QR de tu tarjeta
+                                                ▚▞▚▞▚▞▚▞
+                                                ▞▚▞▚▞▚▞▚
+                                                ▚▞▚▞▚▞▚▞
+
+
+                                    Tu huella
+                                    10203 40506 70809
+                                    11213 14151 61718
+
+
+                                        Compartir mi tarjeta
+
+
+
+
+                           Ilustración: la app real puede verse distinta.
+
+
+Comprobar la huella
+La huella son 30 cifras en seis grupos de cinco, calculadas a partir de las claves de la tarjeta. Si
+alguien cambiara la tarjeta por el camino, la huella sería otra. Por eso, un contacto añadido
+pegando su tarjeta, o desde el «Inspector de QR», sale como «sin verificar». La app no sabe si
+escaneaste el QR en persona: uno escaneado sale como verificado aunque te lo enseñen en
+una videollamada o en una foto, así que escanéalo solo delante de tu contacto.
+
+  1   En «Contactos», toca el contacto. Verás «Su huella» y «Compárala con la que ve tu
+      contacto en su móvil».
+
+  2   Pide a tu contacto que abra «Mi identidad» y te lea «Tu huella», en persona o
+      por llamada.
+
+  3   Si las 30 cifras son iguales, toca «Marcar como verificado». A la pregunta «¿Coincide la
+      huella?», toca «Sí, coincide».
+
+En la lista, cada contacto dice si está «verificado con QR», «verificado con la huella» o
+«sin verificar».
+
+
+  «Un nombre se puede imitar con letras parecidas: lo que identifica a un contacto es su
+  huella, y la marca «sin verificar» importa.». No compares la huella por el mismo chat por
+  el que te llegó la tarjeta.
+
+
+
+
+                                                    35
+Cifrar para un contacto
+  1   En «Contactos», toca «Cifrar para…».
+
+  2   Elige «Texto» o «Archivo». Escribe el texto en «Texto a cifrar», o toca «Elegir archivo».
+
+
+  3   En «Para», elige el contacto. Si no está verificado, verás «No has comprobado su
+      huella: si alguien cambió su tarjeta, podría leerlo».
+
+  4   Deja encendido «Firmar con mi identidad» («Así sabrá que es tuyo y que no ha
+      cambiado.»), si tienes identidad.
+
+  5   Con un texto, toca «Cifrar» y luego «Copiar» o «Compartir». Con un archivo, toca
+      «Cifrar y guardar» y elige dónde: se guarda terminado en .sgenc.
+
+  6   Envíalo por donde quieras. «El texto cifrado o firmado no es secreto: se puede
+      compartir por cualquier chat.».
+
+Con un archivo, la app avisa de que su nombre va dentro, cifrado, y lo verá el destinatario. Si
+no quieres enviarlo, marca «No enviar el nombre».
+
+
+  Solo podrá leerlo quien tenga la identidad del contacto. Pero quien vea el mensaje sabe
+  que existe, su tamaño y cuándo se envió.
+
+
+
+Firmar
+«Firmar» «demuestra a tus contactos que es tuyo y que no ha cambiado». No cifra: lo firmado
+se puede leer.
+
+  1   En «Contactos», toca «Firmar». Hace falta tener identidad.
+
+  2   Con un texto, escríbelo en «Texto a firmar», toca «Firmar» y luego «Copiar»
+      o «Compartir».
+
+  3   Con un archivo, elígelo y toca «Firmar y guardar». La firma va en un archivo aparte,
+      terminado en .sgsig: envía los dos juntos. La firma no cubre el nombre del archivo.
+
+
+
+Abrir lo recibido
+  1   En «Contactos», toca «Abrir lo recibido».
+
+  2   Para un texto (una tarjeta, un mensaje cifrado o un texto firmado), pégalo en «Texto
+      recibido» o toca «Pegar», y luego «Abrir».
+
+
+
+
+                                                  36
+  3   Para un archivo, toca «Elegir archivo (.sgenc, .sgsig o el archivo firmado)». Con un
+      .sgenc, toca «Descifrar y guardar» y elige dónde. Con una firma, elige también el
+      archivo firmado y toca «Comprobar firma».
+
+  4   Lee quién lo envía. Por ejemplo: «Verificado · De «Ana»», «Sin verificar · De «Ana»:
+      compara la huella», «Firmado por una clave que no está en tus contactos» o «Sin
+      firmar: cualquiera pudo enviarlo».
+
+Para abrir un mensaje cifrado para ti hace falta tu identidad. Debajo de una firma, la app
+recuerda: «Una firma dice quién lo firmó, no a quién iba dirigido.».
+
+
+Renovar o borrar tu identidad
+En «Mi identidad», «Renovar identidad» crea claves nuevas. Lee su aviso: «Tus contactos
+tendrán que añadir tu tarjeta nueva, y no podrás abrir lo que te enviaron a la anterior. Avísales
+por otro medio: mientras usen la anterior, quien tenga tu identidad antigua podrá firmar como
+tú y leer lo que te envíen, si llega a ver esos mensajes.». Al terminar: «Identidad renovada.
+Comparte tu tarjeta nueva con tus contactos.».
+
+Al cambiar la contraseña maestra, si la bóveda tiene identidad, el aviso «Contraseña maestra
+cambiada» te sugiere renovarla y trae el botón «Renovar identidad» (capítulo 6). Hazlo si
+temes que alguien tenga la contraseña anterior y una copia de la bóveda.
+
+«Borrar mi identidad» la quita de esta bóveda, sin pasar por la papelera y sin poder
+deshacerlo. Las copias ya hechas pueden conservarla.
+
+
+  Si algo sale mal
+      «Las claves de este contacto han cambiado»: la tarjeta se parece a un contacto
+      tuyo, pero trae otras claves. Puede que haya cambiado de móvil o de identidad, o que
+      alguien intente hacerse pasar por él. No sustituye al contacto: «Guardar como contacto
+      nuevo» la guarda aparte. Compara las dos huellas con él.
+      «Clave de cifrado repetida»: la tarjeta no se guarda. Compara la huella con las
+      personas, en persona o por llamada.
+      «Esta tarjeta lleva tu nombre»: trae tu nombre pero otras claves: no es tu tarjeta.
+      Compara su huella con esa persona.
+      «No es para ti o está dañado»: el mensaje se cifró para otra identidad (por ejemplo,
+      la que tenías antes de renovarla), o le falta un trozo.
+      «Crea tu identidad en Contactos para firmar»: crea tu identidad antes (arriba).
+      «Este archivo está cifrado con contraseña: ábrelo en Herramientas → Cifrar
+      archivos»: toca «Ir a Cifrar archivos» (capítulo 10).
+      «No es una tarjeta, un mensaje cifrado ni un texto firmado de Clavero»: revisa
+      que hayas copiado el texto entero.
+
+
+
+
+                                                37
+12 Herramientas
+La pestaña «Herramientas» reúne lo que no es la bóveda. Algunas tienen su
+capítulo: «Cifrar texto» y «Cifrar archivo» (10), «Salud de la bóveda» y
+«¿Filtrada?» (8), y «Limpiar foto», «Tachar en imagen» e «Inspector de QR»
+(13). Aquí están las demás. Con «Modo sencillo» encendido solo ves algunas:
+apágalo en «Ajustes» para verlas todas (capítulo 2).
+
+Al final de la pestaña, «Cómo protegemos tus datos» resume en una línea qué se hace en el
+móvil y qué usa internet.
+
+
+Generador
+Crea contraseñas y frases al azar, con su fortaleza estimada.
+
+  1   En «Herramientas», toca «Generador».
+
+  2   Elige «Contraseña» o «Frase».
+
+  3   Con «Contraseña», ajusta la «Longitud» (de 8 a 64; al empezar, 20) y los tipos de
+      carácter: «Minúsculas (a-z)», «Mayúsculas (A-Z)», «Números (0-9)», «Símbolos
+      (!@#…)» y «Evitar caracteres confusos (0 O 1 l I)».
+
+
+  4   Con «Frase», elige cuántas «Palabras» (de 4 a 10; al empezar, 6), el separador
+      («guion», «espacio», «punto» o «barra baja»), «Primera letra en mayúscula» y «Añadir
+      un número».
+
+
+  5   «Otra» genera otra y «Copiar» la copia.
+
+Debajo sale la fortaleza: «Débil», «Aceptable», «Fuerte» o «Muy fuerte», con los bits de
+entropía (una medida de cuánto cuesta adivinarla). Las frases usan palabras en inglés de la
+lista de la EFF: «Una frase de 6 palabras es fácil de recordar y muy difícil de adivinar.».
+
+
+PIN y códigos
+Tres cosas al azar, en una pantalla: un PIN, códigos de recuperación y respuestas inventadas
+para preguntas de seguridad.
+
+  1   En «Herramientas», toca «PIN y códigos».
+
+  2   PIN: elige la «Longitud del PIN» (de 4 a 8). La app evita los patrones más usados
+      (años, fechas, repeticiones, secuencias y líneas del teclado) y dice cuántos PIN quedan.
+      «Otro PIN» saca otro y «Copiar» lo copia.
+
+
+
+
+                                                38
+  3   «Códigos de recuperación»: diez códigos al azar, para los servicios que te dejan
+      elegir los tuyos. «Otros códigos» saca otros y «Copiar todos» los copia. Para guardarlos,
+      escribe la web en «Web o servicio» y toca «Guardar en la bóveda como nota».
+
+  4   «Respuestas inventadas para preguntas de seguridad»: escribe cada pregunta
+      en «Pregunta»; la app pone una respuesta de palabras al azar. «Otra respuesta» la
+      cambia, «Añadir pregunta» añade otra y «Sin tildes» quita tildes y eñes. Escribe la web
+      en «Web o servicio» y toca «Guardar en la bóveda».
+
+Si la bóveda está bloqueada al guardar, la app te pide abrirla antes. Verás «Guardado en la
+bóveda como nota.».
+
+
+      «Un PIN corto protege porque el móvil o la tarjeta se bloquean tras pocos intentos: no
+      lo uses como contraseña.»
+      Usa las respuestas inventadas solo en las preguntas que eliges tú para recuperar una
+      cuenta, «nunca en tus datos de identidad» (nombre, DNI, fecha de nacimiento…): esos
+      tienen que ser los reales.
+      «Si te las pueden pedir por teléfono, ten la bóveda a mano. Si pierdes la bóveda y sus
+      copias, pierdes estas respuestas.»
+      El PIN, los códigos y las respuestas se pierden si vuelves atrás, si se cierra la app, si
+      bloqueas la bóveda o si estás fuera de esta pantalla más tiempo que el bloqueo (1
+      minuto como mínimo). Guárdalos antes.
+
+
+
+Laboratorio de hashes
+Un hash es como la huella de un texto o de un archivo: si cambia un solo byte, cambia entera.
+Sirve para comprobar que lo que has descargado es lo mismo que publicó su autor (en el
+capítulo 1 está el ejemplo del APK de Clavero).
+
+  1   En «Herramientas», toca «Laboratorio de hashes».
+
+  2   Elige la pestaña: «Texto», «Archivo», «HMAC» o «Base64/hex».
+
+  3   Elige el algoritmo: «SHA-256» (el de partida), «SHA-512», «SHA3-256», «BLAKE2b-512»
+      o «BLAKE3-256». Usa el mismo que el autor.
+
+  4   Escribe el texto en «Texto (se calcula en UTF-8)», o toca «Elegir archivo».
+
+  5   Pega la huella publicada en «Huella esperada (hex o Base64)». Verás «✓ Coincide» o
+      «✗ No coincide».
+
+  «HMAC»: calcula un HMAC-SHA256 de un «Mensaje (UTF-8)» con una «Clave» que escribes
+  («Clave en texto» o «Clave en hex»). La clave no se guarda.
+  «Base64/hex»: «Codificar» o «Decodificar» un texto en «Base64» o «Hex».
+
+
+
+                                                  39
+  Lo que no protege
+  «Que la huella coincida solo dice que el archivo es el mismo que el de la huella. No dice
+  que la huella venga de quien dice venir: si te la dio la misma web que el archivo, quien
+  cambie uno puede cambiar la otra.»
+
+
+
+Laboratorio clásico
+Cifrados históricos para aprender cómo funcionaban: «César», «Vigenère» y la máquina
+«Enigma», y «Análisis» para contar letras. Como avisa la app: «Son cifrados históricos, rotos
+desde hace décadas: no protegen nada.». No los uses para proteger nada.
+
+  1   En «Herramientas», toca «Laboratorio clásico» y elige la pestaña.
+
+  2   En «César» y «Vigenère», elige «Cifrar» o «Descifrar». Escribe en «Texto».
+
+  3   Ajusta la clave: en «César», el «Desplazamiento (0 a 25)»; en «Vigenère», la «Clave
+      (letras A-Z)»; en «Enigma», los rotores, el reflector, los anillos, la posición inicial y el
+      tablero de conexiones.
+
+  4   El «Resultado» sale debajo, con «Copiar».
+
+Solo cambian las letras de la A a la Z; la «ñ», las tildes, los números y los signos pasan sin
+cambiar. En «Enigma», para descifrar se escribe el texto cifrado con los mismos ajustes.
+«Análisis» cuenta las letras de un texto y mide su «índice de coincidencia», que ayuda a ver si
+se parece a un texto normal o a letras al azar. Lo que escribes no se guarda en el móvil.
+
+
+Repartir un secreto
+Divide una frase semilla (BIP-39, en inglés) o un secreto en hex en varias partes, con el reparto
+de secretos de Shamir de SLIP-0039. Con las partes necesarias se recompone el secreto;
+con menos, no. Por ejemplo, 3 partes de las que hacen falta 2: puedes perder una sin perder
+el secreto.
+
+  1   En «Herramientas», toca «Repartir un secreto» y deja elegido «Repartir».
+
+
+  2   Elige «Frase BIP-39» o «Secreto en hex» y escríbelo.
+
+
+  3   Ajusta «Partes» y «Partes necesarias» (al empezar, 2 de 3). Lo normal es un solo grupo;
+      «Añadir grupo» añade más.
+
+
+  4   Si quieres, pon una «Contraseña (opcional)», solo con letras sin tildes ni eñes,
+      números, espacios y signos.
+
+  5   Toca «Repartir». Copia cada «Parte N» y guárdala en un sitio distinto.
+
+
+
+
+                                                  40
+Para recomponer, elige «Recomponer», pega las partes en «Partes, una por línea», escribe la
+misma contraseña, si la pusiste, y toca «Recomponer». Sale el «Secreto en hex» y, cuando su
+tamaño lo permite, «Como frase BIP-39». Usa esa frase solo si lo que repartiste era una frase
+BIP-39.
+
+
+  Lo que no protege
+     «Quien reúna las partes necesarias obtiene el secreto, sea quien sea»: guarda cada
+     una en un sitio distinto.
+     Una contraseña equivocada no da ningún error: da otro secreto distinto, sin avisar.
+     «No las uses como copia SLIP-39 de una cartera: darían otra cartera. Recomponlas
+     en Clavero.»
+
+
+
+  Si algo sale mal
+     No ves una herramienta: apaga «Modo sencillo» en «Ajustes».
+     «Frase» no se puede elegir en el Generador: la lista de palabras se está cargando.
+     Espera un momento.
+     «Desbloquea la bóveda para guardarlo…» en «PIN y códigos»: abre la bóveda en
+     esa misma pantalla, o toca «No guardar».
+     «La huella esperada no es válida: tiene que ser hex o Base64 de 32 o de 64
+     bytes.»: revisa que hayas pegado la huella entera.
+     «Esta huella tiene 64 bytes…» (o 32): el autor usó otro algoritmo. Elige uno del
+     tamaño que dice la app.
+     «Las partes no recomponen el secreto: alguna está cambiada o es de otro
+     reparto.»: revisa cada parte, palabra a palabra.
+     «La frase no cuadra con su suma de control: revisa las palabras.»: alguna
+     palabra de la frase está mal o en otro orden.
+
+
+
+
+                                              41
+13 Fotos e Inspector de QR
+Tres herramientas para lo que enseñas y lo que recibes: «Limpiar foto» quita
+los datos ocultos de una foto, «Tachar en imagen» tapa lo que no quieras
+enseñar y el «Inspector de QR» te dice qué hay en un código QR sin abrirlo.
+Están en «Herramientas»; si no las ves, apaga «Modo sencillo» en «Ajustes».
+Las tres trabajan en tu móvil: la app no envía las imágenes a ningún sitio, y
+solo sale la copia que tú compartes.
+
+
+Limpiar foto
+Una foto guarda dentro del archivo datos que no se ven: la ubicación, el modelo del móvil, la
+fecha, una miniatura… «Limpiar foto» hace una copia sin ellos.
+
+  1   En «Herramientas», toca «Limpiar foto».
+
+  2   Toca «Elegir foto» y elígela. Verás «Analizando la foto…».
+
+  3   Lee «Lo que trae la foto», por ejemplo «Ubicación GPS: cerca de 40,42, −3,70
+      (redondeado)» o «Fecha y hora, y programa usado».
+
+  4   Toca «Guardar copia» y elige dónde, o «Compartir» para enviarla con otra app.
+
+  5   Verás «Copia lista, sin estos datos: …». El original no se ha tocado.
+
+La copia se llama copia-de-foto, porque el nombre del archivo también puede decir algo de ti
+(como la fecha). Lee fotos JPEG, PNG, WebP y HEIC (las HEIC, desde Android 9). Una HEIC se
+guarda como JPEG: la copia puede perder algo de calidad y, si la foto pasa de unos 24
+megapíxeles, se reduce a ese tamaño. La foto puede ocupar hasta 50 MB.
+
+
+  Lo que no hace
+      No cambia lo que se ve: «una cara, una matrícula, tu portal o un reflejo pueden
+      delatarte igual». Para eso, usa «Tachar en imagen».
+      No quita las marcas invisibles que pueda llevar la propia imagen ni el rastro que deja el
+      sensor de cada cámara.
+      El original sigue teniendo esos datos: comparte la copia, no el original.
+      «Android puede ocultar la ubicación a las apps, así que el original de tu galería podría
+      tenerla: comparte la copia que hace Clavero, no el original.»
+
+
+
+Tachar en imagen
+  1   En «Herramientas», toca «Tachar en imagen» y luego «Elegir imagen».
+
+
+
+                                                42
+  2   Arrastra el dedo sobre lo que quieras tapar: queda un bloque negro. Con dos dedos
+      puedes acercar y mover la imagen; dos toques seguidos la devuelven a su tamaño.
+
+  3   «Deshacer» quita el último bloque y «Rehacer» lo vuelve a poner.
+
+  4   Toca «Guardar copia» o «Compartir». La copia se llama imagen-tachada.
+
+El bloque sustituye los píxeles: en la copia, lo de debajo no se puede recuperar. La copia se
+crea de nuevo, sin los datos ocultos del archivo original. Una imagen muy grande se reduce
+para poder editarla, y la app lo dice.
+
+
+  «Ten en cuenta: el original sigue teniendo todo, no lo compartas. Lo que queda a la vista
+  puede dar pistas (el tamaño del bloque, el texto de alrededor, un reflejo), así que tapa con
+  margen. Y si ya enviaste la imagen antes, esto no la borra de donde la mandaste.»
+
+
+
+Inspector de QR
+Enseña lo que hay en un código QR sin abrir nada: ni enlaces, ni redes wifi, ni pagos.
+
+  1   En «Herramientas», toca «Inspector de QR».
+
+
+  2   Toca «Escanear QR» y apunta al código, o «Elegir imagen» si lo tienes en una foto o
+      una captura.
+
+  3   Lee qué es («Enlace», «Red wifi», «Pago SEPA», «Código 2FA», «Tarjeta de contacto de
+      Clavero»…), sus datos y los avisos.
+
+  4   Si quieres, toca «Copiar» bajo «Texto completo».
+
+  Avisos: si ve señales típicas de engaño, salen en «Señales de alerta (N)»: por ejemplo, un
+  enlace acortado, una conexión sin cifrar (http), letras de alfabetos distintos que imitan una
+  web conocida, o una red wifi abierta.
+  Sin avisos: sale «No vemos señales típicas de engaño. Eso no garantiza que sea seguro: un
+  enlace puede parecer normal y ser un fraude. Si no esperabas este QR o te meten prisa, no
+  lo abras.».
+  Secretos ocultos: la contraseña de una red wifi o la clave de un 2FA salen ocultas hasta
+  que tocas «Mostrar».
+  Pasarlo a su pantalla: un código 2FA o una red wifi tienen «Añadir a la bóveda»; una
+  tarjeta de contacto, «Añadir contacto» (se guarda sin verificar, capítulo 11); un mensaje de
+  Clavero, «Abrir lo recibido».
+
+
+
+
+                                               43
+                              ← Inspector de QR
+
+                                        Escanear QR
+
+
+                                       Elegir imagen
+
+
+                               Enlace
+                               Web
+                               example.com
+
+
+                               Señales de alerta (1)
+                               La conexión no va cifrada (http): lo
+                               que envíes lo puede leer quien
+                               esté en la red.
+
+
+                               Texto completo
+                               http://example.com/entrar
+
+
+                                            Copiar
+
+
+
+                       Ilustración: la app real puede verse distinta.
+
+
+El Inspector no abre enlaces ni hace pagos. Si un pago te lo pide un QR, comprueba a
+quién pagas por otro medio: «pegar un QR falso encima del bueno es un fraude habitual».
+
+
+
+Si algo sale mal
+  «Este formato no se admite. Usa una foto JPEG, PNG, WebP o HEIC.»: la foto
+  tiene otro formato. En Android 8 el mensaje es «Este formato no se admite en este
+  móvil. Usa una foto JPEG, PNG o WebP: las HEIC necesitan Android 9 o posterior.».
+  «La foto ocupa más de 50 MB. No se ha guardado nada.» (o «La imagen ocupa
+  más de 50 MB.»): elige una más pequeña.
+  «No se ha podido limpiar esta foto: el archivo está dañado o tiene un formato
+  que no conocemos. No se ha guardado nada.»: prueba con otra copia de la foto.
+  «No hemos encontrado datos que quitar en el archivo que nos ha dado
+  Android.»: aun así, comparte la copia, no el original.
+  «No hemos encontrado ningún código QR en la imagen.»: prueba con otra en la
+  que el código se vea entero y nítido.
+  «Sin permiso de cámara: elige una imagen con el código QR.»: usa «Elegir
+  imagen», o da el permiso de la cámara en los ajustes de Android.
+  «No se ha guardado: vuelve a elegir la foto.»: la copia ya no estaba lista al
+  guardarla. Vuelve a elegir la foto.
+
+
+
+
+                                                44
+14 Ajustes y aspecto
+La pestaña «Ajustes» reúne todo lo que se puede cambiar. Arriba, «Buscar en
+Ajustes» encuentra un ajuste por su nombre, aunque lo escribas con alguna
+errata. «Aspecto» cambia solo cómo se ve la app.
+
+Los ajustes, en orden
+«Bloquear la bóveda tras no usarla»
+  «Al salir», «1 minuto», «5 minutos» (al empezar) o «15 minutos». Capítulo 5.
+
+«Borrar del portapapeles lo copiado»
+  «A los 15 s», «A los 45 s» (al empezar) o «A los 90 s». Solo lo vacía en este móvil, no en los
+  dispositivos con los que lo compartas.
+«Coste de Argon2id para lo nuevo»
+  «Estándar (64 MiB)» o «Alto (128 MiB)». Es cuánto trabajo cuesta convertir una contraseña
+  en clave: cuanto más alto, más lento es cada intento de adivinarla. Es de cada bóveda, y se
+  usa al crearla, al cambiar su contraseña maestra y, con esa bóveda elegida, al cifrar textos y
+  archivos. «Lo cifrado con el coste alto solo se abre en móviles que den a la app al menos 171
+  MiB de memoria.»: úsalo solo si vas a abrir tus copias en móviles como el tuyo. Con un coste
+  más alto, el archivo de la bóveda sube a él la próxima vez que la abras con la contraseña
+  maestra, si el móvil tiene memoria para ello; nunca se baja. Las copias ya hechas, y los
+  textos y archivos ya cifrados, guardan su coste.
+
+«Aspecto»
+  Dice el estilo, la paleta y el modo elegidos. «Cambiar el aspecto» abre su pantalla (abajo).
+«Modo sencillo»
+  Encendido, «Herramientas» enseña solo cifrar texto, cifrar archivo, el generador y la salud
+  de la bóveda. No oculta avisos ni ajustes. Capítulo 2.
+
+«Sugerencias de «Salud»»
+  «Enseñar sugerencias»: una cada vez en «Salud de la bóveda». Capítulo 8.
+
+«Guía»
+  «Ver la guía» y «Ver las novedades de la 2.0», con la bóveda abierta o sin bóveda.
+
+«Copia de la bóveda» y «Copia automática»
+  «Exportar bóveda», «Importar copia», «Cambiar contraseña maestra» y «Comprobar una
+  copia», y las carpetas de la copia automática. Capítulo 6.
+
+«Dónde está la clave de la huella»
+  Solo con la huella activada. Capítulo 5.
+
+«Historial de las entradas»
+  «Borrar todo el historial» borra las versiones anteriores de todas las entradas. Capítulo 3.
+
+«Información»
+  «Acerca de, licencias y avisos»: la versión de la app, sus «Avisos», «Ver la política de
+  privacidad», «Ver licencias» y «Ver el código fuente».
+
+
+
+                                                45
+El bloqueo, el portapapeles, el coste de Argon2id y las carpetas de la copia automática solo se
+cambian con la bóveda abierta (o sin ninguna bóveda). Si está bloqueada, verás «Abre la
+bóveda (pestaña Bóveda) para cambiar este ajuste.».
+
+
+Aspecto
+  1   En «Ajustes» → «Aspecto», toca «Cambiar el aspecto».
+
+  2   Arriba, la «Vista previa» enseña cómo queda, con datos de ejemplo.
+
+  3   Elige el «Modo»: «Oscuro» (al empezar), «Claro» o «Como el sistema».
+
+  4   Elige el «Estilo» y la «Paleta» (abajo). El cambio se aplica al momento.
+
+
+Los estilos
+«Sólido»
+  Paneles opacos sobre un fondo liso, sin transparencias.
+
+«Degradado»
+  Paneles opacos, sin transparencias, sobre un fondo de color en degradado.
+
+«Cristal»
+  Paneles translúcidos sobre un fondo de color. Es el de partida.
+
+«Vidrio»
+  Como «Cristal», con paneles más translúcidos y bordes iluminados.
+
+«Transparente»
+  Deja ver, atenuado, el fondo de pantalla del móvil detrás de la app. Solo desde Android 14.
+  La app no lee la imagen del fondo de pantalla ni pide permisos: la dibuja Android. Quien mire
+  la pantalla verá también tu fondo de pantalla. En pantalla dividida o en una ventana flotante
+  no se ve.
+
+En todos los estilos menos «Sólido», la barra de pestañas de abajo es una cápsula que flota
+sobre el fondo de la app, sin tapar el contenido. En «Cristal», «Vidrio» y «Transparente», desde
+Android 12, las barras y los diálogos difuminan el fondo de la app que tienen detrás; en
+Android 8 a 11 son más opacos. En «Degradado», la barra flotante es opaca.
+
+
+
+
+                                               46
+                                  ← Aspecto
+
+                                    Vista previa
+                                    Ejemplo
+                                    usuario@ejemplo.com
+
+
+                                   Oscuro      Claro
+
+                                   Como el sistema
+
+                                   Sólido     Degradado         Cristal
+
+                                   Vidrio     Transparente
+
+                                  Cristal: paneles translúcidos sobre un
+                                  fondo de color.
+
+                                   Noche       Océano         Bosque
+
+                                   Atardecer        Grafito     Arena
+
+
+
+                           Ilustración: la app real puede verse distinta.
+
+Las paletas
+  Seis con nombre: «Noche» (la de partida), «Océano», «Bosque», «Atardecer», «Grafito»
+  y «Arena».
+  «Colores del fondo de pantalla»: desde Android 12. Usa los colores que Android calcula
+  del fondo de pantalla; la app no lee la imagen.
+  «Personalizado»: elige el «Acento» y el «Fondo» entre doce tonos, y la «Intensidad del
+  cristal» («Baja», «Media» o «Alta»), y toca «Aplicar». Como dice la app: «La app ajusta los
+  tonos para que el texto tenga contraste suficiente.».
+
+«Transparencias y contraste»
+  «Reducir transparencias»: «Paneles opacos y sin difuminar.».
+  «Alto contraste»: «Textos con más contraste y bordes marcados.». Enciende también
+  «Reducir transparencias».
+
+Con cualquiera de los dos, el fondo de pantalla de «Transparente» deja de verse. Si te cuesta
+leer algo, prueba «Sólido» o «Alto contraste».
+
+
+  Si algo sale mal
+     No sale «Transparente» o «Colores del fondo de pantalla»: tu Android es anterior
+     al 14 o al 12. La app lo dice: «Transparente», desde Android 14; «Colores del fondo de
+     pantalla», desde Android 12.
+     No puedes cambiar el bloqueo, el portapapeles o el coste: abre la bóveda antes.
+     El coste «Alto (128 MiB)» está apagado: «Este móvil no da a la app memoria
+     suficiente para cifrar con el coste alto.».
+     «Ningún ajuste coincide.»: busca con otra palabra, o recorre la pantalla.
+
+
+
+
+                                                     47
+15 Lo que no protege
+Lo que guardas se cifra con tu contraseña maestra antes de guardarse.
+Android no deja hacer capturas ni grabaciones de la pantalla de la app. Se
+bloquea al salir de la app, salvo mientras eliges un archivo o escaneas un QR
+para ella. Pero hay cosas de las que Clavero no te puede proteger. Este
+capítulo reúne esos límites y qué hacer si pierdes el móvil o la contraseña.
+
+
+Lo que no puede hacer
+  Si olvidas la contraseña maestra, nadie puede recuperar tus datos. Tampoco el autor.
+  No te protege de un móvil con programas maliciosos (malware), con acceso root o
+  desbloqueado en manos de otra persona.
+  No impide que alguien fotografíe la pantalla con otra cámara.
+  Lo que copias al portapapeles lo pueden pegar otras apps mientras está ahí, y también
+  otros dispositivos con los que compartas el portapapeles.
+  Las copias y los archivos que sacas del móvil quedan a tu cargo.
+  Para fondos importantes, usa un dispositivo hardware dedicado.
+
+Clavero no ha pasado una auditoría de seguridad independiente. Las revisiones publicadas las
+ha hecho el propio proyecto.
+
+
+Otros límites que conviene saber
+  El portapapeles: la app borra lo que copiaste a los segundos que elijas (si Android cierra la
+  app antes, al volver a abrirla), pero solo en este móvil. En Android 8 a 12, el teclado puede
+  guardar lo copiado en su historial, y la app no lo borra de ahí (te avisa la primera vez que
+  copias algo secreto).
+  Las copias: borrar algo de la bóveda o de su papelera no lo borra de las copias ya hechas.
+  Cambiar la contraseña maestra no cambia esas copias: se siguen abriendo con la anterior
+  (capítulo 6).
+  La copia automática: solo se hace con la app y la bóveda abiertas. Si no abres la app, no
+  hay copia.
+  «Comprobar una copia»: no dice si es tu copia más reciente ni si tiene lo que
+  cambiaste después.
+  Lo que sacas sin cifrar: un adjunto guardado descifrado, un archivo descifrado o un texto
+  que copias quedan fuera de la bóveda, sin cifrar.
+  Lo que exportas de otra app: un archivo exportado sin contraseña suele estar sin cifrar
+  en tu móvil, y puede haber copias en la nube, en la papelera o en otras apps (capítulo 7).
+  Contactos: si alguien consiguiera tu identidad (por ejemplo, con una copia de la bóveda y
+  tu contraseña maestra), podría leer lo que te enviaron antes y firmar en tu nombre. Y quien
+  vea un mensaje cifrado sabe que existe, su tamaño y cuándo se envió (capítulo 11).
+
+
+
+
+                                               48
+  Fotos: «Limpiar foto» no cambia lo que se ve, y «Tachar en imagen» solo tapa lo que
+  marcas tú. Ninguna cambia el original: comparte la copia (capítulo 13).
+  Inspector de QR y Laboratorio de hashes: que no haya avisos no quiere decir que un
+  QR sea de fiar, y que una huella coincida no dice de quién viene (capítulos 12 y 13).
+  «Salud de la bóveda»: «Sin problemas detectados.» no quiere decir que tus contraseñas
+  no tengan ningún riesgo (capítulo 8).
+  Las estimaciones: la fortaleza que calcula la app es una estimación; que acepte una
+  contraseña no quiere decir que nadie pueda adivinarla.
+  La huella: quien abra la bóveda con tu huella ve todo lo guardado y puede cambiar la
+  contraseña maestra, porque ese cambio solo pide la nueva. Si eso te preocupa, desactiva la
+  huella (capítulo 5).
+
+
+Si pierdes el móvil
+La bóveda del móvil perdido sigue cifrada con tu contraseña maestra: para abrirla hace falta
+esa contraseña o tu huella. Clavero no tiene cuentas ni servidor, así que no hay nada que
+bloquear o borrar a distancia desde la app. Para recuperar lo guardado necesitas una copia
+.sgbak y la contraseña maestra con la que se hizo.
+
+
+  1   En el móvil nuevo, instala Clavero (capítulo 1).
+
+  2   En «Crea tu bóveda», toca «Importar una copia exportada» y elige tu copia más
+      reciente: la de una carpeta de la copia automática que se sincronice o la que guardaste
+      fuera del móvil.
+
+  3   Escribe la contraseña maestra con la que se hizo esa copia y toca «Importar».
+
+  4   Vuelve a activar la huella (capítulo 5) y revisa «Ajustes» → «Copia automática»
+      (capítulo 6).
+
+Si temes que alguien pueda abrir la bóveda del móvil perdido (por ejemplo, porque conoce tu
+contraseña maestra o el móvil estaba desbloqueado), cambia cuanto antes las contraseñas y
+los códigos 2FA que más te importen, en cada web, y renueva tu identidad si usas Contactos
+(capítulo 11).
+
+
+  Sin una copia, lo guardado en un móvil perdido no se puede recuperar. Haz copias a
+  menudo y guarda alguna fuera del móvil.
+
+
+
+Si olvidas la contraseña maestra
+No hay forma de recuperarla. Sin ella, la bóveda solo se abre con la huella, y solo mientras la
+huella siga sirviendo (abajo).
+
+  Si aún puedes abrir la bóveda con la huella: no la borres. Ábrela y cambia la
+  contraseña maestra enseguida, en «Ajustes» → «Copia de la bóveda» → «Cambiar
+
+
+
+                                               49
+  contraseña maestra»: solo pide la nueva. Elige una que vayas a recordar y guárdala aparte
+  antes de tocar «Cambiar», porque la bóveda se bloquea, la huella se desactiva y desde ese
+  momento solo se abre con la nueva. Después, con la contraseña nueva, haz una copia
+  nueva (capítulo 6): las copias de antes siguen pidiendo la contraseña olvidada. No esperes:
+  la huella deja de abrir la bóveda a los 7 días de la última vez que escribiste la contraseña
+  maestra, si el reloj del móvil se atrasa más de 5 minutos o si registras otra huella
+  en Android.
+  Si recuerdas la contraseña de una copia: las copias .sgbak se abren con la contraseña
+  que tenía la bóveda al hacerlas. Puedes importarla (capítulo 6).
+  Si no: en la pantalla «Bóveda bloqueada», toca «He olvidado la contraseña maestra». La
+  app lo explica: «Sin la contraseña no hay recuperación». «Borrar bóveda» borra esta bóveda
+  de este móvil para empezar de cero; si tienes varias, las demás no se tocan. No se puede
+  deshacer. Las copias .sgbak no se borran.
+
+Lo mismo vale para lo que cifres con «Cifrar texto» o «Cifrar archivo»: sin su contraseña o su
+clave, nadie puede abrirlo. Y lo repartido con «Repartir un secreto» solo se recompone con las
+partes necesarias y, si pusiste contraseña, con esa misma contraseña.
+
+
+  Si algo sale mal
+     No encuentras ninguna copia: mira en las carpetas que elegiste para la copia
+     automática; sus copias empiezan por seguridad-auto-. Las exportadas a mano se
+     llaman como seguridad-boveda-20261201.sgbak.
+     La copia no se abre con ninguna contraseña: prueba con las contraseñas
+     maestras que tenías antes; una copia guarda la de su momento. Puedes probar sin
+     cambiar nada con «Comprobar una copia».
+     Crees que alguien ha visto tu contraseña maestra: cámbiala (capítulo 6) y, si
+     tenías copias automáticas, acepta «Hacer una copia nueva y borrar las anteriores…».
+     Las copias exportadas a mano, bórralas tú.
+
+
+
+
+                                               50
+16 Glosario
+Las palabras técnicas que salen en este manual, explicadas en pocas líneas.
+
+2FA (verificación en dos pasos)
+  Un segundo paso para entrar en una cuenta, además de la contraseña: normalmente un
+  código de 6 u 8 cifras que cambia cada pocos segundos. Capítulo 9.
+
+AES-256
+  Un algoritmo de cifrado estándar, muy usado. Es el que Clavero elige al cifrar si no eliges
+  otro. «Clave AES-256» es una clave de este tipo, de 64 caracteres hex.
+Algoritmo
+  El método de cálculo que se usa para cifrar o para calcular un hash.
+
+APK
+  El archivo con el que se instala una app de Android fuera de una tienda de apps. Clavero se
+  descarga como Clavero-v2.1.2.apk.
+
+Argon2id
+  El método con el que Clavero convierte una contraseña en una clave de cifrado. Está
+  pensado para que cada intento de adivinar la contraseña cueste tiempo y memoria. Su
+  «coste» se elige en «Ajustes».
+
+Base32, Base64 y hex
+  Formas de escribir datos con letras y cifras. Base32 usa las letras A-Z y las cifras 2-7 (así
+  suelen venir las claves de los 2FA); hex (hexadecimal) usa las cifras 0-9 y las letras a-f;
+  Base64 usa letras, cifras y algunos signos.
+
+BIP-39
+  El estándar de las frases semilla de muchas carteras de criptomonedas: 12, 15, 18, 21 o 24
+  palabras de una lista fija. La última palabra lleva una suma de control.
+
+Bits de entropía
+  Una medida de lo difícil que es adivinar una contraseña generada al azar: cada bit más
+  duplica los intentos necesarios.
+
+Bóveda
+  Donde Clavero guarda tus entradas, cifradas con tu contraseña maestra. Puede haber hasta
+  10.
+
+Cifrar y descifrar
+  Cifrar es convertir un texto o un archivo en algo ilegible sin la contraseña o la clave;
+  descifrar es volver a leerlo con ella.
+
+Clave
+  El dato secreto con el que se cifra y se descifra. Puede salir de una contraseña (con
+  Argon2id) o ser una clave al azar.
+
+Código QR
+  Un cuadrado de puntos que guarda un texto y que la cámara puede leer: un enlace, una red
+  wifi, un código 2FA o una tarjeta de contacto.
+
+
+
+
+                                                51
+Contraseña maestra
+  La contraseña que abre tu bóveda. Si la olvidas, nadie puede recuperar lo guardado.
+  Capítulo 2.
+
+Copia (.sgbak)
+  Un archivo con toda la bóveda y sus adjuntos, cifrado con la contraseña maestra que tenía la
+  bóveda al hacerla. Capítulo 6.
+
+CSV y JSON
+  Formatos de archivo de texto con datos ordenados. Muchas apps exportan así sus
+  contraseñas. Capítulo 7.
+
+Firma
+  En «Contactos», un dato que demuestra quién firmó un texto o un archivo y que no ha
+  cambiado desde entonces. No lo cifra. La firma de un archivo va en un archivo .sgsig.
+
+Frase semilla
+  Las palabras con las que se recupera una cartera de criptomonedas. Quien la tenga controla
+  esos fondos.
+
+Hash (huella de un archivo)
+  Un número calculado a partir de un texto o un archivo: si cambia un solo byte, cambia
+  entero. Sirve para comprobar que un archivo es el mismo que otro. SHA-256, SHA-1 y BLAKE
+  son algoritmos de hash.
+
+HMAC
+  Un hash calculado con una clave: solo quien tenga la clave puede calcular el mismo
+  resultado.
+
+Huella
+  En este manual tiene tres sentidos: la huella dactilar con la que puedes abrir la bóveda
+  (capítulo 5); la huella de un archivo, que es su hash (capítulo 12); y la huella de una tarjeta
+  de contacto, 30 cifras para comprobar que la tarjeta es de quien dice (capítulo 11).
+
+Identidad y tarjeta
+  Tu identidad son tus claves de «Contactos», guardadas en tu bóveda. Tu tarjeta es su parte
+  pública, que compartes con tus contactos: tu nombre y tus claves públicas.
+
+Malware
+ Programas maliciosos: apps hechas para espiar o robar datos del móvil.
+
+Passphrase BIP-39
+  Una palabra o frase opcional que se añade a una frase semilla y da otra cartera distinta. A
+  veces se llama «palabra 25».
+
+Portapapeles
+  Donde Android guarda lo último que copias, hasta que copias otra cosa o se vacía. Otras
+  apps pueden leerlo mientras está ahí.
+
+Root
+  Un acceso total al sistema del móvil, por encima de las protecciones de Android. En un móvil
+  con root, otras apps pueden saltarse la separación con la que Android aísla unas apps de
+  otras.
+
+SLIP-0039 (reparto de Shamir)
+
+
+                                                52
+  Un estándar para dividir un secreto en partes: con las necesarias se recompone, con menos
+  no. Capítulo 12.
+
+.sgenc y SG1:
+  Un archivo .sgenc es un archivo cifrado con Clavero. Un texto cifrado con «Cifrar texto»
+  empieza por SG1:.
+
+StrongBox y TEE
+  Partes del móvil que guardan claves aparte del resto del sistema. Allí se guarda la clave de
+  la huella, según el móvil. Capítulo 5.
+
+Suma (SHA-256)
+  El hash SHA-256 de un archivo, publicado para comprobar una descarga. Capítulo 1.
+
+Suma de control
+  Unos datos de más (cifras, letras o parte de una palabra), calculados a partir de los demás,
+  que sirven para detectar errores al copiarlos.
+
+TOTP
+  El tipo de código 2FA que cambia con la hora, cada 30 segundos o así. Es el que calcula
+  Clavero.
+
+WPA y WEP
+  Tipos de cifrado de una red wifi. WEP es antiguo y se rompe en minutos.
+
+
+
+
+                                               53
+Manual de Clavero 2.1.2, hecho por Egt17baa (seudónimo). Web:
+egt17baa.github.io/Seguridad. Código: github.com/Egt17baa/Seguridad.
+
+Textos, ilustraciones y código de esta web y del manual: Apache-2.0, como la app.
+
+Android es una marca de Google LLC. GitHub es una marca de GitHub, Inc. Clavero
+no tiene relación con ellas.
+
+Los nombres de otras apps son marcas de sus titulares. Clavero no tiene relación
+con ellos.
+
+Las pantallas de este manual son ilustraciones con datos inventados.
+
+
+
+
+                                        54
+

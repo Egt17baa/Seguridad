@@ -10,3 +10,9 @@
 - 1-12-2026. Owner decision: la web va en su propia rama, `gh-pages`, sin historia común con `main`, que es solo de la app; se trabaja en `ccr-0aa27f95-u038cd-web`. La política sigue en `main` y `gh-pages` lleva una copia idéntica. Diseño §10, plan rehecho (`proceso/plan.md`).
 - 1-12-2026. Owner decision: estilo claro del boceto (`boceto/elegido-claro.png`); oscuro solo si el dispositivo lo pide (recomendación aceptada).
 - 1-12-2026. Ejecución por subagentes (recomendación).
+- 1-12-2026. Tarea 1 (en `main`, `ecb3b0c..0d0684a`): el apartado «Esta web» de la política de privacidad.
+- 1-12-2026. Tarea 2 (`56948bd..604e53e`): comprobaciones de textos (`check-textos`, palabras prohibidas, hechos de la app leídos de `origin/main`) y su CI; dos rondas de arreglos.
+- 1-12-2026. Tarea 3 (`604e53e..e20785e`): la página `docs/index.html`, sus estilos, el icono y la imagen para compartir, y `check-web` (navegador); arreglos de la revisión.
+- 1-12-2026. Tarea 4 (`e20785e..07e15b6`): el manual, capítulos 1 a 8 y el capítulo 7 con los nombres de otras apps que permite el Abogado; sus comprobaciones y arreglos.
+- 1-12-2026. Tarea 5 (`07e15b6..7c08df5`): el manual, capítulos 9 a 16 (con los límites del 15 iguales a los de la web) y sus comprobaciones; arreglos de la revisión.
+- 1-12-2026. Tarea 6: el PDF (`scripts/manual-pdf.mjs`, 54 páginas, solo DejaVu), `fuente.sha256`, `check-pdf` y `comprobarPdfAlDia` en `check-textos`; README de la rama con el mantenimiento por versión.
