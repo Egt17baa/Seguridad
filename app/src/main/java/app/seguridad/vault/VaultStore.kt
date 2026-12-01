@@ -1843,18 +1843,18 @@ const val UPGRADE_COPYING =
         "termine e inténtalo otra vez."
 
 /**
- * 2.0, re-review N-1 of task 3: what a screen says when a save of the store throws [e]. Only the store's own Spanish
- * texts (a limit, the upgrade waiting, the master for contacts, one identity) reach the screen; any other message, such
- * as an English one from a future check, gives [fallback] ([TRASH_SAVE_FAILED] unless the screen has a text of its own
- * for that save; review fixes, CR-6).
- */
-/**
  * code-review CR-3: [text] (a «La bóveda se bloqueó…» already in use) when a change asked for at the tap ([since], its
  * [VaultStore.lockEpoch]) came back undone ([done] false, or 0 moved) because the vault locked since then (2.1.2, R-4);
  * null when it was done, or had nothing to change with no lock in between. So a screen never closes as if it were done.
  */
 fun VaultStore.lockedSinceText(done: Boolean, since: Int, text: String): String? = if (!done && lockEpoch != since) text else null
 
+/**
+ * 2.0, re-review N-1 of task 3: what a screen says when a save of the store throws [e]. Only the store's own Spanish
+ * texts (a limit, the upgrade waiting, the master for contacts, one identity) reach the screen; any other message, such
+ * as an English one from a future check, gives [fallback] ([TRASH_SAVE_FAILED] unless the screen has a text of its own
+ * for that save; review fixes, CR-6).
+ */
 fun storeSaveErrorText(e: Throwable, fallback: String = TRASH_SAVE_FAILED): String {
     val text = e.message
     return when {

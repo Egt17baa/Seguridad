@@ -704,8 +704,9 @@ class AppContainer(
         made: suspend (VaultStore) -> Unit,
     ): String {
         // Read before changingVaults (C-1, code-review CR-1): a leave while waiting for the mutex (held, for instance,
-        // by forgetOrphanVaults or pruneOrphans at the start) is seen at the end too; one before this read has already
-        // locked the vault of before, and canAddVault refuses as always.
+        // by forgetOrphanVaults at the start, which runs pruneOrphans under it, or by destroyActive or deleteVault) is
+        // seen at the end too; one before this read has already locked the vault of before, and canAddVault refuses as
+        // always.
         val leavesAtStart = leaves.get()
         return changingVaults.withLock { newVaultLocked(name, leavesAtStart, before, made) }
     }
