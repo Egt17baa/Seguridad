@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="author" content="Egt17baa">
+<title>Clavero: manual de la 2.1.2</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<main>
+
+<section id="portada">
+  <h1>Manual de Clavero 2.1.2</h1>
+  <p class="fecha">Manual de Clavero 2.1.2 · diciembre de 2026</p>
+  <p class="alcance">Describe la versión 2.1.2. Si tu app es otra versión, algún texto o botón puede ser distinto.</p>
+  <p class="alcance">Clavero guarda tus contraseñas, tus códigos 2FA y tus archivos cifrados en tu móvil Android, sin cuentas, sin nube propia y sin anuncios. Este manual explica, paso a paso, cómo se usa cada función.</p>
+  <p class="alcance">Los nombres de los botones van entre comillas, como en la app: «Crear bóveda». Las pantallas de los dibujos son ilustraciones con datos inventados.</p>
+</section>
+
+<nav id="indice" aria-labelledby="t-indice">
+  <h2 id="t-indice">Índice</h2>
+  <ol>
+    <li><a href="#cap-1">Instalar y comprobar la descarga</a></li>
+    <li><a href="#cap-2">Primeros pasos</a></li>
+    <li><a href="#cap-3">La bóveda</a></li>
+    <li><a href="#cap-4">Varias bóvedas</a></li>
+    <li><a href="#cap-5">Huella y bloqueo</a></li>
+    <li><a href="#cap-6">Copias</a></li>
+    <li><a href="#cap-7">Importar de otra app</a></li>
+    <li><a href="#cap-8">Salud de la bóveda y comprobar filtraciones</a></li>
+    <li><a href="#cap-9">Códigos 2FA</a></li>
+    <li><a href="#cap-10">Cifrar texto y archivos</a></li>
+    <li><a href="#cap-11">Contactos</a></li>
+    <li><a href="#cap-12">Herramientas</a></li>
+    <li><a href="#cap-13">Fotos e Inspector de QR</a></li>
+    <li><a href="#cap-14">Ajustes y aspecto</a></li>
+    <li><a href="#cap-15">Lo que no protege</a></li>
+    <li><a href="#cap-16">Glosario</a></li>
+  </ol>
+</nav>
+
+<!-- ============ Capítulo 1 ============ -->
+<section id="cap-1" class="cap" aria-labelledby="t-cap-1">
+  <h2 id="t-cap-1"><span class="num">1</span> Instalar y comprobar la descarga</h2>
+  <p class="entrada">Clavero se descarga de su página de GitHub, como un archivo APK. Funciona en móviles con Android 8.0 o posterior.</p>
+
+  <h3>Descargar e instalar</h3>
+  <ol class="pasos">
+    <li>Abre la página de descargas de Clavero: <a href="https://github.com/Egt17baa/Seguridad/releases/latest">github.com/Egt17baa/Seguridad/releases/latest</a>.</li>
+    <li>Descarga los dos archivos de la versión: <code>Clavero-v2.1.2.apk</code> (la app) y <code>Clavero-v2.1.2.apk.sha256</code> (su suma, para comprobarla).</li>
+    <li>Antes de instalar, comprueba la descarga (abajo, «Comprobar la descarga»).</li>
+    <li>En el móvil, abre el archivo <code>Clavero-v2.1.2.apk</code>. Android puede pedirte permiso para instalar una app descargada.</li>
+    <li>Confirma la instalación en la ventana de Android y, al terminar, abre Clavero.</li>
+  </ol>
+
+  <h3>Comprobar la descarga</h3>
+  <p>La suma SHA-256 es como la huella de un archivo: si cambia un solo byte, cambia entera. Compara la del APK que has descargado con la que trae el archivo <code>.sha256</code>. Tienen que ser iguales, letra a letra. Así sabes que el archivo llegó entero y que coincide con lo publicado en GitHub.</p>
+  <ul>
+    <li><b>En Windows:</b> <code>certutil -hashfile Clavero-v2.1.2.apk SHA256</code></li>
+    <li><b>En macOS o Linux:</b> <code>shasum -a 256 Clavero-v2.1.2.apk</code></li>
+    <li><b>En un móvil que ya tiene Clavero:</b> con el «Laboratorio de hashes», en la pestaña «Herramientas».</li>
+  </ul>
+
+  <h4>Con el Laboratorio de hashes</h4>
+  <ol class="pasos">
+    <li>En «Herramientas», toca «Laboratorio de hashes». Si no lo ves, apaga «Modo sencillo» en «Ajustes» (capítulo 2).</li>
+    <li>Toca la pestaña «Archivo», deja elegido «SHA-256» y toca «Elegir archivo». Elige <code>Clavero-v2.1.2.apk</code>.</li>
+    <li>Cuando salga el resultado, copia la suma del archivo <code>.sha256</code> (las 64 letras y cifras del principio) y pégala en «Huella esperada (hex o Base64)».</li>
+    <li>Debajo tiene que salir «✓ Coincide».</li>
+  </ol>
+
+  <figure class="ilustracion">
+    <div class="movil" aria-hidden="true"><div class="pantalla">
+      <div class="barra"><span>← Laboratorio de hashes</span></div>
+      <div class="chips"><span class="chip">Texto</span><span class="chip on">Archivo</span><span class="chip">HMAC</span><span class="chip">Base64/hex</span></div>
+      <div class="boton claro">Elegir archivo</div>
+      <div class="tarjeta"><small>Archivo</small>Clavero-v2.1.2.apk</div>
+      <div class="campo">Huella esperada (hex o Base64)<br>3f9a…0c1e</div>
+      <div class="tarjeta"><small>SHA-256</small>3f9a…0c1e <span class="verde">✓ Coincide</span></div>
+    </div></div>
+    <figcaption>Ilustración: la app real puede verse distinta.</figcaption>
+  </figure>
+
+  <div class="bloque aviso">
+    <h4>Las actualizaciones</h4>
+    <p>Android solo instala una actualización de Clavero si está firmada con la misma clave que la app que ya tienes. Una vez instalada la buena, una actualización falsa, firmada con otra clave, no puede instalarse encima de ella; Android solo la aceptaría si antes desinstalas la tuya. Por eso, la comprobación de la suma importa sobre todo la primera vez.</p>
+  </div>
+
+  <div class="bloque">
+    <h4>Para quien quiera más: la huella del certificado de firma</h4>
+    <p>Con <code>apksigner verify --print-certs Clavero-v2.1.2.apk</code> (de las herramientas de Android para programadores), la línea «Signer #1 certificate SHA-256 digest» tiene que decir:</p>
+    <p><code>746398ea37065cf0f3b2aca223fb8cdb79167cb4c53b8d21efe3c0711793df9e</code></p>
+  </div>
+
+  <div class="bloque mal">
+    <h4>Si algo sale mal</h4>
+    <ul>
+      <li><b>Las sumas no coinciden:</b> no instales ese archivo. Bórralo y vuelve a descargarlo de la página de arriba.</li>
+      <li><b>Android no deja instalar una actualización encima de la app que tienes:</b> no desinstales Clavero para instalarla. Al desinstalar, Android borra la bóveda del móvil; sin una copia y su contraseña, lo guardado se pierde.</li>
+      <li><b>Android no deja instalar apps descargadas:</b> busca en los ajustes de Android el permiso para instalar apps desconocidas de la app con la que abriste el archivo.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Capítulo 2 ============ -->
+<section id="cap-2" class="cap" aria-labelledby="t-cap-2">
+  <h2 id="t-cap-2"><span class="num">2</span> Primeros pasos</h2>
+  <p class="entrada">La primera vez que abres Clavero te avisa de dos cosas, te enseña una guía corta y te pide que crees tu bóveda con una contraseña maestra.</p>
+
+  <h3>«Antes de empezar»</h3>
+  <p>La primera pantalla se llama «Antes de empezar». Dice qué sale del móvil y avisa de dos límites:</p>
+  <ul>
+    <li><b>«Sin recuperación de la contraseña maestra».</b> Si olvidas la contraseña maestra de la bóveda, o la de algo que cifres, nadie puede recuperar lo guardado: ni tú, ni el autor de la app.</li>
+    <li><b>Las revisiones.</b> Clavero no ha pasado una auditoría de seguridad independiente. Las revisiones publicadas las ha hecho el propio proyecto.</li>
+  </ul>
+  <p>Léela y toca «Entendido».</p>
+
+  <h3>La guía</h3>
+  <p>Al empezar, Clavero te enseña una guía de cuatro pantallas: «La contraseña maestra», «La copia», «La huella» y «Varias bóvedas». Pasa con «Siguiente», ciérrala con «Saltar» y termina con «Entendido». Puedes volver a verla cuando quieras en «Ajustes» → «Guía» → «Ver la guía», con la bóveda abierta.</p>
+
+  <h3>Crear la bóveda</h3>
+  <p>La bóveda es donde Clavero guarda tus contraseñas, notas, frases semilla, códigos 2FA y lo demás, cifrado con tu contraseña maestra.</p>
+  <ol class="pasos">
+    <li>Toca la pestaña «Bóveda». Verás «Crea tu bóveda».</li>
+    <li>Escribe tu contraseña en «Contraseña maestra (mínimo 10 caracteres)».</li>
+    <li>Vuelve a escribirla en «Repítela».</li>
+    <li>Marca la casilla «Entiendo que si olvido la contraseña maestra nadie puede recuperar lo que guarde.».</li>
+    <li>Toca «Crear bóveda». En unos segundos se abre tu bóveda, vacía.</li>
+  </ol>
+
+  <figure class="ilustracion">
+    <div class="movil" aria-hidden="true"><div class="pantalla">
+      <div class="barra"><span>Bóveda</span></div>
+      <div style="font-size:1rem;font-weight:700">Crea tu bóveda</div>
+      <div>Guarda contraseñas, frases semilla, notas y códigos 2FA, cifrados en este móvil con tu contraseña maestra.</div>
+      <div class="campo">Contraseña maestra (mínimo 10 caracteres)<br>••••••••••••••••••</div>
+      <div class="campo">Repítela<br>••••••••••••••••••</div>
+      <div class="casilla">Entiendo que si olvido la contraseña maestra nadie puede recuperar lo que guarde.</div>
+      <div class="boton">Crear bóveda</div>
+      <div class="boton claro">Importar una copia exportada</div>
+    </div></div>
+    <figcaption>Ilustración: la app real puede verse distinta.</figcaption>
+  </figure>
+
+  <h3>La contraseña maestra: qué pide y por qué</h3>
+  <p>Con la contraseña maestra se calcula la clave que cifra la bóveda. Quien consiga una copia de tu bóveda solo puede intentar adivinarla probando contraseñas, una tras otra; cuanto más difícil de adivinar sea, más le cuesta. Por eso, una contraseña maestra nueva necesita:</p>
+  <ul>
+    <li>al menos 10 caracteres;</li>
+    <li>que no sea fácil de adivinar, según una estimación de la app;</li>
+    <li>que no sea una sola palabra conocida, tampoco escrita con cifras en lugar de letras (como «P4ssw0rd»).</li>
+  </ul>
+  <p>Si no cumple, la app lo dice debajo del campo, por ejemplo: «Esta contraseña es fácil de adivinar. Usa una frase de 5 o 6 palabras que solo tú conozcas (el Generador te puede dar una).». El botón se queda apagado hasta que la contraseña cumple, las dos coinciden y la casilla está marcada.</p>
+  <p>Es una estimación: que la app acepte una contraseña no quiere decir que nadie pueda adivinarla. El mejor consejo es el de la app: una frase de 5 o 6 palabras al azar que solo tú conozcas.</p>
+
+  <div class="bloque aviso">
+    <h4>Apúntala en un sitio que solo tú conozcas</h4>
+    <p>Si olvidas la contraseña maestra, no hay forma de recuperar lo guardado. Si la apuntas, guárdala en papel en un sitio que solo tú conozcas, y haz copias de la bóveda (capítulo 6). Una copia se abre con la contraseña maestra que tenía la bóveda al hacerla.</p>
+  </div>
+
+  <h3>«Modo sencillo»</h3>
+  <p>Cuando creas la primera bóveda en una instalación nueva, «Modo sencillo» queda encendido. Encendido, «Herramientas» enseña solo cifrar texto, cifrar archivo, el generador y la salud de la bóveda. No oculta avisos ni ajustes. Al final de «Herramientas» verás: «Hay más herramientas. Para verlas, apaga «Modo sencillo» en Ajustes.».</p>
+  <ol class="pasos">
+    <li>Toca la pestaña «Ajustes».</li>
+    <li>Busca la sección «Modo sencillo» y toca su interruptor para apagarlo o encenderlo.</li>
+  </ol>
+  <p>Si tu primera bóveda viene de una copia, «Modo sencillo» empieza apagado.</p>
+
+  <h3>Las pestañas</h3>
+  <p>Abajo hay cinco pestañas: «Bóveda», «Códigos», «Contactos», «Herramientas» y «Ajustes».</p>
+
+  <div class="bloque mal">
+    <h4>Si algo sale mal</h4>
+    <ul>
+      <li><b>«No coinciden»:</b> las dos contraseñas no son iguales. Vuelve a escribir la de «Repítela».</li>
+      <li><b>«Crear bóveda» no se puede tocar:</b> mira el aviso de debajo de la contraseña, que las dos coincidan y que la casilla esté marcada.</li>
+      <li><b>«No se pudo crear la bóveda. Inténtalo de nuevo.»:</b> vuelve a tocar «Crear bóveda». Comprueba que queda espacio en el móvil.</li>
+      <li><b>Ya tienes una copia de otra instalación:</b> toca «Importar una copia exportada» en lugar de crear la bóveda (capítulo 6).</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Capítulo 3 ============ -->
+<section id="cap-3" class="cap" aria-labelledby="t-cap-3">
+  <h2 id="t-cap-3"><span class="num">3</span> La bóveda</h2>
+  <p class="entrada">En la bóveda guardas cada cosa como una «entrada»: un acceso a una web, una nota, una frase semilla, una tarjeta bancaria… Aquí verás cómo añadirlas, encontrarlas y ordenarlas.</p>
+
+  <h3>Añadir una entrada</h3>
+  <ol class="pasos">
+    <li>Con la bóveda abierta, toca «Añadir», abajo a la derecha.</li>
+    <li>En «¿Qué quieres guardar?», elige el tipo: «Acceso», «Código 2FA», «Nota», «Frase semilla», «Tarjeta bancaria», «Red wifi», «Licencia», «Pasaporte» u «Otro» («Un acceso vacío con los campos que quieras»).</li>
+    <li>Escribe un nombre en «Nombre (p. ej. «Correo» o «Cartera»)».</li>
+    <li>Rellena los campos del tipo (abajo).</li>
+    <li>Toca «Guardar».</li>
+  </ol>
+
+  <h4>Los campos de cada tipo</h4>
+  <dl class="terminos">
+    <dt>Acceso</dt>
+    <dd>«Usuario o correo», «Contraseña» y «Web». Junto a la contraseña, «Generar una al azar» pone una nueva, y debajo sale su «Fuerza estimada». Si dejas el nombre vacío, se rellena con el dominio de la web, sin conectarse a ella.</dd>
+    <dt>Frase semilla</dt>
+    <dd>«Palabras de recuperación, separadas por espacios» y, si la usas, «Passphrase BIP-39 (opcional)». La app cuenta las palabras: lo habitual son 12, 15, 18, 21 o 24.</dd>
+    <dt>Código 2FA</dt>
+    <dd>Los códigos de verificación de tus cuentas. Tienen su propio capítulo (capítulo 9).</dd>
+    <dt>Tarjeta bancaria</dt>
+    <dd>«Titular», «Número», «Caducidad», «CVV (opcional)» y «PIN (opcional)».</dd>
+    <dt>Red wifi</dt>
+    <dd>«Nombre de la red», «Contraseña», «Tipo de seguridad» («WPA/WPA2», «WEP» o «Abierta (sin contraseña)») y «Red oculta».</dd>
+    <dt>Licencia</dt>
+    <dd>«Producto», «Clave», «Correo», «Fecha de compra» y «Caducidad».</dd>
+    <dt>Pasaporte</dt>
+    <dd>«Número», «País», «Fecha de expedición», «Caducidad» y «Titular».</dd>
+  </dl>
+  <p>El número de la tarjeta, el CVV, el PIN, la contraseña del wifi, la clave de la licencia y el número del pasaporte se ven ocultos y se copian como una contraseña.</p>
+
+  <h4>En todas las entradas</h4>
+  <ul>
+    <li><b>«Añadir campo»:</b> campos tuyos, de tipo «Texto», «Oculto», «Número» o «Fecha»; hasta 30 por entrada. Un campo «Oculto» se ve oculto y se copia como una contraseña.</li>
+    <li><b>Notas:</b> texto libre. Con «Notas con formato: negrita, cursiva, títulos y listas» tienes los botones «Negrita», «Cursiva», «Título» y «Lista».</li>
+    <li><b>«Etiquetas (separadas por comas)»:</b> palabras para agrupar entradas, como «trabajo, banco».</li>
+    <li><b>«Favorito»:</b> la entrada sale arriba, en «Favoritos».</li>
+    <li><b>Caducidad:</b> la fecha en que caduca la entrada. La app te avisa dentro de ella, sin notificaciones.</li>
+  </ul>
+  <p>Si pegas en un campo un enlace de un código 2FA o una frase semilla, la app te pregunta si quieres guardarlo como ese tipo, por ejemplo: «Parece una frase semilla. ¿Guardarla como frase semilla?». Mira lo que pegas en el campo, no lee el portapapeles.</p>
+  <p>Si sales del formulario con cambios sin guardar, te pregunta «¿Guardar los cambios?», con «Guardar», «Descartar» y «Seguir editando».</p>
+
+  <div class="bloque aviso">
+    <h4>Frases semilla</h4>
+    <p>Como dice la app: «Nunca escribas esta frase en una web ni se la des a nadie: quien la tenga controla tus fondos.». Y si usas una passphrase, guárdala en un sitio distinto de la frase.</p>
+  </div>
+
+  <h3>Ver y copiar</h3>
+  <ol class="pasos">
+    <li>Toca una entrada de la lista para abrir su ficha.</li>
+    <li>Junto a cada dato, «Copiar» lo copia y «Mostrar» enseña lo que está oculto («Ocultar» lo vuelve a tapar).</li>
+    <li>«Ver en grande» enseña una contraseña con letras grandes, para escribirla en otro aparato.</li>
+  </ol>
+  <p>Lo que copias se borra del portapapeles de este móvil al cabo de un tiempo, que eliges en «Ajustes» → «Borrar del portapapeles lo copiado» (15, 45 o 90 segundos). Si compartes el portapapeles con otros dispositivos, allí puede quedarse.</p>
+
+  <h3>La lista</h3>
+  <ul>
+    <li><b>Deslizar a la izquierda</b> una entrada la abre para editarla; <b>a la derecha</b>, la manda a la papelera, después de preguntarte.</li>
+    <li><b>Mantenerla pulsada</b> empieza a seleccionar varias. Con la selección puedes «Mover a carpeta», «Etiquetar», marcarlas como «Favorita» o mandarlas a la «Papelera».</li>
+    <li><b>El menú «⋮» de cada entrada</b> tiene «Copiar usuario», «Copiar contraseña», «Copiar 2FA», «Editar», «Duplicar», «Mover a…» y «Mover a la papelera» (según lo que tenga la entrada).</li>
+  </ul>
+
+  <figure class="ilustracion">
+    <div class="movil" aria-hidden="true"><div class="pantalla">
+      <div class="barra"><span>● Personal · Cambiar de bóveda</span><span>⋮</span></div>
+      <div class="campo">Buscar</div>
+      <div class="chips"><span class="chip on">Todo (4)</span><span class="chip">★ Favoritas</span><span class="chip">Débiles</span><span class="chip">Sin 2FA</span></div>
+      <div class="fila"><span>Orden: por nombre ▾</span><span>Carpetas</span></div>
+      <div class="tarjeta">Correo<small>Acceso · ana@example.com</small></div>
+      <div class="tarjeta">Casa<small>Red wifi</small></div>
+      <div class="tarjeta">Tarjeta<small>Tarjeta bancaria · ···· 0000</small></div>
+      <div class="tarjeta">Notas del viaje<small>Nota</small></div>
+      <div class="boton" style="justify-self:end">+ Añadir</div>
+    </div></div>
+    <figcaption>Ilustración: la app real puede verse distinta.</figcaption>
+  </figure>
+
+  <h3>Buscar y filtrar</h3>
+  <p>Escribe en «Buscar». La búsqueda mira el nombre, el usuario, la web (solo su dominio), el servicio y la cuenta del 2FA, las etiquetas, las carpetas y los nombres de los campos que no están ocultos. Nunca busca en las contraseñas, los campos ocultos, las notas ni las palabras de una frase semilla. Perdona alguna errata.</p>
+  <ul>
+    <li><b>Filtros de un toque:</b> «Todo», cada tipo, «★ Favoritas», «Débiles», «Sin 2FA» y «Caducan pronto». «Quitar filtros» los quita.</li>
+    <li><b>Orden:</b> toca «Orden» y elige «Por nombre», «Por modificación», «Por creación» o «Por uso».</li>
+    <li><b>Vistas:</b> con una búsqueda o un filtro puesto, «Guardar vista» lo guarda con un nombre para volver a él (hasta 50). Borrar una vista no borra ninguna entrada.</li>
+  </ul>
+
+  <h3>Carpetas</h3>
+  <ol class="pasos">
+    <li>En la lista, toca «Carpetas».</li>
+    <li>Toca «Nueva carpeta», escribe su nombre en «Nombre de la carpeta» y guárdala. Dentro de una carpeta puedes crear una «Nueva subcarpeta».</li>
+    <li>Para meter una entrada en una carpeta, abre su ficha y toca «Mover a…», o usa «Mover a…» en su menú «⋮».</li>
+  </ol>
+  <p>Puede haber hasta 500 carpetas, de hasta 5 niveles. En las opciones de cada carpeta están «Renombrar», «Mover» y «Borrar carpeta». Al borrar una carpeta, la app te deja elegir qué pasa con sus entradas, y te lo explica antes.</p>
+
+  <h3>Etiquetas y favoritos</h3>
+  <p>Las etiquetas se ponen al editar una entrada, en «Etiquetas (separadas por comas)»; hasta 10 por entrada. «Colores», en la lista, deja dar uno de 8 colores a cada etiqueta; el nombre se ve siempre. Con el interruptor «Favorito», la entrada sale en «Favoritos», arriba de la lista. Las últimas que has usado salen en «Recientes».</p>
+
+  <h3>La papelera</h3>
+  <p>Lo que borras va a la papelera. Justo después sale «Deshacer» durante 5 segundos.</p>
+  <ol class="pasos">
+    <li>En la bóveda, toca «⋮» («Más opciones») y luego «Papelera». Al lado verás cuántas entradas tiene.</li>
+    <li>En cada entrada, «Restaurar» la devuelve a la bóveda y «Borrar para siempre» la quita, con sus adjuntos. «Vaciar papelera» las quita todas.</li>
+  </ol>
+  <p>Lo que lleva más de 30 días en la papelera se quita solo al abrir la bóveda. Lo de la papelera no sale en la lista, en la búsqueda ni en «Salud», pero va en las copias.</p>
+  <div class="bloque aviso">
+    <p>Las copias ya hechas (automáticas o exportadas) pueden conservar lo que borras después. La copia automática quita las más antiguas.</p>
+  </div>
+
+  <h3>El historial de una entrada</h3>
+  <p>Cada guardado que cambia algo deja la versión anterior en su historial: hasta 20 versiones y 64 KB por entrada; después se quitan las más antiguas. Las contraseñas y los campos ocultos siguen ocultos en él.</p>
+  <ol class="pasos">
+    <li>En la ficha de la entrada, toca «Versiones» (o «Contraseñas anteriores», si solo tiene esas). El número de al lado dice cuántas hay.</li>
+    <li>Toca «Restaurar esta versión» en la que quieras. Lo que había queda como otra versión.</li>
+    <li>«Borrar historial» quita sus versiones y sus contraseñas anteriores.</li>
+  </ol>
+  <p>En «Ajustes» → «Historial de las entradas», «Borrar todo el historial» lo borra de todas las entradas a la vez.</p>
+
+  <h3>Adjuntos</h3>
+  <ol class="pasos">
+    <li>Guarda primero la entrada: los adjuntos se añaden a una entrada ya guardada.</li>
+    <li>En la ficha o al editarla, toca «Añadir adjunto» y elige el archivo. Verás «Adjunto cifrado y guardado en la bóveda.».</li>
+    <li>Para sacarlo, toca «Guardar descifrado» y elige dónde. «Quitar» lo borra de la bóveda.</li>
+  </ol>
+  <p>Cada adjunto se cifra con su propia clave. Puede ocupar hasta 5 MB, y todos los de la bóveda juntos, hasta 50 MB, contando los de la papelera.</p>
+  <div class="bloque aviso">
+    <p>Un adjunto que guardas descifrado queda fuera de la bóveda, sin cifrar, donde lo guardes. Bórralo cuando ya no lo necesites.</p>
+  </div>
+
+  <h3>El QR de una red wifi</h3>
+  <p>Una entrada «Red wifi» puede enseñar un código QR para que otra persona se conecte con la cámara de su móvil.</p>
+  <ol class="pasos">
+    <li>Abre la ficha de la red wifi y toca «Enseñar QR».</li>
+    <li>Lee el aviso: «Quien vea este código ve la contraseña y puede conectarse a tu wifi.».</li>
+    <li>Toca «Mostrar QR» y deja que la otra persona lo escanee. «Ocultar QR» lo tapa de nuevo.</li>
+  </ol>
+  <p>Al añadir una «Red wifi», también puedes rellenarla desde el QR de esa red: toca «Escanear QR» o «Elegir imagen» encima de los campos. Si la red es solo WPA3, puede que el QR no sirva para conectarse.</p>
+
+  <div class="bloque mal">
+    <h4>Si algo sale mal</h4>
+    <ul>
+      <li><b>«Ponle un nombre»:</b> la entrada necesita un nombre para guardarse.</li>
+      <li><b>«La entrada pasa de 64 KB. Acorta sus notas o sus campos.»:</b> la entrada es demasiado grande. Pasa lo largo a un adjunto.</li>
+      <li><b>«El adjunto pasa de 5 MB. Elige un archivo más pequeño.»:</b> el archivo es demasiado grande para adjuntarlo.</li>
+      <li><b>No ves «Enseñar QR» funcionando:</b> la red necesita nombre, tipo de seguridad y, si no es abierta, contraseña. La app te dice qué falta y te manda a «Editar».</li>
+      <li><b>Has borrado algo sin querer:</b> toca «Deshacer» enseguida, o búscalo en la papelera durante 30 días.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Capítulo 4 ============ -->
+<section id="cap-4" class="cap" aria-labelledby="t-cap-4">
+  <h2 id="t-cap-4"><span class="num">4</span> Varias bóvedas</h2>
+  <p class="entrada">Puedes tener hasta 10 bóvedas, por ejemplo una personal y otra del trabajo. Cada bóveda tiene su contraseña maestra, su archivo, su huella y su copia automática. Solo hay una abierta a la vez.</p>
+
+  <h3>Ir a la lista de bóvedas</h3>
+  <p>Arriba en la pestaña «Bóveda», junto al nombre de la bóveda, toca «Cambiar de bóveda». También está en la pantalla de bóveda bloqueada. Se abre «Bóvedas».</p>
+  <p>Antes de abrirla, la lista dice «Bóveda 1», «Bóveda 2»… y su color; el nombre de cada bóveda va cifrado dentro de ella y se ve al abrirla. El móvil guarda sin cifrar cuántas bóvedas hay, su color y su orden.</p>
+
+  <figure class="ilustracion">
+    <div class="movil" aria-hidden="true"><div class="pantalla">
+      <div class="barra"><span>← Bóvedas</span></div>
+      <div class="tarjeta">● Personal<small>Abierta</small></div>
+      <div class="tarjeta">● Bóveda 2<small>Elegir</small></div>
+      <div class="tarjeta">● Bóveda 3<small>Elegir</small></div>
+      <div class="boton claro">Nueva bóveda</div>
+      <div class="boton claro">Importar como bóveda nueva</div>
+    </div></div>
+    <figcaption>Ilustración: la app real puede verse distinta.</figcaption>
+  </figure>
+
+  <h3>Crear otra bóveda</h3>
+  <ol class="pasos">
+    <li>En «Bóvedas», toca «Nueva bóveda».</li>
+    <li>Escribe su nombre en «Nombre de la bóveda».</li>
+    <li>Escribe su contraseña maestra dos veces y marca la casilla, como con la primera (capítulo 2).</li>
+    <li>Toca «Crear».</li>
+  </ol>
+  <p>La bóveda abierta se bloquea. La nueva empieza vacía y sin copia automática: elige su carpeta en «Ajustes» (capítulo 6).</p>
+
+  <h3>Cambiar de bóveda</h3>
+  <p>En «Bóvedas», toca «Elegir» en la que quieras y ábrela con su contraseña maestra o su huella. Cambiar de bóveda bloquea la que estaba abierta. La pantalla de bloqueo empieza con la última que abriste.</p>
+
+  <h3>Nombre, color y orden</h3>
+  <ul>
+    <li><b>«Cambiar el nombre»:</b> solo con esa bóveda abierta, porque el nombre va cifrado dentro de ella.</li>
+    <li><b>«Color»:</b> uno de 8 colores, para distinguirlas antes de abrirlas.</li>
+    <li><b>«Subir» y «Bajar»:</b> cambian su orden en la lista.</li>
+  </ul>
+
+  <h3>Importar una copia como bóveda nueva</h3>
+  <p>«Importar como bóveda nueva» crea otra bóveda con lo que tiene la copia. No cambia ni borra las bóvedas que ya tienes. La bóveda nueva se abre con la contraseña maestra de la copia.</p>
+
+  <h3>Borrar una bóveda</h3>
+  <ol class="pasos">
+    <li>Abre con su contraseña maestra la bóveda que quieres borrar.</li>
+    <li>En «Bóvedas», toca «Borrar esta bóveda».</li>
+    <li>Escribe su contraseña en «Contraseña maestra de esta bóveda» y su nombre donde te lo pide.</li>
+    <li>Confirma.</li>
+  </ol>
+  <div class="bloque aviso">
+    <p>Se borran de este móvil su archivo, sus adjuntos, su huella y sus ajustes. Las copias ya hechas (automáticas o exportadas) no se borran y se siguen abriendo con su contraseña maestra.</p>
+  </div>
+
+  <div class="bloque mal">
+    <h4>Si algo sale mal</h4>
+    <ul>
+      <li><b>«El nombre no coincide: no se ha borrado nada.»:</b> escribe el nombre exactamente como sale.</li>
+      <li><b>«Para borrar una bóveda, ábrela con su contraseña maestra.»:</b> ábrela primero.</li>
+      <li><b>«Es la única bóveda: para borrarla, usa «He olvidado la contraseña maestra» en la pantalla de bloqueo.»</b></li>
+      <li><b>«Para crear o importar otra bóveda, abre antes una de las que tienes.»:</b> sale si tienes una bóveda vacía y otra con datos. Abre una de las que tienen datos.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Capítulo 5 ============ -->
+<section id="cap-5" class="cap" aria-labelledby="t-cap-5">
+  <h2 id="t-cap-5"><span class="num">5</span> Huella y bloqueo</h2>
+  <p class="entrada">Si tu móvil tiene una huella registrada, puedes abrir la bóveda con ella. Y la bóveda se bloquea sola cuando no la usas.</p>
+
+  <h3>Activar la huella</h3>
+  <ol class="pasos">
+    <li>Abre la bóveda con la contraseña maestra.</li>
+    <li>Toca «⋮» («Más opciones»), arriba a la derecha.</li>
+    <li>Toca «Activar huella». Si no sale, el móvil no tiene ninguna huella registrada: regístrala antes en los ajustes de Android.</li>
+    <li>Pon el dedo cuando Android te lo pida. Verás «Huella activada».</li>
+  </ol>
+
+  <figure class="ilustracion">
+    <div class="movil" aria-hidden="true"><div class="pantalla">
+      <div class="barra"><span>● Personal</span><span>Bloquear ⋮</span></div>
+      <div class="menu">
+        <div class="marcado">Activar huella</div>
+        <div>Salud de la bóveda</div>
+        <div>Papelera (0)</div>
+        <div>Exportar copia cifrada</div>
+        <div>Importar copia</div>
+        <div>Importar de otra app</div>
+        <div>Cambiar contraseña maestra</div>
+      </div>
+    </div></div>
+    <figcaption>Ilustración: la app real puede verse distinta.</figcaption>
+  </figure>
+
+  <h3>Abrir con la huella</h3>
+  <p>En la pantalla «Bóveda bloqueada», la app te pide la huella al llegar; si la cierras, toca «Usar huella». Siempre puedes escribir la contraseña maestra y tocar «Desbloquear».</p>
+  <p>Cada 7 días, la app pide la contraseña maestra en lugar de la huella: «Por seguridad, cada 7 días hay que escribir la contraseña maestra.». Así no la olvidas.</p>
+
+  <h3>Dónde está la clave de la huella</h3>
+  <p>En «Ajustes», la sección «Dónde está la clave de la huella» dice si está en el «Chip de seguridad (StrongBox)» o en la «Zona aislada del procesador (TEE)». Son partes del móvil que guardan claves aparte del resto del sistema; depende de cada móvil.</p>
+
+  <h3>Desactivar la huella</h3>
+  <p>Con la bóveda abierta, toca «⋮» y luego «Desactivar huella». Verás «Huella desactivada».</p>
+
+  <h3>El bloqueo</h3>
+  <ul>
+    <li><b>A mano:</b> toca «Bloquear», arriba en la bóveda.</li>
+    <li><b>Al salir de la app:</b> se bloquea, salvo mientras eliges un archivo o escaneas un QR para ella. Con otra app en pantalla dividida o en ventana flotante, cuenta el tiempo elegido.</li>
+    <li><b>Si no la usas:</b> en «Ajustes» → «Bloquear la bóveda tras no usarla» eliges «Al salir», «1 minuto», «5 minutos» o «15 minutos». Al instalarla son 5 minutos.</li>
+  </ul>
+  <p>Con la bóveda bloqueada, para volver a verla hace falta la contraseña maestra o la huella.</p>
+
+  <div class="bloque mal">
+    <h4>Si algo sale mal</h4>
+    <ul>
+      <li><b>«La hora del móvil se ha atrasado. Por seguridad, escribe la contraseña maestra.»:</b> la hora del móvil va por detrás de la última que vio la app. Escribe la contraseña maestra.</li>
+      <li><b>«La huella ya no abre esta bóveda…»:</b> puede deberse a un cambio de la contraseña maestra, a una copia importada o a datos dañados. Entra con la contraseña maestra y, si quieres, vuelve a activarla.</li>
+      <li><b>«La huella no responde: entra con la contraseña maestra y vuelve a activarla»:</b> hazlo así.</li>
+      <li><b>La activación se interrumpe al girar el móvil:</b> vuelve a tocar «Activar huella».</li>
+      <li><b>Has olvidado la contraseña maestra:</b> la huella no la sustituye para siempre (cada 7 días la pide). Sin ella, la bóveda no se puede abrir. «He olvidado la contraseña maestra», en la pantalla de bloqueo, borra la bóveda de este móvil para empezar de cero; las copias <code>.sgbak</code> no se borran y se abren con la contraseña con la que se hicieron.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Capítulo 6 ============ -->
+<section id="cap-6" class="cap" aria-labelledby="t-cap-6">
+  <h2 id="t-cap-6"><span class="num">6</span> Copias</h2>
+  <p class="entrada">Una copia es un archivo <code>.sgbak</code> con toda la bóveda y sus adjuntos, cifrado con tu contraseña maestra. Con ella recuperas la bóveda si pierdes o cambias de móvil. Hazlas a menudo y guarda alguna fuera del móvil.</p>
+
+  <h3>Exportar una copia</h3>
+  <ol class="pasos">
+    <li>Con la bóveda abierta, ve a «Ajustes» → «Copia de la bóveda» y toca «Exportar bóveda». También está en la bóveda, en «⋮» → «Exportar copia cifrada».</li>
+    <li>Elige dónde guardarla. La app propone un nombre como <code>seguridad-boveda-20261201.sgbak</code>.</li>
+    <li>Verás «Copia cifrada guardada. Necesitarás tu contraseña maestra para abrirla.».</li>
+  </ol>
+
+  <h3>Importar una copia</h3>
+  <p>Importar una copia <b>reemplaza</b> la bóveda abierta de este móvil por la de la copia. Si quieres conservar la que tienes, usa «Importar como bóveda nueva» (capítulo 4).</p>
+  <ol class="pasos">
+    <li>Ve a «Ajustes» → «Copia de la bóveda» → «Importar copia», o en la bóveda, «⋮» → «Importar copia». Sin bóveda, en «Crea tu bóveda», toca «Importar una copia exportada».</li>
+    <li>Elige el archivo <code>.sgbak</code>.</li>
+    <li>Escribe la contraseña en «Contraseña maestra de la copia». Lee el aviso «Se reemplazará la bóveda actual de este móvil por la de la copia.».</li>
+    <li>Toca «Importar». Verás «Copia importada».</li>
+  </ol>
+  <p>Importar una copia desactiva la huella: después tendrás que volver a activarla.</p>
+
+  <h3>La copia automática</h3>
+  <p>Guarda una copia cifrada en las carpetas que elijas, tras cada cambio o con calendario.</p>
+  <ol class="pasos">
+    <li>Ve a «Ajustes» → «Copia automática» y toca «Elegir carpeta». Elige una carpeta con el selector de Android.</li>
+    <li>Elige cuándo: «Tras cada cambio», «Cada día», «Cada semana» o «Cada mes».</li>
+    <li>Elige cuántas guardar: «Conservar las 3 últimas», «Conservar las 5 últimas» o «Conservar las 10 últimas».</li>
+    <li>Si quieres, toca «Hacer una copia ahora». La sección dice la fecha de la «Última copia».</li>
+  </ol>
+  <p>Puedes tener hasta 3 carpetas por bóveda («Añadir otra carpeta»), cada una con su calendario. «Cambiar de carpeta» la cambia, y «Desactivar» o «Quitar esta carpeta» deja de copiar en ella; las copias ya hechas siguen en ella.</p>
+
+  <figure class="ilustracion">
+    <div class="movil" aria-hidden="true"><div class="pantalla">
+      <div class="barra"><span>Ajustes</span></div>
+      <div class="tarjeta"><b>Carpeta 1 de la copia automática</b><small>Carpeta: Copias</small></div>
+      <div class="chips"><span class="chip">Tras cada cambio</span><span class="chip on">Cada día</span><span class="chip">Cada semana</span><span class="chip">Cada mes</span></div>
+      <div class="chips"><span class="chip">Conservar las 3 últimas</span><span class="chip on">Conservar las 5 últimas</span></div>
+      <div><small>Última copia: 1/12/2026 10:15</small></div>
+      <div class="boton claro">Hacer una copia ahora</div>
+      <div class="boton claro">Cambiar de carpeta</div>
+    </div></div>
+    <figcaption>Ilustración: la app real puede verse distinta.</figcaption>
+  </figure>
+
+  <div class="bloque aviso">
+    <h4>Cuándo se hacen</h4>
+    <p>Clavero no funciona en segundo plano. Las copias se hacen con la bóveda abierta: «Tras cada cambio», unos segundos después de cada cambio; con calendario, al abrir la app o la bóveda, y solo si la bóveda cambió desde la última copia de esa carpeta. Si no abres la app, no hay copia. Elige carpetas que se sincronicen o que copies fuera del móvil.</p>
+    <p>Cada carpeta borra solo sus copias automáticas más antiguas (las que empiezan por <code>seguridad-auto-</code>), nunca otros archivos de la carpeta.</p>
+  </div>
+
+  <h3>Comprobar una copia</h3>
+  <p>Comprueba que una copia <code>.sgbak</code> se abre con su contraseña y que sus adjuntos coinciden, sin importarla. No cambia tu bóveda ni tus copias.</p>
+  <ol class="pasos">
+    <li>Ve a «Ajustes» → «Copia de la bóveda» → «Comprobar una copia».</li>
+    <li>Toca «Elegir copia» y elige el archivo.</li>
+    <li>Escribe su contraseña en «Contraseña maestra de la copia» y toca «Comprobar».</li>
+    <li>Lee el «Resultado». Si todo va bien: «No se ha encontrado ningún problema: la contraseña abre la copia, sus entradas se leen y todos sus adjuntos coinciden.».</li>
+  </ol>
+  <p>No dice si es tu copia más reciente ni si tiene lo que cambiaste después. «Ajustes» te recuerda comprobar una copia: «Aún no has comprobado ninguna copia.» o, pasados 30 días, «Comprobaste una copia por última vez hace N días.».</p>
+
+  <h3>Cambiar la contraseña maestra</h3>
+  <ol class="pasos">
+    <li>Con la bóveda abierta, ve a «Ajustes» → «Copia de la bóveda» → «Cambiar contraseña maestra» (o en la bóveda, «⋮» → «Cambiar contraseña maestra»).</li>
+    <li>Escribe la nueva en «Nueva contraseña maestra» y repítela. Tiene las mismas reglas que al crear la bóveda (capítulo 2).</li>
+    <li>Toca «Cambiar». La bóveda se bloquea: ábrela con la contraseña nueva y vuelve a activar la huella si la usabas.</li>
+  </ol>
+  <p>Después sale «Contraseña maestra cambiada». Dice que cambiar la contraseña no cambia las copias que ya existen: las copias <code>.sgbak</code> de antes, también las automáticas, se siguen abriendo con la contraseña anterior. Si tienes copia automática, ofrece «Hacer una copia nueva y borrar las anteriores (automáticas, de antes de importar y de antes de la 2.0)». Toca «Entendido» para cerrar.</p>
+  <div class="bloque aviso">
+    <p>Si temes que alguien tenga la contraseña anterior y una copia, con las dos puede ver todo lo que guardabas al hacerla: cambia las contraseñas y los códigos 2FA que más te importen. Las copias exportadas a mano, bórralas tú.</p>
+  </div>
+
+  <div class="bloque mal">
+    <h4>Si algo sale mal</h4>
+    <ul>
+      <li><b>«No se pudo leer el archivo»:</b> vuelve a elegirlo; si está en la nube, descárgalo antes.</li>
+      <li><b>«No se pudo importar la copia»:</b> comprueba la contraseña. Prueba la copia con «Comprobar una copia».</li>
+      <li><b>«La copia se hace con la bóveda abierta…»:</b> abre la bóveda y vuelve a pulsar «Hacer una copia ahora».</li>
+      <li><b>«No se pudo obtener permiso para usar esa carpeta. Elige otra.»:</b> elige otra carpeta.</li>
+      <li><b>Un error debajo de una carpeta de la copia automática:</b> la app avisa en «Ajustes» y no toca la bóveda. Vuelve a elegir la carpeta o mira si queda espacio.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Capítulo 7 ============ -->
+<section id="cap-7" class="cap" aria-labelledby="t-cap-7">
+  <h2 id="t-cap-7"><span class="num">7</span> Importar de otra app</h2>
+  <p class="marcas">Los nombres de otras apps son marcas de sus titulares. Clavero no tiene relación con ellos.</p>
+  <p class="entrada">«Importar de otra app» lee un archivo que hayas exportado de otro gestor de contraseñas, de un navegador o de una app de 2FA, y añade sus entradas a la bóveda abierta. No reemplaza la bóveda. Antes de cambiar nada te enseña lo que entra y te pide que lo confirmes.</p>
+
+  <h3>Qué archivos lee</h3>
+  <p>Clavero reconoce el formato por el contenido, no por el nombre del archivo. Lee:</p>
+  <ul>
+    <li>las exportaciones en CSV de Chrome, Edge, Brave, el Gestor de contraseñas de Google, Firefox, Apple y Bitwarden, y otros CSV con las columnas de Chrome, también con su carpeta y su 2FA;</li>
+    <li>el JSON de Bitwarden, sin cifrar o «Protegida con contraseña»;</li>
+    <li>el JSON de Aegis y la copia de 2FAS, cifrados o sin cifrar;</li>
+    <li>las listas de enlaces <code>otpauth://</code> (como el TXT de Aegis), y también los enlaces de exportación de Google Authenticator.</li>
+  </ul>
+  <p>No lee el .zip con adjuntos de Bitwarden ni el HTML de Aegis.</p>
+  <p>Google Authenticator solo exporta sus códigos como uno o varios códigos QR, y en Android no deja hacer captura de esa pantalla. Para traerlos, muestra esos QR en otro dispositivo y escanéalos uno a uno con Clavero: en la bóveda, pulsa «Añadir», elige «Código 2FA» y luego «Escanear QR».</p>
+
+  <h3>1. En la otra app: exporta</h3>
+  <ol class="pasos">
+    <li>En los ajustes de esa app, busca la opción de exportar y elige uno de los formatos de arriba.</li>
+    <li>Si la app deja proteger la exportación con una contraseña, puedes hacerlo; Clavero te la pedirá. En Bitwarden, elige el formato «.json», o «.json (Encrypted)» con el tipo «Protegida con contraseña» (no «Cuenta restringida»).</li>
+    <li>Guarda el archivo en el móvil.</li>
+  </ol>
+  <p>Los menús de cada app cambian con sus versiones. Si no encuentras la opción, mira la ayuda oficial de esa app. Este manual no describe sus pantallas.</p>
+
+  <div class="bloque aviso">
+    <h4>El archivo exportado</h4>
+    <p>Clavero no protege el archivo exportado. Un archivo exportado sin contraseña suele estar sin cifrar en tu móvil; si lo protegiste con contraseña, sus entradas siguen cifradas con esa contraseña. En los dos casos puede haber copias en la nube, en la papelera o en otras apps.</p>
+  </div>
+
+  <h3>2. En Clavero: importa</h3>
+  <ol class="pasos">
+    <li>Abre la bóveda y toca «⋮» («Más opciones») → «Importar de otra app». Con la bóveda vacía, también está en «Importar» → «Importar de otra app».</li>
+    <li>Toca «Elegir archivo» y elige el archivo exportado. Verás «Leyendo el archivo…».</li>
+    <li>Si el archivo está cifrado, la app te dice qué contraseña necesita. Escríbela en «Contraseña del archivo» y toca «Abrir». No es tu contraseña maestra de Clavero.</li>
+    <li>Revisa la «Vista previa» (abajo).</li>
+    <li>Toca «Importar». Antes de guardar, Clavero hace una copia cifrada de la bóveda tal como está.</li>
+    <li>Al terminar verás «Importación terminada», con lo que ha entrado.</li>
+  </ol>
+
+  <h3>La vista previa</h3>
+  <ul>
+    <li><b>Lo que entra:</b> por ejemplo, «Entran 12 entradas nuevas: 10 accesos y 2 códigos 2FA.».</li>
+    <li><b>Lo que ya está en la bóveda:</b> para cada uno eliges «Saltar» (la opción de partida), «Conservar los dos» o «Reemplazar». «Para todos:» elige lo mismo para todos.</li>
+    <li><b>«No entran»:</b> lo que no se importa, con su motivo. No entran, por ejemplo, las passkeys, las claves SSH, los códigos que no son TOTP y los 2FA con ajustes que Clavero no admite.</li>
+    <li><b>Etiquetas:</b> las carpetas del archivo pasan a etiquetas (como mucho 100 nuevas por importación), y cada entrada lleva una etiqueta de origen, como <code>importado-csv</code>. Las tarjetas y las identidades entran como notas.</li>
+  </ul>
+  <p>«Reemplazar» cambia también el 2FA de la bóveda por el del archivo, si este trae uno: el anterior solo queda en la copia de antes de importar. La contraseña anterior queda en el historial de la entrada.</p>
+
+  <figure class="ilustracion">
+    <div class="movil" aria-hidden="true"><div class="pantalla">
+      <div class="barra"><span>← Importar de otra app</span></div>
+      <div style="font-weight:700">Vista previa</div>
+      <div class="tarjeta">Entran 12 entradas nuevas: 10 accesos y 2 códigos 2FA.</div>
+      <div class="tarjeta"><b>1 ya está en la bóveda</b><small>Correo · ana@example.com</small>
+        <div class="chips"><span class="chip on">Saltar</span><span class="chip">Conservar los dos</span><span class="chip">Reemplazar</span></div></div>
+      <div class="tarjeta"><b>No entran</b><small>Ejemplo: Passkey: Clavero no las guarda</small></div>
+      <div class="boton">Importar</div>
+    </div></div>
+    <figcaption>Ilustración: la app real puede verse distinta.</figcaption>
+  </figure>
+
+  <h3>La copia de antes de importar</h3>
+  <p>Antes de guardar, Clavero hace una copia cifrada de la bóveda tal como está, con tu contraseña maestra: en la carpeta de la copia automática o donde elijas. Sin esa copia no se importa nada. Se llama como <code>seguridad-antes-de-importar-20261201-101500.sgbak</code>. Si no tienes copia automática, la app te pide «Elegir dónde guardarla». Si la importación no sale como esperabas, puedes volver atrás importando esa copia (capítulo 6).</p>
+
+  <h3>3. Quita el archivo exportado</h3>
+  <p>Al terminar, Clavero ofrece «Quitar el archivo exportado».</p>
+  <ul>
+    <li>El archivo que has importado sigue en tu móvil, sin cifrar si lo exportaste sin contraseña.</li>
+    <li>Clavero puede intentar borrar ese mismo archivo; algunas apps no lo dejan.</li>
+    <li>No borra las copias que haya en la nube, en la papelera ni en otras apps, y no garantiza que el almacenamiento lo borre físicamente.</li>
+  </ul>
+  <p>Si tocas «No, déjalo», bórralo tú a mano cuando ya no lo necesites, y mira también la papelera y la nube.</p>
+
+  <div class="bloque aviso">
+    <p>Lo leído del archivo, la contraseña que escribas y la vista previa se borran si vuelves atrás, si se cierra la app, si la bóveda se bloquea o si estás fuera de esta pantalla más tiempo que el bloqueo de la bóveda (1 minuto como mínimo). Entonces hay que volver a empezar.</p>
+  </div>
+
+  <div class="bloque mal">
+    <h4>Si algo sale mal</h4>
+    <ul>
+      <li><b>«Clavero no reconoce este archivo.»:</b> no es uno de los formatos de arriba. Vuelve a exportar en uno de ellos.</li>
+      <li><b>«La contraseña no es correcta o el archivo está dañado.»:</b> vuelve a escribir la contraseña con la que lo exportaste.</li>
+      <li><b>«Esta exportación está cifrada con tu cuenta de Bitwarden y solo Bitwarden puede abrirla.»:</b> vuelve a exportar con el formato «.json», o con «.json (Encrypted)» y el tipo «Protegida con contraseña».</li>
+      <li><b>«Es un archivo .zip…» o «Es una página HTML…»:</b> Clavero no lee esos archivos. Exporta en JSON, CSV o TXT.</li>
+      <li><b>«El archivo pasa de 16 MB. Clavero no lo lee.»:</b> el archivo es demasiado grande.</li>
+      <li><b>«La bóveda ha cambiado desde la vista previa, así que no se ha importado nada. Vuelve a elegir el archivo.»:</b> hazlo así.</li>
+      <li><b>Un aviso de que no se pudo hacer la copia de antes de importar:</b> no se ha importado nada. Revisa la carpeta de la copia automática en «Ajustes» o elige otro sitio.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Capítulo 8 ============ -->
+<section id="cap-8" class="cap" aria-labelledby="t-cap-8">
+  <h2 id="t-cap-8"><span class="num">8</span> Salud de la bóveda y comprobar filtraciones</h2>
+  <p class="entrada">«Salud de la bóveda» te dice qué contraseñas conviene cambiar. Y, solo si tú lo pides, comprueba si alguna aparece en filtraciones conocidas.</p>
+
+  <h3>Abrir «Salud de la bóveda»</h3>
+  <ol class="pasos">
+    <li>Con la bóveda abierta, toca «⋮» → «Salud de la bóveda». También está en «Herramientas» → «Salud de la bóveda».</li>
+    <li>Arriba verás cuántas hay de cada problema. Debajo, cada entrada con lo que tiene y «Editar» para cambiarla.</li>
+  </ol>
+
+  <h3>Qué mira</h3>
+  <dl class="terminos">
+    <dt>Repetida</dt>
+    <dd>La misma contraseña está en más de un acceso o red wifi.</dd>
+    <dt>Débil</dt>
+    <dd>Según la estimación de la app, es fácil de adivinar.</dd>
+    <dt>Antigua (más de un año)</dt>
+    <dd>La contraseña de un acceso no ha cambiado en más de un año.</dd>
+    <dt>Sin 2FA</dt>
+    <dd>El acceso no tiene un código 2FA guardado en la bóveda.</dd>
+    <dt>Filtrada</dt>
+    <dd>Solo sale después de comprobar filtraciones (abajo).</dd>
+  </dl>
+  <p>Mira las contraseñas de los accesos y de las redes wifi; lo de la papelera no cuenta. «Sin problemas detectados.» quiere decir que no ha encontrado nada de esto, no que tus contraseñas no tengan ningún riesgo.</p>
+
+  <h3>Las sugerencias</h3>
+  <p>Arriba de «Salud» sale una sugerencia cada vez, como «Cambia 2 contraseñas repetidas» o «Comprueba una copia». «Ir» te lleva a arreglarla y «Ahora no» la aparta hasta que vuelvas a abrir la bóveda. Ninguna se conecta a internet. Puedes apagarlas en «Ajustes» → «Sugerencias de «Salud»» → «Enseñar sugerencias».</p>
+
+  <figure class="ilustracion">
+    <div class="movil" aria-hidden="true"><div class="pantalla">
+      <div class="barra"><span>← Salud de la bóveda</span></div>
+      <div class="tarjeta"><b>Cambia 2 contraseñas repetidas</b>
+        <div class="fila" style="margin-top:4px"><span class="boton claro" style="flex:1">Ir</span><span class="boton claro" style="flex:1">Ahora no</span></div></div>
+      <div class="tarjeta">
+        <div class="fila"><span>Repetida</span><span class="rojo">2</span></div>
+        <div class="fila"><span>Débil</span><span class="rojo">1</span></div>
+        <div class="fila"><span>Antigua (más de un año)</span><span>0</span></div>
+        <div class="fila"><span>Sin 2FA</span><span class="rojo">3</span></div>
+      </div>
+      <div class="boton">Comprobar filtraciones de los accesos</div>
+      <div class="tarjeta">Correo<small>Repetida · Sin 2FA</small></div>
+    </div></div>
+    <figcaption>Ilustración: la app real puede verse distinta.</figcaption>
+  </figure>
+
+  <h3>Comprobar filtraciones de toda la bóveda</h3>
+  <ol class="pasos">
+    <li>En «Salud de la bóveda», toca «Comprobar filtraciones de los accesos (envía solo 5 caracteres del hash de cada contraseña)».</li>
+    <li>Espera: verás «Comprobando N de M…». «Cancelar» la para.</li>
+    <li>Al final verás, por ejemplo, «Comprobación terminada: 1 acceso filtrado.», y la línea «Filtrada» con sus entradas.</li>
+    <li>Cambia cada contraseña filtrada en su web y después en Clavero.</li>
+  </ol>
+  <div class="bloque">
+    <h4>Qué sale del móvil</h4>
+    <p>Comprobar filtraciones (aquí y en «¿Filtrada?») es lo único de la app que se conecta a internet, y solo cuando lo pides. Para cada contraseña, la app calcula su huella SHA-1 y envía solo sus 5 primeros caracteres a Have I Been Pwned, un servicio que reúne contraseñas filtradas. El servicio devuelve las huellas que empiezan igual, y la comparación se hace en tu móvil. Tu contraseña no sale del móvil.</p>
+    <p>Solo se comprueban las contraseñas de los accesos. El resultado no se guarda en el móvil: la app lo recuerda hasta que la bóveda se bloquee o abras otra. Las contraseñas añadidas o cambiadas después no están comprobadas.</p>
+  </div>
+
+  <h3>Comprobar una sola contraseña</h3>
+  <ol class="pasos">
+    <li>En «Herramientas», toca «¿Filtrada?». Si no lo ves, apaga «Modo sencillo» en «Ajustes».</li>
+    <li>Escribe la contraseña y toca «Comprobar».</li>
+    <li>Si sale «✓ No aparece en filtraciones conocidas. Aun así, usa una distinta para cada sitio.», no la han encontrado. Si sale «⚠ Aparece N veces en filtraciones. No la uses: cámbiala donde la tengas.», cámbiala.</li>
+  </ol>
+  <p>Funciona igual: solo se envían 5 caracteres de su huella. Lo que escribes se borra al volver atrás, al cerrar la app, al bloquear la bóveda o si estás fuera más tiempo que el bloqueo.</p>
+
+  <div class="bloque mal">
+    <h4>Si algo sale mal</h4>
+    <ul>
+      <li><b>«No se pudo completar la comprobación (…). Revisa la conexión.»:</b> el móvil no tiene internet o el servicio no responde. Vuelve a intentarlo más tarde.</li>
+      <li><b>El botón de comprobar está apagado:</b> la bóveda no tiene ningún acceso con contraseña.</li>
+      <li><b>Has cambiado una contraseña filtrada:</b> deja de salir como «Filtrada», pero la nueva no está comprobada. Vuelve a comprobar cuando termines de cambiarlas.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Capítulos 9 a 16: tarea 5 ============ -->
+<section id="cap-9" class="cap" aria-labelledby="t-cap-9">
+  <h2 id="t-cap-9"><span class="num">9</span> Códigos 2FA</h2>
+  <p class="pendiente">Pendiente.</p>
+</section>
+
+<section id="cap-10" class="cap" aria-labelledby="t-cap-10">
+  <h2 id="t-cap-10"><span class="num">10</span> Cifrar texto y archivos</h2>
+  <p class="pendiente">Pendiente.</p>
+</section>
+
+<section id="cap-11" class="cap" aria-labelledby="t-cap-11">
+  <h2 id="t-cap-11"><span class="num">11</span> Contactos</h2>
+  <p class="pendiente">Pendiente.</p>
+</section>
+
+<section id="cap-12" class="cap" aria-labelledby="t-cap-12">
+  <h2 id="t-cap-12"><span class="num">12</span> Herramientas</h2>
+  <p class="pendiente">Pendiente.</p>
+</section>
+
+<section id="cap-13" class="cap" aria-labelledby="t-cap-13">
+  <h2 id="t-cap-13"><span class="num">13</span> Fotos e Inspector de QR</h2>
+  <p class="pendiente">Pendiente.</p>
+</section>
+
+<section id="cap-14" class="cap" aria-labelledby="t-cap-14">
+  <h2 id="t-cap-14"><span class="num">14</span> Ajustes y aspecto</h2>
+  <p class="pendiente">Pendiente.</p>
+</section>
+
+<section id="cap-15" class="cap" aria-labelledby="t-cap-15">
+  <h2 id="t-cap-15"><span class="num">15</span> Lo que no protege</h2>
+  <p class="pendiente">Pendiente.</p>
+</section>
+
+<section id="cap-16" class="cap" aria-labelledby="t-cap-16">
+  <h2 id="t-cap-16"><span class="num">16</span> Glosario</h2>
+  <p class="pendiente">Pendiente.</p>
+</section>
+
+<section id="colofon" aria-label="Colofón">
+  <p>Manual de Clavero 2.1.2, hecho por Egt17baa (seudónimo). Web: <a href="https://egt17baa.github.io/Seguridad/">egt17baa.github.io/Seguridad</a>. Código: <a href="https://github.com/Egt17baa/Seguridad">github.com/Egt17baa/Seguridad</a>.</p>
+  <p>Textos, ilustraciones y código de esta web y del manual: Apache-2.0, como la app.</p>
+  <p>Android es una marca de Google LLC. GitHub es una marca de GitHub, Inc. Clavero no tiene relación con ellas.</p>
+  <p>Los nombres de otras apps son marcas de sus titulares. Clavero no tiene relación con ellos.</p>
+  <p>Las pantallas de este manual son ilustraciones con datos inventados.</p>
+</section>
+
+</main>
+</body>
+</html>

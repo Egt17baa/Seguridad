@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { deMain, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
 import { normalizar, problemas } from "./lib/palabras.mjs";
 import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces, capitulosCitados } from "./lib/web.mjs";
+import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids } from "./lib/manual.mjs";
 
 // La política de la web es la de main, byte a byte.
 function comprobarPolitica() {
@@ -146,10 +147,123 @@ function comprobarCapitulosCitados() {
     .map(({ n, titulo }) => `«${titulo}» cita «Manual, capítulo ${n}», pero el manual no tiene <section id="cap-${n}">`);
 }
 
+
+// ---- El manual (tarea 4) ----
+const MANUAL = "fuentes/manual/manual.html";
+const MANUAL_CSS = "fuentes/manual/manual.css";
+const IMPORT_TEXTS = "app/src/main/java/app/seguridad/imports/ImportTexts.kt";
+// La línea de marcas de la pantalla de importar (IMPORT_TRADEMARKS), al principio del capítulo 7 y en el colofón.
+export const LINEA_MARCAS_APPS = "Los nombres de otras apps son marcas de sus titulares. Clavero no tiene relación con ellos.";
+export const MES_DEL_MANUAL = "diciembre de 2026";
+export const fraseR6 = (v) => `Describe la versión ${v}. Si tu app es otra versión, algún texto o botón puede ser distinto.`;
+export const CAPITULOS = 16;
+export const ROTULO = "Ilustración: la app real puede verse distinta.";
+
+function textoDelManual(h) {
+  return `${textoPlano(h)} \n ${atributosLegibles(h)}`;
+}
+
+function comprobarPalabrasManual() {
+  const h = leer(MANUAL);
+  if (h === null) return [`${MANUAL} falta`];
+  const texto = textoDelManual(h);
+  const fuera = problemas(texto).map((p) => `palabra prohibida ${p}`);
+  const t = normalizar(texto);
+  for (const a of afirmacionesAbsolutas()) if (t.includes(normalizar(a))) fuera.push(`afirmación absoluta «${a}»`);
+  const bajo = h.toLowerCase();
+  for (const no of ["google play", "accesible", "wcag", "auditoria-externa"]) if (bajo.includes(no)) fuera.push(`sobra «${no}»`);
+  return fuera;
+}
+
+// Nombres de otras apps: solo en el capítulo 7 y en las líneas de marcas del colofón; en el capítulo 7, escritos igual
+// que en ImportTexts.kt, con la línea de marcas y sin comparaciones ni imágenes (pregunta 1 del Abogado).
+function comprobarNombresManual() {
+  const h = leer(MANUAL);
+  if (h === null) return [`${MANUAL} falta`];
+  const fuera = [];
+  const nombres = nombresDeOtrasApps();
+  const cap7 = seccion(h, "cap-7");
+  const colofon = seccion(h, "colofon");
+  if (cap7 === null) fuera.push("falta <section id=\"cap-7\">");
+  if (colofon === null) fuera.push("falta <section id=\"colofon\">");
+  let colofonSinMarcas = colofon === null ? "" : textoDelManual(colofon);
+  for (const l of [LINEA_R3, LINEA_MARCAS_APPS]) colofonSinMarcas = colofonSinMarcas.split(l).join(" ");
+  const resto = `${textoDelManual(sinSecciones(h, ["cap-7", "colofon"]))} \n ${colofonSinMarcas}`;
+  for (const n of nombresEn(resto, nombres)) fuera.push(`nombre de otra app «${n}» fuera del capítulo 7`);
+  if (cap7 !== null) {
+    const t7 = textoDelManual(cap7);
+    if (!textoPlano(cap7).includes(LINEA_MARCAS_APPS)) fuera.push("el capítulo 7 no tiene la línea de marcas");
+    const n7 = normalizar(t7);
+    for (const no of ["mejor que", "alternativa a", "peor que"]) if (n7.includes(no)) fuera.push(`el capítulo 7 compara («${no}»)`);
+    if (/<(?:img|picture|object|embed|iframe)\b/i.test(cap7)) fuera.push("el capítulo 7 tiene una imagen");
+    const fuente = deMain(IMPORT_TEXTS);
+    for (const f of formasQueNoEstanEn(t7, nombres, fuente)) fuera.push(`«${f}» no está escrito así en ImportTexts.kt`);
+  }
+  return fuera;
+}
+
+function comprobarPortadaManual() {
+  const h = leer(MANUAL);
+  if (h === null) return [`${MANUAL} falta`];
+  const v = versionDeLaApp();
+  const fuera = [];
+  const portada = seccion(h, "portada");
+  if (portada === null) return ["falta <section id=\"portada\">"];
+  const t = textoPlano(portada);
+  for (const d of [`Manual de Clavero ${v}`, MES_DEL_MANUAL, fraseR6(v)]) if (!t.includes(d)) fuera.push(`la portada no dice «${d}»`);
+  for (const x of versionesEn(`${textoDelManual(h)} ${enlaces(h).join(" ")}`)) if (x !== v) fuera.push(`versión ${x} distinta de la de la app (${v})`);
+  return fuera;
+}
+
+// Estructura: índice, los 16 capítulos (cada uno enlazado desde el índice), el colofón con la licencia y las marcas, y
+// el rótulo en cada ilustración.
+function comprobarEstructuraManual() {
+  const h = leer(MANUAL);
+  if (h === null) return [`${MANUAL} falta`];
+  const fuera = [];
+  const indice = h.match(/<nav\b[^>]*\bid="indice"[\s\S]*?<\/nav>/);
+  if (!indice) fuera.push("falta <nav id=\"indice\">");
+  for (let n = 1; n <= CAPITULOS; n++) {
+    if (seccion(h, `cap-${n}`) === null) fuera.push(`falta <section id="cap-${n}">`);
+    if (indice && !indice[0].includes(`href="#cap-${n}"`)) fuera.push(`el índice no enlaza #cap-${n}`);
+  }
+  const colofon = seccion(h, "colofon");
+  if (colofon !== null) {
+    const t = textoPlano(colofon);
+    for (const l of [LINEA_R3, LINEA_R4, LINEA_MARCAS_APPS]) if (!t.includes(l)) fuera.push(`el colofón no dice «${l}»`);
+  }
+  for (const m of h.matchAll(/<figure\b[\s\S]*?<\/figure>/g)) {
+    if (!textoPlano(m[0]).includes(ROTULO)) fuera.push("una ilustración (<figure>) no lleva su rótulo");
+  }
+  return fuera;
+}
+
+// Enlaces: anclas internas que existen o direcciones absolutas del sitio o del repositorio (O-5.1); nada que cargue de
+// fuera ni que se ejecute (O-5.3).
+function comprobarEnlacesManual() {
+  const h = leer(MANUAL);
+  if (h === null) return [`${MANUAL} falta`];
+  const css = leer(MANUAL_CSS);
+  const fuera = [];
+  if (css === null) fuera.push(`${MANUAL_CSS} falta`);
+  const hoja = '<link rel="stylesheet" href="manual.css">';
+  const links = [...h.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0]);
+  for (const l of links) if (l !== hoja) fuera.push(`<link> no permitido: ${l}`);
+  const conId = ids(h);
+  for (const e of enlaces(h.split(hoja).join(" "))) {
+    if (!enlaceDelManualPermitido(e, SITIO, REPO)) fuera.push(`enlace no permitido: ${e}`);
+    else if (e.startsWith("#") && !conId.has(e.slice(1))) fuera.push(`ancla sin destino: ${e}`);
+  }
+  if (/<script|<form|<input|<iframe|<object|<embed|\son[a-z]+=/i.test(h)) fuera.push("hay script, formulario, objeto o manejador de eventos");
+  if (css !== null && /@import|url\(/i.test(css)) fuera.push(`${MANUAL_CSS} carga algo (@import o url())`);
+  return fuera;
+}
+
 // Las tareas siguientes añaden aquí sus funciones; cada una devuelve la lista de fallos.
 export const COMPROBACIONES = [
   comprobarPolitica, comprobarPalabrasWeb, comprobarNombresWeb, comprobarNadaDeFuera,
   comprobarLoQuePideElAbogado, comprobarInformesEnlazados, comprobarVersionWeb, comprobarCapitulosCitados,
+  comprobarPalabrasManual, comprobarNombresManual, comprobarPortadaManual, comprobarEstructuraManual, comprobarEnlacesManual,
 ];
 
 // Solo al ejecutarlo directamente: importarlo no corre nada ni sale.

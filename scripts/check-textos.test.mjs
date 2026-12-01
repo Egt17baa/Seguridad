@@ -40,8 +40,23 @@ assert.deepEqual(
   capitulosCitados('<article><h3>Códigos <b>2FA</b></h3><p class="cap">Manual, capítulo 9.</p></article><article><h3>Fotos</h3><p>Manual, capítulo 13.</p></article>'),
   [{ n: 9, titulo: "Códigos 2FA" }, { n: 13, titulo: "Fotos" }]);
 assert.deepEqual(capitulosCitados("<p>sin citas</p>"), []);
+import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids } from "./lib/manual.mjs";
+assert.deepEqual(nombresEn("Exporta desde Bitwarden o desde el Gestor de contraseñas de Google", ["bitwarden", "google", "aegis"]), ["bitwarden", "google"]);
+assert.deepEqual(nombresEn("nada", ["bitwarden"]), []);
+assert.deepEqual(formasQueNoEstanEn("Bitwarden y bitwarden y 2FAS y 2fas", ["bitwarden", "2fas"], 'x = "Bitwarden, 2FAS"'), ["bitwarden", "2fas"]);
+assert.deepEqual(formasQueNoEstanEn("Google Authenticator", ["google"], '"Google Authenticator"'), []);
+assert.deepEqual(formasQueNoEstanEn("aegis y Aegis", ["aegis"], '"importado-aegis" "de Aegis" AEGIS_X'), ["aegis"]);
+const S = "https://egt17baa.github.io/Seguridad", R = "https://github.com/Egt17baa/Seguridad";
+assert.ok(enlaceDelManualPermitido("#cap-1", S, R));
+assert.ok(enlaceDelManualPermitido(`${S}/privacidad.html`, S, R));
+assert.ok(enlaceDelManualPermitido(R, S, R) && enlaceDelManualPermitido(`${R}/releases/latest`, S, R));
+assert.ok(!enlaceDelManualPermitido(`${R}X`, S, R));
+assert.ok(!enlaceDelManualPermitido("manual.css", S, R) && !enlaceDelManualPermitido("file:///home/x", S, R));
+assert.ok(!enlaceDelManualPermitido("https://example.com", S, R));
+assert.deepEqual([...ids('<a id="a"><p id="b-1">')], ["a", "b-1"]);
 const modulo = await import("./check-textos.mjs"); // importar no corre ni sale
 assert.ok(Array.isArray(modulo.COMPROBACIONES) && modulo.COMPROBACIONES.length >= 8);
 assert.equal(problemas(modulo.FRASE_O3).length, 0);
-for (const l of [modulo.LINEA_R1, modulo.LINEA_R3, modulo.LINEA_R4]) assert.equal(problemas(l).length, 0);
+for (const l of [modulo.LINEA_R1, modulo.LINEA_R3, modulo.LINEA_R4, modulo.LINEA_MARCAS_APPS, modulo.fraseR6("2.1.2"), modulo.ROTULO]) assert.equal(problemas(l).length, 0);
+assert.ok(modulo.COMPROBACIONES.length >= 13);
 console.log("check-textos.test: todo bien");

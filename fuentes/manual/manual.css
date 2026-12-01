@@ -1,0 +1,165 @@
+/* Manual de Clavero: estilos de pantalla y de impresión (A4). Los tokens son los de docs/assets/web.css; nada de fuera. */
+@layer tokens, base, parts, print;
+
+@layer tokens {
+  :root {
+    color-scheme: light;
+    --bg: oklch(97% 0.012 270);
+    --paper: oklch(100% 0 0);
+    --ink: oklch(24% 0.03 265);
+    --ink-soft: oklch(43% 0.03 265);
+    --glass: oklch(100% 0 0 / 0.62);
+    --glass-line: oklch(100% 0 0 / 0.9);
+    --line: oklch(80% 0.02 270);
+    --amber: oklch(72% 0.15 65);
+    --amber-ink: oklch(28% 0.07 60);
+    --amber-soft: oklch(95% 0.04 75);
+    --blue: oklch(62% 0.14 245);
+    --violet: oklch(60% 0.15 290);
+    --grad-a: oklch(55% 0.14 60);
+    --grad-b: oklch(48% 0.17 290);
+    --grad-c: oklch(48% 0.14 245);
+    --link: oklch(45% 0.14 255);
+    --danger: oklch(48% 0.17 25);
+    --screen: oklch(96% 0.015 270);
+    --radius: 14px;
+  }
+}
+
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body {
+    margin: 0; font: 400 1rem/1.55 system-ui, sans-serif; color: var(--ink); background: var(--bg);
+    overflow-wrap: break-word; hyphens: manual;
+  }
+  main { width: min(820px, 100% - 32px); margin: 32px auto; }
+  h1, h2, h3, h4 { line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; margin: 0 0 .5em; }
+  h2 { font-size: 1.85rem; font-weight: 700; }
+  h3 { font-size: 1.2rem; font-weight: 650; margin-top: 1.4em; }
+  h4 { font-size: 1rem; font-weight: 650; margin-top: 1.1em; }
+  p, ul, ol, dl { margin: 0 0 .8em; }
+  p, li { text-wrap: pretty; }
+  ul, ol { padding-left: 1.4em; }
+  li + li { margin-top: .25em; }
+  a { color: var(--link); text-underline-offset: .18em; }
+  code { font: .9em/1.4 ui-monospace, "DejaVu Sans Mono", "Liberation Mono", monospace; overflow-wrap: anywhere; }
+  b, strong { font-weight: 650; }
+}
+
+@layer parts {
+  /* Portada */
+  #portada {
+    min-height: 70vh; display: grid; align-content: center; gap: 1rem; padding: 48px 32px; border-radius: 28px;
+    background:
+      radial-gradient(60% 50% at 15% 20%, oklch(85% 0.12 70 / .5), transparent 70%),
+      radial-gradient(55% 50% at 85% 30%, oklch(75% 0.12 290 / .4), transparent 70%),
+      radial-gradient(60% 55% at 50% 95%, oklch(78% 0.10 235 / .4), transparent 70%),
+      var(--paper);
+  }
+  #portada h1 {
+    font-size: 3rem; font-weight: 750; margin: 0;
+    background: linear-gradient(100deg, var(--grad-a), var(--grad-b) 55%, var(--grad-c));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  #portada .fecha { font-size: 1.25rem; color: var(--ink-soft); margin: 0; }
+  #portada .alcance { max-width: 34em; font-size: 1.05rem; }
+  .logo { width: 88px; height: 88px; }
+
+  /* Índice */
+  #indice { padding: 24px 0; }
+  #indice ol { columns: 2 16em; column-gap: 2em; padding-left: 1.6em; }
+  #indice li { break-inside: avoid; }
+  #indice a { text-decoration: none; color: var(--ink); }
+  #indice a:hover, #indice a:focus-visible { text-decoration: underline; color: var(--link); }
+
+  /* Capítulos */
+  .cap { padding-top: 32px; }
+  .cap > h2 { padding-bottom: .3em; border-bottom: 3px solid var(--amber); }
+  .num { color: var(--ink-soft); font-weight: 600; margin-right: .3em; }
+  .entrada { font-size: 1.08rem; color: var(--ink-soft); }
+  .pendiente { color: var(--ink-soft); font-style: italic; }
+
+  /* Pasos numerados */
+  ol.pasos { list-style: none; counter-reset: paso; padding-left: 0; }
+  ol.pasos > li {
+    counter-increment: paso; position: relative; padding: .55em .8em .55em 3em; margin: .4em 0;
+    background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius);
+  }
+  ol.pasos > li::before {
+    content: counter(paso); position: absolute; left: .7em; top: .5em; width: 1.6em; height: 1.6em; border-radius: 50%;
+    display: grid; place-items: center; font-weight: 700; font-size: .9em; background: var(--amber); color: var(--amber-ink);
+  }
+
+  /* Bloques con nombre */
+  .bloque { margin: 1em 0; padding: .8em 1em; border-radius: var(--radius); border: 1px solid var(--line); background: var(--paper); }
+  .bloque > :last-child { margin-bottom: 0; }
+  .bloque h4 { margin-top: 0; }
+  .aviso { border-left: 5px solid var(--amber); background: var(--amber-soft); }
+  .mal { border-left: 5px solid var(--danger); }
+  .veras { border-left: 5px solid var(--blue); }
+  dl.terminos dt { font-weight: 650; margin-top: .5em; }
+  dl.terminos dd { margin: 0 0 0 1.2em; }
+  .marcas { font-size: .92rem; color: var(--ink-soft); }
+  .btn { font-weight: 650; white-space: nowrap; }
+
+  /* Ilustraciones: una pantalla de móvil genérica, sin marca, hecha con HTML y CSS. */
+  figure.ilustracion { margin: 1.2em auto; display: grid; justify-items: center; gap: .5em; }
+  figure.ilustracion figcaption { font-size: .85rem; color: var(--ink-soft); font-style: italic; text-align: center; }
+  .movil {
+    width: 250px; padding: 10px; border-radius: 30px; background: linear-gradient(160deg, oklch(35% 0.03 270), oklch(22% 0.03 270));
+    box-shadow: 0 10px 30px -14px oklch(30% 0.08 270 / .5);
+  }
+  .pantalla {
+    border-radius: 22px; overflow: hidden; min-height: 300px; padding: 12px; font-size: .78rem; line-height: 1.35;
+    background:
+      radial-gradient(70% 40% at 20% 0%, oklch(88% 0.08 70 / .6), transparent 70%),
+      radial-gradient(60% 40% at 100% 30%, oklch(84% 0.08 290 / .5), transparent 70%),
+      var(--screen);
+    display: grid; align-content: start; gap: 7px;
+  }
+  .pantalla .barra { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: .9rem; }
+  .pantalla .tarjeta { background: var(--glass); border: 1px solid var(--glass-line); border-radius: 12px; padding: 7px 9px; }
+  .pantalla .tarjeta small { display: block; color: var(--ink-soft); }
+  .pantalla .campo { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: oklch(100% 0 0 / .8); color: var(--ink-soft); }
+  .pantalla .boton { border-radius: 999px; padding: 6px 10px; text-align: center; font-weight: 650; background: var(--violet); color: oklch(99% 0 0); }
+  .pantalla .boton.claro { background: transparent; color: var(--grad-b); border: 1px solid var(--line); }
+  .pantalla .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pantalla .chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 7px; background: oklch(100% 0 0 / .7); font-size: .72rem; }
+  .pantalla .chip.on { background: oklch(88% 0.06 290); border-color: transparent; }
+  .pantalla .fila { display: flex; justify-content: space-between; gap: 6px; }
+  .pantalla .rojo { color: var(--danger); font-weight: 650; }
+  .pantalla .verde { color: oklch(45% 0.12 150); font-weight: 650; }
+  .pantalla .menu { justify-self: end; width: 75%; background: var(--paper); border-radius: 10px; padding: 4px 0; box-shadow: 0 6px 20px -8px oklch(30% 0.05 270 / .5); }
+  .pantalla .menu div { padding: 5px 10px; }
+  .pantalla .menu div.marcado { background: oklch(92% 0.04 290); }
+  .pantalla .casilla::before { content: "☑ "; }
+
+  /* Colofón */
+  #colofon { margin-top: 48px; padding: 24px; border-top: 2px solid var(--line); font-size: .92rem; color: var(--ink-soft); }
+}
+
+/* Las reglas @page van fuera de las capas. */
+@page {
+  size: A4;
+  margin: 18mm 16mm 20mm;
+  @bottom-center { content: counter(page); font: 9pt "DejaVu Sans", sans-serif; color: #666; }
+}
+@page :first { @bottom-center { content: none; } }
+
+@layer print {
+  @media print {
+    body { font-family: "DejaVu Sans", sans-serif; font-size: 10.5pt; line-height: 1.5; background: #fff; }
+    code { font-family: "DejaVu Sans Mono", monospace; }
+    main { width: auto; margin: 0; }
+    #portada { min-height: 245mm; break-after: page; border-radius: 0; }
+    #portada h1 { background: none; color: var(--grad-b); }
+    #indice { break-after: page; }
+    .cap { break-before: page; padding-top: 0; }
+    #colofon { break-before: page; }
+    h2, h3, h4 { break-after: avoid; }
+    figure.ilustracion, ol.pasos > li, .bloque, dl.terminos dt { break-inside: avoid; }
+    .movil { box-shadow: none; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+}
