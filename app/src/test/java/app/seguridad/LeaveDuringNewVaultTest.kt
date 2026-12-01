@@ -13,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -194,6 +195,43 @@ class LeaveDuringNewVaultTest {
             assertTrue(vaultFile(c, id).exists())
             // Never shown open: the lock came before create opened it (its epoch), so there was no lock of an open
             // vault and no reason is recorded (lastLockReason only matters to screens that saw it open).
+            assertEquals(VaultState.Locked, c.vault.state.value)
+            c.vault.lockIfIdle() // MainActivity.onStart's only lock check
+            assertEquals(VaultState.Locked, c.vault.state.value)
+            c.vault.unlock("maestra-de-prueba-dos".toCharArray())
+            assertEquals("Dos", (c.vault.state.value as VaultState.Unlocked).data.name)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /**
+     * code-review of 2.1.2, CR-1: a leave while newVault waits for changingVaults (held here as the start's
+     * forgetOrphanVaults would) counts too. With no vault file yet canAddVault lets it through, and the new vault is
+     * made, with its name, active and locked.
+     */
+    @Test fun leavingWhileNewVaultWaitsForTheMutexLeavesItLocked() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val c = AppContainer(tmp.root, tmp.newFolder("cache"), appVersion = "test", appScope = scope)
+            c.settings.load()
+            c.vault.load()
+            c.foreground = true
+            val field = AppContainer::class.java.getDeclaredField("changingVaults").apply { isAccessible = true }
+            val mutex = field.get(c) as Mutex
+            mutex.lock()
+            val made = scope.async { c.createVault("Dos", "maestra-de-prueba-dos".toCharArray()) }
+            delay(200)
+            assertTrue(!made.isCompleted)
+
+            // MainActivity.onStop, keepOpenOnce false: leaving the app while newVault waits for the mutex.
+            c.foreground = false
+            c.lockOnLeave()
+
+            mutex.unlock()
+            val id = withTimeout(30_000) { made.await() }
+            assertEquals(id, c.activeVaultId)
+            assertTrue(vaultFile(c, id).exists())
             assertEquals(VaultState.Locked, c.vault.state.value)
             c.vault.lockIfIdle() // MainActivity.onStart's only lock check
             assertEquals(VaultState.Locked, c.vault.state.value)

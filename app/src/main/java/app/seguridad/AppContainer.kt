@@ -702,10 +702,21 @@ class AppContainer(
         name: String,
         before: suspend (VaultStore) -> Unit = {},
         made: suspend (VaultStore) -> Unit,
-    ): String = changingVaults.withLock {
-        // Read before canAddVault (C-1): a leave after this read is seen at the end; one before it has already locked
-        // the vault of before, and canAddVault refuses as always.
+    ): String {
+        // Read before changingVaults (C-1, code-review CR-1): a leave while waiting for the mutex (held, for instance,
+        // by forgetOrphanVaults or pruneOrphans at the start) is seen at the end too; one before this read has already
+        // locked the vault of before, and canAddVault refuses as always.
         val leavesAtStart = leaves.get()
+        return changingVaults.withLock { newVaultLocked(name, leavesAtStart, before, made) }
+    }
+
+    /** The body of [newVault], under [changingVaults]; [leavesAtStart] was read before the mutex (CR-1). */
+    private suspend fun newVaultLocked(
+        name: String,
+        leavesAtStart: Int,
+        before: suspend (VaultStore) -> Unit,
+        made: suspend (VaultStore) -> Unit,
+    ): String {
         if (!canAddVault()) throw VaultsRefused(VAULT_NEW_NEEDS_OPEN)
         VaultData(name = name.trim()).checkStructure() // A name too long: nothing is made.
         val previous = activeId
@@ -721,7 +732,7 @@ class AppContainer(
             withContext(NonCancellable) { dropVault(info.id, previous) }
             throw e
         }
-        info.id
+        return info.id
     }
 
     /**
