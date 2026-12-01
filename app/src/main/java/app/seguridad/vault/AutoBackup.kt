@@ -827,6 +827,22 @@ class AutoBackup(
             } catch (e: Exception) {
                 // Not listed (a full disk): the copy is there all the same; A6 then counts it as unlisted, by its name.
             }
+            // Audit FA-01 (2.1.2): looked at again once listed, as [attempt] does: a change of the master password while it
+            // was listed (the A6 dialog read the copies without it) makes it a copy under the password of before. It stays
+            // listed with the import copies (A6 deletes them, the rotation never), joins a saved A6 request and the dialog,
+            // and nothing is imported (the vault is locked by the change, R66, and the text says why).
+            if (store.masterChanges != master) {
+                keepOld(uri, written.id)
+                try {
+                    onImportCopy(uri, written.id, generation, true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Not saved (a full disk): the copy is on the list of import copies and in [oldLeft] all the same.
+                }
+                tellOldPassword(uri, written.id)
+                return CopyResult.Failed(IMPORT_COPY_MASTER_CHANGED)
+            }
             CopyResult.Saved(written.name)
         } catch (e: CancellationException) {
             currentCoroutineContext().ensureActive()
@@ -879,6 +895,10 @@ class AutoBackup(
         val replaceAll = replace != null
         // C-2: a copy under the password of before that could not be deleted, told to the A6 dialog once it is listed.
         var leftOld: String? = null
+        // Audit FA-01 (2.1.2): a copy checked against [VaultStore.masterChanges] ([master]) and then rotated, looked at again
+        // once it is listed.
+        var checked: String? = null
+        var master = 0L
         pending -= uri
         if (target(uri) == null) return null
         val result = try {
@@ -899,7 +919,7 @@ class AutoBackup(
             val mark = store.changeMark()
             // 2.1.2, C-2: read with the generation. A change of the master password while the copy is written (a slow
             // provider) leaves a copy that opens with the password of before ([VaultStore.masterChanges]).
-            val master = store.masterChanges
+            master = store.masterChanges
             val written = copyTo(uri, folder, at) ?: return null
             if (store.generation == generation && store.masterChanges == master) copiedRevision[uri] = revision
             if (store.generation != generation) {
@@ -922,6 +942,7 @@ class AutoBackup(
                 if (rotation.mine == null) {
                     stale(uri, at, generation, replaceAll)
                 } else {
+                    checked = written.id
                     // Review I-3 of task 8: the request is still the one asked for when this ends: still saved for this
                     // target (an import drops it), or, asked now ([replaceOldCopies]), no import since it was asked.
                     // Otherwise nothing it was asked to delete is said to be deleted.
@@ -965,7 +986,39 @@ class AutoBackup(
         onResult(recorded)
         // After [onResult]: a dialog opened in between reads it from the list, one opened before gets it here.
         leftOld?.let { tellOldPassword(uri, it) }
+        // Audit FA-01 (2.1.2): the master password may change after the check above, during the rotation (a slow
+        // provider's list or delete), before [onResult] listed the copy: the A6 dialog opened then read the copies without
+        // it. Looked at again now that it is listed (the change of master password takes no lock of this class, so «list,
+        // then check» is what closes the race): if it changed, the copy is under the password of before, as in [oldPassword].
+        val id = checked
+        if (id != null && store.masterChanges != master && recorded.copies?.contains(id) == true) oldAfterListed(uri, id, recorded)
         return recorded
+    }
+
+    /**
+     * Audit FA-01 (2.1.2): the copy [id] of [uri], already listed by [recorded], turned out to be under the master
+     * password of before. As [oldPassword] does for one it could not delete: kept in [oldLeft], added to the targets of a
+     * request saved for this folder (through [onResult] again, with [recorded] and those targets: the rest of what it
+     * records is the same), and told to the A6 dialog open now; and the state of now counts as not copied there yet
+     * ([copiedRevision]), as for a copy found under the password of before right after its write. No setting gets a new
+     * field.
+     */
+    private suspend fun oldAfterListed(uri: String, id: String, recorded: AutoBackupResult) {
+        keepOld(uri, id)
+        // As [attempt] leaves it for a copy under the password of before: the state of now is not copied with the new one.
+        copiedRevision.remove(uri)
+        val t = target(uri)
+        val saved = t?.takeIf { it.replacePending }?.replaceTargets
+        if (saved != null && id !in saved) {
+            try {
+                onResult(recorded.copy(replaceTargets = saved + id))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Not saved (a full disk): the copy is on the target's list and in [oldLeft] all the same.
+            }
+        }
+        tellOldPassword(uri, id)
     }
 
     /**

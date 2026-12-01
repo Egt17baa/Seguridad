@@ -38,6 +38,16 @@ private class InFlightFolder : BackupTarget {
     private val ids = HashMap<String, String>()
     private var next = 0
     var onWrite: ((String) -> Unit)? = null
+    /**
+     * Audit FA-01 (2.1.2): runs once, at the first [list] after a copy was written: the rotation of that copy ([copyTo]
+     * only lists before it creates), on a slow provider. Setting it waits for the next write.
+     */
+    var onListAfterWrite: (() -> Unit)? = null
+        set(value) {
+            field = value
+            written = false
+        }
+    private var written = false
     val undeletable = HashSet<String>()
     /** Final review of 2.1.2, A-3: names kept outside the tree: never listed, and a delete by id does nothing (as SAF). */
     val outsideTree = HashSet<String>()
@@ -58,6 +68,7 @@ private class InFlightFolder : BackupTarget {
                         files[cur] = files.getValue(cur) + b.copyOfRange(off, off + len)
                     }
                 })
+                written = true
             }
             override fun rename(to: String) {
                 files[to] = files.remove(cur)!!
@@ -72,7 +83,10 @@ private class InFlightFolder : BackupTarget {
         }
     }
 
-    override fun list(prefix: String) = files.keys.filter { it.startsWith(prefix) && it !in outsideTree }.map { BackupEntry(idOf(it), it) }
+    override fun list(prefix: String): List<BackupEntry> {
+        if (written) onListAfterWrite?.let { h -> onListAfterWrite = null; h() }
+        return files.keys.filter { it.startsWith(prefix) && it !in outsideTree }.map { BackupEntry(idOf(it), it) }
+    }
 
     override fun delete(id: String) {
         val n = ids.entries.firstOrNull { it.value == id }?.key ?: return
@@ -110,6 +124,8 @@ class A6InFlightCopyTest {
         var imports: List<String> = emptyList()
         val results = ArrayList<AutoBackupResult>()
         lateinit var dialog: MasterChanged
+        /** Audit FA-01: runs once, as the import copy is being listed (before it is on the list). */
+        var beforeImportCopy: (() -> Unit)? = null
         val a = oneTargetBackup(
             s, folder = { uri }, open = { target }, scope.backgroundScope, now = { clock }, keep = { 5 },
             copies = { req.copies }, replacePending = { req.replacePending }, replaceTargets = { req.replaceTargets },
@@ -117,6 +133,7 @@ class A6InFlightCopyTest {
             onResult = { r -> results += r; req = req.copy(importCopies = imports).withResult(r); imports = req.importCopies },
             zone = ZoneOffset.UTC,
             onImportCopy = { _, id, _, oldPassword ->
+                beforeImportCopy?.let { h -> beforeImportCopy = null; h() }
                 // As the app records it ([withImportCopy]), on this one target.
                 req = VaultSettings(targets = listOf(req.copy(importCopies = imports))).withImportCopy(uri, id, oldPassword = oldPassword).targets.single()
                 imports = req.importCopies
@@ -139,6 +156,12 @@ class A6InFlightCopyTest {
                 dialog.changed(fingerprintFailed = false)
             }
             return { name!! }
+        }
+
+        /** Changes the master password and opens the A6 dialog, as ChangeMaster does. */
+        fun changeMasterNow() {
+            runBlocking { assertTrue(s.changeMaster(new.toCharArray())) }
+            dialog.changed(fingerprintFailed = false)
         }
 
         suspend fun TestScope.change(id: String) {
@@ -441,5 +464,75 @@ class A6InFlightCopyTest {
         assertTrue(k.target.files.isNotEmpty())
         for ((name, bytes) in k.target.files) assertTrue(name, opensWith(bytes, new))
         assertEquals(k.target.files.keys.map { k.target.idOf(it) }.toSet(), k.req.copies.toSet())
+    }
+
+    /**
+     * Audit FA-01 (2.1.2): the master password changes after the copy is written and checked, during its rotation (a slow
+     * provider's list), before the copy is listed. The A6 dialog opened then reads the copies without it; the copy is
+     * still told to it once listed, so A6 says done only with no copy under the old password left.
+     */
+    @Test fun changeMasterDuringTheRotationStillJoinsA6() = runTest {
+        val k = Setup(this)
+        runCurrent()
+        with(k) { change("1") }
+        assertTrue(k.req.copies.isNotEmpty())
+        k.target.onListAfterWrite = { k.changeMasterNow() }
+        clock += 60_000
+        with(k) { change("2") }
+        assertNull("the hook ran", k.target.onListAfterWrite)
+        assertTrue(k.req.copies.all { it in k.dialog.state.value.oldCopies.orEmpty() })
+        clock += 60_000
+        k.s.unlock(new.toCharArray())
+        runCurrent()
+        assertTrue(k.dialog.replace())
+        runCurrent()
+        assertTrue(k.dialog.state.value.answered)
+        assertNull(k.dialog.state.value.answerError)
+        assertTrue(k.target.files.isNotEmpty())
+        for ((name, bytes) in k.target.files) assertFalse(name, opensWith(bytes, old))
+    }
+
+    /** Audit FA-01: the same during the rotation, with an A6 request saved while locked: the copy joins its targets. */
+    @Test fun changeMasterDuringTheRotationJoinsASavedRequest() = runTest {
+        val k = Setup(this)
+        runCurrent()
+        with(k) { change("1") }
+        val earlier = k.req.copies.toList()
+        k.req = k.req.copy(replacePending = true, replaceTargets = earlier)
+        // The pending request makes this copy a replacement; the provider refuses to delete, so the request stays.
+        k.target.undeletable += k.target.files.keys
+        k.target.onListAfterWrite = { k.changeMasterNow() }
+        clock += 60_000
+        with(k) { change("2") }
+        assertNull("the hook ran", k.target.onListAfterWrite)
+        assertTrue(k.req.replacePending)
+        val newest = k.req.copies.single { it !in earlier }
+        assertTrue(newest in k.req.replaceTargets.orEmpty())
+        assertTrue(newest in k.dialog.state.value.oldCopies.orEmpty())
+    }
+
+    /**
+     * Audit FA-01: the copy before importing, with the master password changed while it is listed: the import is refused
+     * and the copy joins A6, which then leaves no copy under the old password.
+     */
+    @Test fun changeMasterWhileTheImportCopyIsListedStillJoinsA6() = runTest {
+        val k = Setup(this)
+        runCurrent()
+        k.beforeImportCopy = { k.changeMasterNow() }
+        var applied = false
+        val outcome = ImportFlow(copy = { k.a.copyBeforeImport()!! }, apply = { applied = true; ApplyResult.Stale }).confirm()
+        runCurrent()
+        assertNull("the hook ran", k.beforeImportCopy)
+        assertEquals(ImportOutcome.CopyFailed(IMPORT_COPY_MASTER_CHANGED), outcome)
+        assertFalse(applied)
+        val id = k.imports.single()
+        assertTrue(id in k.dialog.state.value.oldCopies.orEmpty())
+        clock += 60_000
+        k.s.unlock(new.toCharArray())
+        runCurrent()
+        assertTrue(k.dialog.replace())
+        runCurrent()
+        assertNull(k.dialog.state.value.answerError)
+        for ((name, bytes) in k.target.files) assertFalse(name, opensWith(bytes, old))
     }
 }
