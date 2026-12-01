@@ -158,12 +158,16 @@ try {
     const ids = await pagina.evaluate(() => [...document.querySelectorAll("section.reveal")].map((s) => s.id));
     for (const id of ids) {
       await pagina.evaluate((i) => { document.documentElement.style.scrollBehavior = "auto"; location.hash = `#${i}`; }, id);
-      await pagina.waitForTimeout(100);
+      // La línea de tiempo del desplazamiento se pone al día en los fotogramas siguientes: se espera hasta 1 s a que
+      // la sección llegue a opacidad 1 (con 100 ms fijos fallaba a veces, 1 de cada 10 ejecuciones).
+      await pagina.waitForFunction((i) => getComputedStyle(document.getElementById(i)).opacity === "1", id, { timeout: 1000 })
+        .catch(() => {});
       const o = await pagina.evaluate((i) => getComputedStyle(document.getElementById(i)).opacity, id);
       if (o !== "1") falla(`[${donde}] al ir a #${id}, la sección tiene opacidad ${o}`);
     }
     await pagina.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await pagina.waitForTimeout(100);
+    await pagina.waitForFunction(() => getComputedStyle([...document.querySelectorAll("section")].pop()).opacity === "1",
+      null, { timeout: 1000 }).catch(() => {});
     const ultima = await pagina.evaluate(() => {
       const s = [...document.querySelectorAll("section")].pop();
       return `${s.id}: ${getComputedStyle(s).opacity}`;
