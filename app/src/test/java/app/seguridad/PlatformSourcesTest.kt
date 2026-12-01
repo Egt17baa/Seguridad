@@ -1533,4 +1533,29 @@ class PlatformSourcesTest {
             }
         }
     }
+
+    /**
+     * Audit FA-02 (2.1.2): V-1 is wired in SafBackupTarget (Android only, so jvm-check never compiles it). [create] keeps
+     * only the string [app.seguridad.vault.documentOfTree] took, after createDocument and before Created; [rename] checks
+     * the new URI before it keeps it. A change that drops either call fails here.
+     */
+    @Test fun safBackupTargetPassesEveryNewUriThroughDocumentOfTree() {
+        val c = code("android/SafBackupTarget.kt")
+        val create = c.substringAfter("override suspend fun create(name: String): BackupFile {").substringBefore("\n    }\n")
+        val made = create.indexOf("DocumentsContract.createDocument(")
+        val check = create.indexOf("if (!documentOfTree(tree.toString(), checked)) throw FileNotFoundException()")
+        val kept = create.indexOf("return Created(Uri.parse(checked))")
+        assertTrue(create, made >= 0 && check > made && kept > check)
+        assertTrue(create, "val checked = doc.toString()" in create)
+        assertEquals(create, 1, Regex("""Created\(""").findAll(create).count())
+        val rename = c.substringAfter("override fun rename(to: String) {").substringBefore("\n        }\n\n")
+        val renamed = rename.indexOf("DocumentsContract.renameDocument(")
+        val guard = rename.indexOf("if (!documentOfTree(tree.toString(), renamed)) {")
+        val thrown = rename.indexOf("throw FileNotFoundException()")
+        val assigned = rename.indexOf("doc = Uri.parse(renamed)")
+        assertTrue(rename, renamed >= 0 && guard > renamed && thrown > guard && assigned > thrown)
+        assertEquals(rename, 1, Regex("""\bdoc = """).findAll(rename).count())
+        // Exactly these two calls: one per URI the provider gives back.
+        assertEquals(c, 2, Regex("""documentOfTree\(""").findAll(c).count())
+    }
 }
