@@ -40,7 +40,20 @@ assert.deepEqual(
   capitulosCitados('<article><h3>Códigos <b>2FA</b></h3><p class="cap">Manual, capítulo 9.</p></article><article><h3>Fotos</h3><p>Manual, capítulo 13.</p></article>'),
   [{ n: 9, titulo: "Códigos 2FA" }, { n: 13, titulo: "Fotos" }]);
 assert.deepEqual(capitulosCitados("<p>sin citas</p>"), []);
-import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas } from "./lib/manual.mjs";
+import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas, problemasDeCapitulos } from "./lib/manual.mjs";
+{
+  const ayudas = { seccion, textoPlano };
+  const lim = { capitulo: 3, frases: ["otra cámara", "dispositivo hardware dedicado"] };
+  const cap = (i, t) => `<section id="cap-${i}" class="cap"><h2>${i}</h2><p>${t}</p></section>`;
+  const bien = cap(1, "Una auditoría independiente") + cap(2, "dos") + cap(3, "Una foto con otra  cámara. Un dispositivo hardware dedicado.");
+  assert.deepEqual(problemasDeCapitulos(bien, 3, lim, ayudas), []);
+  assert.deepEqual(problemasDeCapitulos(cap(1, "uno") + cap(3, "otra cámara, dispositivo hardware dedicado"), 3, lim, ayudas),
+    ['falta el capítulo 2 (<section id="cap-2">)']);
+  assert.deepEqual(problemasDeCapitulos(cap(2, "dos") + cap(1, "uno") + cap(3, "otra cámara, dispositivo hardware dedicado"), 3, lim, ayudas),
+    ["el capítulo 2 está antes que el anterior"]);
+  assert.deepEqual(problemasDeCapitulos(cap(1, "uno") + cap(2, "Pendiente.") + cap(3, "otra cámara"), 3, lim, ayudas),
+    ["el capítulo 2 dice «Pendiente»", "el capítulo 3 no dice «dispositivo hardware dedicado»"]);
+}
 {
   const nombres = ["Gestor de contraseñas de Google", "Google Authenticator", "Bitwarden", "2FAS"];
   const ok = new Set(["El", "Lee", "Clavero"]);
@@ -65,5 +78,8 @@ const modulo = await import("./check-textos.mjs"); // importar no corre ni sale
 assert.ok(Array.isArray(modulo.COMPROBACIONES) && modulo.COMPROBACIONES.length >= 8);
 assert.equal(problemas(modulo.FRASE_O3).length, 0);
 for (const l of [modulo.LINEA_R1, modulo.LINEA_R3, modulo.LINEA_R4, modulo.LINEA_MARCAS_APPS, modulo.fraseR6("2.1.2"), modulo.ROTULO]) assert.equal(problemas(l).length, 0);
-assert.ok(modulo.COMPROBACIONES.length >= 13);
+assert.ok(modulo.COMPROBACIONES.length >= 14);
+assert.ok(modulo.COMPROBACIONES.some((c) => c.name === "comprobarCapitulos"));
+assert.equal(modulo.LIMITES_O4.capitulo, 15);
+for (const f of modulo.LIMITES_O4.frases) assert.equal(problemas(f).length, 0);
 console.log("check-textos.test: todo bien");

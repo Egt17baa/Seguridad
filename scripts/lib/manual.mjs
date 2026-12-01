@@ -47,3 +47,29 @@ export function palabrasNoPermitidas(texto, nombres, permitidas) {
   }
   return [...fuera];
 }
+
+// Los problemas de los capítulos del manual (tarea 5): que estén `cap-1` … `cap-<n>`, en ese orden, que ninguno diga
+// «Pendiente» (como palabra: «independiente» no cuenta) y que el capítulo de los límites (`cap-<limites.capitulo>`) contenga cada una de `limites.frases`
+// (comparadas en minúsculas y con los espacios seguidos como uno, sobre el texto visible). `seccion` y `textoPlano` son
+// los de web.mjs; se pasan para no importar aquí la web entera.
+export function problemasDeCapitulos(html, n, limites, { seccion, textoPlano }) {
+  const fuera = [];
+  let antes = -1;
+  for (let i = 1; i <= n; i++) {
+    const pos = html.search(new RegExp(`<section\\b[^>]*\\bid="cap-${i}"`));
+    if (pos < 0) {
+      fuera.push(`falta el capítulo ${i} (<section id="cap-${i}">)`);
+      continue;
+    }
+    if (pos < antes) fuera.push(`el capítulo ${i} está antes que el anterior`);
+    antes = pos;
+    const s = seccion(html, `cap-${i}`);
+    if (s !== null && /(?<!\p{L})pendiente(?!\p{L})/iu.test(textoPlano(s))) fuera.push(`el capítulo ${i} dice «Pendiente»`);
+  }
+  const lim = seccion(html, `cap-${limites.capitulo}`);
+  if (lim !== null) {
+    const t = normalizar(textoPlano(lim));
+    for (const f of limites.frases) if (!t.includes(normalizar(f))) fuera.push(`el capítulo ${limites.capitulo} no dice «${f}»`);
+  }
+  return fuera;
+}

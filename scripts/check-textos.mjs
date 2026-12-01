@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { deMain, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
 import { normalizar, problemas } from "./lib/palabras.mjs";
 import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces, capitulosCitados } from "./lib/web.mjs";
-import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas } from "./lib/manual.mjs";
+import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas, problemasDeCapitulos } from "./lib/manual.mjs";
 
 // La política de la web es la de main, byte a byte.
 function comprobarPolitica() {
@@ -281,11 +281,36 @@ function comprobarEnlacesManual() {
   return fuera;
 }
 
+// ---- El manual, capítulos 9 a 16 (tarea 5) ----
+// Los límites de O-4 que repite el capítulo 15 (R-6 del Abogado), con las palabras de «Lo que no puede hacer» de la web:
+// sin recuperación de la maestra; malware, root o desbloqueado en manos de otro; una foto con otra cámara; el portapapeles
+// mientras dura y los otros dispositivos que lo comparten; las copias y archivos que sacas; un dispositivo hardware
+// dedicado para fondos importantes.
+export const LIMITES_O4 = {
+  capitulo: 15,
+  frases: [
+    "nadie puede recuperar tus datos",
+    "malware", "root", "desbloqueado en manos de otra persona",
+    "fotografíe la pantalla con otra cámara",
+    "portapapeles", "mientras está ahí", "otros dispositivos con los que compartas el portapapeles",
+    "las copias y los archivos que sacas del móvil",
+    "dispositivo hardware dedicado",
+  ],
+};
+
+// Los 16 capítulos, en orden, ninguno «Pendiente», y el 15 con los límites de O-4.
+function comprobarCapitulos() {
+  const h = leer(MANUAL);
+  if (h === null) return [`${MANUAL} falta`];
+  return problemasDeCapitulos(h, CAPITULOS, LIMITES_O4, { seccion, textoPlano });
+}
+
 // Las tareas siguientes añaden aquí sus funciones; cada una devuelve la lista de fallos.
 export const COMPROBACIONES = [
   comprobarPolitica, comprobarPalabrasWeb, comprobarNombresWeb, comprobarNadaDeFuera,
   comprobarLoQuePideElAbogado, comprobarInformesEnlazados, comprobarVersionWeb, comprobarCapitulosCitados,
   comprobarPalabrasManual, comprobarNombresManual, comprobarPortadaManual, comprobarEstructuraManual, comprobarEnlacesManual,
+  comprobarCapitulos,
 ];
 
 // Solo al ejecutarlo directamente: importarlo no corre nada ni sale.
