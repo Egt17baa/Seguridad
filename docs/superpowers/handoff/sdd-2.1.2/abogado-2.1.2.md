@@ -115,3 +115,21 @@ Además he comprobado, de los textos del encargo:
 - Es un borrador profesional para el proyecto. No sustituye el criterio de un abogado colegiado si llega una reclamación.
 
 — el Abogado Digital, 1-12-2026
+
+## Visto bueno de lo aplicado (1-12-2026)
+
+Revisado en `0a038d7..7884a3e` (`287ef40` y `7884a3e`), contra el código y los archivos, con el informe `abogado-apply-report.md`.
+
+**Conclusión: visto bueno, sin más cambios.** Solo queda O-1, la fecha de la política, el día de la fusión.
+
+- **`AUTO_BACKUP_TEMP_LEFT_NO_RETRY` (texto nuevo, no propuesto por mí):** «La copia automática se hizo, pero en la carpeta queda una copia a medio escribir que aún no se puede borrar.» Visto bueno. Es mi texto de R-1 sin la promesa de reintento, y sale solo cuando no hay una petición guardada (`AutoBackup.kt:983-993`), como `AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY` (decisión R-6). Es cierto en los dos casos: las copias apuntadas se borraron (`:1296-1309`, solo con `targetsLeft` vacío y sin un sobrante que haya fallado) y el temporal reciente sigue ahí. No promete el borrado (D-2) ni usa palabras prohibidas. Está en el anexo de textos y en `ALL_TOOL_TEXTS`.
+- **R-1:** aplicado con mi texto, tal cual (`AutoBackup.kt:169`). Visto bueno. Solo cambia el texto: qué se borra y cuándo sigue igual.
+- **R-2:** aplicado (`ContactsView.kt:186-193`, `:211`), y solo cuando la pantalla enseña la huella del contacto. Visto bueno: la condición evita decir «abajo ves su huella» cuando no sale.
+- **R-3:** aplicado en las notas de GitHub (la viñeta de C-4) y en las «Novedades» («de unión»). Visto bueno. Recuento: 474 caracteres, por debajo de 500.
+- **R-4:** aplicado en README `:30` y en `docs/privacidad.html:46`, la misma frase en los dos. Visto bueno: cumple D-2. El párrafo «La 2.1.2» del README (`:89`) conserva la redacción anterior, que sigue siendo cierta. No pido igualarla.
+- **R-5:** aplicado (README `:41` y `:499`), cierto frente a `BitwardenJson.kt` (`fieldName`). Visto bueno.
+- **O-2:** la «Nota posterior» del informe lleva el texto exacto. Visto bueno: V-2 ya no se presenta como arreglado.
+- **DR-1 del director:** la línea de C-2 de las notas de GitHub, con «Si era la copia de antes de importar, no se importa nada y, si no se borró, solo la quita el reemplazo de las copias.» Visto bueno. Es cierto frente a `AutoBackup.kt:805-844`: una copia que no se borra va a `importCopies`, que la rotación no toca. Casa con README `:89`.
+- **O-1:** pendiente, por diseño. El día de la fusión, `docs/privacidad.html:22` pasa a «Última actualización: D de diciembre de 2026.»
+
+— el Abogado Digital, 1-12-2026
