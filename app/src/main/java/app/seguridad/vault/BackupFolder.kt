@@ -18,9 +18,27 @@ data class FolderGrant(val uri: String, val read: Boolean, val write: Boolean)
  * `primary%3ACopias` or `primary%3aCopias`, or carry a `<user>@` prefix in its authority, and a folder chosen with 1.2.2
  * must keep working after the update without choosing it again.
  */
-fun hasFolderGrant(folder: String, grants: List<FolderGrant>): Boolean {
-    val key = treeKey(folder) ?: return false
-    return grants.any { it.read && it.write && treeKey(it.uri) == key }
+fun hasFolderGrant(folder: String, grants: List<FolderGrant>): Boolean = folderGrant(folder, grants) != null
+
+/**
+ * 2.1.2, R-19: the grant [hasFolderGrant] finds for [folder] (the first, in the order Android lists them); null with none.
+ * The folder is then used through that grant's own URI, the one the permission was given for, whatever spelling of it the
+ * settings hold.
+ */
+fun folderGrant(folder: String, grants: List<FolderGrant>): FolderGrant? {
+    val key = treeKey(folder) ?: return null
+    return grants.firstOrNull { it.read && it.write && treeKey(it.uri) == key }
+}
+
+/**
+ * 2.1.2, R-19: whether [a] and [b] are the same folder: the same authority and tree document id ([treeKey]), however each
+ * is written (`%3A` or `%3a`, a `<user>@` prefix), as [hasFolderGrant] compares them. Anything that is
+ * not a tree URI only matches itself.
+ */
+fun sameFolder(a: String, b: String): Boolean {
+    if (a == b) return true
+    val key = treeKey(a) ?: return false
+    return treeKey(b) == key
 }
 
 // Case-sensitive, like Android: ContentResolver only resolves the scheme `content`, and DocumentsContract.isTreeUri and
@@ -37,6 +55,34 @@ fun treeKey(uri: String): Pair<String, String>? {
     val m = TREE.matchEntire(uri) ?: return null
     val id = percentDecoded(m.groupValues[2]) ?: return null
     return m.groupValues[1] to id
+}
+
+// The authority as [TREE] reads it (an optional numeric `<user>@` prefix, then no `/`, `?`, `#` or `@`), then the path of
+// a document as DocumentsContract.isDocumentUri takes it (final review of 2.1.2, A-2): `/document/<id>` or
+// `/tree/<id>/document/<id>`, each id not empty; a query or a fragment after it, as Android ignores them there.
+private val CONTENT_DOC = Regex("content://(?:\\d+@)?([^/?#@]+)/(?:tree/[^/?#]+/)?document/[^/?#]+(?:[?#].*)?", RegexOption.DOT_MATCHES_ALL)
+
+/**
+ * 2.1.2, V-1: whether [doc], the URI a provider gave back from createDocument or renameDocument for the copies' folder
+ * [tree], may be written, renamed or deleted: only with the exact scheme `content` and the tree's own authority,
+ * compared as [treeKey] (a numeric `<user>@` prefix does not count). The provider is not trusted to return a document of
+ * its own: a `file:` URI would reach Clavero's own files, and another authority another folder the app holds a grant
+ * for. The document need not hang from the tree (some providers return `content://<authority>/document/<id>`), and
+ * DocumentsContract.isChildDocument is not asked, because the provider itself answers it. Anything that is not such a
+ * URI (and a [tree] that is not a tree) is false. Final review of 2.1.2, A-2: it must also have the shape of a document
+ * (`/document/<id>` or `/tree/<id>/document/<id>`), so DocumentsContract.getDocumentId never throws on it after the copy
+ * was written.
+ *
+ * A named limit (A-3), the limit of a provider that keeps the copy outside the folder chosen: a document of the same
+ * authority that does not hang from the tree is taken, and then the copies' list never sees it. [AutoBackup] never
+ * counts such a copy as deleted (its id was never listed), and it still goes into the vault's copies, the A6 lists and
+ * the dialog; but the next rotation (or A6) forgets it like any id that is no longer listed, so A6 can finish without
+ * having deleted it.
+ */
+fun documentOfTree(tree: String, doc: String): Boolean {
+    val authority = treeKey(tree)?.first ?: return false
+    val m = CONTENT_DOC.matchEntire(doc) ?: return false
+    return m.groupValues[1] == authority
 }
 
 /** [s] with its `%XX` escapes decoded as UTF-8 (a `+` stays a `+`, as in a URI path); null if malformed. */

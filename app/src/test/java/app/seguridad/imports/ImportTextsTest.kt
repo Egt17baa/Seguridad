@@ -217,6 +217,20 @@ class ImportTextsTest {
         IMPORT_BITWARDEN_ACCOUNT_ENCRYPTED,
     ) + ImportFormat.entries.map(::importPasswordIntro)
 
+    /**
+     * Final review of 2.1.2, A-6: IMPORT_COPY_MASTER_CHANGED is not seen today (changeMaster locks and the screen closes),
+     * kept as a defence; its text is pinned, true in both paths (deleted or listed for A6), and says nothing of the copy.
+     */
+    @Test fun theMasterChangedCopyTextIsPinned() {
+        assertEquals(
+            "La contraseña maestra ha cambiado mientras se hacía la copia, así que no se ha importado nada. Vuelve a intentarlo.",
+            IMPORT_COPY_MASTER_CHANGED,
+        )
+        assertEquals(emptyList<String>(), ForbiddenWords.problems(IMPORT_COPY_MASTER_CHANGED))
+        val texts = mainSources()["app/seguridad/imports/ImportTexts.kt"] ?: error("ImportTexts.kt")
+        assertTrue("today it is never seen" in texts)
+    }
+
     @Test fun theScreenTextsPassTheForbiddenWordRules() {
         for (t in screenTexts) assertEquals(t, emptyList<String>(), ForbiddenWords.problems(t))
     }

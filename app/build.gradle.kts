@@ -32,7 +32,7 @@ android {
         targetSdk = 36
         // Every Play upload needs a higher versionCode: pass -PversionCode=N (CI uses the run number).
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
-        versionName = "2.1.1"
+        versionName = "2.1.2"
         // SHA-256 of the certificate in debug.keystore (public test key), for verifying the installed debug build.
         buildConfigField("String", "DEBUG_CERT_SHA256", "\"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\"")
     }
@@ -56,6 +56,9 @@ android {
     }
 
     buildTypes {
+        // 2.1.2 (design §6, discarded): the debug build keeps the release applicationId and the public debug key. An
+        // applicationId of its own would break the Maestro flows (.maestro/), which open io.github.egt17baa.seguridad.
+        // A debug APK still never updates a signed one: Android refuses an update with another certificate.
         release {
             isMinifyEnabled = true
             isShrinkResources = true

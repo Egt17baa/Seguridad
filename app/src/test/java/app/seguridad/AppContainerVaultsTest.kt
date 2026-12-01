@@ -828,6 +828,29 @@ class AppContainerVaultsTest {
         assertEquals("Uno", c.vault.data().name)
     }
 
+    /**
+     * Final review of 2.1.2, B1-1: «He olvidado la contraseña maestra» turns the fingerprint off and forgets the pickers'
+     * places ([AppContainer.destroyActive]'s before) only once it knows the vault confirmed is still the active one, and
+     * before it is deleted. A switch that came first: nothing is touched, neither the vault nor its fingerprint.
+     */
+    @Test fun destroyActiveTouchesNothingOfAVaultNoLongerActive() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        val (a, idB) = twoVaults(c)
+        val b = c.vault
+        c.switchTo(PRIMARY_VAULT_ID) // The switch came first: the screen still showed «Dos».
+        var before = 0
+        assertFalse(c.destroyActive(b) { before++ })
+        assertEquals(0, before)
+        assertTrue(File(c.registry.dirOf(idB), "vault.bin").exists())
+        assertSame(a, c.vault)
+        // Of the active vault: before runs first, with the vault still there, then it is deleted.
+        var fileThen = false
+        assertTrue(c.destroyActive(a) { before++; fileThen = a.state.value != VaultState.NoVault })
+        assertEquals(1, before)
+        assertTrue(fileThen)
+        assertEquals(VaultState.NoVault, a.state.value)
+    }
+
     /** Review M-1, M-2: a slot with no vault file at all goes without master or name; one with a file set aside does not. */
     @Test fun anEmptySlotGoesWithoutMasterButASetAsideFileStays() = runTest {
         val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)

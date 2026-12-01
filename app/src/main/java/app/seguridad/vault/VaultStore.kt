@@ -673,15 +673,17 @@ class VaultStore(
      * Digital, O-3). True when it was saved; false when there was nothing to save (no upgrade waiting: the vault locked
      * meanwhile, or it is done) or the write failed: then the file on disk is still the 2 or 3 of before, which opens
      * with the master password, and the choice stays ([pendingUpgrade]). A bookkeeping save ([saveBookkeeping]): the data does not change,
-     * so no automatic copy is due. Not cancelled with the caller.
+     * so no automatic copy is due. Not cancelled with the caller. 2.1.2, R-2: only if no lock happened since [since] (the
+     * [lockEpoch] read when the dialog was shown), also if the vault was opened again meanwhile: false, nothing saved, and
+     * the choice of that new opening stays.
      */
-    suspend fun completeUpgrade(): Boolean = completeUpgradeLocked(null)
+    suspend fun completeUpgrade(since: Int): Boolean = completeUpgradeLocked(since)
 
-    /** [completeUpgrade]; with [since], only if no lock happened since that epoch (the automatic path of [unlock]). */
-    private suspend fun completeUpgradeLocked(since: Int?): Boolean = mutex.withLock {
+    /** [completeUpgrade]; only if no lock happened since [since] (also the automatic path of [unlock]). */
+    private suspend fun completeUpgradeLocked(since: Int): Boolean = mutex.withLock {
         withContext(NonCancellable) {
             val next = upgrade
-            if (next == null || since != null && epoch != since) return@withContext false
+            if (next == null || epoch != since) return@withContext false
             try {
                 saveBookkeeping(next)
             } catch (e: Exception) {
@@ -1000,11 +1002,12 @@ class VaultStore(
      * 2.0, task 5 (design «Duplicar»): a new entry «<título> (copia)» with everything of entry [id] but its attachments,
      * its history and its last use: a new id, made and saved now (in its folder, with its tags, fields, notes and dates).
      * Null, with nothing saved, when [id] is not in the vault (or is in the trash), is the identity or a contact, or the
-     * vault is locked. A copy that does not fit throws [VaultLimitExceeded], as any save.
+     * vault is locked. A copy that does not fit throws [VaultLimitExceeded], as any save. Final review of 2.1.2, B1-2:
+     * null, with nothing saved, when the vault locked since [sinceLock] (the [lockEpoch] of the tap).
      */
-    suspend fun duplicate(id: String): VaultEntry? {
+    suspend fun duplicate(id: String, sinceLock: Int): VaultEntry? {
         var made: VaultEntry? = null
-        val saved = modifyData { data ->
+        val saved = modifyData(sinceLock = sinceLock) { data ->
             made = null
             val source = data.live.firstOrNull { it.id == id && !it.type.isPersonal } ?: return@modifyData null
             val at = now()
@@ -1022,9 +1025,10 @@ class VaultStore(
 
     /**
      * Adds new entries with a single write, all or none (a Google Authenticator batch). An id already in the vault is
-     * left as it is, and new entries start without password history, as with [upsert].
+     * left as it is, and new entries start without password history, as with [upsert]. 2.1.2, R-4: false, with nothing
+     * saved, when the vault locked since [sinceLock] (the [lockEpoch] of the tap), also if it was opened again meanwhile.
      */
-    suspend fun addAll(entries: List<VaultEntry>) = modifyData { data ->
+    suspend fun addAll(entries: List<VaultEntry>, sinceLock: Int) = modifyData(sinceLock = sinceLock) { data ->
         // The ids of the trash too: an entry there is never shadowed by a new one with its id.
         val ids = data.entries.mapTo(HashSet()) { it.id }
         val added = entries.filter { ids.add(it.id) }
@@ -1166,13 +1170,21 @@ class VaultStore(
     /** Moves folder [id] inside [newParentId] (null for the top); refuses a cycle and more than 5 levels. */
     suspend fun moveFolder(id: String, newParentId: String?): Boolean = modifyData { data -> data.withFolderMoved(id, newParentId) }
 
-    /** Deletes folder [id]; its entries go to the folder above or to the trash ([FolderDeletion], [withoutFolder]). */
-    suspend fun deleteFolder(id: String, entriesTo: FolderDeletion): Boolean = modifyData { data -> data.withoutFolder(id, entriesTo, now()) }
+    /**
+     * Deletes folder [id]; its entries go to the folder above or to the trash ([FolderDeletion], [withoutFolder]). 2.1.2,
+     * R-4 (M-2): false, with nothing saved, when the vault locked since [sinceLock] (the [lockEpoch] of the tap), also if
+     * it was opened again meanwhile.
+     */
+    suspend fun deleteFolder(id: String, entriesTo: FolderDeletion, sinceLock: Int): Boolean =
+        modifyData(sinceLock = sinceLock) { data -> data.withoutFolder(id, entriesTo, now()) }
 
-    /** Moves the entries of [ids] to [folderId] (null for none), in one save; how many moved ([withEntriesMoved]). */
-    suspend fun moveEntries(ids: Set<String>, folderId: String?): Int {
+    /**
+     * Moves the entries of [ids] to [folderId] (null for none), in one save; how many moved ([withEntriesMoved]). 2.1.2,
+     * R-4: 0, with nothing saved, when the vault locked since [sinceLock] (the [lockEpoch] of the tap).
+     */
+    suspend fun moveEntries(ids: Set<String>, folderId: String?, sinceLock: Int): Int {
         var count = 0
-        modifyData { data ->
+        modifyData(sinceLock = sinceLock) { data ->
             count = 0
             data.withEntriesMoved(ids, folderId)?.let { (next, n) ->
                 count = n
@@ -1185,16 +1197,22 @@ class VaultStore(
     /**
      * 2.0, task 6: «Favorita» of the selection bar: the entries of [ids] the list holds marked as favourites, or not, in
      * one save, each with a version as the editor makes ([withFavorite]); how many changed (0, with nothing saved, when
-     * none or the vault is locked).
+     * none or the vault is locked). 2.1.2, R-4: also 0 when the vault locked since [sinceLock] (the [lockEpoch] of the tap),
+     * even if it was opened again meanwhile.
      */
-    suspend fun setFavorite(ids: Set<String>, favorite: Boolean): Int = changeSelected { data -> data.withFavorite(ids, favorite, now()) }
+    suspend fun setFavorite(ids: Set<String>, favorite: Boolean, sinceLock: Int): Int =
+        changeSelected(sinceLock) { data -> data.withFavorite(ids, favorite, now()) }
 
-    /** 2.0, task 6: «Etiquetar» of the selection bar: [tag] added to the entries of [ids] ([withTagAdded]); how many got it. */
-    suspend fun addTag(ids: Set<String>, tag: String): Int = changeSelected { data -> data.withTagAdded(ids, tag, now()) }
+    /**
+     * 2.0, task 6: «Etiquetar» of the selection bar: [tag] added to the entries of [ids] ([withTagAdded]); how many got it.
+     * 2.1.2, R-4: 0 when the vault locked since [sinceLock] (the [lockEpoch] of the tap).
+     */
+    suspend fun addTag(ids: Set<String>, tag: String, sinceLock: Int): Int = changeSelected(sinceLock) { data -> data.withTagAdded(ids, tag, now()) }
 
-    private suspend fun changeSelected(change: (VaultData) -> Pair<VaultData, Int>?): Int {
+    /** One save of the selection bar ([setFavorite], [addTag]) with the epoch of its tap ([modifyData]'s `sinceLock`). */
+    private suspend fun changeSelected(sinceLock: Int, change: (VaultData) -> Pair<VaultData, Int>?): Int {
         var count = 0
-        modifyData { data ->
+        modifyData(sinceLock = sinceLock) { data ->
             count = 0
             change(data)?.let { (next, n) ->
                 count = n
@@ -1238,25 +1256,31 @@ class VaultStore(
     /**
      * 2.0, task 3: sends the entry to the trash ([moveToTrash]); true when it was there to move. The identity and the
      * contacts ([EntryType.isPersonal], their own tab) never go to the trash: they are deleted for good, as before, after
-     * the screen's own confirmations, which say so; their files go with the collection after the save.
+     * the screen's own confirmations, which say so; their files go with the collection after the save. 2.1.2, R-4
+     * (M-2): false, with nothing deleted, when the vault locked since [sinceLock] (the [lockEpoch] of the tap), also if it
+     * was opened again meanwhile.
      */
-    suspend fun delete(id: String): Boolean {
+    suspend fun delete(id: String, sinceLock: Int): Boolean {
         val personal = (_state.value as? VaultState.Unlocked)?.entries?.any { it.id == id && it.type.isPersonal } == true
-        if (!personal) return moveToTrash(setOf(id)) > 0
-        return modify { list -> if (list.none { it.id == id && it.type.isPersonal }) null else list.filterNot { it.id == id } }
+        if (!personal) return trash(setOf(id), sinceLock).isNotEmpty()
+        return modify(sinceLock = sinceLock) { list -> if (list.none { it.id == id && it.type.isPersonal }) null else list.filterNot { it.id == id } }
     }
 
     /**
      * 2.0, task 3: sends the entries of [ids] not in the trash there ([VaultEntry.deletedAt] = now), with their
      * attachments, in one save; how many went (0, with nothing saved, when none or the vault is locked). Never the
-     * identity nor a contact ([delete]).
+     * identity nor a contact ([delete]). The epoch is read here: the screens go through [UndoTrash.moveToTrash], with the
+     * one of their tap.
      */
-    suspend fun moveToTrash(ids: Set<String>): Int = trash(ids).size
+    suspend fun moveToTrash(ids: Set<String>): Int = trash(ids, epoch).size
 
-    /** [moveToTrash], with the ids it really moved ([UndoTrash] brings back only those). */
-    internal suspend fun trash(ids: Set<String>): Set<String> {
+    /**
+     * [moveToTrash], with the ids it really moved ([UndoTrash] brings back only those). 2.1.2, R-4: none, with nothing
+     * saved, when the vault locked since [sinceLock] (the [lockEpoch] of the tap), also if it was opened again meanwhile.
+     */
+    internal suspend fun trash(ids: Set<String>, sinceLock: Int): Set<String> {
         val moved = HashSet<String>()
-        modifyData { data ->
+        modifyData(sinceLock = sinceLock) { data ->
             moved.clear()
             val at = now()
             val entries = data.entries.map { e ->
@@ -1270,11 +1294,12 @@ class VaultStore(
     /**
      * 2.0, task 3: brings the entries of [ids] back from the trash, in one save; how many came back. The app never sends
      * an identity there ([moveToTrash]), but a copy made elsewhere may bring one: it does not come back while the vault
-     * has another one (there is only one identity); it stays in the trash.
+     * has another one (there is only one identity); it stays in the trash. 2.1.2, R-4: 0, with nothing saved, when the
+     * vault locked since [sinceLock] (the [lockEpoch] of the tap, or of the move «Deshacer» undoes).
      */
-    suspend fun restore(ids: Set<String>): Int {
+    suspend fun restore(ids: Set<String>, sinceLock: Int): Int {
         var count = 0
-        modifyData { data ->
+        modifyData(sinceLock = sinceLock) { data ->
             count = 0
             var identity = data.live.any { it.type == EntryType.IDENTITY }
             // 2.0, task 4: back to its folder if it is still there, to no folder if not ([deleteFolder]).
@@ -1296,16 +1321,17 @@ class VaultStore(
     /**
      * 2.0, task 3: «Borrar para siempre»: removes from the vault the entries of [ids] that are in the trash (never one
      * that is not); their attachments' files go with the collection after the save. How many went. The copies already
-     * made keep them (Abogado Digital, O-2).
+     * made keep them (Abogado Digital, O-2). Final review of 2.1.2, B1-2: 0, with nothing deleted, when the vault locked
+     * since [sinceLock] (the [lockEpoch] of the tap), also if it was opened again meanwhile.
      */
-    suspend fun deleteForever(ids: Set<String>): Int = removeFromTrash { it.id in ids }
+    suspend fun deleteForever(ids: Set<String>, sinceLock: Int): Int = removeFromTrash(sinceLock) { it.id in ids }
 
-    /** 2.0, task 3: «Vaciar papelera»: [deleteForever] of everything in the trash. */
-    suspend fun emptyTrash(): Int = removeFromTrash { true }
+    /** 2.0, task 3: «Vaciar papelera»: [deleteForever] of everything in the trash, with the epoch of the tap (B1-2). */
+    suspend fun emptyTrash(sinceLock: Int): Int = removeFromTrash(sinceLock) { true }
 
-    private suspend fun removeFromTrash(which: (VaultEntry) -> Boolean): Int {
+    private suspend fun removeFromTrash(sinceLock: Int, which: (VaultEntry) -> Boolean): Int {
         var count = 0
-        modifyData { data ->
+        modifyData(sinceLock = sinceLock) { data ->
             val kept = data.entries.filterNot { it.deletedAt != null && which(it) }
             count = data.entries.size - kept.size
             if (count == 0) null else data.copy(entries = kept)
@@ -1320,9 +1346,10 @@ class VaultStore(
      * it (review M-7: two versions of the same millisecond); with it, the version there must have [savedAt], and without
      * it the first with [savedAt] is taken. False, with nothing saved, when there is no such entry (out of the trash) or
      * version, the version is the entry as it is, or either is an identity or a contact (review M-2: a version from a
-     * copy made elsewhere never turns an entry into one).
+     * copy made elsewhere never turns an entry into one). 2.1.2, R-4 (M-2): false, with nothing saved, when the vault
+     * locked since [sinceLock] (the [lockEpoch] of the tap), also if it was opened again meanwhile.
      */
-    suspend fun restoreVersion(entryId: String, savedAt: Long, index: Int = -1): Boolean = modifyData { data ->
+    suspend fun restoreVersion(entryId: String, savedAt: Long, sinceLock: Int, index: Int = -1): Boolean = modifyData(sinceLock = sinceLock) { data ->
         val current = data.live.firstOrNull { it.id == entryId } ?: return@modifyData null
         val found = if (index >= 0) current.history.getOrNull(index)?.takeIf { it.savedAt == savedAt } else current.history.firstOrNull { it.savedAt == savedAt }
         val version = found?.entry ?: return@modifyData null
@@ -1343,9 +1370,10 @@ class VaultStore(
 
     /**
      * 2.0, task 3: «Borrar historial» of entry [entryId] (out of the trash): its versions and the legacy list of old
-     * passwords of 1.4.3. False, with nothing saved, when it had none. The copies already made keep them (O-2).
+     * passwords of 1.4.3. False, with nothing saved, when it had none. The copies already made keep them (O-2). Final
+     * review of 2.1.2, B1-2: false, with nothing saved, when the vault locked since [sinceLock] (the [lockEpoch] of the tap).
      */
-    suspend fun clearHistory(entryId: String): Boolean = modifyData { data ->
+    suspend fun clearHistory(entryId: String, sinceLock: Int): Boolean = modifyData(sinceLock = sinceLock) { data ->
         val e = data.live.firstOrNull { it.id == entryId } ?: return@modifyData null
         val cleared = e.withoutHistory()
         if (cleared === e) null else data.copy(entries = data.entries.map { if (it === e) cleared else it })
@@ -1408,22 +1436,38 @@ class VaultStore(
 
     /**
      * Removes an attachment from entry [entryId]; its file goes with the collection after the save. False if locked
-     * or there is no such attachment, so nothing was saved.
+     * or there is no such attachment, so nothing was saved. Final review of 2.1.2, B1-2: false, with nothing saved, when
+     * the vault locked since [sinceLock] (the [lockEpoch] of the tap), also if it was opened again meanwhile.
      */
-    suspend fun removeAttachment(entryId: String, attachmentId: String): Boolean = modify { list ->
+    suspend fun removeAttachment(entryId: String, attachmentId: String, sinceLock: Int): Boolean = modify(sinceLock = sinceLock) { list ->
         val entry = list.firstOrNull { e -> e.id == entryId && e.attachments.any { it.id == attachmentId } } ?: return@modify null
         list.map { e -> if (e === entry) e.copy(attachments = e.attachments.filterNot { it.id == attachmentId }, updatedAt = now(), passwordChangedAt = frozenPasswordMark(e)) else e }
     }
 
     /**
      * The decrypted content of an attachment of the open vault; null if locked or it is no longer there. Throws
-     * [CryptoFailure] when the file is damaged or was changed. The caller wipes the result when done.
+     * [CryptoFailure] when the file is damaged or was changed. The caller wipes the result when done. 2.1.2, R-1: null
+     * too when the vault locked while it was decrypted (its [lockEpoch] changed since the start), also if it was opened
+     * again meanwhile; the bytes decrypted are wiped then, and when the caller is cancelled before they are handed over.
      */
     suspend fun openAttachment(entryId: String, attachmentId: String): ByteArray? {
+        val since = epoch
         val entries = (_state.value as? VaultState.Unlocked)?.entries ?: return null
         val ref = entries.firstOrNull { it.id == entryId }?.attachments?.firstOrNull { it.id == attachmentId } ?: return null
         touch()
-        return withContext(io) { attachments.open(ref) }
+        var plain: ByteArray? = null
+        try {
+            withContext(io) { attachments.open(ref).also { plain = it } }
+        } catch (e: CancellationException) {
+            plain?.fill(0)
+            throw e
+        }
+        val opened = plain ?: return null
+        if (epoch != since) {
+            opened.fill(0)
+            return null
+        }
+        return opened
     }
 
     /**
@@ -1449,10 +1493,21 @@ class VaultStore(
                 newKey.fill(0) // Never kept: the vault locks below, or stays on the old key if the save failed.
             }
             vault = next
+            _masterChanges += 1
             lock()
         }
         true
     }
+
+    @Volatile private var _masterChanges = 0L
+
+    /**
+     * 2.1.2, C-2: how many times [changeMaster] saved a new master password in this process (in memory only; it starts at
+     * 0). [AutoBackup] reads it before a copy and after writing it: a copy whose snapshot was taken under the password of
+     * before is told from one made under today's. Unlike [masterMark], a wrap again with a higher cost (A8) or the upgrade
+     * to v4 do not move it: the password is the same, so their copies are kept.
+     */
+    val masterChanges: Long get() = _masterChanges
 
     /** The encrypted vault as stored; safe to put anywhere (useless without the master password). */
     suspend fun exportText(): String? = mutex.withLock { vault?.let(VaultCrypto::encodeFile) }
@@ -1734,8 +1789,16 @@ class VaultStore(
         }
     }
 
-    /** Deletes the vault for good (forgotten master password). */
-    suspend fun destroy() = mutex.withLock {
+    /**
+     * Deletes the vault for good (forgotten master password); the app goes through
+     * [app.seguridad.AppContainer.destroyActive], one at a time with the creation, import and deletion of vaults. 2.1.2,
+     * R-3: never cut half way, even if the caller is cancelled (the screen left): it ends with no file and [VaultState.NoVault].
+     * False, with nothing deleted, when this is no longer the active vault (a switch came first).
+     */
+    suspend fun destroy(): Boolean = withContext(NonCancellable) { mutex.withLock { destroyLocked() } }
+
+    private suspend fun destroyLocked(): Boolean {
+        if (!active()) return false
         nextGeneration()
         lock()
         upgrades.doneShown() // Nothing to tell of a vault that is gone.
@@ -1753,6 +1816,7 @@ class VaultStore(
         }
         vault = null
         _state.value = VaultState.NoVault
+        return true
     }
 }
 
@@ -1777,6 +1841,13 @@ const val UPGRADE_PENDING = "Antes de guardar nada, elige en el aviso si exporta
 const val UPGRADE_COPYING =
     "Clavero está preparando el paso de la bóveda al formato nuevo, con su copia automática si la hay. Espera a que " +
         "termine e inténtalo otra vez."
+
+/**
+ * code-review CR-3: [text] (a «La bóveda se bloqueó…» already in use) when a change asked for at the tap ([since], its
+ * [VaultStore.lockEpoch]) came back undone ([done] false, or 0 moved) because the vault locked since then (2.1.2, R-4);
+ * null when it was done, or had nothing to change with no lock in between. So a screen never closes as if it were done.
+ */
+fun VaultStore.lockedSinceText(done: Boolean, since: Int, text: String): String? = if (!done && lockEpoch != since) text else null
 
 /**
  * 2.0, re-review N-1 of task 3: what a screen says when a save of the store throws [e]. Only the store's own Spanish

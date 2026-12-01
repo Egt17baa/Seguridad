@@ -7,6 +7,7 @@ import app.seguridad.vault.AutoBackupResult
 import app.seguridad.vault.ReplaceDone
 import app.seguridad.vault.a6Summary
 import app.seguridad.vault.requestId
+import app.seguridad.vault.sameFolder
 import app.seguridad.vault.BackupSchedule
 import app.seguridad.vault.BackupTargetSettings
 import app.seguridad.vault.VaultLimits
@@ -248,15 +249,38 @@ val VaultSettings.oldestBackupAt: Long?
 /** Task 8, round 4: [a6Summary] of these settings: the request of now over the targets of now. */
 val VaultSettings.a6Summary: A6Summary get() = a6Summary(targets, a6)
 
+/**
+ * 2.1.2, R-19: whether a target of any vault has its copies in the folder [uri], compared as [sameFolder]: its permission
+ * is still in use ([app.seguridad.AppContainer.releaseIfUnused]).
+ */
+fun Settings.folderInUse(uri: String): Boolean = perVault.values.any { v -> v.targets.any { sameFolder(it.uri, uri) } }
+
+/**
+ * Final review of 2.1.2, B1-4: whether a target of a vault other than [id] has its copies in the folder [uri] ([sameFolder]):
+ * then a recent temporary copy there may be that vault's ([app.seguridad.vault.AutoBackup]'s rotation, R-16).
+ */
+fun Settings.folderInUseByAnother(id: String, uri: String): Boolean =
+    perVault.any { (other, v) -> other != id && v.targets.any { sameFolder(it.uri, uri) } }
+
 /** Why a target cannot be added ([withTargetAdded]); null when it can. */
 enum class TargetRefusal { TOO_MANY, ALREADY_A_TARGET }
 
-/** Whether [uri] can be added as a new target. */
-fun VaultSettings.canAddTarget(uri: String): TargetRefusal? = when {
-    targets.any { it.uri == uri } -> TargetRefusal.ALREADY_A_TARGET
-    targets.size >= VaultLimits.BACKUP_TARGETS_MAX -> TargetRefusal.TOO_MANY
-    else -> null
+/**
+ * Whether [uri] can be added as a new target, or (with [except], «Cambiar carpeta») be the folder of the target [except]
+ * instead. 2.1.2, R-19: compared as [sameFolder]; the target being changed never counts, so the same folder chosen again
+ * (also written another way by the picker, the way back from AUTO_BACKUP_NO_PERMISSION) is accepted.
+ */
+fun VaultSettings.canAddTarget(uri: String, except: String? = null): TargetRefusal? {
+    val others = targets.filter { except == null || it.uri != except }
+    return when {
+        others.any { sameFolder(it.uri, uri) } -> TargetRefusal.ALREADY_A_TARGET
+        others.size >= VaultLimits.BACKUP_TARGETS_MAX -> TargetRefusal.TOO_MANY
+        else -> null
+    }
 }
+
+/** 2.1.2, R-19 (m-4): what [pastTargets] kept of the folder [uri], however it is written ([sameFolder]). */
+private fun VaultSettings.pastOf(uri: String): BackupTargetSettings? = pastTargets.firstOrNull { sameFolder(it.uri, uri) }
 
 /**
  * These settings with [uri] added as the last target, with [schedule] and [keep]: as they are if [canAddTarget] refuses.
@@ -267,9 +291,9 @@ fun VaultSettings.canAddTarget(uri: String): TargetRefusal? = when {
  */
 fun VaultSettings.withTargetAdded(uri: String, schedule: BackupSchedule, keep: Int = AUTO_BACKUP_KEEP_DEFAULT): VaultSettings {
     if (canAddTarget(uri) != null) return this
-    val past = pastTargets.firstOrNull { it.uri == uri }
+    val past = pastOf(uri)
     val added = restored(uri, past?.keep?.takeIf { it in AUTO_BACKUP_KEEP_CHOICES } ?: keep, past?.schedule ?: schedule, past)
-    return copy(targets = targets + added, pastTargets = pastTargets.filter { it.uri != uri }, autoBackupOffForNewVault = false)
+    return copy(targets = targets + added, pastTargets = pastTargets.filter { !sameFolder(it.uri, uri) }, autoBackupOffForNewVault = false)
 }
 
 /**
@@ -293,15 +317,17 @@ private fun restored(uri: String, keep: Int, schedule: BackupSchedule, past: Bac
  */
 fun VaultSettings.withTargetFolderChanged(from: String, to: String): VaultSettings {
     val old = target(from) ?: return this
-    if (from == to) return withTarget(from) { it.copy(lastAt = null, lastError = null) }.copy(autoBackupOffForNewVault = false)
-    if (targets.any { it.uri == to }) return this
-    val past = pastTargets.firstOrNull { it.uri == to }
+    // 2.1.2, R-19 (I-2): the same folder, also written another way, keeps its lists and its request; it takes the spelling
+    // just chosen, the one the permission was taken for.
+    if (sameFolder(from, to)) return withTarget(from) { it.copy(uri = to, lastAt = null, lastError = null) }.copy(autoBackupOffForNewVault = false)
+    if (canAddTarget(to, except = from) == TargetRefusal.ALREADY_A_TARGET) return this
+    val past = pastOf(to)
     // Review I-1: the folder's lists rotate with the larger of the two numbers of copies, never with fewer than chosen.
     val keep = maxOf(old.keep, past?.keep?.takeIf { it in AUTO_BACKUP_KEEP_CHOICES } ?: old.keep)
     val fresh = restored(to, keep, old.schedule, past)
     return copy(
         targets = targets.map { if (it.uri == from) fresh else it },
-        pastTargets = keptPast(pastTargets.filter { it.uri != to && it.uri != from }, old),
+        pastTargets = keptPast(pastTargets.filter { !sameFolder(it.uri, to) && !sameFolder(it.uri, from) }, old),
         autoBackupOffForNewVault = false,
     )
 }
@@ -343,9 +369,18 @@ fun VaultSettings.forgettingAutoBackupCopies(): VaultSettings =
  * These settings with the import copy [id] just written to [folder] added to that target's [BackupTargetSettings.importCopies]:
  * only if [folder] is still a target, and only if the copy's vault, [generation], is still [current].
  */
-fun VaultSettings.withImportCopy(folder: String, id: String, generation: Long? = null, current: Long? = null): VaultSettings {
+fun VaultSettings.withImportCopy(folder: String, id: String, generation: Long? = null, current: Long? = null, oldPassword: Boolean = false): VaultSettings {
     if (generation != null && current != null && generation != current) return this
-    return withTarget(folder) { it.copy(importCopies = (it.importCopies + id).distinct()) }
+    return withTarget(folder) { t ->
+        // 2.1.2, C-2 (review m-1): a copy made under the master password of before that the folder refused to delete
+        // joins the targets of an A6 request saved for this folder. A request without targets (null: every listed copy)
+        // already covers it.
+        val joins = oldPassword && t.replacePending && t.replaceTargets != null
+        t.copy(
+            importCopies = (t.importCopies + id).distinct(),
+            replaceTargets = if (joins) (t.replaceTargets.orEmpty() + id).distinct() else t.replaceTargets,
+        )
+    }
 }
 
 /** This target with no request to replace the old copies: its targets and what it told go with it. */
@@ -365,7 +400,11 @@ const val AUTO_BACKUP_OFF_NEW_VAULT = "La copia automática se ha desactivado al
  */
 fun VaultSettings.withAutoBackupResult(r: AutoBackupResult, generation: Long? = null): VaultSettings = withTarget(r.folder) { it.withResult(r, generation) }
 
-/** [VaultSettings.withAutoBackupResult] for this target, whatever [AutoBackupResult.folder] says (the caller routed it). */
+/**
+ * [VaultSettings.withAutoBackupResult] for this target, whatever [AutoBackupResult.folder] says (the caller routed it).
+ * `AutoBackup.oldAfterListed` (audit FA-01) records the same result again changing only [AutoBackupResult.replaceTargets]:
+ * everything else has to come out the same (director D-3, fixed by `SettingsTest.recordingTheSameResultAgainOnlyChangesTheTargets`).
+ */
 fun BackupTargetSettings.withResult(r: AutoBackupResult, generation: Long? = null): BackupTargetSettings {
     val stale = r.generation != null && generation != null && r.generation != generation
     return recording(if (stale) r.copy(copies = null, replaced = false, replaceTargets = null, importCopies = null) else r)

@@ -152,7 +152,7 @@ class AttachmentsTest {
         assertEquals(10, attDir.listFiles()!!.size) // The rejected file is not left behind.
         assertEquals(50L * 1024 * 1024, attachments().totalBytes(s.entry("a").attachments + s.entry("b").attachments))
         // Removing one makes room again.
-        assertTrue(s.removeAttachment("b", s.entry("b").attachments.first().id))
+        assertTrue(s.removeAttachment("b", s.entry("b").attachments.first().id, s.lockEpoch))
         assertTrue(s.addAttachment("b", ByteArrayInputStream(ByteArray(1)), "uno-más.bin"))
     }
 
@@ -226,10 +226,10 @@ class AttachmentsTest {
             assertEquals(ATTACHMENTS_TOTAL_WOULD_PASS, e.message)
         }
         check()
-        assertEquals(1, s.restore(setOf("b")))
+        assertEquals(1, s.restore(setOf("b"), sinceLock = s.lockEpoch))
         check()
         assertEquals(1, s.moveToTrash(setOf("b")))
-        assertEquals(1, s.emptyTrash())
+        assertEquals(1, s.emptyTrash(s.lockEpoch))
         assertTrue(s.addAttachment("a", ByteArrayInputStream(ByteArray(1)), "uno-más.bin"))
         check()
     }
@@ -252,7 +252,7 @@ class AttachmentsTest {
         s.addAttachment("n", ByteArrayInputStream(bytes(20)), "uno")
         s.addAttachment("n", ByteArrayInputStream(bytes(30)), "dos")
         val (one, two) = s.entry("n").attachments
-        assertTrue(s.removeAttachment("n", one.id))
+        assertTrue(s.removeAttachment("n", one.id, s.lockEpoch))
         assertFalse(fileOf(one).exists())
         assertTrue(fileOf(two).exists())
         assertEquals(listOf(two), s.entry("n").attachments)
@@ -276,9 +276,9 @@ class AttachmentsTest {
         val fa = fileOf(s.entry("a").attachments.single())
         val fb = fileOf(s.entry("b").attachments.single())
         // 2.0, task 3: deleting sends it to the trash, with its files; they go when it is deleted for good.
-        s.delete("a")
+        s.delete("a", sinceLock = s.lockEpoch)
         assertTrue(fa.exists())
-        assertEquals(1, s.deleteForever(setOf("a")))
+        assertEquals(1, s.deleteForever(setOf("a"), s.lockEpoch))
         assertFalse(fa.exists())
         assertTrue(fb.exists())
         assertArrayEquals(bytes(10), s.openAttachment("b", s.entry("b").attachments.single().id))
@@ -433,7 +433,7 @@ class AttachmentsTest {
         s.upsert(note("n"))
         val before = File(tmp.root, "vault.bin").readText()
         assertFalse(s.addAttachment("no-existe", ByteArrayInputStream(bytes(10)), "a"))
-        assertFalse(s.removeAttachment("n", "ab".repeat(16)))
+        assertFalse(s.removeAttachment("n", "ab".repeat(16), s.lockEpoch))
         assertEquals(before, File(tmp.root, "vault.bin").readText())
         assertTrue(attDir.listFiles().orEmpty().isEmpty())
     }

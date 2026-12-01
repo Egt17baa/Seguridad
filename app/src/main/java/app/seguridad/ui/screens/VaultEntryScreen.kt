@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,8 @@ import app.seguridad.ui.theme.ScanQrLabel
 import app.seguridad.tools.codes.getValue
 import app.seguridad.tools.codes.setValue
 import app.seguridad.vault.EntryEditSession
+import app.seguridad.vault.lockedSinceText
+import app.seguridad.vault.SAVE_LOCKED
 import app.seguridad.vault.FormSlot
 import app.seguridad.vault.PASTE_MOVES
 import app.seguridad.vault.PASTE_NO
@@ -204,9 +207,12 @@ private fun PasswordHistorySection(history: List<PasswordChange>, onCopied: () -
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = !open }) { Text("${if (open) "▾" else "▸"} Contraseñas anteriores (${history.size})") }
     if (open) {
+        // 2.1.2, R-27: keyed, so the «Mostrar» of a row stays with its password when the list changes.
         history.forEach { h ->
-            val date = java.time.Instant.ofEpochMilli(h.changedAt).atZone(java.time.ZoneId.systemDefault()).format(historyDate)
-            Field("Cambiada el $date", h.password, secret = true, onCopied = onCopied)
+            key(h.changedAt) {
+                val date = java.time.Instant.ofEpochMilli(h.changedAt).atZone(java.time.ZoneId.systemDefault()).format(historyDate)
+                Field("Cambiada el $date", h.password, secret = true, onCopied = onCopied)
+            }
         }
     }
 }
@@ -341,9 +347,10 @@ fun VaultEntryDetailScreen(
                     OutlinedButton(enabled = !duplicating, onClick = {
                         if (duplicating) return@OutlinedButton
                         duplicating = true
+                        val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
                         scope.launch {
                             try {
-                                duplicated = store.duplicate(entry.id)?.let { it.id to plainReportText(it.title) }
+                                duplicated = store.duplicate(entry.id, since)?.let { it.id to plainReportText(it.title) }
                                 moveError = null
                             } catch (e: CancellationException) {
                                 throw e
@@ -361,12 +368,13 @@ fun VaultEntryDetailScreen(
         }
     }
     if (moving) {
-        EntryFolderPicker(entry.title, folders, onDismiss = { moving = false }) { target ->
+        EntryFolderPicker(entry.title, folders, onDismiss = { moving = false }, lockEpoch = store::lockEpoch) { target, since ->
             moving = false
             scope.launch {
                 try {
-                    store.moveEntries(setOf(entry.id), target)
-                    moveError = null
+                    val moved = store.moveEntries(setOf(entry.id), target, since)
+                    // code-review CR-3: undone by a lock (R-4), it says so instead of looking done.
+                    moveError = store.lockedSinceText(moved > 0, since, SAVE_LOCKED)
                 } catch (e: Exception) {
                     moveError = storeSaveErrorText(e)
                 }
@@ -384,12 +392,13 @@ fun VaultEntryDetailScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
+                    val since = store.lockEpoch // 2.1.2, R-4: the epoch of the tap, before the work is launched.
                     scope.launch {
                         try {
                             // No onBack here: once the entry is gone this screen leaves by itself (LockedNotice, as
                             // after a lock), and a second popBackStack would take the vault list too (1.4.1). 2.0, task
                             // 3: to the trash, with «Deshacer» on the list for 5 s ([UndoTrash]).
-                            undo.moveToTrash(setOf(entry.id))
+                            undo.moveToTrash(setOf(entry.id), since)
                         } catch (e: Exception) {
                             // Review fixes, CR-6: an upgrade waiting or a limit says so.
                             failed = storeSaveErrorText(e, fallback = "No se pudo mover a la papelera (¿almacenamiento lleno?)")
@@ -488,10 +497,11 @@ private class EntryEditViewModel(private val store: VaultStore, wordLists: WordL
             return
         }
         form.saving.value = true
+        val since = store.lockEpoch // 2.1.2, R-4: the epoch of the tap on «Importar», before the work is launched.
         viewModelScope.launch {
             try {
                 when {
-                    !store.addAll(pending.entries) -> if (form.loaded) form.error.value = "La bóveda se bloqueó: no se ha importado nada"
+                    !store.addAll(pending.entries, since) -> if (form.loaded) form.error.value = "La bóveda se bloqueó: no se ha importado nada"
                     more -> form.info.value =
                         "Lote $batch de ${result.batchSize} importado (${pending.entries.size}). Lote ${batch + 1} de ${result.batchSize}: escanea el siguiente"
                     // Editing an entry: leaving would lose its unsaved changes, so it stays here.
@@ -667,8 +677,12 @@ fun VaultEntryEditScreen(
     }
 
     // The library asks for the CAMERA permission itself; a refusal comes back as a result flag, not as an exception.
+    // 2.1.2, R-8: the scan counts only in the form it started in, as a wifi reading ([EntryEditSession.beginOtpRead]): a
+    // lock (also one quickly opened again) or leaving the form before it comes back fills nothing.
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         VaultLock.keepOpenOnce = false // Back in the app, whatever the outcome: leaving later must lock.
+        val since = form.finishOtpRead() ?: return@rememberLauncherForActivityResult
+        if (!form.otpReadIsCurrent(since)) return@rememberLauncherForActivityResult
         val raw = result.contents
         when {
             raw != null -> vm.applyOtpAuth(raw)
@@ -805,12 +819,14 @@ fun VaultEntryEditScreen(
                     EntryType.TOTP -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton(onClick = {
+                                if (!form.beginOtpRead()) return@FilledTonalButton
                                 VaultLock.keepOpenOnce = true
                                 store.touch() // The time away is counted from here (AWAY_BACKSTOP_MS with «Al salir»).
                                 try {
                                     scanner.launch(scanQrOptions())
                                 } catch (e: Exception) {
                                     VaultLock.keepOpenOnce = false // The app never left: leaving later must lock.
+                                    form.otpReadNotOpened()
                                     error = "No se pudo abrir el escáner: pega el enlace otpauth:// o escribe la clave"
                                 }
                             }) { ScanQrLabel() }

@@ -64,6 +64,21 @@ jobs:
             exit 1
           fi
 
+      # 2.1.2, R-30 (fix round 1: I-1, m-1, m-3): a v* tag is signed only if it is exactly vX.Y.Z, newer than every
+      # other vX.Y.Z tag (sort -V, as git's v:refname) and on a descendant of the commit of every earlier vX.Y.Z (all of
+      # them, not only the newest; code-review CR-5), so a tag pushed by mistake (an older version, vprueba, v2.1.2-rc1)
+      # never gets the upload key and never reaches Play with a version that cannot go up. A tag refused here is deleted
+      # before the next one is pushed (docs/PUBLICAR.md, section 1). V2.1.0 in upper case or a -rc tag never counts as an
+      # earlier version. The rules live in
+      # scripts/check-tag-order.sh, which play-bundle runs too. Before anything is built or signed; skipped only in the
+      # untrusted job "build" (renaming build-firma keeps it). The checkout above already fetched every tag
+      # (fetch-depth 0); the fetch makes sure, and a failure stops the job.
+      - name: Check that the tag is the newest version
+        if: startsWith(github.ref, 'refs/tags/v') && github.job != 'build'
+        run: |
+          git fetch --tags --force
+          bash scripts/check-tag-order.sh
+
       # gradlew runs this JAR before anything else is checked: it must be Gradle's own (the official checksum of the
       # wrapper JAR of Gradle 9.6.0, which generated it, at gradle.org/release-checksums; the wrapper then downloads
       # 9.6.0 and checks its SHA-256 from gradle-wrapper.properties). A new JAR means changing this line, in review.
@@ -297,6 +312,13 @@ jobs:
             exit 1
           fi
 
+      # As in build-firma (2.1.2, R-30, m-3): the same script, before the bundle is built or signed.
+      - name: Check that the tag is the newest version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          git fetch --tags --force
+          bash scripts/check-tag-order.sh
+
       - name: Check the Gradle wrapper (see the build job)
         run: echo "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
 
@@ -326,6 +348,11 @@ jobs:
       - name: Delete the keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/upload.jks"
+
+      # 2.1.2, R-29: the same manifest checks as the APK of build-firma (A17, B-2), on the manifest Play receives: the
+      # script reads the AAB's base module (proto manifest and resource table) with aapt2, with no other tool.
+      - name: Check the bundle's merged manifest
+        run: bash scripts/check-manifest.sh --release app/build/outputs/bundle/release/app-release.aab
 
       # The AAB is JAR-signed: keytool prints its certificate. Anything other than the upload key fails, so the
       # artefact for Play is never signed with another key.

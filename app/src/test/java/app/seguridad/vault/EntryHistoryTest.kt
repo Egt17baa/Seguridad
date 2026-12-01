@@ -120,10 +120,10 @@ class EntryHistoryTest {
         s.edit(login("tres"))
         val first = s.entry().history.last()
         assertEquals("uno", first.entry.password)
-        assertFalse(s.restoreVersion("a", 12345L))
-        assertFalse(s.restoreVersion("otra", first.savedAt))
+        assertFalse(s.restoreVersion("a", 12345L, sinceLock = s.lockEpoch))
+        assertFalse(s.restoreVersion("otra", first.savedAt, sinceLock = s.lockEpoch))
         clock += 1_000L
-        assertTrue(s.restoreVersion("a", first.savedAt))
+        assertTrue(s.restoreVersion("a", first.savedAt, sinceLock = s.lockEpoch))
         val e = s.entry()
         assertEquals("uno", e.password)
         assertEquals(clock, e.updatedAt)
@@ -136,11 +136,11 @@ class EntryHistoryTest {
         val s = open()
         s.edit(login("uno"))
         s.edit(login("dos"))
-        assertTrue(s.clearHistory("a"))
+        assertTrue(s.clearHistory("a", s.lockEpoch))
         assertTrue(s.entry().history.isEmpty())
         assertTrue(s.entry().oldPasswords().isEmpty())
-        assertFalse(s.clearHistory("a"))
-        assertFalse(s.clearHistory("no-existe"))
+        assertFalse(s.clearHistory("a", s.lockEpoch))
+        assertFalse(s.clearHistory("no-existe", s.lockEpoch))
         // «Borrar historial» of every entry, those in the trash too.
         s.edit(login("tres"))
         assertTrue(s.upsert(VaultEntry("n", EntryType.NOTE, "Nota", notes = "uno", createdAt = 0, updatedAt = 0)))
@@ -228,7 +228,7 @@ class EntryHistoryTest {
         File(dir, "vault.bin").writeText(VaultCrypto.encodeFile(v3))
         clock = 1_800_000_000_000L + 3_600_000L
         val s = store(dir).apply { load(); unlock(master143.toCharArray()) }
-        assertTrue(s.completeUpgrade())
+        assertTrue(s.completeUpgrade(s.lockEpoch))
         val e = s.entry("grande")
         // One version of 40 KiB fits in the 64 KiB; the newest one (the last password before the current one) is kept.
         assertEquals(listOf("clave-vieja-5"), e.history.map { it.entry.password })
@@ -281,8 +281,8 @@ class EntryHistoryTest {
         val contact = EntryVersion(78L, VaultEntry("a", EntryType.CONTACT, "Otro", card = "AAAA", createdAt = 0, updatedAt = 0))
         f.writeText(VaultCrypto.encodeFile(VaultCrypto.write(file, dek, data.copy(entries = data.entries.map { it.copy(history = listOf(contact, hostile)) }))))
         val again = store().apply { load(); unlock(master.toCharArray()) }
-        assertFalse(again.restoreVersion("a", 77L))
-        assertFalse(again.restoreVersion("a", 78L))
+        assertFalse(again.restoreVersion("a", 77L, sinceLock = again.lockEpoch))
+        assertFalse(again.restoreVersion("a", 78L, sinceLock = again.lockEpoch))
         assertEquals(EntryType.LOGIN, again.entry().type)
     }
 
@@ -300,8 +300,8 @@ class EntryHistoryTest {
         f.writeText(VaultCrypto.encodeFile(VaultCrypto.write(file, dek, data.copy(entries = data.entries.map { e -> e.copy(history = e.history.map { it.copy(savedAt = 5L) }) }))))
         val again = store().apply { load(); unlock(master.toCharArray()) }
         assertEquals(listOf("dos", "uno"), again.entry().history.map { it.entry.password })
-        assertFalse("The index must match the date", again.restoreVersion("a", 6L, index = 1))
-        assertTrue(again.restoreVersion("a", 5L, index = 1))
+        assertFalse("The index must match the date", again.restoreVersion("a", 6L, index = 1, sinceLock = again.lockEpoch))
+        assertTrue(again.restoreVersion("a", 5L, index = 1, sinceLock = again.lockEpoch))
         assertEquals("uno", again.entry().password)
     }
 

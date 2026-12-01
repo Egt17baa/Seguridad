@@ -127,8 +127,9 @@ private fun IdentityBody(store: VaultStore, identity: VaultEntry?, snackbar: Sna
                 onClick = {
                     val own = (nameCheck as? ContactName.Valid)?.name ?: return@Button
                     busy = true
+                    val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
                     scope.launch {
-                        report(attempt { store.upsert(newIdentityEntry(System.currentTimeMillis()).copy(username = own)) })
+                        report(attempt { store.upsert(newIdentityEntry(System.currentTimeMillis()).copy(username = own), since) })
                         busy = false
                     }
                 },
@@ -143,8 +144,9 @@ private fun IdentityBody(store: VaultStore, identity: VaultEntry?, snackbar: Sna
             onClick = {
                 val own = (nameCheck as? ContactName.Valid)?.name ?: return@Button
                 busy = true
+                val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
                 scope.launch {
-                    report(attempt { store.upsert(identity.copy(username = own, updatedAt = System.currentTimeMillis())) })
+                    report(attempt { store.upsert(identity.copy(username = own, updatedAt = System.currentTimeMillis()), since) })
                     busy = false
                 }
             },
@@ -261,8 +263,9 @@ private fun RenewIdentity(store: VaultStore, identity: VaultEntry, snackbar: Sna
                     onClick = {
                         if (working) return@Button
                         working = true
+                        val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
                         scope.launch {
-                            val result = attempt { store.upsert(renewedIdentityEntry(identity, System.currentTimeMillis())) }
+                            val result = attempt { store.upsert(renewedIdentityEntry(identity, System.currentTimeMillis()), since) }
                             working = false
                             asking = false
                             snackbar.showSnackbar(saveFailureMessage(result) ?: RENEW_IDENTITY_DONE)
@@ -308,8 +311,9 @@ private fun DeleteIdentity(store: VaultStore, identity: VaultEntry, snackbar: Sn
                 Button(
                     onClick = {
                         step = 0
+                        val since = store.lockEpoch // 2.1.2, R-4 (M-2): the epoch of the tap, before the work is launched.
                         scope.launch {
-                            saveFailureMessage(attempt { store.delete(identity.id) })?.let { snackbar.showSnackbar(it) }
+                            saveFailureMessage(attempt { store.delete(identity.id, since) })?.let { snackbar.showSnackbar(it) }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NegativeColor, contentColor = MaterialTheme.colorScheme.surface),

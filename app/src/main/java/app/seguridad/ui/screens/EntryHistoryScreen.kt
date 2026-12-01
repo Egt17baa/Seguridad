@@ -17,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,9 +84,12 @@ fun EntryHistoryScreen(store: VaultStore, twoStep: TwoStepCopy, id: String, onBa
                     val old = entry.oldPasswords()
                     if (old.isNotEmpty()) {
                         Text(historyOldPasswords(old.size), style = MaterialTheme.typography.titleSmall)
+                        // 2.1.2, R-27: keyed, so the «Mostrar» of a row stays with its password when the list changes.
                         old.forEach { h ->
-                            val date = java.time.Instant.ofEpochMilli(h.changedAt).atZone(java.time.ZoneId.systemDefault()).format(historyDate)
-                            Field("Cambiada el $date", h.password, secret = true, onCopied = twoStep::clear)
+                            key(h.changedAt) {
+                                val date = java.time.Instant.ofEpochMilli(h.changedAt).atZone(java.time.ZoneId.systemDefault()).format(historyDate)
+                                Field("Cambiada el $date", h.password, secret = true, onCopied = twoStep::clear)
+                            }
                         }
                     }
                 }
@@ -93,10 +97,11 @@ fun EntryHistoryScreen(store: VaultStore, twoStep: TwoStepCopy, id: String, onBa
             itemsIndexed(entry.history, key = { i, v -> "${v.savedAt}-$i" }) { i, v ->
                 VersionCard(v, onCopied = twoStep::clear) {
                     message = null
+                    val since = store.lockEpoch // 2.1.2, R-4 (M-2): the epoch of the tap, before the work is launched.
                     scope.launch {
                         message = try {
                             // Review M-7: the version at this place, not only the first of its millisecond.
-                            if (store.restoreVersion(entry.id, v.savedAt, index = i)) HISTORY_RESTORED to false else HISTORY_RESTORE_REFUSED to true
+                            if (store.restoreVersion(entry.id, v.savedAt, since, index = i)) HISTORY_RESTORED to false else HISTORY_RESTORE_REFUSED to true
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -119,9 +124,10 @@ fun EntryHistoryScreen(store: VaultStore, twoStep: TwoStepCopy, id: String, onBa
             confirmButton = {
                 TextButton(onClick = {
                     clearing = false
+                    val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
                     scope.launch {
                         message = try {
-                            if (store.clearHistory(entry.id)) HISTORY_CLEARED to false else null
+                            if (store.clearHistory(entry.id, since)) HISTORY_CLEARED to false else null
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {

@@ -23,6 +23,8 @@ import app.seguridad.health.LeakResults
 import app.seguridad.settings.RenameNotice
 import app.seguridad.settings.SettingsStore
 import app.seguridad.settings.clockMarkWorthWriting
+import app.seguridad.settings.folderInUse
+import app.seguridad.settings.folderInUseByAnother
 import app.seguridad.settings.backupFolders
 import app.seguridad.settings.listedCopies
 import app.seguridad.settings.resettingClock
@@ -56,6 +58,7 @@ import app.seguridad.vault.displayName
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -235,6 +238,22 @@ class AppContainer(
      */
     fun leftApp(keepOpenOnce: Boolean) {
         if (!keepOpenOnce) QrHandoff.appLeft()
+    }
+
+    /**
+     * 2.1.2, C-1: how many times the app was left with the lock on leaving ([lockOnLeave]). [newVault] reads it before it
+     * starts, so a leave that lands on the vault of before (or on the new one before it is open) still locks the new one.
+     */
+    private val leaves = AtomicInteger()
+
+    /**
+     * 2.1.2, C-1: the lock on leaving the app (MainActivity.onStop, unless a picker or the scanner the app opened is on
+     * top, and not on a rotation): counts the leave in [leaves] first, then locks the active vault with
+     * [LockReason.LEFT_APP], as before.
+     */
+    fun lockOnLeave() {
+        leaves.incrementAndGet()
+        vault.lock(LockReason.LEFT_APP)
     }
 
     /** Back on top: the time away is checked first (it may lock, as on onStart), then the flag goes. */
@@ -465,10 +484,15 @@ class AppContainer(
             scope,
             now = System::currentTimeMillis,
             onResult = { recordAutoBackup(id, store, it) },
-            onImportCopy = { folder, copy, generation -> recordImportCopy(id, store, folder, copy, generation) },
+            onImportCopy = { folder, copy, generation, oldPassword -> recordImportCopy(id, store, folder, copy, generation, oldPassword) },
             // Task 8, round 4: the A6 request of this vault and what was last told of it.
             a6 = { settings.settings.value.vault(id).a6 },
             onA6 = { state -> recordA6(id, state) },
+            // 2.1.2, C-2: a copy under the password of before that its folder refused to delete joins the A6 dialog of this
+            // vault, if it is the one open (only ids; nothing is saved).
+            onOldPasswordCopy = { _, copy -> if (masterChangedSlot?.id == id) masterChanged.addOldCopy(copy) },
+            // Final review of 2.1.2, B1-4: R-16's rule only when another vault copies to the same folder.
+            folderShared = { uri -> settings.settings.value.folderInUseByAnother(id, uri) },
         )
 
         /** 2.0, task 3: «Deshacer» after a move to this vault's trash; a lock of this vault (a switch locks it) forgets it. */
@@ -601,7 +625,8 @@ class AppContainer(
 
     /**
      * 2.0, task 2: a new vault with [master] (the caller checks the rule of a new master, MasterPolicy) and [name] (saved
-     * inside it, encrypted), born in format v4; it becomes the active one, open. Returns its id. The one open before is
+     * inside it, encrypted), born in format v4; it becomes the active one, open (locked, with LockReason.LEFT_APP, if the app was left meanwhile:
+     * C-1). Returns its id. The one open before is
      * locked. [app.seguridad.vault.VaultLimitExceeded] when there are already 10, or the name is too long;
      * [IllegalStateException] unless [canAddVault]. If creating it
      * fails, nothing is left of it and the vault of before is active again, locked.
@@ -610,8 +635,10 @@ class AppContainer(
 
     /**
      * 2.0, task 2: «Importar como bóveda nueva»: a new vault from a copy ([VaultStore.importReplace], with its master
-     * password), with a new id, also when the same copy was imported before; it becomes the active one, open. [name] is
-     * its name if not blank, else it keeps the copy's. Returns its id. The copy is checked and saved in the new vault's
+     * password), with a new id, also when the same copy was imported before; it becomes the active one, open (locked, with
+     * LockReason.LEFT_APP, if the app was left meanwhile: C-1). [name] is its name if not blank, else it keeps the
+     * copy's; if the app is left while [VaultStore.unlock] runs, the copy's name stays (rename finds it locked). The
+     * screen always passes "". Returns its id. The copy is checked and saved in the new vault's
      * folder first, with the vault open before still the active one (review I-2): a wrong password or a damaged copy
      * throws (the exception says why), leaves nothing of the new vault and the vault of before as it was, open or not.
      * Only then is the vault open before locked and the new one opened with [master] (a second key derivation).
@@ -663,12 +690,34 @@ class AppContainer(
      * A new vault: [before] runs on its store while the vault of now is still the active one (so a failure there changes
      * nothing of it), then the switch, then [made]. Review M-3: both get the new vault's own store, never whichever
      * is active.
+     *
+     * 2.1.2, C-1 (option A, with the Abogado's O-4): [made] always runs, so the new vault is really made, with its name,
+     * and no empty slot is left. If the app was left ([lockOnLeave]) at any point since the start, before [made] or while
+     * it ran, the new vault is locked with [LockReason.LEFT_APP] right after it: made, listed and active, but locked, as
+     * [VaultStore.importReplace] leaves the open vault when the app is left while the copy is read (VaultStore.kt:1549,
+     * `val since = epoch`). A leave that landed on the vault of before (still the active one during [before] and the
+     * switch) would otherwise miss the new one.
      */
     private suspend fun newVault(
         name: String,
         before: suspend (VaultStore) -> Unit = {},
         made: suspend (VaultStore) -> Unit,
-    ): String = changingVaults.withLock {
+    ): String {
+        // Read before changingVaults (C-1, code-review CR-1): a leave while waiting for the mutex (held, for instance,
+        // by forgetOrphanVaults at the start, which runs pruneOrphans under it, or by destroyActive or deleteVault) is
+        // seen at the end too; one before this read has already locked the vault of before, and canAddVault refuses as
+        // always.
+        val leavesAtStart = leaves.get()
+        return changingVaults.withLock { newVaultLocked(name, leavesAtStart, before, made) }
+    }
+
+    /** The body of [newVault], under [changingVaults]; [leavesAtStart] was read before the mutex (CR-1). */
+    private suspend fun newVaultLocked(
+        name: String,
+        leavesAtStart: Int,
+        before: suspend (VaultStore) -> Unit,
+        made: suspend (VaultStore) -> Unit,
+    ): String {
         if (!canAddVault()) throw VaultsRefused(VAULT_NEW_NEEDS_OPEN)
         VaultData(name = name.trim()).checkStructure() // A name too long: nothing is made.
         val previous = activeId
@@ -679,11 +728,34 @@ class AppContainer(
             before(store)
             switchTo(info.id)
             made(store)
+            if (leaves.get() != leavesAtStart) store.lock(LockReason.LEFT_APP)
         } catch (e: Throwable) {
             withContext(NonCancellable) { dropVault(info.id, previous) }
             throw e
         }
-        info.id
+        return info.id
+    }
+
+    /**
+     * 2.1.2, R-3: «He olvidado la contraseña maestra» on [store], the vault the screen showed: deleted for good
+     * ([VaultStore.destroy], never cut half way), one at a time with the creation, import and deletion of vaults
+     * ([changingVaults]). False, with nothing deleted, when [store] is no longer the active vault (a switch came first):
+     * never another vault than the one the user confirmed.
+     *
+     * Final review of 2.1.2, B1-1: [before] (Android: the fingerprint off, CRY-A02, and the pickers' places forgotten) runs
+     * here, never cut half way, once [store] is known to be the active vault and before it is deleted. With [switching]
+     * held no switch comes between the check and the deletion; a switch that came first touches nothing: false, the
+     * vault, its fingerprint and the places as they were. Locks in the order of [newVault]: [changingVaults], then
+     * [switching], then the vault's own (in [VaultStore.destroy]).
+     */
+    suspend fun destroyActive(store: VaultStore, before: suspend () -> Unit = {}): Boolean = withContext(NonCancellable) {
+        changingVaults.withLock {
+            switching.withLock {
+                if (activeId != store.id || _activeVault.value !== store) return@withLock false
+                before()
+                store.destroy()
+            }
+        }
     }
 
     /** Undoes a new vault that could not be made: [previous] active again, and nothing of [id] left. Best effort. */
@@ -779,10 +851,14 @@ class AppContainer(
      * (a deletion cut between the registry and the settings, or a full disk): an id of [Settings.perVault] goes only when
      * it is not in the registry **and** its folder (`files/vaults/<id>/`, or `files/vault/`) does not exist, so a registry
      * that could not be read never takes the settings (nor the A11 marks) of a vault still on the disk. Its fingerprint key
-     * is forgotten first (audit A-1 + B-3). Then the copies' folders no vault uses any more are given back. Best effort: a
+     * is forgotten first (audit A-1 + B-3). Then the copies' folders no vault uses any more are given back. 2.1.2, R-17:
+     * before all that, the folders of vaults no longer listed are deleted ([VaultRegistry.pruneOrphans]). Best effort: a
      * failure to forget a fingerprint key does not stop the rest; a failure to write the settings leaves them as they were.
      */
     suspend fun forgetOrphanVaults() = changingVaults.withLock {
+        // 2.1.2, R-17: first the folders a deletion could not delete (only with the registry read from its file), so the
+        // settings and the fingerprint key of such a vault go below too.
+        registry.pruneOrphans()
         val listed = registry.vaults.value.map { it.id }.toSet()
         val all = settings.settings.value
         val gone = all.perVault.keys.filter { id -> id !in listed && !folderOnDisk(id) }
@@ -886,7 +962,8 @@ class AppContainer(
      * unless a target of any vault still has its copies there.
      */
     fun releaseIfUnused(uri: String) {
-        if (settings.settings.value.perVault.values.none { v -> v.targets.any { it.uri == uri } }) releaseFolder(uri)
+        // 2.1.2, R-19: the same folder written another way ([app.seguridad.vault.sameFolder]) is still in use.
+        if (!settings.settings.value.folderInUse(uri)) releaseFolder(uri)
     }
 
     /** The vault whose master password changed last ([onMasterChanged]): its dialog replaces its copies, never another's. */
@@ -942,9 +1019,9 @@ class AppContainer(
      * A copy waiting for the A14 notice (Android 8 to 12), shown by the dialog at the root of the app. Here for the same
      * reason as [masterChanged]; the text is dropped when the vault locks (here) and when the app is left (MainActivity).
      * The drop here comes a moment later and may miss a quick lock and unlock: the lock counter makes accept() refuse
-     * either way.
+     * either way, and the store's generation does after «Importar copia» over the open vault (2.1.2, R-7).
      */
-    val clipboardNotice = ClipboardNoticeRequest(lockEpoch = { lockEpoch }).also { notice ->
+    val clipboardNotice = ClipboardNoticeRequest(lockEpoch = { lockEpoch }, generation = { vault.generation }).also { notice ->
         appScope.launch {
             vaultState.map { it is VaultState.Unlocked }.distinctUntilChanged().collect { open -> if (!open) notice.drop() }
         }
@@ -952,9 +1029,10 @@ class AppContainer(
 
     /**
      * 2.0, task 6: «Copiar contraseña» offered for 30 s after «Copiar usuario» ([TwoStepCopy]): only the entry's id. A
-     * lock or a switch of vault ends it ([lockEpoch]), and it is also cleared here, as [clipboardNotice] is.
+     * lock or a switch of vault ends it ([lockEpoch]), and so does «Importar copia» over the open vault (2.1.2, R-7: the
+     * store's [VaultStore.generation]); it is also cleared here, as [clipboardNotice] is.
      */
-    val twoStepCopy = TwoStepCopy(elapsedRealtime, lockEpoch = { lockEpoch }).also { offer ->
+    val twoStepCopy = TwoStepCopy(elapsedRealtime, lockEpoch = { lockEpoch }, generation = { vault.generation }).also { offer ->
         appScope.launch {
             vaultState.map { it is VaultState.Unlocked }.distinctUntilChanged().collect { open -> if (!open) offer.clear() }
         }
@@ -1003,9 +1081,9 @@ class AppContainer(
      * [recordAutoBackup], the vault's generation is read inside the settings' lock, so a copy of a vault replaced
      * meanwhile is never listed.
      */
-    internal suspend fun recordImportCopy(id: String, store: VaultStore, folder: String, copy: String, generation: Long) {
+    internal suspend fun recordImportCopy(id: String, store: VaultStore, folder: String, copy: String, generation: Long, oldPassword: Boolean = false) {
         try {
-            settings.update { s -> if (!listed(id)) s else s.withVault(id) { v -> v.withImportCopy(folder, copy, generation, store.generation) } }
+            settings.update { s -> if (!listed(id)) s else s.withVault(id) { v -> v.withImportCopy(folder, copy, generation, store.generation, oldPassword) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -1,5 +1,6 @@
 package app.seguridad.tools.photo
 
+import app.seguridad.tools.MAX_IMAGE_PIECES
 import app.seguridad.tools.photo.Found.AUTHOR_RIGHTS
 import app.seguridad.tools.photo.Found.C2PA
 import app.seguridad.tools.photo.Found.DATE_SOFTWARE
@@ -282,6 +283,68 @@ class JpegTest {
         // Too short to be a real Adobe segment: dropped.
         val short = seg(0xEE, ascii("Adobe"))
         assertArrayEquals(TestImages.plainJpeg(), Jpeg.clean(concat(SOI, short, baseline.body(), EOI)))
+    }
+
+    /** 2.1.2, R-21: 70 000 minimal DQT segments (a valid file otherwise) pass the piece cap and are refused. */
+    @Test(timeout = 20_000)
+    fun jpegWithTooManySegmentsIsRefused() {
+        val dqt = seg(0xDB, ByteArray(0))
+        val many = ByteArray(dqt.size * 70_000).also { out -> for (i in 0 until 70_000) dqt.copyInto(out, i * dqt.size) }
+        damaged(concat(SOI, many, baseline.body(), EOI))
+        // Right at the cap (every marker after SOI counts, EOI included) the file still cleans.
+        val pieces = baseline.tables.size + 2 // the tables, the SOS with its scan, and EOI
+        val extra = MAX_IMAGE_PIECES - pieces
+        val atCap = concat(SOI, ByteArray(dqt.size * extra).also { out -> for (i in 0 until extra) dqt.copyInto(out, i * dqt.size) }, baseline.body(), EOI)
+        Jpeg.clean(atCap)
+        damaged(concat(SOI, dqt, atCap.copyOfRange(2, atCap.size)))
+    }
+
+    /** 2.1.2, R-21: the cap is generous; the test photos of the suite still clean, as before. */
+    @Test fun theSuitesTestImagesStillClean() {
+        assertArrayEquals(concat(SOI, icc(), adobe(), baseline.body(), EOI), Jpeg.clean(TestImages.everything()))
+        assertArrayEquals(TestImages.plainJpeg(), Jpeg.clean(TestImages.plainJpeg()))
+        PhotoCleaner.verify(PhotoFormat.JPEG, Jpeg.clean(TestImages.everything()))
+    }
+
+    // ---- Final review of 2.1.2, B2-6: what a real photo has, synthetic, cleans as today under R-21's cap ----
+
+    private fun markerOf(segment: ByteArray) = segment[1].toInt() and 0xFF
+
+    /** A progressive JPEG: SOF2 and a dozen scans, each with its own DHT before it. Every piece is kept, as today. */
+    @Test fun aProgressiveJpegWithManyScansStillCleans() {
+        val tables = baseline.tables.map { t -> if (markerOf(t) == 0xC0) t.copyOf().also { it[1] = 0xC2.toByte() } else t }
+        assertTrue(tables.any { markerOf(it) == 0xC2 })
+        val dht = baseline.tables.first { markerOf(it) == 0xC4 }
+        val scans = (1..12).map { concat(dht, baseline.sos, baseline.scan) }
+        val input = concat(SOI, *tables.toTypedArray(), *scans.toTypedArray(), EOI)
+        assertArrayEquals(input, Jpeg.clean(input))
+        PhotoCleaner.verify(PhotoFormat.JPEG, Jpeg.clean(input))
+    }
+
+    /**
+     * Restart markers (DRI, then RST0..RST7 inside the scan): they are part of the scan, never pieces. 70 000 of them,
+     * more than the cap, still clean as today.
+     */
+    @Test(timeout = 20_000)
+    fun restartMarkersInsideTheScanAreNotPieces() {
+        val dri = seg(0xDD, bytes(0, 1))
+        val restarts = ByteArray(4 * 70_000).also { out ->
+            for (i in 0 until 70_000) {
+                out[4 * i] = 0x12
+                out[4 * i + 1] = 0x34
+                out[4 * i + 2] = 0xFF.toByte()
+                out[4 * i + 3] = (0xD0 + i % 8).toByte()
+            }
+        }
+        val input = concat(SOI, dri, *baseline.tables.toTypedArray(), baseline.sos, restarts, baseline.scan, EOI)
+        assertArrayEquals(input, Jpeg.clean(input))
+    }
+
+    /** MPF, and a second image after EOI (as an Ultra HDR or an MPF photo): the copy is the base image alone, as today. */
+    @Test fun mpfAndAnImageAfterTheEndStillClean() {
+        val input = concat(SOI, TestImages.mpf(), baseline.body(), EOI, TestImages.plainJpeg(), TestImages.plainJpeg())
+        assertEquals(setOf(EXTRA_IMAGE), Jpeg.inspect(input).found)
+        assertArrayEquals(TestImages.plainJpeg(), Jpeg.clean(input))
     }
 
     @Test fun segmentLengthPastTheEndFails() {

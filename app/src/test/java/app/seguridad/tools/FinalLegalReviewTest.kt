@@ -3,6 +3,8 @@ package app.seguridad.tools
 import app.seguridad.vault.AUTO_BACKUP_OLD_NOT_DELETED
 import app.seguridad.vault.AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY
 import app.seguridad.vault.AUTO_BACKUP_REPLACED
+import app.seguridad.vault.AUTO_BACKUP_TEMP_LEFT
+import app.seguridad.vault.AUTO_BACKUP_TEMP_LEFT_NO_RETRY
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -96,6 +98,17 @@ class FinalLegalReviewTest {
         // Where nothing tries again (the request was dropped, or there is none saved): the sentence without the promise.
         assertEquals("La copia automática se hizo, pero no se pudieron borrar las antiguas.", AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY)
         assertTrue(ALL_TOOL_TEXTS.containsAll(listOf(AUTO_BACKUP_OLD_NOT_DELETED, AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY)))
+        // 2.1.2, R-1 of the Abogado's final ruling: when all that is left is a temporary copy still being written.
+        assertEquals(
+            "La copia automática se hizo, pero en la carpeta queda una copia a medio escribir que aún no se puede borrar. " +
+                "Se volverá a intentar en la próxima copia.",
+            AUTO_BACKUP_TEMP_LEFT,
+        )
+        assertEquals(
+            "La copia automática se hizo, pero en la carpeta queda una copia a medio escribir que aún no se puede borrar.",
+            AUTO_BACKUP_TEMP_LEFT_NO_RETRY,
+        )
+        assertTrue(ALL_TOOL_TEXTS.containsAll(listOf(AUTO_BACKUP_TEMP_LEFT, AUTO_BACKUP_TEMP_LEFT_NO_RETRY)))
     }
 
     @Test

@@ -14,6 +14,10 @@ import kotlinx.coroutines.launch
  * (M-3). Nothing here is a secret: whether it is open, whether the fingerprint could not be turned off, and when the
  * replacement of the old copies was asked and what it answered. [replace] runs in [scope], so its answer is recorded
  * even when no screen is waiting for it.
+ *
+ * 2.1.2 (design §6, discarded): the offer itself is not saved to disk. If Android closes the app before it is answered,
+ * the offer is lost; a request already asked is saved with its targets ([BackupTargetSettings.replacePending]) and goes on. Saving the offer
+ * would be new state and new texts for a rare case.
  */
 class MasterChanged(
     private val scope: CoroutineScope,
@@ -56,6 +60,19 @@ class MasterChanged(
     /** Called once the new password is saved (the vault is then locked), from whichever screen changed it. */
     fun changed(fingerprintFailed: Boolean, hasIdentity: Boolean = true) {
         _state.value = State(open = true, fingerprintFailed = fingerprintFailed, hasIdentity = hasIdentity, oldCopies = oldCopies())
+    }
+
+    /**
+     * 2.1.2, C-2: a copy made under the password of before ([id]) was listed after the dialog read [State.oldCopies] (it
+     * was being written when the password changed, and the folder refused to delete it): it joins them, so «Borrar…» and
+     * «Volver a intentarlo» delete it too. Nothing while the dialog is closed, nor when [State.oldCopies] is null: that
+     * replaces every copy listed when it runs, this one with them.
+     */
+    fun addOldCopy(id: String) {
+        _state.update { s ->
+            val listed = s.oldCopies
+            if (s.open && listed != null && id !in listed) s.copy(oldCopies = listed + id) else s
+        }
     }
 
     fun close() {

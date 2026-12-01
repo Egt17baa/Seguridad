@@ -811,6 +811,42 @@ class EntryEditSessionTest {
         assertEquals(untouched, s.wifiFields())
     }
 
+    /**
+     * 2.1.2, R-8: the 2FA scanner of the form, as a wifi reading: its result counts only in the form it started in. A
+     * lock (also one quickly opened again) or a clear before it comes makes it late, and the form takes nothing.
+     */
+    @Test fun scanResultAfterALockIsDropped() {
+        var epoch = 0
+        val s = EntryEditSession(PlainCells, null, EntryType.TOTP, newId = "nuevo-1", lockEpoch = { epoch })
+        // Not loaded: the scanner does not open, and a result that comes has no start.
+        assertFalse(s.beginOtpRead())
+        assertNull(s.finishOtpRead())
+        s.load(emptyList())
+        // In the form it started in: current, once.
+        assertTrue(s.beginOtpRead())
+        val ok = s.finishOtpRead()!!
+        assertTrue(s.otpReadIsCurrent(ok))
+        assertNull(s.finishOtpRead())
+        // A lock and a quick unlock before the result: late.
+        assertTrue(s.beginOtpRead())
+        epoch++
+        val afterLock = s.finishOtpRead()!!
+        assertFalse(s.otpReadIsCurrent(afterLock))
+        // A clear (the lock clears the form) drops a reading still open, and one taken before it is late.
+        assertTrue(s.beginOtpRead())
+        val beforeClear = s.finishOtpRead()!!
+        assertTrue(s.beginOtpRead())
+        s.clear()
+        assertFalse(s.otpReadIsCurrent(beforeClear))
+        s.load(emptyList())
+        assertNull(s.finishOtpRead())
+        assertFalse(s.otpReadIsCurrent(beforeClear))
+        // One that could not open drops its start.
+        assertTrue(s.beginOtpRead())
+        s.otpReadNotOpened()
+        assertNull(s.finishOtpRead())
+    }
+
     private fun EntryEditSession.read(kind: WifiReadKind = WifiReadKind.CAMERA): WifiReadStart {
         assertTrue(beginWifiRead(kind))
         return finishWifiRead(kind)!!
@@ -991,5 +1027,32 @@ class EntryEditSessionTest {
         s.setTemplateValue(EntryType.WIFI, WIFI_SSID_KEY, "Ca​sa")
         s.changeType(EntryType.LOGIN)
         assertNull(s.wifiNameAlert())
+    }
+
+    /**
+     * 2.1.2, R-26: a field stored as [FieldKind.HIDDEN] with the id of a template's field that is not a secret (the card's
+     * holder) stays hidden, as one of the user's fields with a new id: it never becomes the template's visible one. Saved
+     * again, it is still hidden, and the template's holder stays empty.
+     */
+    @Test fun hiddenFieldWithTemplateIdStaysHidden() {
+        val e = VaultEntry(
+            id = "c", type = EntryType.CARD, title = "Tarjeta", createdAt = 1, updatedAt = 1,
+            fields = listOf(
+                CustomField("holder", "Titular", FieldKind.HIDDEN, "dato-oculto-de-prueba"),
+                CustomField("number", "Número", FieldKind.HIDDEN, "4000000000000002"),
+            ),
+        )
+        var n = 0
+        val s = EntryEditSession(PlainCells, "c", EntryType.CARD, newId = "nuevo-1", newFieldId = { "id-${n++}" })
+        s.load(listOf(e))
+        assertEquals("", s.templateValue(EntryType.CARD, "holder"))
+        assertEquals(listOf("id-0"), s.customFields.value.map { it.id })
+        assertEquals(FieldKind.HIDDEN, s.customFields.value[0].kind)
+        assertEquals("dato-oculto-de-prueba", s.customFields.value[0].value)
+        // A template's secret stored as hidden still fills the template, as before.
+        assertEquals("4000000000000002", s.templateValue(EntryType.CARD, "number"))
+        val saved = (fieldsToSave(EntryType.CARD, s.templateValues.value, s.customFields.value) as FormFields.Ok).fields
+        assertEquals(listOf("number", "id-0"), saved.map { it.id })
+        assertEquals(listOf(FieldKind.HIDDEN, FieldKind.HIDDEN), saved.map { it.kind })
     }
 }

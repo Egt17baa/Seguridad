@@ -116,7 +116,10 @@ fun TrashScreen(store: VaultStore, onBack: () -> Unit) {
                             Text(trashLeavesIn(it, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = { run({ store.restore(setOf(e.id)) }, none = TRASH_RESTORE_NONE) }) { Text(TRASH_RESTORE) }
+                            FilledTonalButton(onClick = {
+                                val since = store.lockEpoch // 2.1.2, R-4: the epoch of the tap.
+                                run({ store.restore(setOf(e.id), since) }, none = TRASH_RESTORE_NONE)
+                            }) { Text(TRASH_RESTORE) }
                             TextButton(onClick = { forever = e }) { Text(TRASH_DELETE_FOREVER, color = NegativeColor) }
                         }
                     }
@@ -135,7 +138,8 @@ fun TrashScreen(store: VaultStore, onBack: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     forever = null
-                    run({ store.deleteForever(setOf(e.id)) })
+                    val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
+                    run({ store.deleteForever(setOf(e.id), since) })
                 }) { Text(TRASH_DELETE_FOREVER, color = NegativeColor) }
             },
             dismissButton = { TextButton(onClick = { forever = null }) { Text("Cancelar") } },
@@ -152,7 +156,8 @@ fun TrashScreen(store: VaultStore, onBack: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     emptying = false
-                    run({ store.emptyTrash() })
+                    val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap.
+                    run({ store.emptyTrash(since) })
                 }) { Text(TRASH_EMPTY, color = NegativeColor) }
             },
             dismissButton = { TextButton(onClick = { emptying = false }) { Text("Cancelar") } },

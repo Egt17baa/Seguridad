@@ -96,8 +96,9 @@ private fun ContactDetail(store: VaultStore, entry: VaultEntry, snackbar: Snackb
     /** Saves the contact [change] makes (inside `attempt`, so a broken precondition is a message, not a crash). */
     fun save(change: () -> VaultEntry) {
         busy = true
+        val since = store.lockEpoch // Final review of 2.1.2, B1-2: the epoch of the tap (save is called from it).
         scope.launch {
-            saveFailureMessage(attempt { store.upsert(change()) })?.let { snackbar.showSnackbar(it) }
+            saveFailureMessage(attempt { store.upsert(change(), since) })?.let { snackbar.showSnackbar(it) }
             busy = false
         }
     }
@@ -167,9 +168,10 @@ private fun ContactDetail(store: VaultStore, entry: VaultEntry, snackbar: Snackb
                     onClick = {
                         dialog = NONE
                         busy = true
+                        val since = store.lockEpoch // 2.1.2, R-4 (M-2): the epoch of the tap, before the work is launched.
                         scope.launch {
                             // Deleted: the contact is gone from the list and the screen goes back by itself (once).
-                            saveFailureMessage(attempt { store.delete(entry.id) })?.let { snackbar.showSnackbar(it) }
+                            saveFailureMessage(attempt { store.delete(entry.id, since) })?.let { snackbar.showSnackbar(it) }
                             busy = false
                         }
                     },

@@ -371,6 +371,8 @@ fun aead(
     }
     Aead.AES_256_GCM -> try {
         Cipher.getInstance("AES/GCM/NoPadding").run {
+            // 2.1.2 (design §6, discarded): SecretKeySpec keeps its own copy of [key], which javax gives no way to wipe;
+            // the caller wipes its array, and this copy goes with the garbage collector.
             init(if (encrypt) Cipher.ENCRYPT_MODE else Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BYTES * 8, nonce))
             updateAAD(aad)
             doFinal(input)

@@ -6,15 +6,15 @@ import app.seguridad.crypto.pk.Identity
 import app.seguridad.crypto.pk.newIdentitySeed
 import app.seguridad.crypto.pk.parseCard
 import app.seguridad.crypto.secureRandom
-import app.seguridad.health.normalizeName
+import app.seguridad.imports.compareKey
 import java.security.SecureRandom
-import java.text.Normalizer
 import java.util.Base64
+import java.util.Locale
 import java.util.UUID
 
 /*
  * La identidad y los contactos como entradas de la bóveda (diseño: «Identidad y contactos en la bóveda»). Solo existen en
- * una bóveda de la versión 3. Codificación, que se lee para siempre:
+ * una bóveda de la versión 3 o 4. Codificación, que se lee para siempre:
  *  - `identitySeed`: la semilla de 32 bytes en Base64 estándar con relleno (`java.util.Base64`);
  *  - `card`: los bytes canónicos de la tarjeta (`cardBytes`), también en Base64 estándar con relleno.
  *
@@ -192,16 +192,34 @@ sealed interface CardCheck {
      * normalizado con otras claves.
      */
     data class KeysChanged(val entry: VaultEntry, val card: Card) : CardCheck
+
+    /**
+     * 2.1.2, R-24: la tarjeta lleva el nombre normalizado de mi identidad ([entry], su `username`) con otras claves. No es
+     * un contacto, así que su aviso es propio (O-5 del Abogado); como [KeysChanged], solo se guarda como contacto nuevo.
+     * Revisión final de la 2.1.2, B2-2: [alsoContact] es el primer contacto que además se llama así (su título o el
+     * nombre de su tarjeta, como en el paso 5), o `null`; su huella guardada se enseña para comparar ([savedFingerprint]).
+     */
+    data class NameIsMine(val entry: VaultEntry, val card: Card, val alsoContact: VaultEntry? = null) : CardCheck
 }
 
 /**
  * Compara [card] con mi identidad y con los contactos de [entries], en este orden de evaluación:
  *  1. [CardCheck.Same]: las dos claves son las de una entrada (un contacto o mi identidad);
  *  2. [CardCheck.SharedKem]: la X-Wing es la de una entrada (un contacto o mi identidad) y la Ed25519 no;
- *  3. [CardCheck.KeysChanged]: la Ed25519 es la de un contacto y la X-Wing no (aunque el nombre difiera), o el nombre
- *     normalizado ([normalizeName], sobre el título del contacto o el nombre de su tarjeta) es el de un contacto con otras
- *     claves. Un nombre vacío no coincide con nada;
- *  4. [CardCheck.New].
+ *  3. [CardCheck.KeysChanged]: la Ed25519 es la de un contacto y la X-Wing no (aunque el nombre difiera);
+ *  4. [CardCheck.NameIsMine] (2.1.2, R-24): el nombre, comparado como se ve ([contactNameKey]), es el de mi identidad
+ *     (su `username`, el de mi tarjeta), con otras claves; si además es el de un contacto (como en el paso 5), ese
+ *     contacto va en [CardCheck.NameIsMine.alsoContact] (revisión final, B2-2);
+ *  5. [CardCheck.KeysChanged]: el nombre, con la misma clave, es el de un contacto (su título o el nombre de su tarjeta)
+ *     con otras claves;
+ *  6. [CardCheck.New].
+ * Un nombre vacío no coincide con nada. Los pasos 4 y 5 usan la misma clave: sin invisibles (ZWJ, ZWNJ…), en NFKC (las
+ * letras de ancho completo son las normales), con cada tramo de espacios (también el de no separación) como uno solo y
+ * sin distinguir mayúsculas. Un nombre de persona no se trata como un dominio: «bea.ruiz» no es «Bea» (ronda de la tarea
+ * 11, M-2). **Límite con nombre:** las letras parecidas de otra escritura (la «е» cirílica en «Bеa») y también las de
+ * la latina (revisión final de la 2.1.2, B2-3: la «ı» sin punto, las versalitas como «ʀ» o «ᴀ», una «I» mayúscula por
+ * una «l», «rn» por «m») siguen pasando como un nombre distinto (y entonces dan [CardCheck.New]); lo dice [SIMILAR_NAME_WARNING], en el aviso de las claves cambiadas
+ * y en la ficha de cada contacto, y la defensa es la huella y la marca «sin verificar».
  * En cada paso gana la primera entrada de la lista. Los contactos cuya tarjeta no se lee y una identidad rota se saltan.
  * Toda la comparación de claves es con `contentEquals`: son públicas.
  */
@@ -217,17 +235,25 @@ fun checkIncomingCard(card: Card, entries: List<VaultEntry>): CardCheck {
         ?.let { return CardCheck.Same(it.entry) }
     known.firstOrNull { it.kem.contentEquals(card.kemPublic) }?.let { return CardCheck.SharedKem(it.entry, card) }
     contacts.firstOrNull { it.ed.contentEquals(card.edPublic) }?.let { return CardCheck.KeysChanged(it.entry, card) }
-    val name = comparable(card.name)
+    val name = contactNameKey(card.name)
     if (name.isNotEmpty()) {
-        contacts.firstOrNull { comparable(it.entry.title) == name || it.cardName?.let(::comparable) == name }
-            ?.let { return CardCheck.KeysChanged(it.entry, card) }
+        // R-24: my own name with other keys is never a new card: it may be someone posing as me.
+        val namesake = contacts.firstOrNull { contactNameKey(it.entry.title) == name || it.cardName?.let(::contactNameKey) == name }
+        // B2-2: a contact with that name too (a namesake who changed phone) gives its saved fingerprint to compare.
+        if (own != null && contactNameKey(own.entry.username) == name) return CardCheck.NameIsMine(own.entry, card, namesake?.entry)
+        namesake?.let { return CardCheck.KeysChanged(it.entry, card) }
     }
     return CardCheck.New(card)
 }
 
 private class Known(val entry: VaultEntry, val ed: ByteArray, val kem: ByteArray, val cardName: String?)
 
-private fun comparable(name: String): String = normalizeName(Normalizer.normalize(name, Normalizer.Form.NFC))
+/**
+ * Un nombre de persona como se ve, para comparar (ronda de la tarea 11, I-1): [compareKey] (lo que enseña
+ * `plainReportText`, en NFKC, sin invisibles y con los espacios seguidos como uno) en minúsculas. Sin quitar `www.` ni
+ * el dominio, como hace `normalizeName` de «Salud» con los títulos (M-2). Solo compara: lo guardado no cambia.
+ */
+internal fun contactNameKey(name: String): String = compareKey(name).lowercase(Locale.ROOT)
 
 /** La Ed25519 y la X-Wing públicas de mi identidad, o `null` si no hay o no se lee. Cierra la [Identity] que abre. */
 private fun ownKeys(entries: List<VaultEntry>): Pair<ByteArray, ByteArray>? {

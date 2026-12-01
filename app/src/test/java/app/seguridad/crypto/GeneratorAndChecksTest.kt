@@ -36,6 +36,21 @@ class GeneratorAndChecksTest {
         assertEquals(6, phrase.split(" ").size)
     }
 
+    /**
+     * 2.1.2, R-31: what the KDoc of passphraseEntropy says of the EFF list. Exactly four words carry a «-», and no piece of
+     * them but «down» and «shirt» is a word on its own, so a phrase with the «-» separator is read back in one way only.
+     */
+    @Test fun `the EFF words with a hyphen never make two phrases the same`() {
+        val file = listOf("src/main/assets", "../app/src/main/assets").map { File(it, "eff_large_wordlist.txt") }.first { it.exists() }
+        val words = file.readLines().filter { it.isNotBlank() }.toSet()
+        assertEquals(setOf("drop-down", "felt-tip", "t-shirt", "yo-yo"), words.filter { '-' in it }.toSet())
+        for (piece in listOf("drop", "felt", "tip", "t", "yo")) assertTrue(piece, piece !in words)
+        val phrase = generatePassphrase(listOf("t-shirt", "yo-yo", "drop-down", "felt-tip"), PassphraseOptions(words = 4))
+        // It looks like 8 words; the bits are those of the 4 drawn (2 each from a list of 4).
+        assertEquals(8, phrase.split("-").size)
+        assertEquals(8.0, passphraseEntropy(4, PassphraseOptions(words = 4)), 1e-9)
+    }
+
     // The HTTP side (only the 5-character prefix is sent) is tested with the network client.
     @Test fun `sha1 of a password and range counts, ignoring padding`() {
         // SHA-1("password") = 5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8

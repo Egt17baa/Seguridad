@@ -118,7 +118,8 @@ class PlatformSourcesTest {
         val settings = code("ui/screens/SettingsScreen.kt")
         assertTrue("OpenDocumentTree(), place = null" in settings && "picker.launchOrError(folderStart(from ?: settings.targets.lastOrNull()?.uri))" in settings)
         val vault = code("ui/screens/VaultScreen.kt")
-        assertTrue(vault.indexOf("pickerPlaces(context)?.forgetAll()") in 0 until vault.indexOf("store.destroy()"))
+        // Final review of 2.1.2, B1-1: forgotten inside destroyActive (its before), only of the vault still active.
+        assertTrue(vault.indexOf("pickerPlaces(context)?.forgetAll()") in 0 until vault.indexOf("container.destroyActive(store, before)"))
         // The places kept only in memory go at every lock and unlock (code review of 1.4.2).
         assertTrue(".drop(1).collect { pickerPlaces.forgetSession() }" in code("AppContainer.kt"))
     }
@@ -148,8 +149,8 @@ class PlatformSourcesTest {
         val src = code("ui/screens/VaultEntryScreen.kt")
         assertTrue("if (entry == null) return LockedNotice(onBack)" in src)
         // 2.0, task 3: to the trash, through «Deshacer».
-        assertTrue("undo.moveToTrash(setOf(entry.id))" in src)
-        assertFalse("a second onBack after the delete", Regex("""undo\.moveToTrash\(setOf\(entry\.id\)\)\s*onBack\(\)""").containsMatchIn(src))
+        assertTrue("undo.moveToTrash(setOf(entry.id), since)" in src)
+        assertFalse("a second onBack after the delete", Regex("""undo\.moveToTrash\(setOf\(entry\.id\), since\)\s*onBack\(\)""").containsMatchIn(src))
     }
 
     /**
@@ -871,7 +872,7 @@ class PlatformSourcesTest {
                 "Text(moveToTrashTitle(plainReportText(entry.title)))",
                 "\${plainReportText(entries.single().title)}",
                 "entries.joinToString(\", \") { plainReportText(it.title) }",
-                "store.duplicate(entry.id)?.let { it.id to plainReportText(it.title) }",
+                "store.duplicate(entry.id, since)?.let { it.id to plainReportText(it.title) }",
             ),
             // 2.0, task 3: the trash and the versions of an entry.
             "ui/screens/TrashScreen.kt" to listOf(
@@ -1251,7 +1252,7 @@ class PlatformSourcesTest {
     @Test fun `task 9 leaving the app drops the pending QR texts, from onStop`() {
         val stop = code("MainActivity.kt").substringAfter("override fun onStop()").substringBefore("\n    }")
         val drop = stop.indexOf("if (!isChangingConfigurations) container.leftApp(VaultLock.keepOpenOnce)")
-        assertTrue(drop >= 0 && drop < stop.indexOf("container.vault.lock(LockReason.LEFT_APP)"))
+        assertTrue(drop >= 0 && drop < stop.indexOf("container.lockOnLeave()"))
         val src = code("ui/screens/QrInspectScreen.kt")
         for (screen in listOf("fun QrTotpImportScreen(", "fun QrWifiImportScreen(")) {
             val body = src.substringAfter(screen).substringBefore("\n}\n")
@@ -1531,5 +1532,30 @@ class PlatformSourcesTest {
                 assertFalse("$api in $path", api in c)
             }
         }
+    }
+
+    /**
+     * Audit FA-02 (2.1.2): V-1 is wired in SafBackupTarget (Android only, so jvm-check never compiles it). [create] keeps
+     * only the string [app.seguridad.vault.documentOfTree] took, after createDocument and before Created; [rename] checks
+     * the new URI before it keeps it. A change that drops either call fails here.
+     */
+    @Test fun safBackupTargetPassesEveryNewUriThroughDocumentOfTree() {
+        val c = code("android/SafBackupTarget.kt")
+        val create = c.substringAfter("override suspend fun create(name: String): BackupFile {").substringBefore("\n    }\n")
+        val made = create.indexOf("DocumentsContract.createDocument(")
+        val check = create.indexOf("if (!documentOfTree(tree.toString(), checked)) throw FileNotFoundException()")
+        val kept = create.indexOf("return Created(Uri.parse(checked))")
+        assertTrue(create, made >= 0 && check > made && kept > check)
+        assertTrue(create, "val checked = doc.toString()" in create)
+        assertEquals(create, 1, Regex("""Created\(""").findAll(create).count())
+        val rename = c.substringAfter("override fun rename(to: String) {").substringBefore("\n        }\n\n")
+        val renamed = rename.indexOf("DocumentsContract.renameDocument(")
+        val guard = rename.indexOf("if (!documentOfTree(tree.toString(), renamed)) {")
+        val thrown = rename.indexOf("throw FileNotFoundException()")
+        val assigned = rename.indexOf("doc = Uri.parse(renamed)")
+        assertTrue(rename, renamed >= 0 && guard > renamed && thrown > guard && assigned > thrown)
+        assertEquals(rename, 1, Regex("""\bdoc = """).findAll(rename).count())
+        // Exactly these two calls: one per URI the provider gives back.
+        assertEquals(c, 2, Regex("""documentOfTree\(""").findAll(c).count())
     }
 }
