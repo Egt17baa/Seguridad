@@ -50,12 +50,15 @@ class FormHelpersTest {
         assertEquals("192.168.1.1", titleFromUrl("http://192.168.1.1/admin"))
     }
 
-    @Test fun titleHasNoJoinerFromTheHost() {
-        // 2.1.2, C-4: parseLink keeps a ZWNJ or ZWJ in the host, as a browser does; the saved title never carries it.
-        assertEquals("Banco.es", titleFromUrl("https://ban\u200Dco.es/"))
-        assertEquals("Banco.es", titleFromUrl("https://ban\u200Cco.es/"))
-        val persian = titleFromUrl("https://\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.ir/login")!!
-        assertEquals("\u0645\u06CC\u062E\u0648\u0627\u0647\u0645.ir", persian)
+    @Test fun noTitleFromAHostWithAJoiner() {
+        // 2.1.2, C-4: parseLink keeps a ZWNJ or ZWJ in the host, as a browser does. code-review CR-2 (controller's
+        // decision): such a host suggests no title, so a hidden joiner never turns into a title that reads «Banco.es».
+        assertNull(titleFromUrl("https://ban\u200Dco.es/"))
+        assertNull(titleFromUrl("https://ban\u200Cco.es/"))
+        assertNull(titleFromUrl("ban\u200Cco.es"))
+        assertNull(titleFromUrl("https://\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.ir/login"))
+        // A normal host still gives its title.
+        assertEquals("Banco.es", titleFromUrl("https://banco.es/"))
         // A «ß» kept in Unicode stays as it is.
         assertEquals("Fa\u00DF.de", titleFromUrl("https://fa\u00DF.de"))
     }
