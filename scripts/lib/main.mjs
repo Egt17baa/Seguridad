@@ -11,16 +11,32 @@ export function deMain(ruta) {
   }
 }
 
-// Literales de cadena de un bloque `listOf(...)` de Kotlin que sigue a `marca`.
-function literalesDeLista(texto, marca) {
+// Literales de cadena de un `listOf(...)` de Kotlin que sigue a `marca`: de `listOf(` a su `)` de cierre,
+// saltando las cadenas entre comillas; sin depender de la sangría.
+export function literalesDeLista(texto, marca) {
   const i = texto.indexOf(marca);
   if (i < 0) throw new Error(`No se encuentra «${marca}» en main`);
   const ini = texto.indexOf("listOf(", i);
-  const fin = texto.indexOf("\n    )", ini);
-  const bloque = texto.slice(ini + 7, fin < 0 ? undefined : fin);
-  const lista = [...bloque.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
-  if (lista.length === 0) throw new Error(`Lista vacía tras «${marca}»`);
-  return lista;
+  if (ini < 0) throw new Error(`No se encuentra listOf( tras «${marca}»`);
+  const lista = [];
+  let nivel = 0;
+  for (let k = ini + 6; k < texto.length; k++) {
+    const c = texto[k];
+    if (c === '"') {
+      let v = "";
+      k++;
+      while (k < texto.length && texto[k] !== '"') {
+        if (texto[k] === "\\") v += texto[k++];
+        v += texto[k++];
+      }
+      lista.push(v);
+    } else if (c === "(") nivel++;
+    else if (c === ")" && --nivel === 0) {
+      if (lista.length === 0) throw new Error(`Lista vacía tras «${marca}»`);
+      return lista;
+    }
+  }
+  throw new Error(`No se cierra el listOf( tras «${marca}»`);
 }
 
 export function versionDeLaApp() {

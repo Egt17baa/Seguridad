@@ -1,12 +1,17 @@
 // Comprobaciones de textos de la web: node scripts/check-textos.mjs (sale con 1 si algo falla).
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { deMain } from "./lib/main.mjs";
 
 // La política de la web es la de main, byte a byte.
 function comprobarPolitica() {
   const ruta = "docs/privacidad.html";
-  if (!existsSync(ruta)) return [];
-  const mia = readFileSync(ruta);
+  let mia;
+  try {
+    mia = readFileSync(ruta);
+  } catch {
+    return [`${ruta} falta (la copia de la política tiene que estar en esta rama)`];
+  }
   const suya = Buffer.from(deMain(ruta), "utf8");
   return mia.equals(suya) ? [] : [`${ruta} no es idéntico al de origin/main`];
 }
@@ -14,15 +19,18 @@ function comprobarPolitica() {
 // Las tareas siguientes añaden aquí sus funciones; cada una devuelve la lista de fallos.
 export const COMPROBACIONES = [comprobarPolitica];
 
-let fallos = 0;
-for (const c of COMPROBACIONES) {
-  for (const f of c()) {
-    console.error(`${c.name}: ${f}`);
-    fallos++;
+// Solo al ejecutarlo directamente: importarlo no corre nada ni sale.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  let fallos = 0;
+  for (const c of COMPROBACIONES) {
+    for (const f of c()) {
+      console.error(`${c.name}: ${f}`);
+      fallos++;
+    }
   }
+  if (fallos > 0) {
+    console.error(`${fallos} fallo(s)`);
+    process.exit(1);
+  }
+  console.log("check-textos: todo bien");
 }
-if (fallos > 0) {
-  console.error(`${fallos} fallo(s)`);
-  process.exit(1);
-}
-console.log("check-textos: todo bien");

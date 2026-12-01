@@ -1,7 +1,7 @@
 // Pruebas de las comprobaciones de textos: node scripts/check-textos.test.mjs
 import assert from "node:assert/strict";
 import { problemas, textoDeHtml } from "./lib/palabras.mjs";
-import { versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
+import { literalesDeLista, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
 
 assert.equal(problemas("es 100% seguro").length, 2);
 assert.equal(problemas("no garantiza que el enlace sea seguro").length, 0);
@@ -20,4 +20,9 @@ assert.match(versionDeLaApp(), /^\d+\.\d+\.\d+$/);
 assert.ok(nombresDeOtrasApps().includes("bitwarden"));
 assert.ok(nombresDeOtrasApps().includes("google"));
 assert.ok(afirmacionesAbsolutas().includes("solo en tu móvil"));
+const a = literalesDeLista('x = listOf(\n    "a", "b (c)",\n    "d",\n)\nfoo(1)', "x = listOf(");
+const b = literalesDeLista('x = listOf("a", "b (c)", "d")', "x = listOf(");
+assert.deepEqual(a, ["a", "b (c)", "d"]);
+assert.deepEqual(b, a);
+assert.throws(() => literalesDeLista('x = listOf("a"', "x = listOf("));
 console.log("check-textos.test: todo bien");

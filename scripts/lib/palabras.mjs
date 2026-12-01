@@ -8,7 +8,8 @@ const negacion = /(?<!\p{L})no (?:se |lo )?$/u;
 const invisibles = /[­​‌‍⁠﻿]/g;
 const espacios = /[\s\p{Zs}]+/gu;
 
-// Palabras del proyecto (sobre el texto normalizado).
+// Palabras del proyecto (sobre el texto normalizado). Se buscan como subcadena a propósito: más estricto,
+// falla por el lado seguro, como «garantiza».
 const FRASE_PERMITIDA = "clavero no ha pasado una auditoría de seguridad independiente.";
 const delProyecto = [
   "auditoría de cloudflare", "independiente", "auditada", "sin vulnerabilidades", "más segura",
