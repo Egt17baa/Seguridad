@@ -65,9 +65,11 @@ jobs:
           fi
 
       # 2.1.2, R-30 (fix round 1: I-1, m-1, m-3): a v* tag is signed only if it is exactly vX.Y.Z, newer than every
-      # other vX.Y.Z tag (sort -V, as git's v:refname) and on a descendant of the newest one's commit, so a tag pushed by
-      # mistake (an older version, vprueba, v2.1.2-rc1) never gets the upload key and never reaches Play with a version
-      # that cannot go up. V2.1.0 in upper case or a -rc tag never counts as an earlier version. The rules live in
+      # other vX.Y.Z tag (sort -V, as git's v:refname) and on a descendant of the commit of every earlier vX.Y.Z (all of
+      # them, not only the newest; code-review CR-5), so a tag pushed by mistake (an older version, vprueba, v2.1.2-rc1)
+      # never gets the upload key and never reaches Play with a version that cannot go up. A tag refused here is deleted
+      # before the next one is pushed (docs/PUBLICAR.md, section 1). V2.1.0 in upper case or a -rc tag never counts as an
+      # earlier version. The rules live in
       # scripts/check-tag-order.sh, which play-bundle runs too. Before anything is built or signed; skipped only in the
       # untrusted job "build" (renaming build-firma keeps it). The checkout above already fetched every tag
       # (fetch-depth 0); the fetch makes sure, and a failure stops the job.
