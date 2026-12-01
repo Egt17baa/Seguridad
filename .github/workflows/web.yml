@@ -1,0 +1,21 @@
+name: Web
+on:
+  push:
+    branches: [gh-pages, ccr-0aa27f95-u038cd-web]
+  pull_request:
+    branches: [gh-pages, ccr-0aa27f95-u038cd-web]
+permissions:
+  contents: read
+jobs:
+  textos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - name: Traer main (de ahí salen los hechos de la app)
+        run: git fetch origin main
+      - name: Pruebas de las comprobaciones
+        run: node scripts/check-textos.test.mjs
+      - name: Comprobar los textos
+        run: node scripts/check-textos.mjs
