@@ -25,7 +25,7 @@ const b = literalesDeLista('x = listOf("a", "b (c)", "d")', "x = listOf(");
 assert.deepEqual(a, ["a", "b (c)", "d"]);
 assert.deepEqual(b, a);
 assert.throws(() => literalesDeLista('x = listOf("a"', "x = listOf("), /No se cierra/);
-import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces } from "./lib/web.mjs";
+import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces, capitulosCitados } from "./lib/web.mjs";
 assert.equal(textoPlano("<p>Hola <a href=\"#\">política</a>.</p>\n<p>(<b>a</b>) «<i>b</i>»</p>"), "Hola política. (a) «b»");
 assert.equal(atributosLegibles('<img alt="Logo"><meta name="x" content="Hola"><a href="h" aria-label="Ir">'), "Logo \n Hola \n Ir");
 const doc = '<main><section id="a"><p>uno 1.2.3</p></section><section id="b"><p>dos</p></section></main>';
@@ -36,8 +36,12 @@ assert.deepEqual(versionesEn("Clavero 2.1.2, Clavero-v2.1.2.apk, Android 8.0, Ap
 assert.deepEqual(urlsAbsolutas('a href="https://example.com/x" y //cdn.example.org/a.css y http://b.example'),
   ["https://example.com/x", "//cdn.example.org/a.css", "http://b.example"]);
 assert.deepEqual(enlaces('<a href="#x"><img src="a.png">'), ["#x", "a.png"]);
+assert.deepEqual(
+  capitulosCitados('<article><h3>Códigos <b>2FA</b></h3><p class="cap">Manual, capítulo 9.</p></article><article><h3>Fotos</h3><p>Manual, capítulo 13.</p></article>'),
+  [{ n: 9, titulo: "Códigos 2FA" }, { n: 13, titulo: "Fotos" }]);
+assert.deepEqual(capitulosCitados("<p>sin citas</p>"), []);
 const modulo = await import("./check-textos.mjs"); // importar no corre ni sale
-assert.ok(Array.isArray(modulo.COMPROBACIONES) && modulo.COMPROBACIONES.length >= 7);
+assert.ok(Array.isArray(modulo.COMPROBACIONES) && modulo.COMPROBACIONES.length >= 8);
 assert.equal(problemas(modulo.FRASE_O3).length, 0);
 for (const l of [modulo.LINEA_R1, modulo.LINEA_R3, modulo.LINEA_R4]) assert.equal(problemas(l).length, 0);
 console.log("check-textos.test: todo bien");

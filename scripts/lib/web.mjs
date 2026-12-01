@@ -51,3 +51,15 @@ export function urlsAbsolutas(texto) {
 export function enlaces(html) {
   return [...html.matchAll(/\s(?:href|src)="([^"]*)"/g)].map((m) => m[1]);
 }
+
+// Cada «Manual, capítulo N» de la web, con el título (h3) de la tarjeta donde sale: [{ n, titulo }].
+export function capitulosCitados(html) {
+  const fuera = [];
+  for (const m of html.matchAll(/Manual, capítulo (\d+)/g)) {
+    const antes = html.slice(0, m.index);
+    const ini = antes.lastIndexOf("<article");
+    const h3 = ini < 0 ? null : antes.slice(ini).match(/<h3[^>]*>([\s\S]*?)<\/h3>/);
+    fuera.push({ n: Number(m[1]), titulo: h3 ? textoPlano(h3[1]) : "" });
+  }
+  return fuera;
+}

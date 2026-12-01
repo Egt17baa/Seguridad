@@ -3,7 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { deMain, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
 import { normalizar, problemas } from "./lib/palabras.mjs";
-import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces } from "./lib/web.mjs";
+import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces, capitulosCitados } from "./lib/web.mjs";
 
 // La política de la web es la de main, byte a byte.
 function comprobarPolitica() {
@@ -135,10 +135,21 @@ function comprobarVersionWeb() {
   return fuera;
 }
 
+// Cada «Manual, capítulo N» de la web tiene su <section id="cap-N"> en el manual (cuando el manual ya existe).
+function comprobarCapitulosCitados() {
+  const h = leer(WEB);
+  if (h === null) return [`${WEB} falta`];
+  const manual = leer("fuentes/manual/manual.html");
+  if (manual === null) return [];
+  return capitulosCitados(h)
+    .filter(({ n }) => !new RegExp(`<section\\b[^>]*\\bid="cap-${n}"`).test(manual))
+    .map(({ n, titulo }) => `«${titulo}» cita «Manual, capítulo ${n}», pero el manual no tiene <section id="cap-${n}">`);
+}
+
 // Las tareas siguientes añaden aquí sus funciones; cada una devuelve la lista de fallos.
 export const COMPROBACIONES = [
   comprobarPolitica, comprobarPalabrasWeb, comprobarNombresWeb, comprobarNadaDeFuera,
-  comprobarLoQuePideElAbogado, comprobarInformesEnlazados, comprobarVersionWeb,
+  comprobarLoQuePideElAbogado, comprobarInformesEnlazados, comprobarVersionWeb, comprobarCapitulosCitados,
 ];
 
 // Solo al ejecutarlo directamente: importarlo no corre nada ni sale.
