@@ -305,10 +305,11 @@ class VaultStoreSinceLockTest {
         assertEquals(setOf("a", "b"), s.data().live.map { it.id }.toSet())
         assertTrue(s.upsert(login("c"), s.lockEpoch))
     }
+
     /**
-     * code-review CR-3: a move or a folder deletion that came back undone because of a lock (R-4) says «La bóveda se
-     * bloqueó…» (texts already in use, HISTORY_ALL_LOCKED and SAVE_LOCKED) instead of closing as if it were done; one
-     * done, or with nothing to change, says nothing.
+     * code-review CR-3 (and director D-1, tagging): a move, a tagging or a folder deletion that came back undone because
+     * of a lock (R-4) says «La bóveda se bloqueó…» (texts already in use, HISTORY_ALL_LOCKED and SAVE_LOCKED) instead of
+     * closing as if it were done; one done, or with nothing to change, says nothing.
      */
     @Test fun aChangeUndoneByALockSaysSo() = runTest {
         val s = open()
@@ -325,5 +326,16 @@ class VaultStoreSinceLockTest {
         assertEquals(0, s.moveEntries(setOf("a"), folder.id, now))
         assertNull(s.lockedSinceText(false, now, SAVE_LOCKED))
         assertNull(s.lockedSinceText(s.deleteFolder(folder.id, FolderDeletion.TRASH, now), now, HISTORY_ALL_LOCKED))
+
+        // Director D-1: tagging a selection undone by a lock says so; one done says nothing ("a" went to the trash with
+        // its folder just above, so only "b" is live).
+        val tagSince = s.staleEpoch()
+        val tagged = s.addTag(setOf("b"), "trabajo", tagSince)
+        assertEquals(0, tagged)
+        assertEquals(SAVE_LOCKED, s.lockedSinceText(tagged > 0, tagSince, SAVE_LOCKED))
+        val tagNow = s.lockEpoch
+        val taggedNow = s.addTag(setOf("b"), "trabajo", tagNow)
+        assertEquals(1, taggedNow)
+        assertNull(s.lockedSinceText(taggedNow > 0, tagNow, SAVE_LOCKED))
     }
 }

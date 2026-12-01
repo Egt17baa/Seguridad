@@ -188,7 +188,10 @@ internal fun OrganizeDialogs(
             if (d.ids.isEmpty()) return Gone(onDone)
             NameDialog(tagSelectedTitle(d.ids.size), SELECTION_TAG_LABEL, "", onDone, lockEpoch = store::lockEpoch) { name, since ->
                 val tag = normalizedTag(name) ?: throw OrganizeRefused(TAG_NOT_VALID)
-                onMessage(taggedSelected(store.addTag(d.ids, tag, since), plainReportText(tag)))
+                val tagged = store.addTag(d.ids, tag, since)
+                // Director D-1: undone by a lock (R-4), it says so instead of «Ya la tenían…», as CR-3.
+                store.lockedSinceText(tagged > 0, since, SAVE_LOCKED)?.let { throw OrganizeRefused(it) }
+                onMessage(taggedSelected(tagged, plainReportText(tag)))
                 list.selection.clear()
                 true
             }

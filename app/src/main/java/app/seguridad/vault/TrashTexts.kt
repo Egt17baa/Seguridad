@@ -146,7 +146,7 @@ const val HISTORY_RESTORE_REFUSED = "Esta versión no se puede restaurar."
 /** Review M-3: the editor of an entry that went to the trash meanwhile. */
 const val ENTRY_IN_TRASH = "Está en la papelera: no se ha guardado. Restáurala desde la papelera para editarla."
 
-/** The editor's save found the vault locked. Also when moving entries (code-review CR-3). */
+/** The editor's save found the vault locked. Also when moving or tagging entries (code-review CR-3, director D-1). */
 const val SAVE_LOCKED = "La bóveda se bloqueó: no se ha guardado"
 
 /** Why a save of the entry [id] gave false, for the editor: in the trash, or the vault locked. */
