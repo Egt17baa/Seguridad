@@ -1010,7 +1010,10 @@ class AutoBackup(
      * gone is just forgotten by the next rotation. Never the other way round, which could leave a copy of before unlisted.
      * Final review of 2.1.2, A-3: false too when [written] was never listed in the folder before the delete (a provider
      * that keeps the copy outside the tree, which V-1 lets through: [documentOfTree]); its delete by id does nothing there,
-     * so «not listed» after it would not mean deleted.
+     * so «not listed» after it would not mean deleted. Such a copy still goes into `copies`, the A6 lists and the dialog;
+     * but the next rotation (or A6) forgets it like any id that is no longer listed ([rotate]: `others` keeps only the
+     * ids listed), so A6 can finish without having deleted it. The limit of a provider that keeps the copy outside the
+     * folder (director, A-3); the behaviour does not change.
      */
     private fun removed(folder: BackupTarget, written: BackupEntry, prefix: String): Boolean {
         return try {

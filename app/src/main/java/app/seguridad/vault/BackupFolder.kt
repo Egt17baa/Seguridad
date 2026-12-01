@@ -73,9 +73,11 @@ private val CONTENT_DOC = Regex("content://(?:\\d+@)?([^/?#@]+)/(?:tree/[^/?#]+/
  * (`/document/<id>` or `/tree/<id>/document/<id>`), so DocumentsContract.getDocumentId never throws on it after the copy
  * was written.
  *
- * A named limit (A-3): a document of the same authority that does not hang from the tree is taken, so a provider that
- * keeps the copy outside the folder chosen leaves it outside what the copies' list sees; [AutoBackup] then never counts
- * such a copy as deleted (its id was never listed).
+ * A named limit (A-3), the limit of a provider that keeps the copy outside the folder chosen: a document of the same
+ * authority that does not hang from the tree is taken, and then the copies' list never sees it. [AutoBackup] never
+ * counts such a copy as deleted (its id was never listed), and it still goes into the vault's copies, the A6 lists and
+ * the dialog; but the next rotation (or A6) forgets it like any id that is no longer listed, so A6 can finish without
+ * having deleted it.
  */
 fun documentOfTree(tree: String, doc: String): Boolean {
     val authority = treeKey(tree)?.first ?: return false
