@@ -107,5 +107,6 @@ console.log("check-textos.test: todo bien");
   assert.equal(tamañoEscrito(1389599), "1,4 MB");
   assert.equal(tamañoEscrito(1349999), "1,3 MB");
   assert.equal(tamañoEscrito(1350000), "1,4 MB");
+  assert.equal(tamañoEscrito(1450000), "1,5 MB");
   assert.equal(tamañoEscrito(12000000), "12,0 MB");
 }

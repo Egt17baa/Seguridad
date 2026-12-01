@@ -37,10 +37,11 @@ const servidor = createServer((req, res) => {
 await new Promise((ok) => servidor.listen(0, "127.0.0.1", ok));
 const origen = `http://127.0.0.1:${servidor.address().port}`;
 
-const { chromium } = await cargarPlaywright();
-const navegador = await chromium.launch();
 let pdf;
+let navegador;
 try {
+  const { chromium } = await cargarPlaywright();
+  navegador = await chromium.launch();
   const pagina = await navegador.newPage();
   const fuera = [];
   await pagina.route("**/*", (r) => {
@@ -54,7 +55,7 @@ try {
   pdf = await pagina.pdf({ format: "A4", printBackground: true, tagged: true, outline: true, displayHeaderFooter: false, preferCSSPageSize: true });
   if (fuera.length > 0) throw new Error(`peticiones fuera del servidor local: ${fuera.join(" ")}`);
 } finally {
-  await navegador.close();
+  if (navegador) await navegador.close();
   servidor.close();
 }
 

@@ -1,6 +1,7 @@
 // Comprueba el PDF del manual: node scripts/check-pdf.mjs docs/manual/clavero-manual.pdf (sale con 1 si algo falla).
 // Necesita pdftotext, pdffonts y pdfinfo (poppler-utils). No hace falta Chromium: mira los bytes ya hechos.
 import { readFileSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { versionDeLaApp } from "./lib/main.mjs";
 
@@ -28,14 +29,36 @@ try {
   fuentes = [];
   fallos.push("poppler no puede leer el PDF (¿está dañado o falta poppler-utils?)");
 }
-const prohibidas = [
-  "file://", "/home/", "/Users/", "C:\\", "127.0.0.1", "localhost",
-  "/JavaScript", "/JS", "/AcroForm", "/EmbeddedFile", "/Launch",
+// Cadenas que no pueden salir tal cual, y nombres de PDF que no pueden salir como nombre entero (así «/JSON» no es «/JS»).
+const cadenas = ["file://", "/home/", "/Users/", "C:\\", "127.0.0.1", "localhost"];
+const nombres = [
+  "JavaScript", "JS", "AcroForm", "EmbeddedFile", "Launch", "OpenAction", "AA", "GoToR", "GoToE", "RichMedia",
+  "SubmitForm", "ImportData", "XFA",
 ];
+// Los bytes tal cual y, además, cada flujo descomprimido (un flujo con Flate puede esconder lo que el texto crudo no enseña).
 const crudo = bytes.toString("latin1");
-for (const p of prohibidas) {
-  if (crudo.includes(p)) fallos.push(`los bytes contienen «${p}»`);
-  else if (texto.includes(p)) fallos.push(`el texto contiene «${p}»`);
+const trozos = [crudo];
+for (const m of crudo.matchAll(/stream\r?\n/g)) {
+  const ini = m.index + m[0].length;
+  const fin = bytes.indexOf("endstream", ini);
+  if (fin < 0) continue;
+  try {
+    trozos.push(inflateSync(bytes.subarray(ini, fin)).toString("latin1"));
+  } catch { /* no es un flujo Flate: ya está en los bytes crudos */ }
+}
+for (const c of cadenas) {
+  if (trozos.some((t) => t.includes(c))) fallos.push(`los bytes contienen «${c}»`);
+  else if (texto.includes(c)) fallos.push(`el texto contiene «${c}»`);
+}
+for (const n of nombres) {
+  if (trozos.some((t) => new RegExp(`/${n}(?![A-Za-z0-9])`).test(t))) fallos.push(`los bytes contienen el nombre /${n}`);
+}
+if (crudo.includes("/ObjStm")) fallos.push("hay flujos de objetos (/ObjStm): mira el PDF a mano, esta comprobación no ve dentro de ellos");
+// Todo enlace del PDF va al sitio o al repositorio.
+for (const t of trozos) {
+  for (const m of t.matchAll(/\/URI\s*\(([^)]*)\)/g)) {
+    if (!/^https:\/\/(?:egt17baa\.github\.io\/Seguridad|github\.com\/Egt17baa\/Seguridad)(?:[/#?]|$)/.test(m[1])) fallos.push(`enlace del PDF no permitido: ${m[1]}`);
+  }
 }
 // El título y los demás datos del documento tampoco llevan rutas ni hosts locales.
 if (/\bfile:|\/home\/|\/Users\/|127\.0\.0\.1|localhost/.test(info)) fallos.push("pdfinfo muestra una ruta o un host local");
