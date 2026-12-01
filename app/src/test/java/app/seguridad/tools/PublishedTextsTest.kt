@@ -188,14 +188,18 @@ class PublishedTextsTest {
         val readme = read("README.md")
         fun line(prefix: String) = readme.lines().single { it.startsWith(prefix) }
         val r1 = "Si una copia automática se estaba haciendo justo cuando cambias la contraseña maestra, la app la borra al " +
-            "terminar, porque se hizo con la anterior; si no puede, la deja apuntada para que la quiten la rotación o, si " +
-            "lo pides, el reemplazo de las copias."
+            "terminar, porque se hizo con la anterior; si no puede o la copia ya estaba guardada cuando cambiaste la " +
+            "contraseña, la deja apuntada para que la quiten la rotación o, si lo pides, el reemplazo de las copias."
         val texts = mapOf(
             "La 2.1.2" to line("**La 2.1.2**"),
             "Bloqueo" to line("- **Bloqueo:**"),
             "Pruebas de la 2.1.2" to readme.substringAfter("**Pruebas de la 2.1.2.**").substringBefore("\n## "),
         )
         assertTrue(r1 in readme && r1 in read("docs/privacidad.html"))
+        // Director D-2 (FA-01): a copy already saved when the master changed is left listed even if the folder lets it be
+        // deleted, so no text promises «si no puede» as the only way it stays, and the phone test takes both outcomes.
+        for (doc in listOf(readme, read("docs/privacidad.html"))) assertFalse("si no puede, la deja apuntada" in doc)
+        assertTrue("Al terminar vale cualquiera de estas dos salidas: (a) esa copia ya no está en la carpeta" in texts.getValue("Pruebas de la 2.1.2"))
         assertTrue("una carpeta o un grupo con un nombre de más de 1 024 caracteres no pasa a etiqueta, y el elemento entra sin ella" in readme)
         val banned = listOf(
             "cloudflare", "auditada", "auditado", "externa", "más segura", "sin vulnerabilidades", "todos los fallos",
@@ -214,7 +218,7 @@ class PublishedTextsTest {
         assertTrue(texts.getValue("Bloqueo").startsWith("- **Bloqueo:** $hint"))
         assertTrue("Al volver del selector, la siguiente salida ya bloquea." in texts.getValue("Bloqueo"))
         // Review m-5: the copy before importing goes to A6's list, never to the rotation's.
-        assertTrue("si era la copia de antes de importar, no se importa nada y, si no se pudo borrar, solo la quita el reemplazo de las copias" in texts.getValue("La 2.1.2"))
+        assertTrue("si era la copia de antes de importar, no se importa nada y, si no se borró, solo la quita el reemplazo de las copias" in texts.getValue("La 2.1.2"))
     }
 
     /** 2.0, O-3 and R-8 of the Abogado Digital: the full description fits Play's 4 000, also if a line break counted twice. */
