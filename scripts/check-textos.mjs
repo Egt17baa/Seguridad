@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { deMain, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
 import { normalizar, problemas } from "./lib/palabras.mjs";
 import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces, capitulosCitados } from "./lib/web.mjs";
-import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids } from "./lib/manual.mjs";
+import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas } from "./lib/manual.mjs";
 
 // La política de la web es la de main, byte a byte.
 function comprobarPolitica() {
@@ -159,6 +159,24 @@ export const fraseR6 = (v) => `Describe la versión ${v}. Si tu app es otra vers
 export const CAPITULOS = 16;
 export const ROTULO = "Ilustración: la app real puede verse distinta.";
 
+// Los únicos nombres de otras apps del capítulo 7, escritos como en ImportTexts.kt (pregunta 1 del Abogado, condición 2:
+// «ni uno más»).
+export const NOMBRES_CAP7 = [
+  "Chrome", "Edge", "Brave", "Gestor de contraseñas de Google", "Firefox", "Apple", "Bitwarden", "Aegis", "2FAS",
+  "Google Authenticator",
+];
+// Las demás palabras con mayúscula inicial que puede usar el capítulo 7: palabras del español al principio de una frase,
+// términos de Clavero y de formatos, y los nombres de opciones de exportar que cita ImportTexts.kt («.json (Encrypted)»).
+// Una palabra nueva con mayúscula en el capítulo 7 obliga a añadirla aquí a mano, después de mirar que no es una marca.
+export const PALABRAS_CAP7 = new Set([
+  "Abre", "Abrir", "Ajustes", "Al", "Android", "Antes", "Añadir", "Clavero", "Con", "Conservar", "Contraseña", "Correo",
+  "Cuenta", "Código", "Ejemplo", "El", "Elegir", "En", "Entonces", "Entran", "Es", "Escanear", "Escríbela", "Esta",
+  "Este", "Etiquetas", "Exporta", "Guarda", "Ilustración", "Importación", "Importar", "La", "Las", "Lee", "Leyendo", "Lo",
+  "Los", "Más", "No", "Para", "Protegida", "Quita", "Quitar", "Qué", "Reemplazar", "Revisa", "Saltar", "Se", "Si", "Sin",
+  "Toca", "Un", "Verás", "Vista", "Vuelve",
+  "2FA", "CSV", "HTML", "JSON", "MB", "Passkey", "QR", "SSH", "TOTP", "TXT", "Encrypted",
+]);
+
 function textoDelManual(h) {
   return `${textoPlano(h)} \n ${atributosLegibles(h)}`;
 }
@@ -198,6 +216,10 @@ function comprobarNombresManual() {
     if (/<(?:img|picture|object|embed|iframe)\b/i.test(cap7)) fuera.push("el capítulo 7 tiene una imagen");
     const fuente = deMain(IMPORT_TEXTS);
     for (const f of formasQueNoEstanEn(t7, nombres, fuente)) fuera.push(`«${f}» no está escrito así en ImportTexts.kt`);
+    for (const n of NOMBRES_CAP7) if (!fuente.includes(n)) fuera.push(`«${n}» de NOMBRES_CAP7 no está escrito así en ImportTexts.kt`);
+    for (const w of palabrasNoPermitidas(t7, NOMBRES_CAP7, PALABRAS_CAP7)) {
+      fuera.push(`«${w}» en el capítulo 7: no es uno de sus nombres permitidos ni una palabra de PALABRAS_CAP7`);
+    }
   }
   return fuera;
 }

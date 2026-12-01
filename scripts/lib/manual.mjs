@@ -32,3 +32,18 @@ export function enlaceDelManualPermitido(e, sitio, repo) {
 export function ids(html) {
   return new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
 }
+
+// Las palabras con mayúscula inicial (o que empiezan por cifra y llevan letras, como «2FAS») de `texto` que no están en
+// `permitidas`, después de quitar los `nombres` permitidos (los de varias palabras, enteros; primero los más largos).
+// Así, una marca nueva escrita en el capítulo 7 («LastPass», «1Password») falla aunque no esté en ninguna lista.
+export function palabrasNoPermitidas(texto, nombres, permitidas) {
+  let t = texto;
+  for (const n of [...nombres].sort((a, b) => b.length - a.length)) {
+    t = t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapar(n)}(?![\\p{L}\\p{N}])`, "gu"), " ");
+  }
+  const fuera = new Set();
+  for (const m of t.matchAll(/(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}\p{N}]*|\p{N}+\p{L}[\p{L}\p{N}]*)/gu)) {
+    if (!permitidas.has(m[0])) fuera.add(m[0]);
+  }
+  return [...fuera];
+}

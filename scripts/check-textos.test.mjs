@@ -40,7 +40,14 @@ assert.deepEqual(
   capitulosCitados('<article><h3>Códigos <b>2FA</b></h3><p class="cap">Manual, capítulo 9.</p></article><article><h3>Fotos</h3><p>Manual, capítulo 13.</p></article>'),
   [{ n: 9, titulo: "Códigos 2FA" }, { n: 13, titulo: "Fotos" }]);
 assert.deepEqual(capitulosCitados("<p>sin citas</p>"), []);
-import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids } from "./lib/manual.mjs";
+import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas } from "./lib/manual.mjs";
+{
+  const nombres = ["Gestor de contraseñas de Google", "Google Authenticator", "Bitwarden", "2FAS"];
+  const ok = new Set(["El", "Lee", "Clavero"]);
+  assert.deepEqual(palabrasNoPermitidas("El CSV de Bitwarden y el Gestor de contraseñas de Google. Lee 2FAS.", nombres, new Set([...ok, "CSV"])), []);
+  assert.deepEqual(palabrasNoPermitidas("Lee LastPass y 1Password, no Google ni Gestor.", nombres, ok), ["LastPass", "1Password", "Google", "Gestor"]);
+  assert.deepEqual(palabrasNoPermitidas("2FA y 12 entradas", nombres, ok), ["2FA"]);
+}
 assert.deepEqual(nombresEn("Exporta desde Bitwarden o desde el Gestor de contraseñas de Google", ["bitwarden", "google", "aegis"]), ["bitwarden", "google"]);
 assert.deepEqual(nombresEn("nada", ["bitwarden"]), []);
 assert.deepEqual(formasQueNoEstanEn("Bitwarden y bitwarden y 2FAS y 2fas", ["bitwarden", "2fas"], 'x = "Bitwarden, 2FAS"'), ["bitwarden", "2fas"]);
