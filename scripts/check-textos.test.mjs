@@ -101,3 +101,11 @@ console.log("check-textos.test: todo bien");
   assert.deepEqual(problemasDeSumas(`${a}  x.html\n${b}  x.css\n${a}  otra\n`, f), ["otra no es una fuente del manual"]);
   assert.equal(problemasDeSumas("basura\n", f)[0], "línea que no es de sha256sum: «basura»");
 }
+
+{
+  const { tamañoEscrito } = await import("./lib/manual.mjs");
+  assert.equal(tamañoEscrito(1389599), "1,4 MB");
+  assert.equal(tamañoEscrito(1349999), "1,3 MB");
+  assert.equal(tamañoEscrito(1350000), "1,4 MB");
+  assert.equal(tamañoEscrito(12000000), "12,0 MB");
+}

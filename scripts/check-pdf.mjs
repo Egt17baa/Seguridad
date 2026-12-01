@@ -54,6 +54,7 @@ for (const l of fuentes) {
 const v = versionDeLaApp();
 const paginas = texto.split("\f");
 if (!norm(paginas[0] ?? "").includes(`Manual de Clavero ${v}`)) fallos.push(`la primera página no dice «Manual de Clavero ${v}»`);
+if (!norm(paginas[0] ?? "").includes("Egt17baa")) fallos.push("la portada no dice quién lo hizo (Egt17baa)");
 if (!new RegExp(`^Title:\\s+Clavero: manual de la ${v.replace(/\./g, "\\.")}$`, "m").test(info)) fallos.push(`el título del PDF no es «Clavero: manual de la ${v}»`);
 
 // Los títulos salen del manual: «<span class="num">N</span> Título».

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { deMain, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
 import { normalizar, problemas } from "./lib/palabras.mjs";
 import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces, capitulosCitados } from "./lib/web.mjs";
-import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas, problemasDeCapitulos, problemasDeSumas } from "./lib/manual.mjs";
+import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas, problemasDeCapitulos, problemasDeSumas, tamañoEscrito } from "./lib/manual.mjs";
 
 // La política de la web es la de main, byte a byte.
 function comprobarPolitica() {
@@ -344,12 +344,30 @@ function comprobarPdfAlDia() {
   return fuera;
 }
 
+// La sección «Manual» de la web dice el tamaño del PDF («PDF, 1,4 MB») y es el real.
+function comprobarTamañoDelPdf() {
+  const h = leer(WEB);
+  if (h === null) return [`${WEB} falta`];
+  let bytes;
+  try {
+    bytes = readFileSync(PDF).length;
+  } catch {
+    return [`${PDF} falta`];
+  }
+  const manual = seccion(h, "manual");
+  if (manual === null) return ["falta <section id=\"manual\"> en la web"];
+  const dichos = [...textoPlano(manual).matchAll(/PDF, (\d+,\d) MB/g)].map((m) => `${m[1]} MB`);
+  const real = tamañoEscrito(bytes);
+  if (dichos.length === 0) return [`la sección «Manual» no dice el tamaño del PDF («PDF, ${real}»)`];
+  return dichos.filter((d) => d !== real).map((d) => `la web dice «PDF, ${d}» y el PDF pesa ${real}`);
+}
+
 // Las tareas siguientes añaden aquí sus funciones; cada una devuelve la lista de fallos.
 export const COMPROBACIONES = [
   comprobarPolitica, comprobarPalabrasWeb, comprobarNombresWeb, comprobarNadaDeFuera,
   comprobarLoQuePideElAbogado, comprobarInformesEnlazados, comprobarVersionWeb, comprobarCapitulosCitados,
   comprobarPalabrasManual, comprobarNombresManual, comprobarPortadaManual, comprobarEstructuraManual, comprobarEnlacesManual,
-  comprobarCapitulos, comprobarPdfAlDia,
+  comprobarCapitulos, comprobarPdfAlDia, comprobarTamañoDelPdf,
 ];
 
 // Solo al ejecutarlo directamente: importarlo no corre nada ni sale.

@@ -145,16 +145,18 @@
   margin: 18mm 16mm 20mm;
   @bottom-center { content: counter(page); font: 9pt "DejaVu Sans", sans-serif; color: #666; }
 }
-@page :first { @bottom-center { content: none; } }
+@page :first { margin: 0; @bottom-center { content: none; } }
 
 @layer print {
   @media print {
     body { font-family: "DejaVu Sans", sans-serif; font-size: 10.5pt; line-height: 1.5; background: #fff; }
     code { font-family: "DejaVu Sans Mono", monospace; }
     main { width: auto; margin: 0; }
-    #portada { min-height: 245mm; break-after: page; border-radius: 0; }
+    /* La portada llena la página entera: su página no lleva márgenes (@page :first) y el relleno los repone. */
+    #portada { height: 297mm; padding: 18mm 16mm 20mm; break-after: page; border-radius: 0; }
     #portada h1 { background: none; color: var(--grad-b); }
     #indice { break-after: page; }
+    #indice ol { column-gap: 4em; }
     .cap { break-before: page; padding-top: 0; }
     #colofon { break-before: page; }
     h2, h3, h4 { break-after: avoid; }

@@ -19,3 +19,7 @@ jobs:
         run: node scripts/check-textos.test.mjs
       - name: Comprobar los textos
         run: node scripts/check-textos.mjs
+      - name: Instalar poppler-utils (pdftotext, pdffonts, pdfinfo)
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Comprobar el PDF del manual (ya hecho; no se regenera aquí)
+        run: node scripts/check-pdf.mjs docs/manual/clavero-manual.pdf

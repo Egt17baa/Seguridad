@@ -95,3 +95,8 @@ export function problemasDeSumas(contenido, fuentes) {
   for (const ruta of vistas.keys()) if (!(ruta in fuentes)) fuera.push(`${ruta} no es una fuente del manual`);
   return fuera;
 }
+
+// El tamaño de un archivo escrito a la española, en megabytes de 1 000 000 de bytes y con un decimal: 1389599 -> «1,4 MB».
+export function tamañoEscrito(bytes) {
+  return `${(bytes / 1e6).toFixed(1).replace(".", ",")} MB`;
+}
