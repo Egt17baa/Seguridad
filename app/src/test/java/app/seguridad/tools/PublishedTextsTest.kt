@@ -187,9 +187,10 @@ class PublishedTextsTest {
     fun the212ReadmeTextsPromiseNoMore() {
         val readme = read("README.md")
         fun line(prefix: String) = readme.lines().single { it.startsWith(prefix) }
-        val r1 = "Si una copia automática se estaba haciendo justo cuando cambias la contraseña maestra, la app la borra al " +
-            "terminar, porque se hizo con la anterior; si no puede o la copia ya estaba guardada cuando cambiaste la " +
-            "contraseña, la deja apuntada para que la quiten la rotación o, si lo pides, el reemplazo de las copias."
+        // R-4 of the Abogado's final ruling: the same content, easier to read, in both places at once.
+        val r1 = "Si cambias la contraseña maestra mientras se hace una copia automática, esa copia se hizo con la anterior: " +
+            "la app la borra al terminar o, si no puede o la copia ya estaba guardada en la carpeta cuando la cambiaste, la " +
+            "deja apuntada para que la quiten la rotación o, si lo pides, el reemplazo de las copias."
         val texts = mapOf(
             "La 2.1.2" to line("**La 2.1.2**"),
             "Bloqueo" to line("- **Bloqueo:**"),
