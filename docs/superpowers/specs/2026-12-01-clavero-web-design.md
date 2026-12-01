@@ -154,10 +154,11 @@ Un apartado «Esta web» en `docs/privacidad.html`, con el texto propuesto por e
 - Lo técnico que afirman la web y el manual, revisado por `experto-seguridad-cripto` e Ingeniero Móvil Senior con `archivo:línea`.
 - Revisión final (pregunta 2 del constructor, ver §8): `code-review`, `security-review`, la revisión de veracidad de arriba, el director y el Abogado final con sus cambios aplicados.
 
-## 8. Decisiones abiertas para el dueño
+## 8. Decisiones del dueño (1-12-2026)
 
-1. **Revisión final de un cambio que solo toca la web.** `CLAUDE.md` (punto 6) pide, antes de fusionar, `code-review`, `security-review`, la auditoría completa (MASVS incluido) y el Abogado. Propuesta: como no se toca la app, la auditoría completa se sustituye por la revisión de veracidad (§7) y la de seguridad de la web (`security-review` con `seguridad-web`); sin ataque; en su propio PR, sin cambiar `versionName` ni etiqueta.
-2. **Anterioridades del logo y del nombre (R-5):** buscar CLAVERO, CLAVIS y CLAVISTER (clase 9) antes de fusionar la web, porque le da al logo y al nombre más exposición que el APK. Es un paso del dueño, no del constructor.
+1. **Diseño aprobado**, y el **estilo del boceto** (`docs/superpowers/handoff/sdd-web/boceto.html`, con sus capturas): barra de cristal fija, lema con degradado dorado, violeta y azul, móvil inclinado que flota, tarjetas de cristal, «Lo que hace» y «Lo que no puede hacer» lado a lado, pasos numerados en «Descargar». Los textos del boceto son provisionales.
+2. **Revisión final de un cambio que solo toca la web:** «como digas». Como no se toca la app, la auditoría completa (MASVS) se sustituye por la revisión de veracidad (§7) y la de seguridad de la web (`security-review` con `seguridad-web`); sin ataque; `code-review`, el director y el Abogado final siguen. En su propio PR, sin cambiar `versionName` ni etiqueta.
+3. **Anterioridades del logo y del nombre (R-5): se publica sin esa búsqueda.** Riesgo aceptado por el dueño.
 
 ## 9. Lo que queda al constructor
 
