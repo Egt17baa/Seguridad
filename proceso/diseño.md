@@ -140,7 +140,7 @@ Un apartado «Esta web» en `docs/privacidad.html`, con el texto propuesto por e
 
 ## 6. Seguridad y privacidad de la web
 
-- CSP en `<meta>`: `default-src 'none'; img-src 'self' data:; style-src 'self'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'` (se ajusta si algún efecto lo exige, nunca a terceros).
+- CSP en `<meta>`: `default-src 'none'; img-src 'self'; style-src 'self'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'` (se ajusta si algún efecto lo exige, nunca a terceros). *Revisión final (2-12-2026, D10 del director):* sin `data:` en `img-src`, porque la web no usa imágenes `data:`; cambia a la vez en `docs/index.html` y en la constante `CSP` de `scripts/check-textos.mjs`.
 - `<meta name="referrer" content="no-referrer">`; enlaces externos con `rel="noopener noreferrer"`.
 - Sin formularios, sin almacenamiento, sin peticiones a terceros. Los registros técnicos de GitHub Pages, en la política (O-1).
 
@@ -172,3 +172,5 @@ El texto exacto de cada sección (dentro de §5.1 y con el Abogado al final), la
 - **En `main` solo cambian:** la política (O-1), `CLAUDE.md` (la regla de nombres de otras apps ampliada al capítulo 7 del manual y dónde vive la web) y un enlace a la web en el README.
 - **Comprobaciones:** sin Gradle en `gh-pages`; los tests de textos de §7 pasan a `scripts/check-textos.mjs` (Node, sin dependencias), que lee de `origin/main` el `versionName`, los nombres de `ImportTextsTest` y la política. Un flujo de GitHub Actions en `gh-pages` lo corre en cada push y PR. Las del navegador y el PDF, en local.
 - **Estilo (dueño, 1-12-2026):** la versión clara del boceto (`proceso/boceto/elegido-claro.png`) es la principal; la web pasa a oscuro solo si el dispositivo del visitante está en modo oscuro.
+
+> **Nota de la revisión final (2-12-2026, CR-11): rutas antiguas.** Lo de arriba de §10 cita rutas de cuando el diseño vivía en `main`. Su equivalencia en esta rama: `docs/superpowers/specs/2026-12-01-clavero-web-design.md` → `proceso/diseño.md`; `docs/superpowers/plans/2026-12-01-clavero-web.md` → `proceso/plan.md`; `docs/superpowers/handoff/sdd-web/abogado-web-inicio.md` → `proceso/abogado-inicio.md`; `docs/superpowers/handoff/sdd-web/boceto.html` y sus capturas → `proceso/boceto/` (`boceto.html`, `elegido-claro.png`, `icono.png`; las demás capturas no se trajeron); `web/manual/manual.html` → `fuentes/manual/manual.html`; `web/manual-pdf.mjs` → `scripts/manual-pdf.mjs`; los tests de textos de `PublishedTextsTest` (§7) → `scripts/check-textos.mjs`. Las rutas de `docs/` (`docs/assets/`, `docs/manual/…`) son las mismas en `gh-pages`. Y, de la misma revisión, la CSP sin `data:` (§6, D10).
