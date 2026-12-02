@@ -142,4 +142,13 @@
 4. El director aprueba cada fase y sus rondas.
 5. El Abogado final sobre los textos de la §5 de su dictamen, con sus cambios aplicados.
 6. Clon limpio: la suite de `main` y las tres comprobaciones de la web.
-7. Orden de publicación: (a) la fecha de la política el día de la fusión y el PR de `main` cuando lo pida el dueño; (b) copiar la política fusionada a `gh-pages` y el PR de la web a `gh-pages`; (c) el dueño cambia *Settings → Pages* a `gh-pages` / `docs`; (d) comprobar que `https://egt17baa.github.io/Seguridad/` y `…/privacidad.html` responden.
+7. Orden de publicación (O-1 del Abogado final; director, ronda 2). Los pasos (a), (b) y (c) se hacen **el mismo día**:
+   - (a) la fecha de la política el día de la fusión y el PR de `main` cuando lo pida el dueño;
+   - (b) copiar la política fusionada a `gh-pages`, idéntica, y el PR de la web a `gh-pages`;
+   - (c) el dueño cambia *Settings → Pages* a `gh-pages` / `docs`;
+   - (d) comprobar, ya publicada:
+     - `curl` de `https://egt17baa.github.io/Seguridad/privacidad.html`, que tiene que ser idéntica, byte a byte, a `origin/main:docs/privacidad.html` (por ejemplo, `curl -fsS … | cmp - <(git show origin/main:docs/privacidad.html)`);
+     - que `https://egt17baa.github.io/Seguridad/` responde y que el PDF (`…/manual/clavero-manual.pdf`) se descarga y su sha256 es el de la línea 3 de `docs/manual/fuente.sha256`;
+     - que *Settings → Pages → Enforce HTTPS* está activado;
+     - que `https://github.com/Egt17baa/Seguridad/releases/latest` es `v2.1.2`, con `Clavero-v2.1.2.apk` y `Clavero-v2.1.2.apk.sha256`;
+   - (e) después, el dueño añade a `gh-pages` su conjunto de reglas (D11): sin borrado ni *force push*, con PR obligatorio y la comprobación `textos` obligatoria.
