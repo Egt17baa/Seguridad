@@ -154,4 +154,40 @@ No usa cookies. Pero no tenemos acceso a esos registros.</p>`;
   assert.deepEqual(urisDe("/URIs (x) /S /URI>>"), []);
 }
 
+{
+  // check-pdf, ronda 2 del director: lo que sigue al final de zlib dentro de un flujo, los filtros, /Encrypt y /ObjStm.
+  const { deflateSync } = await import("node:zlib");
+  const { partirFlujos, filtrosNoPermitidos, problemasDeBytes } = await import("./lib/pdf.mjs");
+  const pdf = (...partes) => Buffer.concat(partes.map((p) => (typeof p === "string" ? Buffer.from(p, "latin1") : p)));
+  const flujo = (resto) => pdf("%PDF-1.7\n1 0 obj << /Length 99 /Filter /FlateDecode >>\nstream\n", deflateSync(Buffer.from("BT (hola) Tj ET")),
+    resto, "\nendstream\nendobj\n%%EOF\n");
+  // Sin nada detrás del flujo zlib: el flujo se descomprime y no hay fallos.
+  assert.deepEqual(partirFlujos(flujo("")).inflados, ["BT (hola) Tj ET"]);
+  assert.deepEqual(problemasDeBytes(flujo("")), []);
+  // Con bytes entre el final de zlib y «endstream»: inflateSync los tira, pero se quedan en los bytes crudos.
+  const malo = flujo("<< /S /JavaScript /URI (https://evil.example) >> C:\\x");
+  assert.ok(partirFlujos(malo).sinFlate.includes("/JavaScript /URI (https://evil.example)"));
+  const p = problemasDeBytes(malo);
+  assert.ok(p.includes("los bytes contienen el nombre /JavaScript"), p.join(" | "));
+  assert.ok(p.includes("enlace del PDF no permitido: https://evil.example"), p.join(" | "));
+  assert.ok(p.includes("los bytes contienen «C:\\»"), p.join(" | "));
+  // Filtros: solo Flate y DCT, como nombre o en lista, con los escapes #xx deshechos.
+  assert.deepEqual(filtrosNoPermitidos("<< /Filter /FlateDecode >> << /Filter/DCTDecode >> << /Filter [ /FlateDecode /DCTDecode ] >>"), []);
+  assert.deepEqual(filtrosNoPermitidos("<< /Filter /LZWDecode >>"), ["filtro de flujo no permitido: /LZWDecode"]);
+  assert.deepEqual(filtrosNoPermitidos("<< /Filter [/FlateDecode /ASCIIHexDecode] >>"), ["filtro de flujo no permitido: /ASCIIHexDecode"]);
+  assert.deepEqual(filtrosNoPermitidos("<< /Filter /ASCII#48exDecode >>"), ["filtro de flujo no permitido: /ASCIIHexDecode"]);
+  assert.deepEqual(filtrosNoPermitidos("<< /Filt#65r [/Fl#61teDecode /JBIG2Decode] >>"), ["filtro de flujo no permitido: /JBIG2Decode"]);
+  assert.deepEqual(filtrosNoPermitidos("<< /Filter 7 0 R >>"), ["un /Filter del PDF no es un nombre ni una lista de nombres"]);
+  assert.deepEqual(filtrosNoPermitidos("<< /Filter [/FlateDecode 7 0 R] >>"), ["un /Filter del PDF no es un nombre ni una lista de nombres"]);
+  assert.deepEqual(filtrosNoPermitidos("<< /Filters /X >>"), []);
+  assert.ok(problemasDeBytes(pdf("%PDF-1.7\n<< /Filter /LZWDecode /Length 3 >>\nstream\nabc\nendstream\n")).includes("filtro de flujo no permitido: /LZWDecode"));
+  // /Encrypt y /ObjStm, también con escapes.
+  assert.ok(problemasDeBytes(pdf("%PDF-1.7\ntrailer << /Encrypt 5 0 R >>\n")).includes("los bytes contienen el nombre /Encrypt"));
+  assert.ok(problemasDeBytes(pdf("%PDF-1.7\ntrailer << /Encr#79pt 5 0 R >>\n")).includes("los bytes contienen el nombre /Encrypt"));
+  const objstm = "hay flujos de objetos (/ObjStm): mira el PDF a mano, esta comprobación no ve dentro de ellos";
+  assert.ok(problemasDeBytes(pdf("%PDF-1.7\n<< /Type /ObjStm >>\n")).includes(objstm));
+  assert.ok(problemasDeBytes(pdf("%PDF-1.7\n<< /Type /Obj#53tm >>\n")).includes(objstm));
+  assert.ok(!problemasDeBytes(pdf("%PDF-1.7\n<< /Type /ObjStmX >>\n")).includes(objstm));
+}
+
 console.log("check-textos.test: todo bien");

@@ -1,10 +1,9 @@
 // Comprueba el PDF del manual: node scripts/check-pdf.mjs docs/manual/clavero-manual.pdf (sale con 1 si algo falla).
 // Necesita pdftotext, pdffonts y pdfinfo (poppler-utils). No hace falta Chromium: mira los bytes ya hechos.
 import { readFileSync } from "node:fs";
-import { inflateSync } from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { versionDeLaApp } from "./lib/main.mjs";
-import { sinEscapesDeNombres, urisDe } from "./lib/pdf.mjs";
+import { CADENAS, problemasDeBytes, uriPermitida } from "./lib/pdf.mjs";
 
 const ruta = process.argv[2];
 if (!ruta) {
@@ -30,50 +29,22 @@ try {
   fuentes = [];
   fallos.push("poppler no puede leer el PDF (¿está dañado o falta poppler-utils?)");
 }
-// Cadenas que no pueden salir tal cual, y nombres de PDF que no pueden salir como nombre entero (así «/JSON» no es «/JS»).
-const cadenas = ["file://", "/home/", "/Users/", "C:\\", "127.0.0.1", "localhost"];
-const nombres = [
-  "JavaScript", "JS", "AcroForm", "EmbeddedFile", "Launch", "OpenAction", "AA", "GoToR", "GoToE", "RichMedia",
-  "SubmitForm", "ImportData", "XFA",
-];
-// Los bytes fuera de los flujos Flate y, además, cada flujo Flate descomprimido (un flujo con Flate puede esconder lo que
-// el texto crudo no enseña). Los bytes comprimidos de un flujo que sí se descomprime no se miran tal cual: son datos
-// binarios donde «C:\» o «/JS» pueden salir por azar (pasó al regenerar el PDF en la revisión final). Un flujo que no se
-// descomprime (otro filtro, como una imagen JPEG) se queda en los bytes crudos, por el lado seguro.
-const crudo = bytes.toString("latin1");
-const inflados = [];
-let sinFlate = "";
-let desde0 = 0;
-for (const m of crudo.matchAll(/stream\r?\n/g)) {
-  const ini = m.index + m[0].length;
-  if (ini < desde0) continue;
-  const fin = bytes.indexOf("endstream", ini);
-  if (fin < 0) continue;
-  try {
-    inflados.push(inflateSync(bytes.subarray(ini, fin)).toString("latin1"));
-    sinFlate += `${crudo.slice(desde0, ini)} `;
-    desde0 = fin;
-  } catch { /* no es un flujo Flate: se queda en los bytes crudos */ }
+// Los bytes: fuera de los flujos Flate y cada flujo descomprimido, con lo que sigue al final de zlib (lib/pdf.mjs).
+fallos.push(...problemasDeBytes(bytes));
+// Las cadenas, también en el texto extraído (un texto puede salir de glifos que no están tal cual en los bytes).
+for (const c of CADENAS) if (texto.includes(c)) fallos.push(`el texto contiene «${c}»`);
+// Los enlaces, también como los ve poppler (pdfinfo -url): cada URL que lista pasa la misma lista.
+let urls = [];
+try {
+  // La URL empieza en la columna de «URL» de la cabecera (el tipo puede llevar espacios).
+  const [cabecera = "", ...filas] = poppler("pdfinfo", ["-url"]).split("\n");
+  const col = cabecera.indexOf("URL");
+  if (col < 0) fallos.push("pdfinfo -url no da la cabecera esperada");
+  else urls = filas.filter((l) => l.trim() !== "").map((l) => l.slice(col).trim());
+} catch {
+  fallos.push("pdfinfo -url no puede leer el PDF (¿está dañado o falta poppler-utils?)");
 }
-sinFlate += crudo.slice(desde0);
-const trozos = [sinFlate, ...inflados];
-for (const c of cadenas) {
-  if (trozos.some((t) => t.includes(c))) fallos.push(`los bytes contienen «${c}»`);
-  else if (texto.includes(c)) fallos.push(`el texto contiene «${c}»`);
-}
-// Los nombres, también con sus escapes #xx deshechos («/J#61vaScript» es «/JavaScript», D9).
-const conNombres = trozos.map(sinEscapesDeNombres);
-for (const n of nombres) {
-  if (conNombres.some((t) => new RegExp(`/${n}(?![A-Za-z0-9])`).test(t))) fallos.push(`los bytes contienen el nombre /${n}`);
-}
-if (crudo.includes("/ObjStm")) fallos.push("hay flujos de objetos (/ObjStm): mira el PDF a mano, esta comprobación no ve dentro de ellos");
-// Todo enlace del PDF va al sitio o al repositorio: cadenas literales (con \) y demás escapes) y hexadecimales (CR-9).
-for (const t of trozos) {
-  for (const u of urisDe(t)) {
-    if (u === null) fallos.push("un /URI del PDF no lleva su destino como cadena: no se puede comprobar");
-    else if (!/^https:\/\/(?:egt17baa\.github\.io\/Seguridad|github\.com\/Egt17baa\/Seguridad)(?:[/#?]|$)/.test(u)) fallos.push(`enlace del PDF no permitido: ${u}`);
-  }
-}
+for (const u of urls) if (!uriPermitida(u)) fallos.push(`pdfinfo -url lista un enlace no permitido: ${u}`);
 // El título y los demás datos del documento tampoco llevan rutas ni hosts locales.
 if (/\bfile:|\/home\/|\/Users\/|127\.0\.0\.1|localhost/.test(info)) fallos.push("pdfinfo muestra una ruta o un host local");
 if (!/^Form:\s+none$/m.test(info)) fallos.push("el PDF tiene formularios");
