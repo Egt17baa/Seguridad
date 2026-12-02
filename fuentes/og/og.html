@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Clavero: imagen para compartir</title>
+<!-- Fuente de docs/assets/og.png (1200×630): node scripts/og.mjs. Sin versión ni datos reales. -->
+<style>
+  html, body { margin: 0; }
+  body {
+    width: 1200px; height: 630px; overflow: hidden; position: relative;
+    font-family: Inter, "DejaVu Sans", sans-serif; color: oklch(24% 0.03 265); background: oklch(97% 0.012 270);
+  }
+  .luz { position: absolute; border-radius: 50%; filter: blur(80px); }
+  .a { width: 620px; height: 620px; background: oklch(85% 0.12 70 / .6); top: -260px; left: -200px; }
+  .b { width: 560px; height: 560px; background: oklch(75% 0.12 290 / .5); top: 120px; right: -200px; }
+  .c { width: 520px; height: 520px; background: oklch(78% 0.10 235 / .5); bottom: -300px; left: 340px; }
+  .panel {
+    position: absolute; inset: 70px 80px; border-radius: 40px; padding: 64px 72px;
+    background: oklch(100% 0 0 / .62); border: 2px solid oklch(100% 0 0 / .9);
+    box-shadow: 0 30px 80px -40px oklch(30% 0.08 270 / .45);
+    display: grid; grid-template-columns: auto 1fr; gap: 56px; align-items: center;
+  }
+  img { width: 220px; height: 220px; border-radius: 52px; box-shadow: 0 24px 50px -24px oklch(20% 0.08 270 / .6); }
+  h1 { margin: 0 0 18px; font-size: 92px; line-height: 1; letter-spacing: -0.03em; font-weight: 800; }
+  p { margin: 0; font-size: 38px; line-height: 1.25; color: oklch(40% 0.03 265); }
+  .grad { background: linear-gradient(100deg, oklch(55% 0.14 60), oklch(48% 0.17 290) 60%, oklch(48% 0.14 245)); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 700; }
+</style>
+</head>
+<body>
+  <span class="luz a"></span><span class="luz b"></span><span class="luz c"></span>
+  <div class="panel">
+    <img src="../../docs/assets/icono.png" alt="">
+    <div>
+      <h1>Clavero</h1>
+      <p>Tus contraseñas, tus códigos 2FA y tus archivos, <span class="grad">cifrados en tu móvil.</span></p>
+      <p style="margin-top:18px;font-size:30px">Sin cuentas, sin nube propia y sin anuncios.</p>
+    </div>
+  </div>
+</body>
+</html>

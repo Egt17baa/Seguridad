@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clavero</title>
+<style>
+@layer tokens, base, layout, parts, motion;
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+    --bg: oklch(97% 0.012 270);
+    --ink: oklch(24% 0.03 265);
+    --ink-soft: oklch(45% 0.03 265);
+    --glass: oklch(100% 0 0 / 0.62);
+    --glass-line: oklch(100% 0 0 / 0.9);
+    --amber: oklch(72% 0.15 65);
+    --amber-ink: oklch(30% 0.07 60);
+    --blue: oklch(62% 0.14 245);
+    --violet: oklch(60% 0.15 290);
+    --glow-a: oklch(85% 0.12 70 / 0.55);
+    --glow-b: oklch(75% 0.12 290 / 0.45);
+    --glow-c: oklch(78% 0.10 235 / 0.45);
+    --radius: 22px;
+    --shadow: 0 1px 0 oklch(100% 0 0 / .6) inset, 0 20px 50px -24px oklch(30% 0.08 270 / .35);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: oklch(18% 0.03 270);
+      --ink: oklch(95% 0.01 270);
+      --ink-soft: oklch(78% 0.02 270);
+      --glass: oklch(30% 0.03 270 / 0.55);
+      --glass-line: oklch(100% 0 0 / 0.12);
+      --amber-ink: oklch(20% 0.04 60);
+      --glow-a: oklch(55% 0.13 60 / 0.45);
+      --glow-b: oklch(45% 0.15 290 / 0.55);
+      --glow-c: oklch(48% 0.12 235 / 0.5);
+      --shadow: 0 1px 0 oklch(100% 0 0 / .08) inset, 0 24px 60px -28px oklch(0% 0 0 / .7);
+    }
+  }
+}
+@layer base {
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 400 1.0625rem/1.6 system-ui, sans-serif; color: var(--ink); background: var(--bg); overflow-x: hidden; }
+  h1, h2, h3 { line-height: 1.1; margin: 0 0 .5em; letter-spacing: -0.02em; }
+  h1 { font-size: clamp(2.6rem, 6vw, 4.6rem); font-weight: 750; }
+  h2 { font-size: clamp(1.8rem, 3.6vw, 2.8rem); font-weight: 700; }
+  h3 { font-size: 1.15rem; font-weight: 650; }
+  p { margin: 0 0 1em; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; border-radius: 8px; }
+}
+@layer layout {
+  .wrap { width: min(1120px, 100% - 32px); margin-inline: auto; }
+  section { padding-block: clamp(64px, 10vw, 120px); }
+  .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+}
+@layer parts {
+  .bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+  .bg span { position: absolute; border-radius: 50%; filter: blur(70px); }
+  .bg .a { width: 46vmax; height: 46vmax; background: var(--glow-a); top: -14vmax; left: -10vmax; }
+  .bg .b { width: 40vmax; height: 40vmax; background: var(--glow-b); top: 20vh; right: -14vmax; }
+  .bg .c { width: 36vmax; height: 36vmax; background: var(--glow-c); bottom: -16vmax; left: 20vw; }
+
+  header.top { position: sticky; top: 12px; z-index: 5; }
+  header.top nav { display: flex; align-items: center; gap: 20px; padding: 10px 14px 10px 10px; border-radius: 999px;
+    background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(18px) saturate(1.4); box-shadow: var(--shadow); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none; margin-right: auto; }
+  .brand img { width: 32px; height: 32px; border-radius: 9px; }
+  nav .links { display: flex; gap: 18px; font-size: .95rem; }
+  nav .links a { text-decoration: none; color: var(--ink-soft); }
+  @media (max-width: 720px) { nav .links { display: none; } }
+
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 999px; font-weight: 650; text-decoration: none; min-height: 44px; }
+  .btn.primary { background: var(--amber); color: var(--amber-ink); box-shadow: 0 10px 30px -10px oklch(70% 0.15 65 / .7); }
+  .btn.ghost { background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(12px); }
+  .btn.small { padding: 8px 16px; min-height: 36px; font-size: .95rem; }
+
+  .hero { display: grid; gap: 48px; align-items: center; grid-template-columns: 1.1fr .9fr; padding-top: 72px; }
+  @media (max-width: 860px) { .hero { grid-template-columns: 1fr; } }
+  .eyebrow { display: inline-block; font-size: .85rem; font-weight: 650; padding: 6px 12px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-line); margin-bottom: 18px; color: var(--ink-soft); }
+  .lead { font-size: clamp(1.15rem, 2vw, 1.35rem); color: var(--ink-soft); max-width: 34ch; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+  .grad { background: linear-gradient(100deg, var(--amber), var(--violet) 60%, var(--blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  .phone { justify-self: center; width: min(300px, 80vw); aspect-ratio: 9/19; border-radius: 42px; padding: 12px;
+    background: linear-gradient(160deg, oklch(35% 0.03 270), oklch(18% 0.02 270)); box-shadow: 0 40px 80px -30px oklch(20% 0.08 270 / .6);
+    transform: perspective(1200px) rotateY(-12deg) rotateX(4deg); }
+  .screen { height: 100%; border-radius: 32px; overflow: hidden; position: relative; padding: 18px 14px;
+    background: radial-gradient(circle at 20% 10%, oklch(70% 0.14 60 / .7), transparent 45%), radial-gradient(circle at 90% 50%, oklch(55% 0.16 290 / .7), transparent 50%), radial-gradient(circle at 30% 95%, oklch(58% 0.13 235 / .7), transparent 50%), oklch(22% 0.04 270);
+    color: oklch(96% 0.01 270); font-size: 12px; }
+  .screen .title { font-size: 17px; font-weight: 700; margin: 8px 2px 12px; }
+  .screen .search { padding: 9px 12px; border-radius: 14px; background: oklch(100% 0 0 / .12); border: 1px solid oklch(100% 0 0 / .18); margin-bottom: 12px; color: oklch(90% 0.01 270 / .8); }
+  .item { display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 16px; margin-bottom: 8px; background: oklch(100% 0 0 / .12); border: 1px solid oklch(100% 0 0 / .16); }
+  .item i { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; font-style: normal; font-weight: 700; background: oklch(100% 0 0 / .18); }
+  .item b { display: block; font-size: 12.5px; } .item small { opacity: .75; }
+  .item .code { margin-left: auto; font: 700 14px ui-monospace, monospace; letter-spacing: .08em; color: oklch(85% 0.12 70); }
+  .tabbar { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; justify-content: space-around; padding: 10px; border-radius: 999px; background: oklch(100% 0 0 / .16); border: 1px solid oklch(100% 0 0 / .22); font-size: 10.5px; }
+  .caption { text-align: center; font-size: .8rem; color: var(--ink-soft); margin-top: 14px; }
+
+  .card { padding: 24px; border-radius: var(--radius); background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(16px) saturate(1.3); box-shadow: var(--shadow); transition: transform .3s, box-shadow .3s; }
+  .card:hover, .card:focus-within { transform: translateY(-4px); }
+  .card p { color: var(--ink-soft); margin: 0; font-size: 1rem; }
+  .ico { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; margin-bottom: 14px; color: white; }
+  .ico svg { width: 22px; height: 22px; }
+  .i1 { background: linear-gradient(135deg, var(--amber), oklch(65% 0.16 40)); }
+  .i2 { background: linear-gradient(135deg, var(--blue), var(--violet)); }
+  .i3 { background: linear-gradient(135deg, var(--violet), oklch(60% 0.15 330)); }
+  .sub { color: var(--ink-soft); max-width: 60ch; font-size: 1.1rem; margin-bottom: 36px; }
+
+  .split { display: grid; gap: 18px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+  .list { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+  .list li { display: flex; gap: 12px; }
+  .list li::before { content: ""; flex: none; width: 22px; height: 22px; margin-top: 2px; border-radius: 50%; }
+  .yes li::before { background: radial-gradient(circle, var(--amber) 35%, transparent 40%), oklch(72% 0.15 65 / .25); }
+  .no li::before { background: radial-gradient(circle, var(--ink-soft) 30%, transparent 35%), oklch(50% 0.02 270 / .2); }
+  .note { margin-top: 22px; padding: 14px 18px; border-radius: 16px; border: 1px dashed var(--ink-soft); color: var(--ink-soft); font-size: .95rem; }
+  details { margin-top: 16px; } summary { cursor: pointer; font-weight: 650; }
+
+  .dl { text-align: center; padding: clamp(32px, 6vw, 64px); }
+  .dl .actions { justify-content: center; }
+  .steps { counter-reset: s; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-top: 36px; text-align: left; }
+  .steps div { counter-increment: s; padding: 18px; border-radius: 16px; background: oklch(100% 0 0 / .08); border: 1px solid var(--glass-line); }
+  .steps div::before { content: counter(s); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--amber); color: var(--amber-ink); font-weight: 700; margin-bottom: 10px; }
+
+  footer { padding: 48px 0 64px; color: var(--ink-soft); font-size: .9rem; border-top: 1px solid var(--glass-line); }
+  footer p { margin: .3em 0; }
+}
+@layer motion {
+  @media (prefers-reduced-motion: no-preference) {
+    .bg span { animation: drift 28s ease-in-out infinite alternate; }
+    .bg .b { animation-duration: 34s; } .bg .c { animation-duration: 40s; }
+    @keyframes drift { to { transform: translate(6vw, 5vh) scale(1.12); } }
+    .phone { animation: float 7s ease-in-out infinite; }
+    @keyframes float { 50% { transform: perspective(1200px) rotateY(-8deg) rotateX(2deg) translateY(-10px); } }
+    @supports (animation-timeline: view()) {
+      .reveal { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
+      @keyframes rise { from { opacity: 0; transform: translateY(40px) scale(.98); } }
+    }
+  }
+}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"><span class="a"></span><span class="b"></span><span class="c"></span></div>
+
+<div class="wrap">
+<header class="top"><nav aria-label="Principal">
+  <a class="brand" href="#"><img src="icono.png" alt="">Clavero</a>
+  <div class="links"><a href="#que">Qué hace</a><a href="#protege">Cómo protege</a><a href="#manual">Manual</a><a href="#preguntas">Preguntas</a></div>
+  <a class="btn primary small" href="#descargar">Descargar</a>
+</nav></header>
+
+<main>
+<section class="hero">
+  <div>
+    <span class="eyebrow">Gratis · Código abierto · Android 8.0 o posterior</span>
+    <h1>Tus claves, <span class="grad">solo tuyas.</span></h1>
+    <p class="lead">Tus contraseñas, tus códigos 2FA y tus archivos, cifrados en tu móvil. Sin cuentas, sin nube propia y sin anuncios.</p>
+    <div class="actions">
+      <a class="btn primary" href="#descargar">Descargar Clavero 2.1.2</a>
+      <a class="btn ghost" href="#manual">Manual (PDF)</a>
+    </div>
+  </div>
+  <div>
+    <div class="phone" aria-hidden="true"><div class="screen">
+      <div class="title">Bóveda</div>
+      <div class="search">Buscar…</div>
+      <div class="item"><i>C</i><div><b>Correo</b><small>ana@example.com</small></div></div>
+      <div class="item"><i>B</i><div><b>Banco</b><small>Tarjeta ···· 0000</small></div></div>
+      <div class="item"><i>2</i><div><b>Foro</b><small>Código 2FA</small></div><span class="code">418 207</span></div>
+      <div class="item"><i>W</i><div><b>Wifi de casa</b><small>WPA/WPA2</small></div></div>
+      <div class="item"><i>N</i><div><b>Nota</b><small>Frase semilla</small></div></div>
+      <div class="tabbar"><span>Bóveda</span><span>2FA</span><span>Herramientas</span><span>Ajustes</span></div>
+    </div></div>
+    <p class="caption">Ilustración: la app real puede verse distinta.</p>
+  </div>
+</section>
+
+<section id="que" class="reveal">
+  <h2>Todo lo que guardas, en un solo sitio</h2>
+  <p class="sub">Clavero es una app gratuita y de código abierto, sin anuncios ni donaciones. No recoge ni comparte tus datos: lo que guardas se queda cifrado en tu móvil, y solo sale lo que tú decides sacar.</p>
+  <div class="grid">
+    <div class="card"><div class="ico i1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div><h3>Contraseñas</h3><p>Accesos, notas, tarjetas, redes wifi, licencias y pasaportes, con carpetas, etiquetas y papelera.</p></div>
+    <div class="card"><div class="ico i2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></div><h3>Códigos 2FA</h3><p>Los códigos de verificación de tus cuentas, leídos de un QR o escritos a mano.</p></div>
+    <div class="card"><div class="ico i3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l3 3v15H6z"/><path d="M9 13h6M9 17h4"/></svg></div><h3>Cifrar archivos</h3><p>Textos y archivos protegidos con contraseña, o enviados cifrados a otra persona con Clavero.</p></div>
+    <div class="card"><div class="ico i1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2"/><path d="m21 16-5-5-8 8"/></svg></div><h3>Fotos</h3><p>Quita la ubicación de una foto antes de enviarla, o tapa lo que no quieras enseñar.</p></div>
+    <div class="card"><div class="ico i2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2z"/></svg></div><h3>Inspector de QR</h3><p>Mira qué hay dentro de un QR antes de abrirlo, con avisos de engaños típicos.</p></div>
+    <div class="card"><div class="ico i3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 7l3-3 3 3-3 3M17 4v8a5 5 0 0 1-5 5H4"/></svg></div><h3>Herramientas</h3><p>Generador de contraseñas, PIN al azar, salud de tus contraseñas y más.</p></div>
+  </div>
+</section>
+
+<section id="protege" class="reveal">
+  <h2>Cómo te protege, y lo que no</h2>
+  <p class="sub">Sin letra pequeña: lo que hace la app y sus límites, al mismo nivel.</p>
+  <div class="split">
+    <div class="card"><h3>Lo que hace</h3><ul class="list yes">
+      <li>Todo se cifra con tu contraseña maestra antes de guardarse.</li>
+      <li>La única conexión es la que pides tú para comprobar si una contraseña está filtrada: se envía un trozo de su huella, nunca la contraseña.</li>
+      <li>Android no deja hacer capturas ni grabaciones de la pantalla de la app.</li>
+      <li>Se bloquea al salir, salvo mientras eliges un archivo o escaneas un QR para ella.</li>
+    </ul>
+    <details><summary>Para quien quiera el detalle</summary><p>Argon2id, AES-256-GCM, Android Keystore… y las revisiones de la 2.x.</p></details></div>
+    <div class="card"><h3>Lo que no puede hacer</h3><ul class="list no">
+      <li>Si olvidas la contraseña maestra, nadie puede recuperar tus datos. Tampoco el autor.</li>
+      <li>No te protege de un móvil con virus, con <i>root</i> o desbloqueado en manos de otro.</li>
+      <li>Lo que copias al portapapeles se puede leer mientras está ahí.</li>
+      <li>Las copias y archivos que sacas del móvil son responsabilidad tuya.</li>
+    </ul></div>
+  </div>
+  <p class="note">Clavero no ha pasado una auditoría de seguridad independiente. Las revisiones publicadas las ha hecho el propio proyecto.</p>
+</section>
+
+<section id="descargar" class="reveal">
+  <div class="card dl">
+    <h2>Descárgala gratis</h2>
+    <p class="sub" style="margin-inline:auto">Clavero 2.1.2 para Android 8.0 o posterior, desde GitHub.</p>
+    <div class="actions"><a class="btn primary" href="#">Descargar el APK</a><a class="btn ghost" href="#">Ver el código</a></div>
+    <div class="steps">
+      <div><b>Descarga</b><br>el archivo <code>Clavero-v2.1.2.apk</code> y su <code>.sha256</code>.</div>
+      <div><b>Comprueba</b><br>que las dos sumas coinciden antes de instalar.</div>
+      <div><b>Instala</b><br>y crea tu bóveda con una contraseña maestra que recuerdes.</div>
+    </div>
+  </div>
+</section>
+
+<section id="manual" class="reveal">
+  <div class="split" style="align-items:center">
+    <div><h2>El manual, paso a paso</h2><p class="sub">Cada función explicada con pasos numerados y lo que verás en la pantalla. 16 capítulos, en PDF.</p><a class="btn primary" href="#">Descargar el manual (PDF)</a></div>
+    <div class="card"><ul class="list yes"><li>Primeros pasos y la contraseña maestra</li><li>La bóveda y las copias</li><li>Códigos 2FA y cifrar archivos</li><li>Qué hacer si pierdes el móvil</li></ul></div>
+  </div>
+</section>
+
+<section id="preguntas" class="reveal">
+  <h2>Preguntas frecuentes</h2>
+  <div class="card"><details open><summary>¿Es gratis?</summary><p>Sí. Sin anuncios, sin compras y sin donaciones.</p></details>
+  <details><summary>¿Y si olvido la contraseña maestra?</summary><p>Nadie puede recuperarla. Guarda una copia y apúntala en un lugar seguro.</p></details>
+  <details><summary>¿Funciona sin internet?</summary><p>Sí. Solo se conecta si pides comprobar filtraciones.</p></details></div>
+</section>
+</main>
+
+<footer>
+  <p>Hecha por Egt17baa (seudónimo), particular residente en España, sin ánimo de lucro. <a href="#">Política de privacidad</a> · <a href="#">Código en GitHub</a></p>
+  <p>Textos, ilustraciones y código de esta web y del manual: Apache-2.0, como la app. Esta web no usa cookies ni analítica.</p>
+  <p>Android es una marca de Google LLC. GitHub es una marca de GitHub, Inc. Clavero no tiene relación con ellas.</p>
+</footer>
+</div>
+</body>
+</html>
