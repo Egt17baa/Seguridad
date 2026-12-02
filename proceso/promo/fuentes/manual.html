@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Clavero, el manual en vídeo</title>
+<style>
+  :root { --ink: oklch(24% 0.03 265); --soft: oklch(43% 0.03 265); --navy: oklch(16% 0.04 270);
+    --ga: oklch(55% 0.14 60); --gb: oklch(48% 0.17 290); --gc: oklch(48% 0.14 245);
+    --amber: oklch(72% 0.15 65); --blue: oklch(62% 0.14 245); --violet: oklch(60% 0.15 290); --red: oklch(58% 0.19 25); --green: oklch(62% 0.15 150);
+    --mono: "DejaVu Sans Mono", monospace; --ease: cubic-bezier(.2,.8,.2,1); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; font-family: Inter, system-ui, sans-serif; color: var(--ink); }
+  .stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: oklch(97% 0.012 270); }
+
+  @keyframes fadeIn { from { opacity: 0; } } @keyframes fadeOut { to { opacity: 0; } }
+  @keyframes scIn { from { opacity: 0; transform: translateX(160px); } }
+  @keyframes scOut { to { opacity: 0; transform: translateX(-160px); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(60px); } }
+  @keyframes pop { from { opacity: 0; transform: scale(.4); } 70% { transform: scale(1.06); } to { opacity: 1; transform: none; } }
+  @keyframes slideL { from { opacity: 0; transform: translateX(-140px); } }
+  @keyframes drift1 { to { transform: translate(180px,300px) scale(1.25); } }
+  @keyframes drift2 { to { transform: translate(-220px,-260px) scale(.9); } }
+  @keyframes ring { from { transform: scale(.6); opacity: .9; } to { transform: scale(2.6); opacity: 0; } }
+  @keyframes count { to { stroke-dashoffset: 176; } }
+  @keyframes draw { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }
+  @keyframes grow { from { transform: scaleX(0); } }
+  @keyframes typing { from { width: 0; } }
+  @keyframes caret { 50% { border-color: transparent; } }
+  @keyframes push { from { transform: scale(1); } to { transform: scale(1.07); } }
+  @keyframes pushB { from { transform: scale(1.12) translateY(40px); } to { transform: scale(1) translateY(0); } }
+  @keyframes scan { from { transform: translateY(-20px); opacity: 0; } 20%,80% { opacity: 1; } to { transform: translateY(720px); opacity: 0; } }
+  @keyframes tap { 0% { opacity: 0; transform: scale(1.7); } 25% { opacity: 1; transform: scale(1); } 40% { transform: scale(.78); } 60% { transform: scale(1); } 85% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
+  @keyframes ripple { 0%,35% { opacity: 0; transform: scale(.6); } 40% { opacity: .9; } 100% { opacity: 0; transform: scale(2.4); } }
+  @keyframes fly { from { opacity: 0; transform: translate(var(--fx), var(--fy)) scale(.6); } 20% { opacity: 1; } to { opacity: 1; transform: none; } }
+  @keyframes packet { 0% { opacity: 0; transform: translateX(0); } 10% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; transform: translateX(560px); } }
+  @keyframes packetB { 0% { opacity: 0; transform: translateX(560px); } 10% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; transform: translateX(0); } }
+  @keyframes hl { to { background: oklch(80% .14 70 / .55); } }
+  @keyframes okc { to { color: var(--green); } }
+  @keyframes flip { from { opacity: 0; transform: rotateY(-70deg) translateX(-60px); } }
+  @keyframes shake { 20%,60% { transform: translateX(-12px); } 40%,80% { transform: translateX(12px); } }
+
+  .glow { position: absolute; border-radius: 50%; filter: blur(110px); }
+  .g1 { width: 900px; height: 900px; background: oklch(85% 0.12 70 / .75); top: -260px; left: -300px; animation: drift1 60s linear both alternate; }
+  .g2 { width: 950px; height: 950px; background: oklch(75% 0.12 290 / .6); bottom: -300px; right: -320px; animation: drift2 60s linear both; }
+  .g3 { width: 700px; height: 700px; background: oklch(78% 0.10 235 / .55); top: 760px; left: -260px; animation: drift2 60s linear both reverse; }
+
+  /* Barra de progreso fija */
+  .prog { position: absolute; z-index: 30; top: 120px; left: 90px; right: 90px; height: 10px; border-radius: 9px; background: oklch(50% .03 270 / .18); overflow: hidden; }
+  .prog i { position: absolute; inset: 0; background: linear-gradient(90deg, var(--ga), var(--gb), var(--gc)); transform-origin: left; animation: grow var(--total) linear both; }
+
+  /* Escenas: --t entra, --e sale (s) */
+  .sc { position: absolute; inset: 0; padding: 190px 90px 220px; display: flex; flex-direction: column;
+    animation: scIn .55s calc(var(--t) * 1s) both var(--ease), scOut .45s calc(var(--e) * 1s - .45s) both ease-in; }
+  .sc.dk { background: radial-gradient(circle at 50% 30%, oklch(25% .06 280), var(--navy) 75%); color: white; }
+  .sc.dk::before { content: ""; position: absolute; inset: 0; background-image: linear-gradient(oklch(100% 0 0 / .05) 2px, transparent 2px), linear-gradient(90deg, oklch(100% 0 0 / .05) 2px, transparent 2px); background-size: 60px 60px; }
+  .sc > * { position: relative; }
+  .in { animation: rise .6s calc((var(--t) + var(--d, .2)) * 1s) both var(--ease); }
+  .popi { animation: pop .6s calc((var(--t) + var(--d, .2)) * 1s) both var(--ease); }
+  .sl { animation: slideL .5s calc((var(--t) + var(--d, .2)) * 1s) both var(--ease); }
+  .fo { animation: fadeOut .35s calc((var(--t) + var(--d)) * 1s) both; }
+  .cam { animation: push calc((var(--e) - var(--t)) * 1s) calc(var(--t) * 1s) both linear; transform-origin: 50% 40%; }
+
+  /* Tomas dentro de una escena: --a entra, --b sale (s desde --t) */
+  .shot { position: absolute; inset: 190px 90px 220px; display: flex; flex-direction: column;
+    animation: fadeIn .4s calc((var(--t) + var(--a, 0)) * 1s) both, fadeOut .35s calc((var(--t) + var(--b, 999)) * 1s) both; }
+  .shot.zoom { animation: fadeIn .4s calc((var(--t) + var(--a, 0)) * 1s) both, pushB 1.2s calc((var(--t) + var(--a, 0)) * 1s) both var(--ease), fadeOut .35s calc((var(--t) + var(--b, 999)) * 1s) both; }
+
+  .hud { display: flex; align-items: center; gap: 22px; font-size: 30px; font-weight: 700; letter-spacing: .04em; color: var(--soft); }
+  .dk .hud { color: oklch(80% .04 280); }
+  .hud b { padding: 10px 22px; border-radius: 999px; background: var(--gb); color: white; font-size: 28px; }
+  .hud em { font-style: normal; margin-left: auto; font-family: var(--mono); font-size: 28px; opacity: .8; }
+  h2 { font-size: 92px; line-height: 1.03; font-weight: 850; letter-spacing: -.035em; margin-top: 34px; }
+  .grad { background: linear-gradient(100deg, var(--ga), var(--gb) 55%, var(--gc)); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: 8px; }
+  .dk .grad { background: linear-gradient(100deg, oklch(82% .13 70), oklch(78% .13 290) 55%, oklch(80% .11 235)); -webkit-background-clip: text; background-clip: text; }
+  .card { background: oklch(100% 0 0 / .78); border: 2px solid white; border-radius: 40px; box-shadow: 0 34px 80px -34px oklch(30% .08 270 / .45); }
+  .dk .card { background: oklch(100% 0 0 / .06); border-color: oklch(100% 0 0 / .16); box-shadow: none; }
+  .cap { font-size: 24px; color: var(--soft); text-align: center; margin-top: 22px; }
+  .dk .cap { color: oklch(75% .03 280); }
+
+  /* Toque del dedo */
+  .tap { position: absolute; z-index: 5; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; background: oklch(100% 0 0 / .45); border: 5px solid oklch(100% 0 0 / .95); box-shadow: 0 12px 34px oklch(20% .05 270 / .4); animation: tap 1.1s calc((var(--t) + var(--d)) * 1s) both; }
+  .tap::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 5px solid oklch(80% .13 70); animation: ripple 1.1s calc((var(--t) + var(--d)) * 1s) both ease-out; }
+
+  /* Escribir */
+  .type { display: inline-block; overflow: hidden; white-space: nowrap; vertical-align: bottom; width: calc(var(--n) * 1ch); border-right: 4px solid var(--gb);
+    animation: typing calc(var(--n) * .07s) steps(var(--n)) calc((var(--t) + var(--d)) * 1s) both, caret .7s step-end infinite; font-family: var(--mono); }
+
+  /* Móvil */
+  .phone { width: 640px; margin: 50px auto 0; padding: 20px; border-radius: 76px; background: oklch(22% .03 265); box-shadow: 0 50px 110px -40px oklch(25% .08 270 / .65); position: relative; }
+  .screen { border-radius: 58px; background: linear-gradient(160deg, oklch(96% .03 70), oklch(93% .04 290)); padding: 46px 34px; height: 900px; overflow: hidden; position: relative; }
+  .screen .t { font-size: 44px; font-weight: 800; margin-bottom: 24px; }
+  .field { background: white; border-radius: 24px; padding: 20px 24px; font-size: 30px; margin-bottom: 18px; border: 3px solid oklch(90% .02 270); }
+  .field small { display: block; font-size: 22px; color: var(--soft); margin-bottom: 6px; }
+  .btn { border-radius: 999px; padding: 22px; text-align: center; font-size: 32px; font-weight: 800; color: white; background: var(--gb); margin-top: 18px; }
+  .it { display: flex; align-items: center; gap: 18px; background: oklch(100% 0 0 / .85); border-radius: 28px; padding: 18px; margin-bottom: 14px; }
+  .it i { font-style: normal; width: 62px; height: 62px; border-radius: 19px; display: grid; place-items: center; font-weight: 800; font-size: 28px; color: white; flex: none; }
+  .it b { display: block; font-size: 29px; } .it small { font-size: 22px; color: var(--soft); }
+  .chk { font-size: 30px; padding: 8px 0; display: flex; gap: 14px; align-items: center; }
+  .chk.ok::before { content: "✓"; color: var(--green); font-weight: 900; }
+  .chk.no::before { content: "✗"; color: var(--red); font-weight: 900; }
+  .toast { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); white-space: nowrap; background: var(--ink); color: white; font-size: 28px; font-weight: 700; padding: 18px 30px; border-radius: 999px; }
+
+  /* Intro */
+  .pages { position: relative; height: 760px; margin-top: 160px; transform: scale(1.3); transform-origin: 50% 0; perspective: 1400px; }
+  .pg { position: absolute; width: 380px; height: 520px; left: 50%; top: 0; margin-left: -190px; border-radius: 24px; background: white; box-shadow: 0 30px 70px -30px oklch(10% .05 270 / .8); padding: 40px 34px; color: var(--ink); animation: flip .7s calc((var(--t) + var(--d)) * 1s) both var(--ease); }
+  .pg b { display: block; font-size: 30px; font-weight: 850; margin-bottom: 20px; }
+  .pg i { display: block; height: 14px; border-radius: 7px; background: oklch(88% .02 270); margin: 14px 0; }
+  .pg i.s { width: 60%; }
+
+  /* Diagrama */
+  .flow { display: flex; flex-direction: column; gap: 26px; margin-top: 56px; }
+  .node { display: flex; align-items: center; gap: 26px; padding: 30px 36px; font-size: 40px; font-weight: 750; }
+  .node small { display: block; font-size: 27px; font-weight: 400; opacity: .75; margin-top: 4px; }
+  .node .ic { width: 90px; height: 90px; border-radius: 26px; display: grid; place-items: center; font-size: 42px; flex: none; }
+  .arrow { text-align: center; font-size: 46px; line-height: 1; opacity: .7; }
+  .mono { font-family: var(--mono); }
+  .grow { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: 60px; }
+
+  /* Huella */
+  .fp { width: 420px; height: 420px; margin: 50px auto 0; display: block; }
+  .fp path { fill: none; stroke: url(#fg); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 400; animation: draw 1.6s calc((var(--t) + var(--d)) * 1s) both var(--ease); }
+
+  /* Carpetas */
+  .folders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 70px; }
+  .folder { padding: 34px 20px; text-align: center; font-size: 30px; font-weight: 750; }
+  .folder .f { font-size: 140px; line-height: 1; }
+  .file { font-family: var(--mono); font-size: 31px; padding: 28px 30px; margin-top: 24px; animation: fly .9s calc((var(--t) + var(--d)) * 1s) both var(--ease); }
+
+  /* 2FA */
+  .qr { display: grid; grid-template-columns: repeat(11, 58px); gap: 6px; padding: 36px; width: max-content; margin: 0 auto; position: relative; overflow: hidden; background: white; border-radius: 30px; }
+  .qr span { width: 58px; height: 58px; border-radius: 6px; background: var(--ink); }
+  .qr span.o { background: transparent; }
+  .qr .beam { position: absolute; left: 0; right: 0; top: 20px; height: 8px; background: linear-gradient(90deg, transparent, var(--amber), transparent); box-shadow: 0 0 30px var(--amber); animation: scan 1.4s calc((var(--t) + .8) * 1s) 2 both linear; }
+  .otp { display: flex; align-items: center; justify-content: center; gap: 36px; padding: 50px 30px; position: relative; }
+  .otp svg { width: 170px; height: 170px; transform: rotate(-90deg); }
+  .otp circle { fill: none; stroke-width: 9; }
+  .otp b { font-size: 140px; font-weight: 850; color: var(--gb); font-variant-numeric: tabular-nums; }
+  .otp .s { position: absolute; left: 92px; top: 50%; margin-top: -24px; font-size: 40px; font-weight: 800; width: 140px; text-align: center; }
+
+  /* Cifrar */
+  .seg { display: flex; padding: 8px; border-radius: 999px; background: oklch(100% 0 0 / .7); border: 2px solid white; margin-top: 50px; position: relative; }
+  .seg span { flex: 1; text-align: center; font-size: 32px; font-weight: 750; padding: 20px; border-radius: 999px; position: relative; z-index: 1; }
+  .seg .knob { position: absolute; top: 8px; bottom: 8px; left: 8px; width: calc(50% - 8px); border-radius: 999px; background: var(--gb); }
+  @keyframes knob { to { transform: translateX(100%); } }
+  @keyframes white { to { color: white; } } @keyframes dark { to { color: var(--ink); } }
+  .msg { padding: 50px 52px; font-size: 60px; line-height: 1.3; font-weight: 600; margin-top: 44px; position: relative; min-height: 440px; }
+  .msg .ciph { position: absolute; inset: 44px 48px; font-family: var(--mono); font-size: 40px; line-height: 1.45; color: var(--gb); word-break: break-all; animation: fadeIn .4s calc((var(--t) + var(--d)) * 1s) both; }
+
+  /* Contactos */
+  .duo { display: flex; justify-content: space-between; align-items: center; margin-top: 60px; position: relative; }
+  .mini { width: 380px; height: 700px; border-radius: 52px; background: oklch(22% .03 265); padding: 14px; }
+  .mini > div { height: 100%; border-radius: 40px; background: linear-gradient(160deg, oklch(96% .03 70), oklch(93% .04 290)); padding: 36px 26px; font-size: 30px; display: flex; flex-direction: column; gap: 14px; }
+  .mini b { font-size: 38px; }
+  .env { position: absolute; left: 330px; top: 280px; font-size: 110px; animation: packet 1.6s calc((var(--t) + var(--d)) * 1s) both ease-in-out; }
+  .noserver { text-align: center; margin-top: 40px; font-size: 34px; font-weight: 700; }
+  .noserver s { text-decoration-thickness: 5px; text-decoration-color: var(--red); }
+  .fpr { font-family: var(--mono); font-size: 29px; line-height: 1.6; background: white; border-radius: 20px; padding: 14px; text-align: center; }
+  .fpr span { animation: okc .3s calc((var(--t) + var(--d)) * 1s) both; font-weight: 800; }
+  .match { text-align: center; font-size: 44px; font-weight: 850; color: var(--green); margin-top: 40px; }
+
+  /* Filtrada */
+  .hash { font-family: var(--mono); font-size: 50px; letter-spacing: .04em; padding: 34px; text-align: center; margin-top: 30px; word-break: break-all; }
+  .hash .p5 { border-radius: 10px; padding: 0 4px; animation: hl .4s calc((var(--t) + var(--d)) * 1s) both; }
+  .lane { position: relative; height: 300px; margin-top: 50px; display: flex; justify-content: space-between; align-items: center; }
+  .lane .end { width: 290px; padding: 34px 10px; text-align: center; font-size: 32px; font-weight: 750; }
+  .lane .end .e { font-size: 90px; display: block; }
+  .pk { position: absolute; left: 240px; top: 60px; font-family: var(--mono); font-size: 40px; font-weight: 800; padding: 10px 18px; border-radius: 16px; background: oklch(80% .14 70); color: var(--ink); animation: packet 1.8s calc((var(--t) + var(--d)) * 1s) both ease-in-out; }
+  .pk.back { top: 180px; background: oklch(78% .1 290); animation-name: packetB; }
+
+  /* Fotos y Shamir */
+  .trio { display: flex; flex-direction: column; gap: 40px; }
+  .tile { padding: 30px 34px; display: flex; gap: 30px; align-items: center; }
+  .tile .vis { width: 300px; height: 230px; border-radius: 24px; flex: none; position: relative; overflow: hidden; }
+  .tile p { font-size: 44px; font-weight: 750; line-height: 1.25; }
+  .tile p small { display: block; font-size: 31px; font-weight: 400; color: var(--soft); margin-top: 6px; }
+  .bar { position: absolute; background: var(--ink); transform-origin: left; animation: grow .5s calc((var(--t) + var(--d)) * 1s) both var(--ease); }
+  .parts { display: flex; gap: 12px; }
+  .parts i { flex: 1; height: 160px; border-radius: 18px; display: grid; place-items: center; font-style: normal; color: white; font-weight: 850; font-size: 40px; }
+
+  /* Límites */
+  .lim { display: flex; flex-direction: column; gap: 40px; }
+  .lim .card { display: flex; gap: 34px; align-items: center; padding: 50px 44px; font-size: 46px; font-weight: 700; line-height: 1.25; }
+  .lim .e { font-size: 90px; flex: none; }
+  .warn { border-left: 10px solid var(--amber) !important; }
+
+  /* Cierre */
+  .end img { width: 260px; height: 260px; border-radius: 64px; box-shadow: 0 0 120px oklch(75% .14 70 / .5); margin: 120px auto 0; display: block; }
+  .end .nm { font-size: 130px; font-weight: 850; text-align: center; margin-top: 40px; letter-spacing: -.03em; }
+  .end .tg { font-size: 42px; text-align: center; margin-top: 18px; opacity: .85; }
+  .end .url { margin-top: 70px; padding: 38px; text-align: center; font-size: 46px; font-weight: 850; }
+  .end .url small { display: block; font-size: 30px; font-weight: 500; opacity: .8; margin-bottom: 10px; }
+</style></head><body>
+<div class="stage">
+  <div class="glow g1"></div><div class="glow g2"></div><div class="glow g3"></div>
+  <div class="prog"><i></i></div>
+
+  <!-- 0 Intro -->
+  <section class="sc dk">
+    <div class="hud in" style="--d:.1"><b>Manual</b> Clavero 2.1 <em>00/12</em></div>
+    <h2 class="in" style="--d:.3">Clavero, <span class="grad">en dos minutos.</span></h2>
+    <p class="in" style="--d:.6;font-size:44px;margin-top:24px;opacity:.85">El manual, paso a paso.</p>
+    <div class="pages">
+      <div class="pg" style="--d:.8;transform:rotate(-9deg) translateX(-150px)"><b>1 · Instalar</b><i></i><i class="s"></i><i></i><i></i><i class="s"></i></div>
+      <div class="pg" style="--d:1.2;transform:rotate(7deg) translateX(150px)"><b>9 · Códigos 2FA</b><i></i><i></i><i class="s"></i><i></i></div>
+      <div class="pg" style="--d:1.6"><b>3 · La bóveda</b><i></i><i class="s"></i><i></i><i></i><i class="s"></i><i></i></div>
+    </div>
+  </section>
+
+  <!-- 1 Instalar -->
+  <section class="sc">
+    <div class="hud in" style="--d:.1"><b>Capítulo 1</b> Instalar <em>01/12</em></div>
+    <h2 class="in" style="--d:.25">Comprueba <span class="grad">la descarga</span></h2>
+    <div class="cam"><div class="phone in" style="--d:.4"><div class="screen">
+      <div class="t">Laboratorio de hashes</div>
+      <div class="field"><small>Archivo</small><span class="mono" style="font-size:27px">Clavero-v2.1.2.apk</span></div>
+      <div class="field"><small>Algoritmo</small>SHA-256</div>
+      <div class="field" style="margin-top:28px"><small>SHA-256 del archivo</small><span class="type" style="--n:13;--d:2.2;font-size:34px">3f9a····0c1e</span></div>
+      <div class="field"><small>Del archivo .sha256</small><span class="type" style="--n:13;--d:3.4;font-size:34px">3f9a····0c1e</span></div>
+      <div class="btn popi" style="--d:4.8;background:var(--green)">✓ Coincide</div>
+      <p class="cap">Ilustración: la app real puede verse distinta.</p>
+      <div class="tap" style="--d:1.2;left:300px;top:200px"></div>
+    </div></div></div>
+  </section>
+
+  <!-- 2 Crear la bóveda: dos tomas -->
+  <section class="sc">
+    <div class="hud in" style="--d:.1"><b>Capítulo 2</b> Primeros pasos <em>02/12</em></div>
+    <div class="shot" style="--a:.2;--b:9.4;top:290px">
+      <h2 class="in" style="--d:.3;margin-top:0">Crea <span class="grad">tu bóveda</span></h2>
+      <div class="phone in" style="--d:.5"><div class="screen">
+        <div class="t">Crea tu bóveda</div>
+        <div class="field"><small>Contraseña maestra (mínimo 10 caracteres)</small><span class="type" style="--n:9;--d:2">P4ssw0rd!</span></div>
+        <div class="chk no in" style="--d:4.6">Una sola palabra conocida</div>
+        <div class="field fo" style="--d:6.2;position:absolute;left:34px;right:34px;top:116px;opacity:0"></div>
+        <div class="field in" style="--d:6.6;position:absolute;left:34px;right:34px;top:116px"><small>Contraseña maestra (mínimo 10 caracteres)</small>••••••••••••••••••••••</div>
+        <div class="chk ok in" style="--d:7.2">Al menos 10 caracteres</div>
+        <div class="chk ok in" style="--d:7.5">Difícil de adivinar (estimación)</div>
+        <div class="btn in" style="--d:7.9">Crear bóveda</div>
+        <div class="tap" style="--d:8.4;left:290px;top:560px"></div>
+      </div></div>
+    </div>
+    <div class="shot zoom" style="--a:9.4;top:290px">
+      <h2 class="in" style="--d:9.6;margin-top:0;font-size:80px">De tu contraseña <span class="grad">a la clave</span></h2>
+      <div class="flow">
+        <div class="node card sl" style="--d:10.1"><span class="ic" style="background:oklch(90% .05 70)">🔑</span><div>Contraseña maestra<small>Solo la sabes tú</small></div></div>
+        <div class="arrow in" style="--d:11">↓</div>
+        <div class="node card sl" style="--d:11.4;border-color:var(--violet)"><span class="ic" style="background:oklch(88% .06 290)">⚙️</span><div>Argon2id<small>Cada intento cuesta tiempo y memoria</small></div></div>
+        <div class="arrow in" style="--d:13.2">↓</div>
+        <div class="node card sl" style="--d:13.6"><span class="ic" style="background:oklch(88% .06 245)">🗝️</span><div>Clave de la bóveda<small>Cifra todo lo que guardas</small></div></div>
+        <div class="arrow in" style="--d:14.4">↓</div>
+        <div class="node card sl" style="--d:14.8"><span class="ic" style="background:oklch(88% .08 150)">🔒</span><div>Bóveda cifrada<small>En tu móvil</small></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 La bóveda -->
+  <section class="sc">
+    <div class="hud in" style="--d:.1"><b>Capítulo 3</b> La bóveda <em>03/12</em></div>
+    <h2 class="in" style="--d:.25">Todo, <span class="grad">en su sitio</span></h2>
+    <div class="cam"><div class="phone in" style="--d:.35;width:600px"><div class="screen" style="height:760px">
+      <div class="t">Bóveda</div>
+      <div class="it sl" style="--d:.8"><i style="background:var(--violet)">C</i><div><b>Correo</b><small>Contraseña</small></div></div>
+      <div class="it sl" style="--d:1.2"><i style="background:var(--amber)">N</i><div><b>Nota de viaje</b><small>Nota</small></div></div>
+      <div class="it sl" style="--d:1.6"><i style="background:var(--blue)">T</i><div><b>Tarjeta bancaria</b><small>···· 0000</small></div></div>
+      <div class="it sl" style="--d:2"><i style="background:var(--green)">S</i><div><b>Cartera</b><small>Frase semilla</small></div></div>
+      <div class="tap" style="--d:2.7;left:260px;top:270px"></div>
+      <div class="toast popi" style="--d:3">Movido a la carpeta «Viajes»</div>
+    </div></div></div>
+    <div style="display:flex;gap:18px;justify-content:center;margin-top:-80px;z-index:6">
+      <span class="card popi" style="--d:3.6;padding:20px 30px;font-size:34px;font-weight:750">📁 Carpetas</span>
+      <span class="card popi" style="--d:4.1;padding:20px 30px;font-size:34px;font-weight:750">🗑️ Papelera</span>
+      <span class="card popi" style="--d:4.6;padding:20px 30px;font-size:34px;font-weight:750">🕘 Historial</span>
+    </div>
+  </section>
+
+  <!-- 4 Huella -->
+  <section class="sc dk">
+    <div class="hud in" style="--d:.1"><b>Capítulo 5</b> Huella y bloqueo <em>04/12</em></div>
+    <h2 class="in" style="--d:.25">Ábrela <span class="grad">con tu huella</span></h2>
+    <svg class="fp" viewBox="0 0 200 200" aria-hidden="true">
+      <defs><linearGradient id="fg" x1="0" x2="1"><stop offset="0" stop-color="oklch(82% .13 70)"/><stop offset="1" stop-color="oklch(75% .14 290)"/></linearGradient></defs>
+      <path style="--d:.5" d="M60 60 Q100 30 140 60"/><path style="--d:.7" d="M45 90 Q100 35 155 90"/>
+      <path style="--d:.9" d="M55 120 Q60 70 100 68 Q140 70 145 120"/><path style="--d:1.1" d="M75 150 Q72 95 100 92 Q128 95 125 140"/>
+      <path style="--d:1.3" d="M100 115 L100 170"/><path style="--d:1.5" d="M40 130 Q38 110 42 100"/>
+    </svg>
+    <div class="tap" style="--d:1.6;left:540px;top:620px"></div>
+    <div class="flow" style="margin-top:40px">
+      <div class="node card sl" style="--d:2.6"><span class="ic" style="background:oklch(100% 0 0 / .1)">🧩</span><div>Clave de la huella<small>En el hardware de seguridad del móvil, si lo tiene (StrongBox o TEE)</small></div></div>
+      <div class="node card sl" style="--d:5.2"><span class="ic" style="background:oklch(100% 0 0 / .1)">📅</span><div>Cada 7 días<small>Vuelve a pedirte la contraseña maestra</small></div></div>
+    </div>
+  </section>
+
+  <!-- 5 Copias -->
+  <section class="sc">
+    <div class="hud in" style="--d:.1"><b>Capítulo 6</b> Copias <em>05/12</em></div>
+    <h2 class="in" style="--d:.25">Haz <span class="grad">copias</span></h2>
+    <div class="grow"><div class="card in" style="--d:.5;padding:34px;display:flex;gap:26px;align-items:center;font-size:34px;font-weight:700"><span style="font-size:70px">🔒</span><div>Cifradas con tu contraseña maestra<small style="display:block;font-size:28px;font-weight:400;color:var(--soft);margin-top:6px">Copia automática: en las carpetas que tú elijas</small></div></div>
+    <div class="folders">
+      <div class="folder card popi" style="--d:1.4"><div class="f">📂</div>Carpeta 1</div>
+      <div class="folder card popi" style="--d:1.7"><div class="f">📂</div>Carpeta 2</div>
+      <div class="folder card popi" style="--d:2"><div class="f">📂</div>Carpeta 3</div>
+    </div>
+    <div class="file card" style="--d:2.6;--fx:0;--fy:-300px">seguridad-auto-20261202-1015.sgbak</div>
+    <div class="file card" style="--d:3.4;--fx:-200px;--fy:-400px">seguridad-auto-20261202-1032.sgbak</div>
+    <div class="file card" style="--d:4.2;--fx:200px;--fy:-500px">seguridad-auto-20261203-0904.sgbak</div>
+    <p class="cap in" style="--d:4.8">Nombres de ejemplo.</p></div>
+  </section>
+
+  <!-- 6 2FA -->
+  <section class="sc">
+    <div class="hud in" style="--d:.1"><b>Capítulo 9</b> Códigos 2FA <em>06/12</em></div>
+    <h2 class="in" style="--d:.25">Escanea <span class="grad">y listo</span></h2>
+    <div class="shot" style="--a:.3;--b:3.6;top:470px">
+      <div class="qr popi" style="--d:.4" aria-hidden="true">
+        <span></span><span></span><span></span><span class="o"></span><span></span><span class="o"></span><span></span><span class="o"></span><span></span><span></span><span></span>
+        <span></span><span class="o"></span><span></span><span></span><span class="o"></span><span></span><span class="o"></span><span></span><span></span><span class="o"></span><span></span>
+        <span></span><span></span><span></span><span class="o"></span><span></span><span class="o"></span><span></span><span class="o"></span><span></span><span></span><span></span>
+        <span class="o"></span><span></span><span class="o"></span><span></span><span class="o"></span><span></span><span></span><span class="o"></span><span></span><span class="o"></span><span></span>
+        <span></span><span class="o"></span><span></span><span></span><span></span><span class="o"></span><span class="o"></span><span></span><span class="o"></span><span></span><span></span>
+        <span class="o"></span><span></span><span></span><span class="o"></span><span class="o"></span><span></span><span></span><span></span><span></span><span class="o"></span><span></span>
+        <span></span><span></span><span class="o"></span><span></span><span></span><span class="o"></span><span class="o"></span><span></span><span class="o"></span><span></span><span class="o"></span>
+        <span class="o"></span><span class="o"></span><span></span><span class="o"></span><span></span><span></span><span class="o"></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span class="o"></span><span class="o"></span><span></span><span></span><span class="o"></span><span></span><span class="o"></span><span></span>
+        <span></span><span class="o"></span><span></span><span class="o"></span><span></span><span class="o"></span><span></span><span></span><span class="o"></span><span></span><span class="o"></span>
+        <span></span><span></span><span></span><span class="o"></span><span></span><span></span><span class="o"></span><span></span><span></span><span class="o"></span><span></span>
+        <div class="beam"></div>
+      </div>
+      <p class="cap">QR de adorno: no lleva ningún código.</p>
+    </div>
+    <div class="shot zoom" style="--a:3.6;top:560px;justify-content:center;padding-bottom:200px">
+      <div class="card otp">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="oklch(90% .02 270)"/><circle cx="32" cy="32" r="28" stroke="var(--amber)" stroke-dasharray="176" style="animation:count 30s linear calc((var(--t) - 12) * 1s) both"/></svg>
+        <b>418 207</b>
+        <div class="tap" style="--d:4.6;left:68%;top:50%"></div>
+      </div>
+      <p style="text-align:center;font-size:36px;color:var(--soft);margin-top:30px">Foro · cambia cada 30 s</p>
+      <div class="toast popi" style="--d:4.9;position:relative;left:auto;bottom:auto;transform:none;margin:50px auto 0;width:max-content">Código copiado</div>
+    </div>
+  </section>
+
+  <!-- 7 Cifrar -->
+  <section class="sc">
+    <div class="hud in" style="--d:.1"><b>Capítulo 10</b> Cifrar texto y archivos <em>07/12</em></div>
+    <h2 class="in" style="--d:.25">Cifra <span class="grad">un texto</span></h2>
+    <div class="grow"><div class="seg in" style="--d:.5">
+      <div class="knob" style="animation:knob .4s calc((var(--t) + 3.4) * 1s) both var(--ease)"></div>
+      <span style="animation:dark .3s calc((var(--t) + 3.4) * 1s) both;color:white">Contraseña</span>
+      <span>Clave AES-256</span>
+      <div class="tap" style="--d:3.1;left:75%;top:50%"></div>
+    </div>
+    
+    <div class="card msg in" style="--d:.8">
+      <span class="fo" style="--d:5.4"><span class="type" style="--n:18;--d:1.2;font-family:inherit;border:0">Nos vemos a las 8</span></span>
+      <div class="ciph" style="--d:5.5">SG1:AQIBAAEDqk7v0b2mX9cLr4tWQe8hZpN1sYfK3jU6oVgD0aRxTc5MiE2nHbL7wFy…</div>
+    </div>
+    <div class="card in" style="--d:6.4;margin-top:30px;padding:28px 34px;font-size:34px;font-weight:700;display:flex;gap:20px;align-items:center"><span style="font-size:56px">💬</span>Envíalo por cualquier chat</div>
+    <p class="cap in" style="--d:5.6">Texto cifrado de ejemplo.</p>
+    </div>
+  </section>
+
+  <!-- 8 Contactos: dos tomas -->
+  <section class="sc">
+    <div class="hud in" style="--d:.1"><b>Capítulo 11</b> Contactos <em>08/12</em></div>
+    <h2 class="in" style="--d:.25">Para <span class="grad">otra persona</span></h2>
+    <div class="shot" style="--a:.4;--b:4.4;top:440px">
+      <div class="duo">
+        <div class="mini popi" style="--d:.5"><div><b>Tú</b><span>Cifrar para…</span><span style="font-weight:800;color:var(--gb)">Para: Ana</span></div></div>
+        <div class="mini popi" style="--d:.8"><div><b>Ana</b><span>Abrir lo recibido</span><span class="in" style="--d:3.2;font-weight:800;color:var(--green)">✓ Mensaje de ti</span></div></div>
+        <div class="env" style="--d:1.6">✉️</div>
+      </div>
+      <p class="noserver in" style="--d:2.2">Por tu chat o tu correo · <s>servidor de Clavero</s></p>
+    </div>
+    <div class="shot zoom" style="--a:4.4;top:440px">
+      <p class="in" style="--d:4.8;font-size:44px;font-weight:800;text-align:center">Comparad la huella: 30 cifras</p>
+      <div class="duo" style="margin-top:40px">
+        <div class="mini" style="height:520px"><div><b>Su huella</b><div class="fpr"><span style="--d:5.6">10203 40506</span><br><span style="--d:6">70809 11213</span><br><span style="--d:6.4">14151 61718</span></div></div></div>
+        <div class="mini" style="height:520px"><div><b>Tu huella</b><div class="fpr"><span style="--d:5.6">10203 40506</span><br><span style="--d:6">70809 11213</span><br><span style="--d:6.4">14151 61718</span></div></div></div>
+      </div>
+      <p class="match popi" style="--d:7">✓ Coinciden</p>
+      <p class="cap">Ilustración con datos inventados.</p>
+    </div>
+  </section>
+
+  <!-- 9 Filtrada -->
+  <section class="sc dk">
+    <div class="hud in" style="--d:.1"><b>Capítulo 8</b> Comprobar filtraciones <em>09/12</em></div>
+    <h2 class="in" style="--d:.25">¿Filtrada? <span class="grad">Sin enviarla</span></h2>
+    <div class="grow"><div class="card in" style="--d:.6;padding:36px;text-align:center;font-size:46px">Contraseña: ••••••••••••</div>
+    <div class="arrow in" style="--d:1.2;margin-top:24px;font-size:52px">↓ SHA-1</div>
+    <div class="hash card in" style="--d:1.6"><span class="p5" style="--d:3">7C4A8</span>D09CA3762AF61E59520943DC26494F8941B</div>
+    <div class="lane">
+      <div class="end card in" style="--d:3.2"><span class="e">📱</span>Tu móvil</div>
+      <div class="pk" style="--d:3.6">7C4A8</div>
+      <div class="pk back" style="--d:5.4">…lista</div>
+      <div class="end card in" style="--d:3.4"><span class="e">🌐</span>Have I Been Pwned</div>
+    </div>
+    <p class="in" style="--d:6.6;font-size:52px;font-weight:800;text-align:center;margin-top:40px">La comparación, <span class="grad">en tu móvil</span></p>
+    <p class="cap in" style="--d:1.6">Huella de ejemplo.</p>
+    </div>
+  </section>
+
+  <!-- 10 Fotos y Shamir -->
+  <section class="sc">
+    <div class="hud in" style="--d:.1"><b>Capítulos 12 y 13</b> Herramientas <em>10/12</em></div>
+    <h2 class="in" style="--d:.25">Y más <span class="grad">herramientas</span></h2>
+    <div class="grow"><div class="trio">
+      <div class="tile card sl" style="--d:.5">
+        <div class="vis" style="background:linear-gradient(160deg, oklch(80% .1 220), oklch(70% .12 150))"><span style="position:absolute;left:30px;top:30px;font-size:60px">📍</span><span class="bar" style="--d:1.4;left:20px;top:84px;width:200px;height:10px;background:var(--red);transform:rotate(-20deg)"></span></div>
+        <p>Limpiar foto<small>Quita la ubicación y otros datos ocultos</small></p>
+      </div>
+      <div class="tile card sl" style="--d:2.6">
+        <div class="vis" style="background:linear-gradient(160deg, oklch(85% .04 260), oklch(70% .05 260))"><span style="position:absolute;left:40px;top:70px;width:160px;height:44px;border-radius:8px;background:white;border:3px solid var(--ink);font:700 22px var(--mono);display:grid;place-items:center">1234 ABC</span><span class="bar" style="--d:3.4;left:34px;top:64px;width:172px;height:56px"></span></div>
+        <p>Tachar en imagen<small>Tapa lo que no quieras enseñar</small></p>
+      </div>
+      <div class="tile card sl" style="--d:4.6">
+        <div class="vis parts" style="background:none;align-items:center"><i class="popi" style="--d:5.2;background:var(--violet)">1</i><i class="popi" style="--d:5.5;background:var(--amber)">2</i><i class="popi" style="--d:5.8;background:var(--blue)">3</i></div>
+        <p>Repartir un secreto<small>Shamir (SLIP-0039): por ejemplo, 2 de 3 partes</small></p>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- 11 Límites -->
+  <section class="sc dk">
+    <div class="hud in" style="--d:.1"><b>Capítulo 15</b> Lo que no protege <em>11/12</em></div>
+    <h2 class="in" style="--d:.25">Sus <span class="grad">límites</span></h2>
+    <div class="grow"><div class="lim">
+      <div class="card sl" style="--d:1"><span class="e">🦠</span>Un móvil con programas maliciosos</div>
+      <div class="card sl" style="--d:2.4"><span class="e">📷</span>Una foto a la pantalla con otra cámara</div>
+      <div class="card sl warn" style="--d:4.4"><span class="e">🔑</span>Si olvidas la contraseña maestra, nadie puede recuperarla</div>
+    </div></div>
+  </section>
+
+  <!-- 12 Cierre -->
+  <section class="sc dk end">
+    <img class="popi" style="--d:.2" src="icono.png" alt="">
+    <div class="nm in" style="--d:.6">Clavero</div>
+    <div class="tg in" style="--d:1">Gratis · Código abierto · Android</div>
+    <div class="url card in" style="--d:1.6"><small>Manual completo en PDF y descarga</small>egt17baa.github.io/Seguridad</div>
+  </section>
+</div>
+<script>
+  // Inicio de cada escena (s) y final del vídeo
+  const T = window.TIMES || [0, 5.1, 14.35, 31.3, 38.35, 47.55, 54.65, 60.55, 70.2, 79.05, 88.2, 95.8, 105.25];
+  const END = window.END || 113.5;
+  document.querySelectorAll('.sc').forEach((s, i) => {
+    s.style.setProperty('--t', T[i]); s.style.setProperty('--e', i + 1 < T.length ? T[i + 1] + .45 : END + 5);
+  });
+  document.querySelector('.stage').style.setProperty('--total', END + 's');
+</script>
+</body></html>

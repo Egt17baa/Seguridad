@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Clavero, vídeo largo</title>
+<style>
+  :root { --ink: oklch(24% 0.03 265); --soft: oklch(43% 0.03 265); --navy: oklch(16% 0.04 270);
+    --ga: oklch(55% 0.14 60); --gb: oklch(48% 0.17 290); --gc: oklch(48% 0.14 245);
+    --amber: oklch(72% 0.15 65); --blue: oklch(62% 0.14 245); --violet: oklch(60% 0.15 290); --red: oklch(58% 0.19 25); --green: oklch(62% 0.15 150);
+    --ease: cubic-bezier(.2,.8,.2,1); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; font-family: Inter, system-ui, sans-serif; color: var(--ink); }
+  .stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: oklch(97% 0.012 270); }
+  @keyframes fadeIn { from { opacity: 0; } } @keyframes fadeOut { to { opacity: 0; } }
+  @keyframes scIn { from { opacity: 0; transform: translateY(80px) scale(.97); } }
+  @keyframes scOut { to { opacity: 0; transform: translateY(-80px) scale(.97); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(60px); } }
+  @keyframes pop { from { opacity: 0; transform: scale(.4); } 70% { transform: scale(1.06); } to { opacity: 1; transform: none; } }
+  @keyframes slideL { from { opacity: 0; transform: translateX(-140px); } }
+  @keyframes drift1 { to { transform: translate(180px,300px) scale(1.25); } }
+  @keyframes drift2 { to { transform: translate(-220px,-260px) scale(.9); } }
+  @keyframes ring { from { transform: scale(.6); opacity: .9; } to { transform: scale(2.6); opacity: 0; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes count { to { stroke-dashoffset: 176; } }
+  @keyframes draw { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }
+  @keyframes bar { from { transform: scaleX(0); } }
+  @keyframes strike { from { transform: scaleX(0); } }
+  @keyframes floaty { 50% { transform: translateY(-16px); } }
+  @keyframes scan { from { transform: translateY(-20px); opacity: 0; } 20%,80% { opacity: 1; } to { transform: translateY(380px); opacity: 0; } }
+  @keyframes glitch { 0%,100% { opacity: 1; } 50% { opacity: .2; } }
+
+  .glow { position: absolute; border-radius: 50%; filter: blur(110px); }
+  .g1 { width: 900px; height: 900px; background: oklch(85% 0.12 70 / .75); top: -260px; left: -300px; animation: drift1 50s linear both alternate; }
+  .g2 { width: 950px; height: 950px; background: oklch(75% 0.12 290 / .6); bottom: -300px; right: -320px; animation: drift2 50s linear both; }
+  .g3 { width: 700px; height: 700px; background: oklch(78% 0.10 235 / .55); top: 760px; left: -260px; animation: drift2 50s linear both reverse; }
+
+  /* Cada escena: --t entra, --e sale */
+  .sc { position: absolute; inset: 0; padding: 230px 90px 260px; display: flex; flex-direction: column;
+    animation: scIn .6s calc(var(--t) * 1s) both var(--ease), scOut .5s calc(var(--e) * 1s - .5s) both ease-in; }
+  .in { animation: rise .7s calc((var(--t) + var(--d, .2)) * 1s) both var(--ease); }
+  .popi { animation: pop .7s calc((var(--t) + var(--d, .2)) * 1s) both var(--ease); }
+  .sl { animation: slideL .55s calc((var(--t) + var(--d, .2)) * 1s) both var(--ease); }
+  .kick { font-size: 34px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--gb); }
+  h2 { font-size: 104px; line-height: 1.02; font-weight: 850; letter-spacing: -.035em; margin-top: 18px; }
+  .grad { background: linear-gradient(100deg, var(--ga), var(--gb) 55%, var(--gc)); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: 8px; }
+  .sub { font-size: 44px; line-height: 1.35; color: var(--soft); margin-top: 30px; }
+  .card { background: oklch(100% 0 0 / .72); border: 2px solid white; border-radius: 44px; box-shadow: 0 34px 80px -34px oklch(30% .08 270 / .45); }
+  .mt { margin-top: 70px; }
+
+  /* Intro */
+  .night { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center;
+    background: radial-gradient(circle at 50% 42%, oklch(26% .06 280), var(--navy) 70%); animation: fadeOut .8s 2.4s both; }
+  .night img { width: 300px; height: 300px; border-radius: 72px; box-shadow: 0 0 120px oklch(75% .14 70 / .55); animation: pop 1s .2s both var(--ease); margin-top: -200px; }
+  .night .r { position: absolute; width: 300px; height: 300px; border-radius: 50%; border: 6px solid oklch(80% .13 70 / .7); top: calc(50% - 250px); animation: ring 1.6s .6s both ease-out; }
+  .night .r2 { animation-delay: 1s; border-color: oklch(70% .15 290 / .6); }
+  .night .nm { position: absolute; top: 1110px; color: white; font-size: 120px; font-weight: 850; animation: rise .8s .8s both var(--ease); }
+  .night .es { position: absolute; top: 1050px; color: oklch(85% .05 280); font-size: 44px; animation: fadeIn .6s .5s both; }
+
+  /* Móvil */
+  .phone { width: 600px; margin: 60px auto 0; padding: 22px; border-radius: 74px; background: oklch(22% .03 265); transform: rotate(-3deg); box-shadow: 0 50px 110px -40px oklch(25% .08 270 / .65); }
+  .screen { border-radius: 56px; background: linear-gradient(160deg, oklch(96% .03 70), oklch(93% .04 290)); padding: 40px 30px; height: 820px; overflow: hidden; }
+  .screen .t { font-size: 44px; font-weight: 800; margin-bottom: 22px; }
+  .it { display: flex; align-items: center; gap: 18px; background: oklch(100% 0 0 / .8); border-radius: 28px; padding: 18px; margin-bottom: 14px; }
+  .it i { font-style: normal; width: 62px; height: 62px; border-radius: 19px; display: grid; place-items: center; font-weight: 800; font-size: 28px; color: white; flex: none; }
+  .it b { display: block; font-size: 29px; } .it small { font-size: 22px; color: var(--soft); }
+  .chips { display: flex; gap: 18px; justify-content: center; margin-top: 40px; }
+  .chip { padding: 20px 32px; border-radius: 999px; font-size: 36px; font-weight: 700; background: oklch(100% 0 0 / .85); border: 2px solid white; box-shadow: 0 20px 44px -20px oklch(30% .08 270 / .45); }
+  .cap { font-size: 24px; color: var(--soft); text-align: center; margin-top: 26px; }
+
+  /* 2FA */
+  .otp { display: flex; align-items: center; justify-content: center; gap: 40px; padding: 60px 40px; }
+  .otp svg { width: 150px; height: 150px; transform: rotate(-90deg); }
+  .otp circle { fill: none; stroke-width: 8; }
+  .otp b { font-size: 120px; font-weight: 850; letter-spacing: .02em; color: var(--gb); font-variant-numeric: tabular-nums; }
+  .qr { display: grid; grid-template-columns: repeat(11, 44px); gap: 6px; padding: 40px; width: max-content; margin: 60px auto 0; position: relative; overflow: hidden; }
+  .qr span { width: 44px; height: 44px; border-radius: 6px; background: var(--ink); }
+  .qr span.o { background: transparent; }
+  .qr .beam { position: absolute; left: 0; right: 0; top: 30px; height: 8px; background: linear-gradient(90deg, transparent, var(--amber), transparent); box-shadow: 0 0 30px var(--amber); animation: scan 1.6s calc((var(--t) + .6) * 1s) 2 both linear; }
+
+  /* Cifrar */
+  .msg { padding: 50px 52px; font-size: 58px; line-height: 1.3; font-weight: 600; }
+  .msg .plain { animation: fadeOut .4s calc((var(--t) + 1.6) * 1s) both; }
+  .msg .ciph { position: absolute; left: 48px; top: 44px; right: 48px; font-family: "DejaVu Sans Mono", monospace; font-size: 40px; color: var(--gb); word-break: break-all; animation: fadeIn .4s calc((var(--t) + 1.7) * 1s) both; }
+  .arrow { font-size: 90px; text-align: center; color: var(--soft); margin: 26px 0; }
+  .to { display: flex; align-items: center; gap: 26px; padding: 30px 40px; font-size: 44px; font-weight: 700; }
+  .to i { font-style: normal; width: 90px; height: 90px; border-radius: 50%; background: var(--violet); color: white; display: grid; place-items: center; font-size: 44px; }
+  .to small { display: block; font-size: 30px; font-weight: 500; color: var(--soft); }
+
+  /* Fotos */
+  .photo { position: relative; height: 980px; border-radius: 44px; overflow: hidden; margin-top: 60px;
+    background: linear-gradient(180deg, oklch(78% .09 235) 0 45%, oklch(70% .12 150) 45% 70%, oklch(60% .1 140) 70%); box-shadow: 0 34px 80px -34px oklch(30% .08 270 / .5); }
+  .photo .sun { position: absolute; width: 170px; height: 170px; border-radius: 50%; background: oklch(90% .14 85); top: 90px; right: 120px; }
+  .photo .hill { position: absolute; width: 900px; height: 500px; border-radius: 50%; background: oklch(55% .1 150); bottom: -260px; left: -200px; }
+  .photo .pin { position: absolute; left: 40px; top: 40px; padding: 18px 28px; border-radius: 999px; background: oklch(100% 0 0 / .9); font-size: 32px; font-weight: 700; }
+  .photo .pin::after { content: ""; position: absolute; left: 14px; right: 14px; top: 50%; height: 6px; background: var(--red); transform-origin: left; animation: strike .5s calc((var(--t) + 1.4) * 1s) both var(--ease); }
+  .photo .pin { animation: fadeOut .5s calc((var(--t) + 2.2) * 1s) both; }
+  .photo .plate { position: absolute; left: 160px; bottom: 150px; padding: 20px 40px; border-radius: 16px; background: white; font-size: 52px; font-weight: 800; letter-spacing: .1em; }
+  .photo .blk { position: absolute; left: 140px; bottom: 140px; width: 420px; height: 110px; background: #111; border-radius: 12px; transform-origin: left; animation: strike .5s calc((var(--t) + 2.6) * 1s) both var(--ease); }
+  .photo .ok { position: absolute; right: 40px; top: 40px; padding: 18px 28px; border-radius: 999px; background: oklch(100% 0 0 / .92); font-size: 32px; font-weight: 700; color: var(--green); animation: pop .5s calc((var(--t) + 2.3) * 1s) both var(--ease); }
+
+  /* Salud */
+  .row { display: flex; align-items: center; gap: 30px; padding: 32px 38px; margin-top: 26px; }
+  .row .lbl { font-size: 42px; font-weight: 750; width: 330px; }
+  .row .bar { flex: 1; height: 26px; border-radius: 99px; transform-origin: left; animation: bar .8s calc((var(--t) + var(--d)) * 1s) both var(--ease); }
+  .row .n { font-size: 42px; font-weight: 800; width: 60px; text-align: right; }
+  .k5 { margin-top: 40px; text-align: center; font-size: 34px; color: var(--soft); }
+  .k5 code { font-family: "DejaVu Sans Mono", monospace; color: var(--gb); font-weight: 700; font-size: 40px; }
+
+  /* Huella y copias */
+  .fp { width: 460px; height: 460px; margin: 60px auto 0; }
+  .fp path { fill: none; stroke: var(--gb); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 400; animation: draw 1.4s calc((var(--t) + var(--d)) * 1s) both var(--ease); }
+  .files { margin-top: 50px; padding: 30px 36px; }
+  .file { display: flex; align-items: center; gap: 22px; font-family: "DejaVu Sans Mono", monospace; font-size: 30px; padding: 14px 0; }
+  .file::before { content: ""; width: 46px; height: 56px; border-radius: 8px; background: linear-gradient(160deg, var(--amber), var(--violet)); flex: none; }
+
+  /* Sin cuentas */
+  .big { font-size: 96px; font-weight: 850; letter-spacing: -.03em; line-height: 1.15; }
+  .big span { display: block; }
+  .big b { color: var(--gb); }
+  .warn { margin-top: 90px; padding: 44px 48px; border-left: 12px solid var(--amber); border-radius: 0 36px 36px 0; background: oklch(100% 0 0 / .7); font-size: 48px; line-height: 1.35; font-weight: 600; }
+
+  /* Cierre */
+  .end { align-items: center; justify-content: center; text-align: center; padding-top: 0; }
+  .end img { width: 240px; height: 240px; border-radius: 58px; box-shadow: 0 30px 70px -20px oklch(30% .08 270 / .55); }
+  .end .nm { font-size: 140px; font-weight: 850; letter-spacing: -.03em; margin-top: 40px; }
+  .end .tg { font-size: 46px; font-weight: 650; color: var(--soft); margin-top: 14px; }
+  .end .url { margin-top: 70px; padding: 36px 52px; }
+  .end .url small { display: block; font-size: 32px; color: var(--soft); margin-bottom: 10px; }
+  .end .url b { font-size: 54px; font-weight: 850; }
+  .end .ft { font-size: 30px; color: var(--soft); margin-top: 46px; }
+</style></head><body>
+<div class="stage">
+  <div class="glow g1"></div><div class="glow g2"></div><div class="glow g3"></div>
+
+  <!-- 1. Lema (2.4) -->
+  <section class="sc" style="--t:2.4;--e:7.0;justify-content:center">
+    <h2 class="in" style="--d:.3;font-size:136px">Tus claves,<br><span class="grad">en tus manos.</span></h2>
+    <p class="sub in" style="--d:1.2">Tus contraseñas, tus códigos 2FA y tus archivos, <b>cifrados en tu móvil</b>.</p>
+  </section>
+
+  <!-- 2. Bóveda (7.0) -->
+  <section class="sc" style="--t:7.0;--e:14.1">
+    <p class="kick in" style="--d:.1">La bóveda</p>
+    <h2 class="in" style="--d:.2">Todo lo que guardas, <span class="grad">en un sitio</span></h2>
+    <div class="phone in" style="--d:.5"><div class="screen">
+      <div class="t">Bóveda</div>
+      <div class="it sl" style="--d:.9"><i style="background:var(--violet)">C</i><div><b>Correo</b><small>Contraseña · ana@example.com</small></div></div>
+      <div class="it sl" style="--d:1.5"><i style="background:var(--amber)">N</i><div><b>Nota</b><small>Notas</small></div></div>
+      <div class="it sl" style="--d:2.1"><i style="background:var(--blue)">T</i><div><b>Tarjeta bancaria</b><small>···· 0000</small></div></div>
+      <div class="it sl" style="--d:2.6"><i style="background:var(--violet)">W</i><div><b>Wifi de casa</b><small>Red wifi</small></div></div>
+      <div class="it sl" style="--d:3.1"><i style="background:var(--amber)">F</i><div><b>Cartera</b><small>Frase semilla</small></div></div>
+    </div></div>
+    <div class="chips">
+      <span class="chip popi" style="--d:4.1">Carpetas</span><span class="chip popi" style="--d:4.9">Papelera</span><span class="chip popi" style="--d:5.6">Historial</span>
+    </div>
+    <p class="cap in" style="--d:1">Ilustración: la app real puede verse distinta.</p>
+  </section>
+
+  <!-- 3. 2FA (14.1) -->
+  <section class="sc" style="--t:14.1;--e:17.2">
+    <p class="kick in" style="--d:.05">Códigos 2FA</p>
+    <h2 class="in" style="--d:.1">Tus códigos de <span class="grad">doble factor</span></h2>
+    <div class="otp card mt popi" style="--d:.3">
+      <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" stroke="oklch(90% .03 290)"/><circle cx="32" cy="32" r="28" stroke="oklch(48% .17 290)" stroke-dasharray="176" style="animation: count 3s calc(14.4s) linear both"/></svg>
+      <b>418 207</b>
+    </div>
+    <div class="qr card popi" style="--d:.6" id="qr"><div class="beam"></div></div>
+  </section>
+
+  <!-- 4. Cifrar (17.2) -->
+  <section class="sc" style="--t:17.2;--e:22.0">
+    <p class="kick in" style="--d:.05">Cifrar</p>
+    <h2 class="in" style="--d:.1">Textos y archivos, <span class="grad">cifrados</span></h2>
+    <div class="msg card mt in" style="--d:.4;position:relative;min-height:250px">
+      <span class="plain">Nos vemos el sábado a las 8 en la plaza.</span>
+      <span class="ciph">SG1:Q7fK2mXv9pLr0aZ4tYc8WbN3hE6sJu1dGq5o…</span>
+    </div>
+    <div class="arrow in" style="--d:2.6">↓</div>
+    <div class="to card in" style="--d:2.9"><i>A</i><div>Para Ana<small>Cifrado para un contacto</small></div></div>
+  </section>
+
+  <!-- 5. Fotos (22.0) -->
+  <section class="sc" style="--t:22.0;--e:25.8">
+    <p class="kick in" style="--d:.05">Fotos</p>
+    <h2 class="in" style="--d:.1">Quita la ubicación <span class="grad">y tacha</span></h2>
+    <div class="photo in" style="--d:.3">
+      <div class="sun"></div><div class="hill"></div>
+      <div class="pin">Ubicación de la foto</div>
+      <div class="ok">✓ Sin ubicación</div>
+      <div class="plate">1234 XYZ</div><div class="blk"></div>
+    </div>
+  </section>
+
+  <!-- 6. Salud (25.8) -->
+  <section class="sc" style="--t:25.8;--e:32.2">
+    <p class="kick in" style="--d:.05">Salud de la bóveda</p>
+    <h2 class="in" style="--d:.1">Te avisa de <span class="grad">lo que conviene cambiar</span></h2>
+    <div class="row card in" style="--d:.6"><span class="lbl">Repetidas</span><span class="bar" style="--d:.9;background:var(--amber)"></span><span class="n">3</span></div>
+    <div class="row card in" style="--d:1.3"><span class="lbl">Débiles</span><span class="bar" style="--d:1.6;background:var(--red);width:60%;flex:none"></span><span class="n" style="margin-left:auto">2</span></div>
+    <div class="row card in" style="--d:2.8"><span class="lbl">¿Filtrada?</span><span class="bar" style="--d:3.6;background:var(--green);width:30%;flex:none"></span><span class="n" style="margin-left:auto">✓</span></div>
+    <p class="k5 in" style="--d:3.4">Solo si lo pides: se envían los 5 primeros caracteres de su huella, <code>A94A8…</code>, nunca la contraseña.</p>
+  </section>
+
+  <!-- 7. Huella y copias (32.2) -->
+  <section class="sc" style="--t:32.2;--e:36.9">
+    <p class="kick in" style="--d:.05">Huella y copias</p>
+    <h2 class="in" style="--d:.1">Ábrela con tu huella</h2>
+    <svg class="fp" viewBox="0 0 200 200">
+      <path style="--d:.3" d="M60 150 Q50 100 70 70 Q100 35 135 65 Q155 85 150 130"/>
+      <path style="--d:.45" d="M78 160 Q70 110 85 88 Q100 66 118 82 Q132 96 130 140"/>
+      <path style="--d:.6" d="M96 165 Q92 125 98 105 Q104 92 112 104 Q116 120 112 160"/>
+      <path style="--d:.75" d="M40 120 Q38 70 75 45 Q110 25 145 45"/>
+      <path style="--d:.9" d="M158 75 Q170 100 166 140"/>
+    </svg>
+    <div class="files card in" style="--d:1.0">
+      <div class="file sl" style="--d:1.3">seguridad-auto-…sgbak</div>
+      <div class="file sl" style="--d:2.0">seguridad-auto-…sgbak</div>
+      <div class="file sl" style="--d:2.7">seguridad-auto-…sgbak</div>
+    </div>
+    <p class="sub in" style="--d:1.6;text-align:center;font-size:38px">Copias cifradas automáticas, en la carpeta que elijas</p>
+  </section>
+
+  <!-- 8. Sin cuentas + aviso (36.9) -->
+  <section class="sc" style="--t:36.9;--e:44.5">
+    <div class="big">
+      <span class="in" style="--d:.1"><b>Sin</b> cuentas</span>
+      <span class="in" style="--d:1.0"><b>Sin</b> nube propia</span>
+      <span class="in" style="--d:2.0"><b>Sin</b> anuncios</span>
+    </div>
+    <div class="warn in" style="--d:3.0">Eso sí: si olvidas la contraseña maestra, <b>nadie puede recuperarla</b>, tampoco el autor.</div>
+  </section>
+
+  <!-- 9. Cierre (44.5) -->
+  <section class="sc end" style="--t:44.5;--e:60">
+    <img class="popi" style="--d:.1" src="icono.png" alt="">
+    <div class="nm in" style="--d:.4">Clavero</div>
+    <div class="tg in" style="--d:.8">Gratis · Código abierto · Android</div>
+    <div class="url card in" style="--d:1.9"><small>Descárgala en</small><b class="grad">egt17baa.github.io/Seguridad</b></div>
+    <div class="ft in" style="--d:2.6">Manual paso a paso en PDF, en la misma web.</div>
+  </section>
+
+  <!-- 0. Intro -->
+  <div class="night">
+    <img src="icono.png" alt="">
+    <div class="r"></div><div class="r r2"></div>
+    <div class="es">Esto es</div>
+    <div class="nm">Clavero</div>
+  </div>
+</div>
+<script>
+  // QR de adorno (no es un QR real): patrón fijo
+  const q = document.getElementById('qr');
+  const pat = "11111110101111111101000001111111011101001011101101110101101110110111000101110111000001010100000111111101010111111100000000101000000011010111011101001001001101010101101111100101011100111110000000010010010010111111101001010110000010110101001011101101011101110110110101110111011100101101011000001010100001111111001011011";
+  for (let i = 0; i < 121; i++) { const s = document.createElement('span'); if (pat[i] !== '1') s.className = 'o'; q.appendChild(s); }
+</script>
+</body></html>

@@ -1,0 +1,7 @@
+Cómo instalar Clavero sin tienda de apps, en un minuto.
+Uno. Desde el móvil, entra en la web de Clavero y toca Descargar. Baja el archivo APK y el archivo de su suma, que termina en punto sha doscientos cincuenta y seis.
+Dos. Abre el APK desde Descargas. La primera vez, Android te pide permiso: toca Ajustes y activa Permitir de esta fuente.
+Tres. Algunas marcas añaden una protección propia que bloquea la instalación. En un Honor, por ejemplo, está en Ajustes, Seguridad y privacidad, Protección avanzada, Protección del dispositivo. Apágala solo para instalar; te pedirá la huella.
+Cuatro. Toca Instalar. Si sale Play Protect, toca Analizar app y, cuando termine, Instalar.
+Cinco. Muy importante: al acabar, vuelve a encender esa protección y, si quieres, quita el permiso que diste.
+Antes de instalar, puedes comprobar la suma de la descarga: el manual explica cómo. Y ya está: abre Clavero y crea tu bóveda.

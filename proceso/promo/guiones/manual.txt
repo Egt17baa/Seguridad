@@ -1,0 +1,13 @@
+Clavero, en dos minutos. El manual, paso a paso.
+Paso uno: descarga el APK desde su web y comprueba su suma SHA doscientos cincuenta y seis. Si coincide, el archivo llegó entero.
+Paso dos: crea tu bóveda. La contraseña maestra necesita al menos diez caracteres y no vale una sola palabra conocida, tampoco escrita con cifras. Con ella, Argon dos i de calcula la clave que cifra la bóveda: cada intento de adivinarla cuesta tiempo y memoria.
+Dentro guardas contraseñas, notas, tarjetas y frases semilla, con carpetas, papelera e historial.
+Activa la huella. Su clave se guarda en el hardware de seguridad del móvil, si lo tiene. Cada siete días, la app vuelve a pedirte la contraseña maestra.
+Haz copias. Archivos cifrados con tu contraseña maestra, también automáticos, en las carpetas que tú elijas.
+Los códigos de doble factor: escanea el QR y verás cada código con los segundos que le quedan.
+Cifra un texto con una contraseña o con una clave AES doscientos cincuenta y seis. Sale un texto que empieza por ese ge uno, que puedes enviar por cualquier chat.
+Con Contactos, cifras para otra persona sin un servidor de por medio. Comparad la huella: treinta cifras que tienen que coincidir en los dos móviles.
+¿Filtrada? La app calcula la huella SHA uno de la contraseña y solo envía sus cinco primeros caracteres. La comparación se hace en tu móvil.
+Quita la ubicación de tus fotos, tacha lo que no quieras enseñar, y reparte una frase semilla en varias partes con el método de Shamir.
+Y sus límites: no te protege de un móvil con programas maliciosos ni de una foto a la pantalla. Si olvidas la contraseña maestra, nadie puede recuperarla.
+Clavero. Gratis y de código abierto. El manual completo, en su web.
