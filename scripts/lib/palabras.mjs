@@ -12,10 +12,11 @@ const espacios = /[\s\p{Zs}]+/gu;
 // falla por el lado seguro, como «garantiza».
 const FRASE_PERMITIDA = "clavero no ha pasado una auditoría de seguridad independiente.";
 const delProyecto = [
-  "auditoría de cloudflare", "independiente", "auditada", "sin vulnerabilidades", "más segura",
+  "auditoría de cloudflare", "independiente", "auditad", "sin vulnerabilidades", "más segura",
   "todos los fallos", "de grado militar", "irrompible", "cloudflare",
 ];
-const externa = /(?<!\p{L})externa(?!\p{L})/u;
+// «externo», «externa», «externos» y «externas» como palabra («auditad» ya cubre «auditado», «auditada»… como subcadena).
+const externa = /(?<!\p{L})extern[oa]s?(?!\p{L})/u;
 
 export function normalizar(texto) {
   return texto.toLowerCase().replace(invisibles, "").replace(espacios, " ");
@@ -42,7 +43,7 @@ export function problemas(texto) {
   }
   const p = t.split(FRASE_PERMITIDA).join(" ");
   for (const w of delProyecto) if (p.includes(w)) fuera.push(`«${w}»`);
-  if (externa.test(p)) fuera.push("«externa»");
+  if (externa.test(p)) fuera.push("«externo/a»");
   return fuera;
 }
 

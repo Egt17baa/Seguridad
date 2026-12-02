@@ -1,14 +1,19 @@
 // Hechos de la app leídos de origin/main con git show (sin copiarlos aquí).
 import { execFileSync } from "node:child_process";
 
-export function deMain(ruta) {
+// Los bytes de origin/main:<ruta>, tal cual (sin decodificar ni volver a codificar: D8 de la revisión final).
+export function bytesDeMain(ruta) {
   try {
     return execFileSync("git", ["show", `origin/main:${ruta}`], {
-      encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
     });
   } catch {
     throw new Error(`No se puede leer origin/main:${ruta}; haz git fetch origin main`);
   }
+}
+
+export function deMain(ruta) {
+  return bytesDeMain(ruta).toString("utf8");
 }
 
 // Literales de cadena de un `listOf(...)` de Kotlin que sigue a `marca`: de `listOf(` a su `)` de cierre,

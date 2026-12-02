@@ -13,6 +13,13 @@ assert.equal(problemas("Cloudflare").length, 1);
 assert.equal(problemas("limpia").length, 1);
 assert.equal(problemas("Limpiar foto").length, 0);
 assert.equal(problemas("una revisión externa").length, 1);
+assert.equal(problemas("revisiones externas").length, 1);
+assert.equal(problemas("un auditor externo").length, 1);
+assert.equal(problemas("informes externos").length, 1);
+assert.equal(problemas("se conecta externamente").length, 0);
+assert.equal(problemas("auditado").length, 1);
+assert.equal(problemas("auditados").length, 1);
+assert.equal(problemas("Auditadas").length, 1);
 assert.equal(problemas("garantiza todo").length, 1);
 assert.equal(problemas("no se garantiza").length, 0);
 assert.equal(problemas("lim­pia").length, 1);
@@ -88,7 +95,6 @@ for (const f of modulo.LIMITES_O4.frases) assert.equal(problemas(f).length, 0);
 assert.deepEqual(modulo.limitesQueNoEstanEn(modulo.LIMITES_O4.frases.join(" ").toUpperCase()), []);
 assert.deepEqual(modulo.limitesQueNoEstanEn("Nada de esto."), modulo.LIMITES_O4.frases);
 assert.deepEqual(modulo.limitesQueNoEstanEn(textoPlano(readFileSync("docs/index.html", "utf8"))), []);
-console.log("check-textos.test: todo bien");
 
 {
   const { problemasDeSumas } = await import("./lib/manual.mjs");
@@ -98,7 +104,13 @@ console.log("check-textos.test: todo bien");
   assert.deepEqual(problemasDeSumas(`${b}  x.html\n${b}  x.css\n`, f),
     ["x.html cambió desde que se hizo el PDF: vuelve a ejecutar node scripts/manual-pdf.mjs"]);
   assert.deepEqual(problemasDeSumas(`${a}  x.html\n`, f), ["falta x.css"]);
-  assert.deepEqual(problemasDeSumas(`${a}  x.html\n${b}  x.css\n${a}  otra\n`, f), ["otra no es una fuente del manual"]);
+  assert.deepEqual(problemasDeSumas(`${a}  x.html\n${b}  x.css\n${a}  otra\n`, f), ["otra no es una fuente del manual ni su PDF"]);
+  const c = "c".repeat(64);
+  const conPdf = { ...f, "m.pdf": c };
+  assert.deepEqual(problemasDeSumas(`${a}  x.html\n${b}  x.css\n${c}  m.pdf\n`, conPdf), []);
+  assert.deepEqual(problemasDeSumas(`${a}  x.html\n${b}  x.css\n`, conPdf), ["falta m.pdf"]);
+  assert.deepEqual(problemasDeSumas(`${a}  x.html\n${b}  x.css\n${a}  m.pdf\n`, conPdf),
+    ["m.pdf no es el que escribió node scripts/manual-pdf.mjs: vuelve a ejecutarlo"]);
   assert.equal(problemasDeSumas("basura\n", f)[0], "línea que no es de sha256sum: «basura»");
 }
 
@@ -110,3 +122,36 @@ console.log("check-textos.test: todo bien");
   assert.equal(tamañoEscrito(1450000), "1,5 MB");
   assert.equal(tamañoEscrito(12000000), "12,0 MB");
 }
+
+{
+  // El orden de publicación (D1): un solo fallo, con su mensaje, si a la política de main le falta algo de «Esta web».
+  const { problemasDelOrden, POLITICA_DE_LA_WEB, ORDEN, COMPROBACIONES, LICENCIA, CSP } = await import("./check-textos.mjs");
+  const completa = `<h2>Esta web</h2><p>La publica GitHub   Pages. Ve tu dirección IP.
+No usa cookies. Pero no tenemos acceso a esos registros.</p>`;
+  assert.deepEqual(problemasDelOrden(completa), []);
+  const sin = problemasDelOrden("<p>Política de la app.</p>");
+  assert.equal(sin.length, 1);
+  assert.ok(sin[0].startsWith("main aún no tiene «Esta web»: primero el PR de main, paso (a)."));
+  for (const c of POLITICA_DE_LA_WEB) assert.ok(sin[0].includes(`«${c}»`));
+  assert.equal(problemasDelOrden(completa.replace("No usa cookies", "Usa cookies")).length, 1);
+  assert.equal(COMPROBACIONES[COMPROBACIONES.length - 1], ORDEN);
+  assert.equal(LICENCIA, "https://github.com/Egt17baa/Seguridad/blob/main/LICENSE");
+  assert.ok(!CSP.includes("data:"));
+}
+
+{
+  // check-pdf: nombres con escapes #xx (D9) y /URI literales con \) o en hexadecimal (CR-9).
+  const { sinEscapesDeNombres, cadenaLiteral, urisDe } = await import("./lib/pdf.mjs");
+  assert.equal(sinEscapesDeNombres("<< /S /J#61vaScript /JS#20x >>"), "<< /S /JavaScript /JS x >>");
+  assert.equal(sinEscapesDeNombres("(texto #61 suelto)"), "(texto #61 suelto)");
+  assert.deepEqual(cadenaLiteral("(a\\)b(c)d\\\\e\\101)", 0), { valor: "a)b(c)d\\eA", fin: 17 });
+  assert.equal(cadenaLiteral("(sin cerrar", 0), null);
+  assert.deepEqual(urisDe("<< /S /URI /URI (https://github.com/Egt17baa/Seguridad) >>"), ["https://github.com/Egt17baa/Seguridad"]);
+  assert.deepEqual(urisDe("/URI (https://github.com/Egt17baa/Seguridad\\) evil)"), ["https://github.com/Egt17baa/Seguridad) evil"]);
+  assert.deepEqual(urisDe("/URI <68747470733a2f2f6576696c2e6578616d706c65>"), ["https://evil.example"]);
+  assert.deepEqual(urisDe("/U#52I (https://evil.example)"), ["https://evil.example"]);
+  assert.deepEqual(urisDe("/URI 12 0 R"), [null]);
+  assert.deepEqual(urisDe("/URIs (x) /S /URI>>"), []);
+}
+
+console.log("check-textos.test: todo bien");

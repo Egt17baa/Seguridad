@@ -77,7 +77,7 @@ export function problemasDeCapitulos(html, n, limites, { seccion, textoPlano }) 
 }
 
 // Problemas de `fuente.sha256` (formato de sha256sum: «<hex>  <ruta>») frente a las sumas reales de `fuentes`
-// ({ ruta: sumaHex }): las mismas rutas, cada una una vez, y cada suma igual.
+// ({ ruta: sumaHex }; las fuentes del manual y el PDF): las mismas rutas, cada una una vez, y cada suma igual.
 export function problemasDeSumas(contenido, fuentes) {
   const fuera = [];
   const vistas = new Map();
@@ -90,9 +90,13 @@ export function problemasDeSumas(contenido, fuentes) {
   }
   for (const [ruta, suma] of Object.entries(fuentes)) {
     if (!vistas.has(ruta)) fuera.push(`falta ${ruta}`);
-    else if (vistas.get(ruta) !== suma) fuera.push(`${ruta} cambió desde que se hizo el PDF: vuelve a ejecutar node scripts/manual-pdf.mjs`);
+    else if (vistas.get(ruta) !== suma) {
+      fuera.push(ruta.endsWith(".pdf")
+        ? `${ruta} no es el que escribió node scripts/manual-pdf.mjs: vuelve a ejecutarlo`
+        : `${ruta} cambió desde que se hizo el PDF: vuelve a ejecutar node scripts/manual-pdf.mjs`);
+    }
   }
-  for (const ruta of vistas.keys()) if (!(ruta in fuentes)) fuera.push(`${ruta} no es una fuente del manual`);
+  for (const ruta of vistas.keys()) if (!(ruta in fuentes)) fuera.push(`${ruta} no es una fuente del manual ni su PDF`);
   return fuera;
 }
 

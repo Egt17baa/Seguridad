@@ -1,5 +1,5 @@
 // Hace el PDF del manual: node scripts/manual-pdf.mjs
-// Escribe docs/manual/clavero-manual.pdf y docs/manual/fuente.sha256 (formato de sha256sum).
+// Escribe docs/manual/clavero-manual.pdf y docs/manual/fuente.sha256 (formato de sha256sum: las fuentes y el PDF).
 // Necesita Playwright y Chromium instalados en tu ordenador (no se suben; ver README.md). No hay dependencias en el repositorio.
 // El HTML se sirve desde un servidor local (nunca file://) y no se deja pasar ninguna petición que no sea de él.
 import { createServer } from "node:http";
@@ -62,5 +62,6 @@ try {
 mkdirSync(SALIDA, { recursive: true });
 writeFileSync(`${SALIDA}/clavero-manual.pdf`, pdf);
 const suma = (r) => createHash("sha256").update(readFileSync(r)).digest("hex");
-writeFileSync(`${SALIDA}/fuente.sha256`, FUENTES.map((r) => `${suma(r)}  ${r}\n`).join(""));
+// Las fuentes y, en la última línea, el propio PDF (CR-10): check-textos comprueba las tres.
+writeFileSync(`${SALIDA}/fuente.sha256`, [...FUENTES, `${SALIDA}/clavero-manual.pdf`].map((r) => `${suma(r)}  ${r}\n`).join(""));
 console.log(`manual-pdf: ${SALIDA}/clavero-manual.pdf (${pdf.length} bytes) y fuente.sha256`);

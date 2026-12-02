@@ -1,13 +1,13 @@
 // Comprobaciones de textos de la web: node scripts/check-textos.mjs (sale con 1 si algo falla).
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { deMain, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
-import { normalizar, problemas } from "./lib/palabras.mjs";
+import { bytesDeMain, deMain, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
+import { normalizar, problemas, textoDeHtml } from "./lib/palabras.mjs";
 import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces, capitulosCitados } from "./lib/web.mjs";
 import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas, problemasDeCapitulos, problemasDeSumas, tamañoEscrito } from "./lib/manual.mjs";
 
-// La política de la web es la de main, byte a byte.
+// La política de la web es la de main, byte a byte: los bytes de git show, sin decodificar (D8).
 function comprobarPolitica() {
   const ruta = "docs/privacidad.html";
   let mia;
@@ -17,23 +17,42 @@ function comprobarPolitica() {
     if (e.code === "ENOENT") return [`${ruta} falta (la copia de la política tiene que estar en esta rama)`];
     return [`${ruta} no se puede leer (${e.code ?? e.message})`];
   }
-  const suya = Buffer.from(deMain(ruta), "utf8");
-  return mia.equals(suya) ? [] : [`${ruta} no es idéntico al de origin/main`];
+  return mia.equals(bytesDeMain(ruta)) ? [] : [`${ruta} no es idéntico al de origin/main`];
+}
+
+// Lo que la política de main tiene que decir de esta web (las cadenas de thePolicySaysWhatTheWebDoes de main, CR-1 y D1).
+export const POLITICA_DE_LA_WEB = ["Esta web", "GitHub Pages", "dirección IP", "No usa cookies", "no tenemos acceso a esos registros"];
+
+// Un solo fallo si al texto de la política le falta alguna de POLITICA_DE_LA_WEB (comparado como en el test de main: el
+// texto visible con los espacios seguidos como uno).
+export function problemasDelOrden(html) {
+  const t = textoDeHtml(html).replace(/\s+/g, " ");
+  const faltan = POLITICA_DE_LA_WEB.filter((c) => !t.includes(c));
+  if (faltan.length === 0) return [];
+  return [`main aún no tiene «Esta web»: primero el PR de main, paso (a). A origin/main:docs/privacidad.html le falta ${faltan.map((c) => `«${c}»`).join(", ")}`];
+}
+
+// El orden de publicación: la web no entra en gh-pages antes de que main tenga el apartado «Esta web» de la política.
+// Falla hasta el paso (a), y la copia (comprobarPolitica) hasta el (b). En la CI va en su propio paso, el último.
+function comprobarOrden() {
+  return problemasDelOrden(deMain("docs/privacidad.html"));
 }
 
 // ---- La web (tarea 3) ----
 const WEB = "docs/index.html";
 const CSS = "docs/assets/web.css";
 export const CSP =
-  "default-src 'none'; img-src 'self' data:; style-src 'self'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'";
 export const FRASE_O3 =
   "Clavero no ha pasado una auditoría de seguridad independiente. Las revisiones publicadas las ha hecho el propio proyecto.";
 export const LINEA_R1 =
   "Hecha por Egt17baa (seudónimo), particular residente en España, sin ánimo de lucro. Contacto y privacidad: política de privacidad.";
 export const LINEA_R3 =
   "Android es una marca de Google LLC. GitHub es una marca de GitHub, Inc. Clavero no tiene relación con ellas.";
-export const LINEA_R4 = "Textos, ilustraciones y código de esta web y del manual: Apache-2.0, como la app.";
+// Sin el punto final: en la web y en el colofón sigue el enlace a la licencia (T-7), comprobado aparte.
+export const LINEA_R4 = "Textos, ilustraciones y código de esta web y del manual: Apache-2.0, como la app";
 const REPO = "https://github.com/Egt17baa/Seguridad";
+export const LICENCIA = `${REPO}/blob/main/LICENSE`;
 const SITIO = "https://egt17baa.github.io/Seguridad";
 export const INFORMES = [
   `${REPO}/blob/main/docs/auditorias/2026-11-21-auditoria-2.0.md`,
@@ -105,8 +124,33 @@ function comprobarLoQuePideElAbogado() {
     "Ilustración: la app real puede verse distinta.", LINEA_R1, LINEA_R3, LINEA_R4,
   ];
   for (const d of debe) if (!t.includes(d)) fuera.push(`falta «${d}»`);
+  const pie = h.match(/<footer\b[\s\S]*?<\/footer>/);
+  if (!pie || !enlaces(pie[0]).includes(LICENCIA)) fuera.push(`el pie no enlaza la licencia (${LICENCIA})`);
   const bajo = h.toLowerCase();
   for (const no of ["auditoria-externa", "google play", "accesible", "wcag"]) if (bajo.includes(no)) fuera.push(`sobra «${no}»`);
+  return fuera;
+}
+
+// Cada href y src relativo de la web lleva a un archivo que existe en docs/, y cada ancla (#id, también tras el
+// archivo) a un id que existe en esa página (CR-3).
+function comprobarEnlacesPropiosWeb() {
+  const h = leer(WEB);
+  if (h === null) return [`${WEB} falta`];
+  const fuera = [];
+  for (const e of new Set(enlaces(h))) {
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(e)) continue;
+    const [archivo, ancla] = e.split("#");
+    let destino = h;
+    if (archivo !== "") {
+      if (archivo.startsWith("/") || archivo.split("/").includes("..")) { fuera.push(`enlace propio fuera de docs/: ${e}`); continue; }
+      const ruta = `docs/${archivo}`;
+      if (!existsSync(ruta)) { fuera.push(`el enlace ${e} apunta a ${ruta}, que no existe`); continue; }
+      destino = /\.html$/.test(archivo) ? leer(ruta) : null;
+    }
+    if (ancla !== undefined) {
+      if (ancla === "" || destino === null || !ids(destino).has(ancla)) fuera.push(`el ancla de ${e} no tiene destino`);
+    }
+  }
   return fuera;
 }
 
@@ -254,6 +298,9 @@ function comprobarEstructuraManual() {
   if (colofon !== null) {
     const t = textoPlano(colofon);
     for (const l of [LINEA_R3, LINEA_R4, LINEA_MARCAS_APPS]) if (!t.includes(l)) fuera.push(`el colofón no dice «${l}»`);
+    if (!enlaces(colofon).includes(LICENCIA) || !t.includes(LICENCIA.replace("https://", ""))) {
+      fuera.push(`el colofón no enlaza la licencia ni escribe su dirección (${LICENCIA})`);
+    }
   }
   for (const m of h.matchAll(/<figure\b[\s\S]*?<\/figure>/g)) {
     if (!textoPlano(m[0]).includes(ROTULO)) fuera.push("una ilustración (<figure>) no lleva su rótulo");
@@ -323,7 +370,8 @@ const PDF = "docs/manual/clavero-manual.pdf";
 const SUMAS = "docs/manual/fuente.sha256";
 
 // El PDF existe, es un PDF, y se hizo con el manual y la hoja de estilos de ahora (fuente.sha256); la portada del manual,
-// que comprobarPortadaManual compara con la versión de la app, es entonces la del PDF.
+// que comprobarPortadaManual compara con la versión de la app, es entonces la del PDF. fuente.sha256 lleva también la
+// suma del propio PDF (CR-10): un PDF cambiado o sustituido a mano, sin regenerarlo, falla.
 function comprobarPdfAlDia() {
   let cabecera;
   try {
@@ -336,7 +384,7 @@ function comprobarPdfAlDia() {
   const sumas = leer(SUMAS);
   if (sumas === null) return [...fuera, `${SUMAS} falta (node scripts/manual-pdf.mjs)`];
   const suma = (r) => createHash("sha256").update(readFileSync(r)).digest("hex");
-  fuera.push(...problemasDeSumas(sumas, { [MANUAL]: suma(MANUAL), [MANUAL_CSS]: suma(MANUAL_CSS) }));
+  fuera.push(...problemasDeSumas(sumas, { [MANUAL]: suma(MANUAL), [MANUAL_CSS]: suma(MANUAL_CSS), [PDF]: suma(PDF) }));
   const h = leer(MANUAL);
   const portada = h === null ? null : seccion(h, "portada");
   const v = versionDeLaApp();
@@ -363,17 +411,27 @@ function comprobarTamañoDelPdf() {
 }
 
 // Las tareas siguientes añaden aquí sus funciones; cada una devuelve la lista de fallos.
+// comprobarOrden va la última y aparte (ORDEN): `--sin-orden` la salta y `--solo-orden` corre solo ella (la CI, D2).
+export const ORDEN = comprobarOrden;
 export const COMPROBACIONES = [
   comprobarPolitica, comprobarPalabrasWeb, comprobarNombresWeb, comprobarNadaDeFuera,
-  comprobarLoQuePideElAbogado, comprobarInformesEnlazados, comprobarVersionWeb, comprobarCapitulosCitados,
-  comprobarPalabrasManual, comprobarNombresManual, comprobarPortadaManual, comprobarEstructuraManual, comprobarEnlacesManual,
-  comprobarCapitulos, comprobarPdfAlDia, comprobarTamañoDelPdf,
+  comprobarLoQuePideElAbogado, comprobarEnlacesPropiosWeb, comprobarInformesEnlazados, comprobarVersionWeb,
+  comprobarCapitulosCitados, comprobarPalabrasManual, comprobarNombresManual, comprobarPortadaManual,
+  comprobarEstructuraManual, comprobarEnlacesManual, comprobarCapitulos, comprobarPdfAlDia, comprobarTamañoDelPdf,
+  comprobarOrden,
 ];
 
 // Solo al ejecutarlo directamente: importarlo no corre nada ni sale.
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  const args = process.argv.slice(2);
+  const desconocidos = args.filter((a) => a !== "--sin-orden" && a !== "--solo-orden");
+  if (desconocidos.length > 0 || args.length > 1) {
+    console.error("uso: node scripts/check-textos.mjs [--sin-orden | --solo-orden]");
+    process.exit(2);
+  }
+  const lista = args[0] === "--solo-orden" ? [ORDEN] : args[0] === "--sin-orden" ? COMPROBACIONES.filter((c) => c !== ORDEN) : COMPROBACIONES;
   let fallos = 0;
-  for (const c of COMPROBACIONES) {
+  for (const c of lista) {
     for (const f of c()) {
       console.error(`${c.name}: ${f}`);
       fallos++;
@@ -383,5 +441,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     console.error(`${fallos} fallo(s)`);
     process.exit(1);
   }
-  console.log("check-textos: todo bien");
+  console.log(`check-textos: todo bien (${lista.length} comprobaciones)`);
 }

@@ -100,11 +100,12 @@ try {
     await pagina.keyboard.press("Tab");
     const foco = await pagina.evaluate(() => document.activeElement?.getAttribute("href"));
     if (foco !== "#contenido") falla(`[${donde}] el primer Tab no va a «Saltar al contenido» (${foco})`);
-    // Enlaces a archivos propios que aún no existen (el manual en PDF lo genera la tarea 6): aviso, no fallo.
+    // Un enlace a un archivo propio que no está en docs/ es un fallo (CR-3).
     const propios = await pagina.evaluate(() =>
       [...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")).filter((h) => !/^(#|https?:|mailto:)/.test(h)));
     for (const h of new Set(propios)) {
-      if (!existsSync(join(docs, h.split("#")[0]))) console.log(`aviso: el enlace ${h} apunta a un archivo que aún no está en docs/`);
+      const archivo = resolve(docs, h.split("#")[0]);
+      if (!archivo.startsWith(docs + sep) || !existsSync(archivo)) falla(`[${donde}] el enlace ${h} apunta a un archivo que no está en docs/`);
     }
     await contexto.close();
   }

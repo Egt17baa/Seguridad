@@ -4,6 +4,8 @@ on:
     branches: [gh-pages, ccr-0aa27f95-u038cd-web]
   pull_request:
     branches: [gh-pages, ccr-0aa27f95-u038cd-web]
+  # A mano (Actions → Web → Run workflow): por ejemplo, después de fusionar un cambio de la app en main (CR-2).
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -13,13 +15,22 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Traer main (de ahí salen los hechos de la app)
         run: git fetch origin main
       - name: Pruebas de las comprobaciones
         run: node scripts/check-textos.test.mjs
+      # Todas menos la del orden de publicación, que va sola en el último paso (D2).
       - name: Comprobar los textos
-        run: node scripts/check-textos.mjs
+        if: ${{ !cancelled() }}
+        run: node scripts/check-textos.mjs --sin-orden
       - name: Instalar poppler-utils (pdftotext, pdffonts, pdfinfo)
+        if: ${{ !cancelled() }}
         run: command -v pdftotext || { sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils; }
       - name: Comprobar el PDF del manual (ya hecho; no se regenera aquí)
+        if: ${{ !cancelled() }}
         run: node scripts/check-pdf.mjs docs/manual/clavero-manual.pdf
+      # Falla mientras main no tenga el apartado «Esta web» de la política (hasta el paso (a)); es lo esperado.
+      - name: Orden de publicación (la política de main ya dice «Esta web»)
+        if: ${{ !cancelled() }}
+        run: node scripts/check-textos.mjs --solo-orden
