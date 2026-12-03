@@ -21,6 +21,7 @@ await mkdir(salida, { recursive: true });
 const tipos = {
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png",
   ".svg": "image/svg+xml", ".pdf": "application/pdf", ".txt": "text/plain; charset=utf-8",
+  ".mp4": "video/mp4", ".vtt": "text/vtt; charset=utf-8",
 };
 
 // Servidor mínimo: solo GET de archivos bajo docs/, sin listar carpetas.
@@ -107,6 +108,24 @@ try {
       const archivo = resolve(docs, h.split("#")[0]);
       if (!archivo.startsWith(docs + sep) || !existsSync(archivo)) falla(`[${donde}] el enlace ${h} apunta a un archivo que no está en docs/`);
     }
+    await contexto.close();
+  }
+
+  // 1 bis. El vídeo de «Cómo instalarla» no se baja hasta que alguien lo reproduce (preload="none", sin autoplay):
+  // ni al cargar la página ni al bajar hasta el final.
+  {
+    const { contexto, pagina, donde } = await abrir({ ancho: 375, alto: 800 });
+    const pedidas = [];
+    pagina.on("request", (r) => { if (/\/assets\/instalar\.mp4(?:$|\?)/.test(r.url())) pedidas.push(r.url()); });
+    // abrir() ya cargó la página: se recarga con el oído puesto desde el principio.
+    await pagina.reload({ waitUntil: "load" });
+    await pagina.waitForTimeout(500);
+    await pagina.evaluate(() => document.getElementById("instalar")?.scrollIntoView());
+    await pagina.waitForTimeout(500);
+    await pagina.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await pagina.waitForTimeout(500);
+    if (pedidas.length > 0) falla(`[${donde}] el vídeo se pide sin reproducirlo (${pedidas.length} peticiones)`);
+    if (!(await pagina.$("#instalar video"))) falla(`[${donde}] no hay <video> en #instalar`);
     await contexto.close();
   }
 

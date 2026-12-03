@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Clavero: contraseñas y códigos 2FA cifrados en tu móvil</title>
 <meta name="description" content="Clavero es una app para Android, gratis y de código abierto, que guarda tus contraseñas, tus códigos 2FA y tus archivos cifrados en tu móvil. Sin cuentas, sin nube propia y sin anuncios.">
@@ -32,6 +32,7 @@
     <ul class="links">
       <li><a href="#que">Qué hace</a></li>
       <li><a href="#protege">Cómo protege</a></li>
+      <li><a href="#instalar">Instalar</a></li>
       <li><a href="#manual">Manual</a></li>
       <li><a href="#preguntas">Preguntas</a></li>
     </ul>
@@ -148,17 +149,19 @@
     <h2 id="t-descargar">Descárgala gratis</h2>
     <p class="sub">Clavero 2.1.2 para Android 8.0 o posterior, desde GitHub.</p>
     <div class="actions">
-      <a class="btn primary" href="https://github.com/Egt17baa/Seguridad/releases/latest" rel="noopener noreferrer">Descargar el APK</a>
+      <a class="btn primary" href="https://github.com/Egt17baa/Seguridad/releases/download/v2.1.2/Clavero-v2.1.2.apk" rel="noopener noreferrer">Descargar el APK</a>
       <a class="btn ghost" href="https://github.com/Egt17baa/Seguridad" rel="noopener noreferrer">Ver el código</a>
     </div>
+    <p class="mas-enlaces"><a href="https://github.com/Egt17baa/Seguridad/releases/download/v2.1.2/Clavero-v2.1.2.apk.sha256" rel="noopener noreferrer">Descargar su suma (<code>.sha256</code>)</a> <a href="https://github.com/Egt17baa/Seguridad/releases" rel="noopener noreferrer">Todas las versiones</a></p>
     <ol class="steps">
-      <li><b>Descarga</b><br>el archivo <code>Clavero-v2.1.2.apk</code> y su <code>Clavero-v2.1.2.apk.sha256</code>, de la misma página.</li>
+      <li><b>Descarga</b><br>el archivo <code>Clavero-v2.1.2.apk</code> con el botón, y su <code>Clavero-v2.1.2.apk.sha256</code> con el enlace de debajo.</li>
       <li><b>Comprueba</b><br>que la suma del APK coincide con la del archivo <code>.sha256</code>. Abajo te contamos cómo.</li>
       <li><b>Instala</b><br>y crea tu bóveda con una contraseña maestra que recuerdes. Android puede pedirte permiso para instalar una app descargada.</li>
     </ol>
     <div class="comprobar">
-      <h3>Cómo comprobar la descarga</h3>
+      <h3 id="comprobar">Cómo comprobar la descarga</h3>
       <p>La primera vez, calcula la suma SHA-256 del APK y compárala con la que trae el archivo <code>.sha256</code>: tienen que ser iguales, letra a letra. Así sabes que el archivo llegó entero y coincide con lo publicado en GitHub.</p>
+      <p>La suma viene del mismo sitio que el APK: si alguien cambiara los dos en GitHub, seguirían coincidiendo. Por eso cuenta también la firma, que solo puede poner quien tiene la clave del autor.</p>
       <ul>
         <li>En Windows: <code>certutil -hashfile Clavero-v2.1.2.apk SHA256</code></li>
         <li>En macOS o Linux: <code>shasum -a 256 Clavero-v2.1.2.apk</code></li>
@@ -170,6 +173,37 @@
         <p>Con <code>apksigner verify --print-certs Clavero-v2.1.2.apk</code> (de las herramientas de Android), la línea «Signer #1 certificate SHA-256 digest» tiene que decir:
           <code class="huella">746398ea37065cf0f3b2aca223fb8cdb79167cb4c53b8d21efe3c0711793df9e</code></p>
       </details>
+    </div>
+  </div>
+</section>
+
+<section id="instalar" class="reveal" aria-labelledby="t-instalar">
+  <h2 id="t-instalar">Cómo instalarla</h2>
+  <p class="sub">Clavero se instala desde el archivo APK, sin pasar por una tienda de apps. El vídeo y los pasos de abajo te lo explican.</p>
+  <div class="split instalar">
+    <figure class="video">
+      <figcaption id="t-video">Vídeo: cómo instalar Clavero (1 minuto). Voz sintética hecha con elevenlabs.io.</figcaption>
+      <video controls preload="none" playsinline poster="assets/instalar-poster.png" width="540" height="960" aria-labelledby="t-video">
+        <source src="assets/instalar.mp4" type="video/mp4">
+        <track kind="captions" srclang="es" src="assets/instalar.vtt" label="Español" default>
+        <a href="assets/instalar.mp4">Ver el vídeo (MP4, 2,5 MB)</a>
+      </video>
+      <p class="rotulo">Ilustración: tu móvil puede verse distinto. El nombre del archivo que sale en el vídeo es de ejemplo: descarga siempre el de esta página.</p>
+      <p class="rotulo">Los pasos son los de Android 13 o posterior; los nombres y el sitio de cada opción cambian según la marca. Clavero funciona desde Android 8.0.</p>
+      <p class="rotulo">El vídeo es un resumen. Los pasos escritos dicen además cuándo apagar la protección de la marca, qué hacer si Play Protect avisa de que la app es dañina y que quites «Permitir de esta fuente» al acabar: si no coinciden, sigue los pasos escritos.</p>
+    </figure>
+    <div class="card">
+      <h3>Paso a paso</h3>
+      <ol class="pasos">
+        <li>Desde el móvil, toca «Descargar el APK» y, debajo, el enlace de su suma. Si puedes, comprueba la suma antes de seguir, por ejemplo desde un ordenador (lo explica <a href="#comprobar">«Cómo comprobar la descarga»</a>).</li>
+        <li>Abre el APK desde «Descargas». La primera vez, Android te pide permiso: toca «Ajustes» y activa «Permitir de esta fuente» para la app con la que lo abriste.</li>
+        <li>Si aun así la instalación se bloquea, puede ser una protección propia de la marca de tu móvil. En un Honor, por ejemplo, está en Ajustes → Seguridad y privacidad → Protección avanzada → Protección del dispositivo, y te pedirá la huella. Si decides apagarla, que sea solo para instalar este APK: mientras está apagada, el móvil te protege menos, así que no abras ni instales nada más.</li>
+        <li>Toca «Instalar». Si sale Play Protect, toca «Analizar app»: el móvil envía el APK para que Play Protect lo analice. Si no encuentra nada, toca «Instalar». Si dice que la app es dañina, no la instales: borra el archivo y vuelve a descargarlo desde esta web.</li>
+        <li><b>Muy importante:</b> en cuanto acabes, vuelve a encender esa protección y quita «Permitir de esta fuente» (en Ajustes, búscalo como «Instalar apps desconocidas»). Con cada actualización tendrás que darlo otra vez.</li>
+      </ol>
+      <p>Si activaste la Protección avanzada del propio Android, no la apagues para instalar Clavero.</p>
+      <p>La suma solo prueba que el archivo llegó entero. Lo que prueba que es de Clavero es la firma: lo explica <a href="#comprobar">«Cómo comprobar la descarga»</a>.</p>
+      <p><a href="manual/clavero-manual.pdf" download>Manual en PDF (la instalación está en el capítulo 1)</a></p>
     </div>
   </div>
 </section>
@@ -226,7 +260,9 @@
 <footer>
   <p>Hecha por Egt17baa (seudónimo), particular residente en España, sin ánimo de lucro. Contacto y privacidad: <a href="privacidad.html">política de privacidad</a>.</p>
   <p><a href="https://github.com/Egt17baa/Seguridad" rel="noopener noreferrer">Código en GitHub</a>. Textos, ilustraciones y código de esta web y del manual: Apache-2.0, como la app (<a href="https://github.com/Egt17baa/Seguridad/blob/main/LICENSE" rel="noopener noreferrer">licencia</a>).</p>
+  <p>El vídeo «Cómo instalarla» no entra en esa licencia: su voz sintética se hizo con el plan gratuito de elevenlabs.io y sigue las condiciones de ese servicio.</p>
   <p>Android es una marca de Google LLC. GitHub es una marca de GitHub, Inc. Clavero no tiene relación con ellas.</p>
+  <p>Play Protect es una marca de Google LLC. Honor es una marca de su titular. Se nombran solo para explicar cómo instalar Clavero, y Clavero no tiene relación con ellas.</p>
   <p>Los demás nombres de productos y servicios que se citan, como Windows, macOS, Linux o Have I Been Pwned, son de sus titulares y se nombran solo para explicar cómo se usa Clavero.</p>
   <p>Actualizada en diciembre de 2026.</p>
 </footer>

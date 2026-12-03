@@ -190,4 +190,95 @@ No usa cookies. Pero no tenemos acceso a esos registros.</p>`;
   assert.ok(!problemasDeBytes(pdf("%PDF-1.7\n<< /Type /ObjStmX >>\n")).includes(objstm));
 }
 
+import { problemasDeMetadatos, textoDeVtt } from "./lib/medios.mjs";
+{
+  const png = (extra) => Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), extra]);
+  const trozo = (tipo, datos) => {
+    const d = Buffer.from(datos);
+    const l = Buffer.alloc(4);
+    l.writeUInt32BE(d.length);
+    return Buffer.concat([l, Buffer.from(tipo), d, Buffer.alloc(4)]);
+  };
+  assert.deepEqual(problemasDeMetadatos(png(Buffer.concat([trozo("IHDR", "x".repeat(13)), trozo("IEND", "")])), "png"), []);
+  assert.equal(problemasDeMetadatos(png(Buffer.concat([trozo("IHDR", "x".repeat(13)), trozo("tEXt", "Author\0x"), trozo("IEND", "")])), "png").length, 1);
+  assert.equal(problemasDeMetadatos(png(trozo("eXIf", "x")), "png").length, 1);
+  // MP4: cajas de primer nivel; lo que lleva mdat (el vídeo comprimido) no cuenta, porque sus bytes dan rutas y
+  // correos por azar.
+  const caja = (tipo, datos) => {
+    const d = Buffer.from(datos, "latin1");
+    const l = Buffer.alloc(4);
+    l.writeUInt32BE(d.length + 8);
+    return Buffer.concat([l, Buffer.from(tipo), d]);
+  };
+  const ftyp = caja("ftyp", "isom\0\0\0\0isom");
+  assert.deepEqual(problemasDeMetadatos(Buffer.concat([ftyp, caja("moov", "udta Lavf61"), caja("mdat", "C:\\x a@b.com /home/x")]), "mp4"), []);
+  assert.equal(problemasDeMetadatos(Buffer.concat([ftyp, caja("moov", "/home/alguien/x.mp4")]), "mp4").length, 1);
+  assert.equal(problemasDeMetadatos(Buffer.concat([ftyp, caja("moov", "C:\\Users\\x")]), "mp4").length, 1);
+  assert.equal(problemasDeMetadatos(Buffer.concat([ftyp, caja("moov", "x a@b.com x")]), "mp4").length, 1);
+  assert.equal(problemasDeMetadatos(Buffer.from("no es un mp4"), "mp4").length, 1);
+  assert.equal(textoDeVtt("WEBVTT\n\n00:00.800 --> 00:04.000\nUno.\n\n00:04.000 --> 00:06.000\nDos <b>x</b>.\n").trim(), "Uno. Dos x.");
+}
+import { enlacesDeDescarga } from "./check-textos.mjs";
+assert.deepEqual(enlacesDeDescarga("2.1.2"), {
+  apk: "https://github.com/Egt17baa/Seguridad/releases/download/v2.1.2/Clavero-v2.1.2.apk",
+  suma: "https://github.com/Egt17baa/Seguridad/releases/download/v2.1.2/Clavero-v2.1.2.apk.sha256",
+  todas: "https://github.com/Egt17baa/Seguridad/releases",
+});
+import { CSP, quitarLineasDeMarcas, LINEA_MARCAS_INSTALAR, LINEA_R3, PASOS_INSTALAR } from "./check-textos.mjs";
+assert.ok(CSP.includes("media-src 'self'") && !/media-src[^;]*(?:blob:|data:|https?:)/.test(CSP));
+assert.ok(!quitarLineasDeMarcas(`a ${LINEA_R3} b ${LINEA_MARCAS_INSTALAR} c`).toLowerCase().includes("google"));
+assert.ok(quitarLineasDeMarcas("toca Google Play Protect").toLowerCase().includes("google"));
+assert.equal(PASOS_INSTALAR.length, 5);
+assert.ok(PASOS_INSTALAR[4].includes("quita «Permitir de esta fuente»") && !PASOS_INSTALAR.join(" ").includes("Google"));
+
+// Revisión final (proceso/instalar/): I-2, M-1, M-3, M-4, M-8 y M-9.
+import { problemasDelVtt, problemasDeDescargaDirecta, problemaDelTamañoDelVideo, FRASE_SUMA_FIRMA as FSF } from "./check-textos.mjs";
+{
+  // I-2: en un PNG, lo comprimido (IDAT) no cuenta; en un MP4, solo tramos legibles de 6 o más caracteres.
+  const png = (extra) => Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), extra]);
+  const trozo = (tipo, datos) => {
+    const d = Buffer.from(datos, "latin1");
+    const l = Buffer.alloc(4);
+    l.writeUInt32BE(d.length);
+    return Buffer.concat([l, Buffer.from(tipo), d, Buffer.alloc(4)]);
+  };
+  assert.deepEqual(problemasDeMetadatos(png(Buffer.concat([trozo("IHDR", "x".repeat(13)), trozo("IDAT", "\x01C:\\x a@b.com /home/x"), trozo("IEND", "")])), "png"), []);
+  assert.equal(problemasDeMetadatos(png(Buffer.concat([trozo("IHDR", "x".repeat(13)), trozo("prVt", "/home/alguien"), trozo("IEND", "")])), "png").length, 1);
+  const caja = (tipo, datos) => {
+    const d = Buffer.from(datos, "latin1");
+    const l = Buffer.alloc(4);
+    l.writeUInt32BE(d.length + 8);
+    return Buffer.concat([l, Buffer.from(tipo), d]);
+  };
+  const ftyp = caja("ftyp", "isom\0\0\0\0isom");
+  assert.deepEqual(problemasDeMetadatos(Buffer.concat([ftyp, caja("moov", "\x01\x02C:\\\x03\x04q@r.s\x05")]), "mp4"), []);
+  assert.equal(problemasDeMetadatos(Buffer.concat([ftyp, caja("moov", "\x01C:\\Users\\x\x02")]), "mp4").length, 1);
+  // M-9: bloques NOTE de varias líneas, STYLE y entidades.
+  assert.equal(textoDeVtt("WEBVTT\n\nNOTE una\nnota larga\n\nSTYLE\n::cue { color: red }\n\n00:01.000 --> 00:02.000\nA &amp; B\n").trim(), "A & B");
+  // M-3: los subtítulos pasan las mismas reglas que el texto de la web.
+  const vtt = (t) => `WEBVTT\n\n00:01.000 --> 00:02.000\n${t}\n`;
+  assert.deepEqual(problemasDelVtt(vtt("Si sale Play Protect, toca Analizar app. En un Honor, por ejemplo.")), []);
+  assert.equal(problemasDelVtt(vtt("Toca Google Play Protect.")).length, 1);
+  assert.equal(problemasDelVtt(vtt("Es independiente.")).length, 1);
+  assert.ok(problemasDelVtt(vtt("Tus datos, solo en tu móvil.")).length >= 1);
+  assert.equal(problemasDelVtt("sin cabecera").length, 1);
+}
+// M-4: el label de un <track> también se lee.
+assert.ok(atributosLegibles('<track label="Google">').includes("Google"));
+{
+  // M-8: ningún otro enlace de descarga ni releases/latest en toda la página.
+  const R = "https://github.com/Egt17baa/Seguridad";
+  const dl = (extra) => `<main><section id="descargar"><a class="btn primary" href="${R}/releases/download/v2.1.2/Clavero-v2.1.2.apk">A</a>` +
+    `<a href="${R}/releases/download/v2.1.2/Clavero-v2.1.2.apk.sha256">S</a><a href="${R}/releases">T</a><p>${FSF}</p>${extra}</section>` +
+    `<section id="otra"></section></main>`;
+  assert.deepEqual(problemasDeDescargaDirecta(dl(""), "2.1.2"), []);
+  assert.equal(problemasDeDescargaDirecta(dl(`<a href="${R}/releases/download/v2.1.1/Clavero-v2.1.1.apk">x</a>`), "2.1.2").length, 1);
+  assert.equal(problemasDeDescargaDirecta(dl(`<a href="${R}/releases/download/V2.1.2/Clavero-V2.1.2.apk">x</a>`), "2.1.2").length, 1);
+  assert.equal(problemasDeDescargaDirecta(dl("").replace('<section id="otra"></section>', `<section id="otra"><a href="${R}/releases/latest">x</a></section>`), "2.1.2").length, 1);
+}
+// M-1: el tamaño del vídeo que dice la web, con el redondeo de «PDF, 1,4 MB».
+assert.equal(problemaDelTamañoDelVideo('<a href="assets/instalar.mp4">Ver el vídeo (MP4, 2,5 MB)</a>', 2474421), null);
+assert.match(problemaDelTamañoDelVideo('<a href="assets/instalar.mp4">Ver el vídeo (MP4, 2,4 MB)</a>', 2474421), /2,5 MB/);
+assert.match(problemaDelTamañoDelVideo('<p>nada</p>', 2474421), /no dice/);
+
 console.log("check-textos.test: todo bien");

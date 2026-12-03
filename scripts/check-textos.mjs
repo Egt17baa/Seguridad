@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { bytesDeMain, deMain, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
 import { normalizar, problemas, textoDeHtml } from "./lib/palabras.mjs";
 import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces, capitulosCitados } from "./lib/web.mjs";
+import { problemasDeMetadatos, textoDeVtt } from "./lib/medios.mjs";
 import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas, problemasDeCapitulos, problemasDeSumas, tamañoEscrito } from "./lib/manual.mjs";
 
 // La política de la web es la de main, byte a byte: los bytes de git show, sin decodificar (D8).
@@ -41,8 +42,9 @@ function comprobarOrden() {
 // ---- La web (tarea 3) ----
 const WEB = "docs/index.html";
 const CSS = "docs/assets/web.css";
+// media-src 'self': el vídeo de «Cómo instalarla» y sus subtítulos, servidos desde la propia web (S-8).
 export const CSP =
-  "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'";
 export const FRASE_O3 =
   "Clavero no ha pasado una auditoría de seguridad independiente. Las revisiones publicadas las ha hecho el propio proyecto.";
 export const LINEA_R1 =
@@ -88,7 +90,7 @@ function comprobarPalabrasWeb() {
 function comprobarNombresWeb() {
   const h = leer(WEB);
   if (h === null) return [`${WEB} falta`];
-  const t = normalizar(textoDeLaWeb(h)).replace(normalizar(LINEA_R3), " ");
+  const t = quitarLineasDeMarcas(normalizar(textoDeLaWeb(h)));
   return nombresDeOtrasApps().filter((n) => t.includes(n)).map((n) => `nombre de otra app «${n}» fuera de la línea de marcas`);
 }
 
@@ -410,6 +412,188 @@ function comprobarTamañoDelPdf() {
   return dichos.filter((d) => d !== real).map((d) => `la web dice «PDF, ${d}» y el PDF pesa ${real}`);
 }
 
+// ---- Descarga directa (proceso/instalar/, §5.1) ----
+// Los enlaces que bajan el APK y su suma sin pasar por la página de la release (GitHub los sirve como descarga).
+export function enlacesDeDescarga(v) {
+  const base = `${REPO}/releases/download/v${v}/Clavero-v${v}.apk`;
+  return { apk: base, suma: `${base}.sha256`, todas: `${REPO}/releases` };
+}
+export const FRASE_SUMA_FIRMA =
+  "La suma viene del mismo sitio que el APK: si alguien cambiara los dos en GitHub, seguirían coincidiendo. Por eso cuenta también la firma, que solo puede poner quien tiene la clave del autor.";
+
+function comprobarDescargaDirecta() {
+  const h = leer(WEB);
+  if (h === null) return [`${WEB} falta`];
+  return problemasDeDescargaDirecta(h, versionDeLaApp());
+}
+
+// En la sección «Descargar» de la página h, los tres enlaces de la versión v (el del APK, el botón principal), la
+// frase de la firma y nada de «de la misma página»; en toda la página, ningún otro enlace de descarga de una release
+// (otra versión, una V mayúscula) ni releases/latest, y ningún download en un enlace de otro sitio.
+export function problemasDeDescargaDirecta(h, v) {
+  const descarga = seccion(h, "descargar");
+  if (descarga === null) return ['falta <section id="descargar">'];
+  const e = enlacesDeDescarga(v);
+  const fuera = [];
+  const lista = enlaces(descarga);
+  for (const [que, url] of Object.entries(e)) if (!lista.includes(url)) fuera.push(`«Descargar» no enlaza ${que}: ${url}`);
+  const boton = [...descarga.matchAll(/<a\b[^>]*>/g)].map((m) => m[0]).find((a) => a.includes(`href="${e.apk}"`));
+  if (!boton || !/class="btn primary"/.test(boton)) fuera.push("el enlace del APK no es el botón principal (class=\"btn primary\")");
+  for (const u of new Set(enlaces(h))) {
+    if (/\/releases\/latest\b/i.test(u)) fuera.push(`la web aún enlaza releases/latest: ${u}`);
+    else if (/\/releases\/download\//i.test(u) && u !== e.apk && u !== e.suma) fuera.push(`enlace de descarga que no es el de la versión ${v}: ${u}`);
+  }
+  for (const m of h.matchAll(/<a\b[^>]*>/g)) {
+    if (/\sdownload[\s=>]/.test(m[0].replace(/href="[^"]*"/, "")) && /href="(?:https?:)?\/\//.test(m[0])) {
+      fuera.push(`un enlace de otro sitio lleva download (el navegador lo ignora): ${m[0]}`);
+    }
+  }
+  const t = textoPlano(descarga);
+  if (!t.includes(FRASE_SUMA_FIRMA)) fuera.push(`falta «${FRASE_SUMA_FIRMA}»`);
+  if (t.includes("de la misma página")) fuera.push("sobra «de la misma página»");
+  return fuera;
+}
+
+// ---- «Cómo instalarla» (proceso/instalar/, §5.2 y §5.3) ----
+export const TITULO_VIDEO = "Vídeo: cómo instalar Clavero (1 minuto). Voz sintética hecha con elevenlabs.io.";
+export const ROTULO_VIDEO =
+  "Ilustración: tu móvil puede verse distinto. El nombre del archivo que sale en el vídeo es de ejemplo: descarga siempre el de esta página.";
+export const ANDROID_VIDEO =
+  "Los pasos son los de Android 13 o posterior; los nombres y el sitio de cada opción cambian según la marca. Clavero funciona desde Android 8.0.";
+export const PASOS_INSTALAR = [
+  "Desde el móvil, toca «Descargar el APK» y, debajo, el enlace de su suma. Si puedes, comprueba la suma antes de seguir, por ejemplo desde un ordenador (lo explica «Cómo comprobar la descarga»).",
+  "Abre el APK desde «Descargas». La primera vez, Android te pide permiso: toca «Ajustes» y activa «Permitir de esta fuente» para la app con la que lo abriste.",
+  "Si aun así la instalación se bloquea, puede ser una protección propia de la marca de tu móvil. En un Honor, por ejemplo, está en Ajustes → Seguridad y privacidad → Protección avanzada → Protección del dispositivo, y te pedirá la huella. Si decides apagarla, que sea solo para instalar este APK: mientras está apagada, el móvil te protege menos, así que no abras ni instales nada más.",
+  "Toca «Instalar». Si sale Play Protect, toca «Analizar app»: el móvil envía el APK para que Play Protect lo analice. Si no encuentra nada, toca «Instalar». Si dice que la app es dañina, no la instales: borra el archivo y vuelve a descargarlo desde esta web.",
+  "Muy importante: en cuanto acabes, vuelve a encender esa protección y quita «Permitir de esta fuente» (en Ajustes, búscalo como «Instalar apps desconocidas»). Con cada actualización tendrás que darlo otra vez.",
+];
+// Revisión final, I-1: el vídeo no se rehace (dueño, 3-12-2026) y su voz no dice todo lo que dicen los pasos.
+// Abogado final, O-7: dice en qué se queda corto el vídeo.
+export const LINEA_VIDEO_PASOS =
+  "El vídeo es un resumen. Los pasos escritos dicen además cuándo apagar la protección de la marca, qué hacer si Play Protect avisa de que la app es dañina y que quites «Permitir de esta fuente» al acabar: si no coinciden, sigue los pasos escritos.";
+export const LINEA_S5 = "Si activaste la Protección avanzada del propio Android, no la apagues para instalar Clavero.";
+export const LINEA_SUMA_INSTALAR =
+  "La suma solo prueba que el archivo llegó entero. Lo que prueba que es de Clavero es la firma: lo explica «Cómo comprobar la descarga».";
+export const ENLACE_MANUAL_INSTALAR = "Manual en PDF (la instalación está en el capítulo 1)";
+export const LINEA_MARCAS_INSTALAR =
+  "Play Protect es una marca de Google LLC. Honor es una marca de su titular. Se nombran solo para explicar cómo instalar Clavero, y Clavero no tiene relación con ellas.";
+export const LINEA_LICENCIA_VIDEO =
+  "El vídeo «Cómo instalarla» no entra en esa licencia: su voz sintética se hizo con el plan gratuito de elevenlabs.io y sigue las condiciones de ese servicio.";
+
+// El texto sin las dos líneas de marcas, las únicas donde puede salir «Google» (O-1).
+export function quitarLineasDeMarcas(texto) {
+  let t = normalizar(texto);
+  for (const l of [LINEA_R3, LINEA_MARCAS_INSTALAR]) t = t.split(normalizar(l)).join(" ");
+  return t;
+}
+
+function comprobarInstalar() {
+  const h = leer(WEB);
+  if (h === null) return [`${WEB} falta`];
+  const sec = seccion(h, "instalar");
+  if (sec === null) return ['falta <section id="instalar">'];
+  const fuera = [];
+  const ordenIds = [...h.matchAll(/<section\b[^>]*\bid="([^"]+)"/g)].map((m) => m[1]);
+  if (ordenIds[ordenIds.indexOf("descargar") + 1] !== "instalar") fuera.push("«instalar» no va justo después de «descargar»");
+  const video = sec.match(/<video\b[^>]*>[\s\S]*?<\/video>/);
+  if (!video) return [...fuera, "la sección «instalar» no tiene <video>"];
+  const abre = video[0].match(/<video\b[^>]*>/)[0];
+  for (const a of ["controls", 'preload="none"', "playsinline", 'poster="assets/instalar-poster.png"']) {
+    if (!abre.includes(a)) fuera.push(`el <video> no lleva ${a}`);
+  }
+  if (/\sautoplay[\s=>]/.test(abre)) fuera.push("el <video> lleva autoplay");
+  if (!/<source src="assets\/instalar\.mp4" type="video\/mp4">/.test(video[0])) fuera.push("falta <source> del MP4");
+  if (!/<track kind="captions" srclang="es" src="assets\/instalar\.vtt"[^>]*>/.test(video[0])) fuera.push("faltan los subtítulos (<track>)");
+  const etiqueta = abre.match(/aria-labelledby="([^"]+)"/);
+  const titulo = etiqueta && h.match(new RegExp(`id="${etiqueta[1]}"[^>]*>([\\s\\S]*?)</`));
+  if (!titulo || textoPlano(titulo[1]) !== TITULO_VIDEO) fuera.push(`el título del vídeo (aria-labelledby) no es «${TITULO_VIDEO}»`);
+  const t = textoPlano(sec);
+  for (const d of [ROTULO_VIDEO, ANDROID_VIDEO, LINEA_VIDEO_PASOS, LINEA_S5, LINEA_SUMA_INSTALAR, ENLACE_MANUAL_INSTALAR]) {
+    if (!t.includes(d)) fuera.push(`falta «${d}»`);
+  }
+  const lista = sec.match(/<ol\b[^>]*>([\s\S]*?)<\/ol>/);
+  const pasos = lista ? [...lista[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => textoPlano(m[1])) : [];
+  if (JSON.stringify(pasos) !== JSON.stringify(PASOS_INSTALAR)) fuera.push("los pasos escritos no son los cinco del diseño, en orden");
+  const manual = [...sec.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)].map((m) => m[0]).find((a) => textoPlano(a) === ENLACE_MANUAL_INSTALAR);
+  if (!manual || !/href="manual\/clavero-manual\.pdf"/.test(manual) || !/\sdownload[\s>=]/.test(manual)) {
+    fuera.push("el enlace del manual no baja manual/clavero-manual.pdf con download");
+  }
+  const pie = h.match(/<footer\b[\s\S]*?<\/footer>/);
+  const tp = pie ? textoPlano(pie[0]) : "";
+  const despues = (a, b) => tp.includes(a) && tp.includes(b) && tp.indexOf(b) > tp.indexOf(a);
+  if (!despues(LINEA_R3, LINEA_MARCAS_INSTALAR)) fuera.push("el pie no tiene la línea de marcas de «instalar» después de la de Android y GitHub");
+  if (!despues(LINEA_R4, LINEA_LICENCIA_VIDEO)) fuera.push("el pie no tiene la línea de la licencia del vídeo después de la de Apache-2.0");
+  // Revisión final, M-6: «Cómo comprobar la descarga» lleva a su propio título, no al principio de «Descargar».
+  if (!/<h3 id="comprobar">Cómo comprobar la descarga<\/h3>/.test(h)) fuera.push('falta <h3 id="comprobar">Cómo comprobar la descarga</h3>');
+  const aComprobar = [...sec.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)].filter((m) => textoPlano(m[1]).includes("Cómo comprobar la descarga"));
+  if (aComprobar.length === 0 || aComprobar.some((m) => !m[0].includes('href="#comprobar"'))) fuera.push("los enlaces a «Cómo comprobar la descarga» no van a #comprobar");
+  const nav = h.match(/<nav\b[\s\S]*?<\/nav>/);
+  if (!nav || !enlaces(nav[0]).includes("#instalar")) fuera.push("el menú no enlaza #instalar");
+  return fuera;
+}
+
+// ---- El vídeo de «Cómo instalarla» (proceso/instalar/) ----
+const VIDEO = "docs/assets/instalar.mp4";
+const POSTER = "docs/assets/instalar-poster.png";
+const SUBTITULOS = "docs/assets/instalar.vtt";
+export const MAX_MP4 = 5 * 1024 * 1024;
+// El póster se baja siempre al cargar la página (revisión final, M-2).
+export const MAX_POSTER = 80 * 1024;
+
+// Existen, el vídeo no pesa demasiado, ni él ni el póster llevan rastros del equipo (O-6, S-7) y los subtítulos
+// pasan las mismas reglas que el texto de la web; de otras marcas, solo «Play Protect» y «Honor» (O-1).
+function comprobarMedios() {
+  const fuera = [];
+  const bytes = (ruta) => {
+    try {
+      return readFileSync(ruta);
+    } catch {
+      fuera.push(`${ruta} falta`);
+      return null;
+    }
+  };
+  const mp4 = bytes(VIDEO);
+  const png = bytes(POSTER);
+  const vtt = leer(SUBTITULOS);
+  if (vtt === null) fuera.push(`${SUBTITULOS} falta`);
+  if (mp4 !== null) {
+    if (mp4.length > MAX_MP4) fuera.push(`${VIDEO} pesa ${mp4.length} bytes (como mucho ${MAX_MP4})`);
+    for (const p of problemasDeMetadatos(mp4, "mp4")) fuera.push(`${VIDEO}: ${p}`);
+  }
+  if (png !== null) for (const p of problemasDeMetadatos(png, "png")) fuera.push(`${POSTER}: ${p}`);
+  if (png !== null && png.length > MAX_POSTER) fuera.push(`${POSTER} pesa ${png.length} bytes (como mucho ${MAX_POSTER}: se baja siempre)`);
+  if (vtt !== null) for (const p of problemasDelVtt(vtt)) fuera.push(`${SUBTITULOS}: ${p}`);
+  if (mp4 !== null) {
+    const h = leer(WEB);
+    const p = h === null ? null : problemaDelTamañoDelVideo(h, mp4.length);
+    if (p !== null) fuera.push(p);
+  }
+  return fuera;
+}
+
+// Los subtítulos son texto publicado: las mismas reglas que el texto de la web (palabras, también «independiente»,
+// afirmaciones absolutas y nombres de otras apps); de otras marcas, solo «Play Protect» y «Honor», que nombra la línea de
+// marcas del pie (O-1; revisión final, M-3).
+export function problemasDelVtt(vtt) {
+  if (!vtt.startsWith("WEBVTT")) return ["no empieza por WEBVTT"];
+  const texto = textoDeVtt(vtt);
+  const fuera = problemas(texto).map((p) => `palabra prohibida ${p}`);
+  const t = normalizar(texto);
+  for (const a of afirmacionesAbsolutas()) if (t.includes(normalizar(a))) fuera.push(`afirmación absoluta «${a}»`);
+  const sinMarcas = t.replace(/play protect|honor/g, " ");
+  for (const n of nombresDeOtrasApps()) if (sinMarcas.includes(n)) fuera.push(`nombre de otra app «${n}»`);
+  return fuera;
+}
+
+// El enlace de respaldo del vídeo dice su tamaño con el mismo redondeo que «PDF, 1,4 MB» (revisión final, M-1). null
+// si está bien.
+export function problemaDelTamañoDelVideo(h, bytes) {
+  const real = `MP4, ${tamañoEscrito(bytes)}`;
+  const dicho = textoPlano(h).match(/MP4, \d+,\d MB/);
+  if (!dicho) return `la web no dice el tamaño del vídeo («${real}»)`;
+  return dicho[0] === real ? null : `la web dice «${dicho[0]}» y el vídeo pesa «${real}»`;
+}
+
 // Las tareas siguientes añaden aquí sus funciones; cada una devuelve la lista de fallos.
 // comprobarOrden va la última y aparte (ORDEN): `--sin-orden` la salta y `--solo-orden` corre solo ella (la CI, D2).
 export const ORDEN = comprobarOrden;
@@ -418,7 +602,7 @@ export const COMPROBACIONES = [
   comprobarLoQuePideElAbogado, comprobarEnlacesPropiosWeb, comprobarInformesEnlazados, comprobarVersionWeb,
   comprobarCapitulosCitados, comprobarPalabrasManual, comprobarNombresManual, comprobarPortadaManual,
   comprobarEstructuraManual, comprobarEnlacesManual, comprobarCapitulos, comprobarPdfAlDia, comprobarTamañoDelPdf,
-  comprobarOrden,
+  comprobarMedios, comprobarDescargaDirecta, comprobarInstalar, comprobarOrden,
 ];
 
 // Solo al ejecutarlo directamente: importarlo no corre nada ni sale.

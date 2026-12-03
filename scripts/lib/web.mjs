@@ -13,7 +13,7 @@ export function textoPlano(html) {
 // Lo que también se lee o se comparte fuera del texto: title, meta (content), alt, aria-label y title=.
 export function atributosLegibles(html) {
   const fuera = [];
-  for (const m of html.matchAll(/\s(?:content|alt|aria-label|title)="([^"]*)"/g)) fuera.push(m[1]);
+  for (const m of html.matchAll(/\s(?:content|alt|aria-label|title|label)="([^"]*)"/g)) fuera.push(m[1]);
   return fuera.join(" \n ");
 }
 
