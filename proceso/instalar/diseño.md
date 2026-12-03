@@ -1,6 +1,6 @@
 # Web de Clavero: descarga directa y «Cómo instalarla» — diseño
 
-Fecha: 3-12-2026. Rama: `ccr-5066a9d8-e0t3z9-instalar`, desde `gh-pages` en `06c93cf` (PR #27). Estado: con el visto bueno del Abogado al principio («se puede seguir, con cambios», `proceso/instalar/abogado-inicio.md`, O-1 a O-6 y R-1 a R-6) y la revisión de `experto-seguridad-cripto` (`proceso/instalar/experto-seguridad.md`, S-1 a S-11), aplicados abajo; pendiente de dos decisiones del dueño (§9) y de su aprobación.
+Fecha: 3-12-2026. Rama: `ccr-5066a9d8-e0t3z9-instalar`, desde `gh-pages` en `06c93cf` (PR #27). Estado: con el visto bueno del Abogado al principio («se puede seguir, con cambios», `proceso/instalar/abogado-inicio.md`, O-1 a O-6 y R-1 a R-6) y la revisión de `experto-seguridad-cripto` (`proceso/instalar/experto-seguridad.md`, S-1 a S-11), aplicados abajo. Decisiones del dueño (3-12-2026) en §9; diseño aprobado por el dueño (3-12-2026).
 
 ## 1. Qué es y por qué
 
@@ -136,7 +136,7 @@ S-1 orden y advertencia del paso 3; S-2 quitar el permiso de la fuente, recomend
 
 ## 9. Lo que decide el dueño
 
-1. **La voz del vídeo (O-2).** Confirmar en ElevenLabs las condiciones de su plan (la sesión no llega a `elevenlabs.io`). Si es el gratuito: atribución «elevenlabs.io» en el título y en el pie, y el vídeo fuera de Apache-2.0 y solo para uso no comercial. Alternativa: publicar el vídeo sin voz (solo música y subtítulos), sin atribución.
-2. **La frase 6 del vídeo («si quieres, quita el permiso»)** contradice el paso 5 escrito. El experto recomienda rehacerla (créditos de ElevenLabs y que el dueño descargue la voz); el Abogado acepta dejar el vídeo como está porque los pasos escritos son la versión completa.
+1. **La voz del vídeo (O-2). Decidido (dueño, 3-12-2026):** plan gratuito de ElevenLabs; se pone la atribución «elevenlabs.io» en el título y en el pie, y el vídeo queda fuera de Apache-2.0 y solo para uso no comercial (§5.2, §5.3).
+2. **La frase 6 del vídeo («si quieres, quita el permiso»). Decidido (dueño, 3-12-2026):** el vídeo se queda como está. Riesgo con nombre: el vídeo dice «si quieres» y el paso 5 escrito lo recomienda; los pasos escritos son la versión completa (lo aceptaba el Abogado, O-3) y el rótulo de debajo del vídeo lo presenta como ilustración.
 3. **La ruta de Honor (R-6):** comprobada en un móvil real y con fecha; si un día no coincide, se quita.
 4. **Fuera de este cambio:** *releases* inmutables en GitHub (S-6) y llave de acceso en la cuenta (S-10).
