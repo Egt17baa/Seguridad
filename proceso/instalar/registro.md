@@ -31,3 +31,15 @@ Final: suite check-textos.test + check-textos (21) + check-pdf + check-web con a
 Abogado final: «se puede publicar, con cambios» (proceso/instalar/abogado-final.md). Aplicados O-7 (línea bajo el vídeo que dice en qué se queda corto; LINEA_VIDEO_PASOS RED→GREEN), O-8 (README sin «del dueño» en la cuenta ni en el móvil), R-7 (último subtítulo, 63,0–66,5 s) y R-9 (neutralidad en diseño, plan y abogado-inicio). Pendientes del dueño: C-1 (leer las condiciones de ElevenLabs antes de fusionar), R-6 (fecha de la ruta de Honor), R-8 (licencia del póster y los subtítulos; la línea de ahora vale), R-10 (solo si el experto confirma qué hace la Protección avanzada de Android).
 Suite: check-textos.test + check-textos (21) + check-pdf + check-web con axe → todo bien (6018366).
 C-1 (3-12-2026): condiciones de ElevenLabs leídas desde la sesión (ayuda de publicar, Términos y Política de usos prohibidos, las dos del 09-10-2026, y la página de modelos). Coinciden con lo publicado: uso no comercial y «elevenlabs.io» en el título; eleven_v4 no es beta; nada impide GitHub Pages. Hallazgo: el MP3 trae un manifiesto C2PA con un identificador de la generación; no va en el MP4 (se perdió al mezclar y no se repone por privacidad). Lo permite la política porque no se quita para disimular: la voz sintética se dice a la vista. Apuntado en el README («El vídeo de instalar»).
+
+## Publicado (3-12-2026)
+
+PR #28 fusionado en `gh-pages` (`30bcca9`) y desplegado con la aprobación del dueño («pages build and deployment», `success`). Comprobado sobre https://egt17baa.github.io/Seguridad/ (plan, «Después», punto 4):
+
+- `index.html`, `assets/instalar.mp4`, `assets/instalar.vtt`, `assets/instalar-poster.png`, `assets/web.css`, `manual/clavero-manual.pdf` y `privacidad.html`: iguales, byte a byte, a `gh-pages`; `privacidad.html`, igual a la de `main`.
+- Tipos: `video/mp4`, `text/vtt; charset=utf-8` e `image/png`. `Range: bytes=0-99` al MP4 → `206` con `content-range: bytes 0-99/2474421`.
+- Enlaces directos de «Descargar»: `302` con `response-content-disposition=attachment` y el nombre `Clavero-v2.1.2.apk` y `Clavero-v2.1.2.apk.sha256`.
+- En un navegador (Chromium, 375 px) sobre la web publicada: ninguna petición fuera de `egt17baa.github.io`, consola sin errores, el MP4 no se pide al cargar ni al llegar a la sección y sí al reproducir; el vídeo avanza (67 s, 720×1280) y los subtítulos se ven (14 cues, `showing`). La CSP publicada lleva `media-src 'self'`.
+- Sin comprobar aquí: la redirección de `http://` a `https://` (el proxy de la sesión no deja peticiones `http`); se comprobó el 2-12-2026 y no ha cambiado nada de *Settings → Pages*.
+
+Pendientes del dueño, sin prisa: R-6 (fecha de la ruta de Honor), R-8 (licencia de la portada y los subtítulos, opcional) y, si quiere, rehacer la voz del vídeo.
