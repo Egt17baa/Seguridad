@@ -25,6 +25,26 @@ Esta rama solo tiene la web de Clavero (`docs/`, publicada con GitHub Pages en <
 - `node scripts/check-pdf.mjs docs/manual/clavero-manual.pdf`: mira el PDF ya hecho (necesita `pdftotext`, `pdffonts` y `pdfinfo`, de poppler; sin ellos falla). Falla si los bytes (fuera de los flujos comprimidos, cada flujo descomprimido y lo que haya entre el final de un flujo comprimido y su `endstream`) llevan `file://`, rutas de un ordenador (`/home/`, `/Users/`, `C:\`), `127.0.0.1`, `localhost` o algo que se ejecute (`/JavaScript`, `/JS`, `/AcroForm`, `/EmbeddedFile`, `/Launch`…, también escritos con escapes `#xx`); si lleva `/Encrypt`, flujos de objetos (`/ObjStm`) o un filtro que no sea `/FlateDecode` o `/DCTDecode` (también en listas y con escapes `#xx`); si un enlace (`/URI`, como cadena literal con sus escapes o en hexadecimal, y cada URL que lista `pdfinfo -url`) no va al sitio o al repositorio; si hay una fuente que no sea DejaVu; si falta «Manual de Clavero <versión>» en la primera página o el título del PDF; o si los 16 capítulos no abren página en orden.
 - Las tres comprobaciones de la web: `check-textos` (también mira que el PDF exista y que `fuente.sha256` coincida con el manual de ahora y con el PDF, así que falla si cambias el manual y no regeneras el PDF, o si cambias el PDF a mano; corre en la CI), `check-web` (la página) y `check-pdf` (el PDF; la CI instala poppler-utils y lo pasa, pero no lo regenera). `check-textos` también comprueba que el tamaño que dice la web («PDF, 1,4 MB») es el del PDF: si regeneras el PDF y cambia el redondeo, cambia ese texto de `docs/index.html`.
 
+## El vídeo de instalar
+
+`docs/assets/instalar.mp4` (con `instalar-poster.png` y los subtítulos `instalar.vtt`) es el vídeo «Cómo instalar Clavero» de la sección «Cómo instalarla». Su diseño y sus revisiones están en `proceso/instalar/`.
+
+- **De dónde sale:** `proceso/promo/salida/clavero-instalar.mp4` de la rama `ccr-0aa27f95-u038cd-web` (su `README.md` explica cómo se hizo). Las imágenes son HTML y CSS (`proceso/promo/fuentes/instalar.html`), con las fuentes Inter y Noto Color Emoji (SIL Open Font License 1.1) y DejaVu Sans Mono (licencia Bitstream Vera), instaladas en el equipo; las fuentes no se incrustan ni se publican, solo se ven en los fotogramas. La música, sintetizada con `scripts/musica2.py` de esa rama.
+- **La voz:** ElevenLabs, plan gratuito del dueño, voz «Íñigo», modelo `eleven_v4`, generada el 2-12-2026. Las condiciones de ese plan piden poner «elevenlabs.io» en el título al publicar y solo permiten el uso no comercial (dueño, 3-12-2026; Abogado, `proceso/instalar/abogado-inicio.md`, O-2). Por eso el título del vídeo en la web y en el propio MP4 lo dice, y el pie dice que el vídeo no entra en la licencia Apache-2.0. **No se usa en la ficha de Google Play ni en nada con ánimo de lucro.** Si eso cambia, se vuelve a mirar (plan de pago u otra voz).
+- **Riesgo con nombre (dueño, 3-12-2026):** la voz dice «si quieres, quita el permiso que diste»; los pasos escritos de la web lo recomiendan sin «si quieres». Los pasos escritos son la versión completa y el rótulo de debajo del vídeo lo presenta como ilustración.
+- **Cómo se rehace** (desde `origen.mp4`, con ffmpeg; sin metadatos heredados y con el título de la atribución):
+
+  ```bash
+  ffmpeg -i origen.mp4 -map_metadata -1 -map_chapters -1 -vf scale=720:1280 -c:v libx264 -crf 28 -preset slow \
+    -pix_fmt yuv420p -c:a aac -b:a 96k -ac 1 -movflags +faststart \
+    -metadata title="Cómo instalar Clavero. Voz sintética hecha con elevenlabs.io." docs/assets/instalar.mp4
+  ffmpeg -ss 1.2 -i docs/assets/instalar.mp4 -frames:v 1 -map_metadata -1 -vf scale=540:960 docs/assets/instalar-poster.png
+  ffprobe -v error -show_format -show_streams docs/assets/instalar.mp4 | grep TAG:   # solo encoder, title y los de las pistas
+  ```
+
+  El póster es un fotograma del principio, sin la versión ni la pantalla de Play Protect. Los subtítulos siguen el guion (`proceso/promo/guiones/instalar.txt`), con los tiempos de las pausas de la voz (`ffmpeg -i voz.mp3 -af silencedetect=noise=-35dB:d=0.25 -f null -`) más 0,8 s, que es cuando empieza la voz en el vídeo.
+- `check-textos` (`comprobarMedios`) comprueba que los tres archivos existen, que el MP4 no pasa de 5 MB, que ni el MP4 (fuera de los datos comprimidos) ni el PNG llevan rutas, correos ni bloques de texto, y que los subtítulos pasan las reglas de palabras y de nombres (de otras marcas, solo «Play Protect» y «Honor»).
+
 ## Publicar la web (la primera vez)
 
 El orden completo está en `proceso/plan.md` («Después: revisión final y publicación», punto 7). En corto:

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { bytesDeMain, deMain, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
 import { normalizar, problemas, textoDeHtml } from "./lib/palabras.mjs";
 import { textoPlano, atributosLegibles, seccion, sinSecciones, versionesEn, urlsAbsolutas, enlaces, capitulosCitados } from "./lib/web.mjs";
+import { problemasDeMetadatos, textoDeVtt } from "./lib/medios.mjs";
 import { nombresEn, formasQueNoEstanEn, enlaceDelManualPermitido, ids, palabrasNoPermitidas, problemasDeCapitulos, problemasDeSumas, tamañoEscrito } from "./lib/manual.mjs";
 
 // La política de la web es la de main, byte a byte: los bytes de git show, sin decodificar (D8).
@@ -410,6 +411,43 @@ function comprobarTamañoDelPdf() {
   return dichos.filter((d) => d !== real).map((d) => `la web dice «PDF, ${d}» y el PDF pesa ${real}`);
 }
 
+// ---- El vídeo de «Cómo instalarla» (proceso/instalar/) ----
+const VIDEO = "docs/assets/instalar.mp4";
+const POSTER = "docs/assets/instalar-poster.png";
+const SUBTITULOS = "docs/assets/instalar.vtt";
+export const MAX_MP4 = 5 * 1024 * 1024;
+
+// Existen, el vídeo no pesa demasiado, ni él ni el póster llevan rastros del equipo (O-6, S-7) y los subtítulos
+// pasan las mismas reglas que el texto de la web; de otras marcas, solo «Play Protect» y «Honor» (O-1).
+function comprobarMedios() {
+  const fuera = [];
+  const bytes = (ruta) => {
+    try {
+      return readFileSync(ruta);
+    } catch {
+      fuera.push(`${ruta} falta`);
+      return null;
+    }
+  };
+  const mp4 = bytes(VIDEO);
+  const png = bytes(POSTER);
+  const vtt = leer(SUBTITULOS);
+  if (vtt === null) fuera.push(`${SUBTITULOS} falta`);
+  if (mp4 !== null) {
+    if (mp4.length > MAX_MP4) fuera.push(`${VIDEO} pesa ${mp4.length} bytes (como mucho ${MAX_MP4})`);
+    for (const p of problemasDeMetadatos(mp4, "mp4")) fuera.push(`${VIDEO}: ${p}`);
+  }
+  if (png !== null) for (const p of problemasDeMetadatos(png, "png")) fuera.push(`${POSTER}: ${p}`);
+  if (vtt !== null) {
+    if (!vtt.startsWith("WEBVTT")) fuera.push(`${SUBTITULOS} no empieza por WEBVTT`);
+    const texto = textoDeVtt(vtt);
+    for (const p of problemas(texto)) fuera.push(`${SUBTITULOS}: palabra prohibida ${p}`);
+    const t = normalizar(texto).replace(/play protect|honor/g, " ");
+    for (const n of nombresDeOtrasApps()) if (t.includes(n)) fuera.push(`${SUBTITULOS}: nombre de otra app «${n}»`);
+  }
+  return fuera;
+}
+
 // Las tareas siguientes añaden aquí sus funciones; cada una devuelve la lista de fallos.
 // comprobarOrden va la última y aparte (ORDEN): `--sin-orden` la salta y `--solo-orden` corre solo ella (la CI, D2).
 export const ORDEN = comprobarOrden;
@@ -418,7 +456,7 @@ export const COMPROBACIONES = [
   comprobarLoQuePideElAbogado, comprobarEnlacesPropiosWeb, comprobarInformesEnlazados, comprobarVersionWeb,
   comprobarCapitulosCitados, comprobarPalabrasManual, comprobarNombresManual, comprobarPortadaManual,
   comprobarEstructuraManual, comprobarEnlacesManual, comprobarCapitulos, comprobarPdfAlDia, comprobarTamañoDelPdf,
-  comprobarOrden,
+  comprobarMedios, comprobarOrden,
 ];
 
 // Solo al ejecutarlo directamente: importarlo no corre nada ni sale.

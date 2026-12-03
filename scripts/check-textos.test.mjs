@@ -191,3 +191,31 @@ No usa cookies. Pero no tenemos acceso a esos registros.</p>`;
 }
 
 console.log("check-textos.test: todo bien");
+import { problemasDeMetadatos, textoDeVtt } from "./lib/medios.mjs";
+{
+  const png = (extra) => Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), extra]);
+  const trozo = (tipo, datos) => {
+    const d = Buffer.from(datos);
+    const l = Buffer.alloc(4);
+    l.writeUInt32BE(d.length);
+    return Buffer.concat([l, Buffer.from(tipo), d, Buffer.alloc(4)]);
+  };
+  assert.deepEqual(problemasDeMetadatos(png(Buffer.concat([trozo("IHDR", "x".repeat(13)), trozo("IEND", "")])), "png"), []);
+  assert.equal(problemasDeMetadatos(png(Buffer.concat([trozo("IHDR", "x".repeat(13)), trozo("tEXt", "Author\0x"), trozo("IEND", "")])), "png").length, 1);
+  assert.equal(problemasDeMetadatos(png(trozo("eXIf", "x")), "png").length, 1);
+  // MP4: cajas de primer nivel; lo que lleva mdat (el vídeo comprimido) no cuenta, porque sus bytes dan rutas y
+  // correos por azar.
+  const caja = (tipo, datos) => {
+    const d = Buffer.from(datos, "latin1");
+    const l = Buffer.alloc(4);
+    l.writeUInt32BE(d.length + 8);
+    return Buffer.concat([l, Buffer.from(tipo), d]);
+  };
+  const ftyp = caja("ftyp", "isom\0\0\0\0isom");
+  assert.deepEqual(problemasDeMetadatos(Buffer.concat([ftyp, caja("moov", "udta Lavf61"), caja("mdat", "C:\\x a@b.com /home/x")]), "mp4"), []);
+  assert.equal(problemasDeMetadatos(Buffer.concat([ftyp, caja("moov", "/home/alguien/x.mp4")]), "mp4").length, 1);
+  assert.equal(problemasDeMetadatos(Buffer.concat([ftyp, caja("moov", "C:\\Users\\x")]), "mp4").length, 1);
+  assert.equal(problemasDeMetadatos(Buffer.concat([ftyp, caja("moov", "x a@b.com x")]), "mp4").length, 1);
+  assert.equal(problemasDeMetadatos(Buffer.from("no es un mp4"), "mp4").length, 1);
+  assert.equal(textoDeVtt("WEBVTT\n\n00:00.800 --> 00:04.000\nUno.\n\n00:04.000 --> 00:06.000\nDos <b>x</b>.\n").trim(), "Uno. Dos x.");
+}
