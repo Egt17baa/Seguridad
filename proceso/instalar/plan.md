@@ -140,4 +140,4 @@ assert.ok(PASOS_INSTALAR[4].includes("quita «Permitir de esta fuente»") && !PA
 1. Revisión de la rama (`code-review` y `security-review`), con las secciones «Revisión experto-seguridad-cripto» y «Revisión Ingeniero Móvil Senior».
 2. **Abogado al final** sobre todos los textos nuevos y el vídeo (`proceso/instalar/abogado-final.md`), con sus cambios aplicados.
 3. PR a `gh-pages` cuando lo pida el dueño; el check «textos» en verde; el dueño aprueba el despliegue.
-4. Tras desplegar: `curl -sI https://egt17baa.github.io/Seguridad/assets/instalar.mp4` (`video/mp4`) y con `-H 'Range: bytes=0-99'` (206); los dos enlaces directos (302 → `attachment`); y apuntarlo en `proceso/instalar/registro.md`.
+4. Tras desplegar: `curl -sI https://egt17baa.github.io/Seguridad/assets/instalar.mp4` (`video/mp4`) y con `-H 'Range: bytes=0-99'` (206); `curl -sI …/assets/instalar.vtt` (`text/vtt`, o Firefox no enseña los subtítulos); los dos enlaces directos (302 → `attachment`); y apuntarlo en `proceso/instalar/registro.md`.

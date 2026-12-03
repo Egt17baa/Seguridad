@@ -424,15 +424,25 @@ export const FRASE_SUMA_FIRMA =
 function comprobarDescargaDirecta() {
   const h = leer(WEB);
   if (h === null) return [`${WEB} falta`];
+  return problemasDeDescargaDirecta(h, versionDeLaApp());
+}
+
+// En la sección «Descargar» de la página h, los tres enlaces de la versión v (el del APK, el botón principal), la
+// frase de la firma y nada de «de la misma página»; en toda la página, ningún otro enlace de descarga de una release
+// (otra versión, una V mayúscula) ni releases/latest, y ningún download en un enlace de otro sitio.
+export function problemasDeDescargaDirecta(h, v) {
   const descarga = seccion(h, "descargar");
   if (descarga === null) return ['falta <section id="descargar">'];
-  const e = enlacesDeDescarga(versionDeLaApp());
+  const e = enlacesDeDescarga(v);
   const fuera = [];
   const lista = enlaces(descarga);
   for (const [que, url] of Object.entries(e)) if (!lista.includes(url)) fuera.push(`«Descargar» no enlaza ${que}: ${url}`);
   const boton = [...descarga.matchAll(/<a\b[^>]*>/g)].map((m) => m[0]).find((a) => a.includes(`href="${e.apk}"`));
   if (!boton || !/class="btn primary"/.test(boton)) fuera.push("el enlace del APK no es el botón principal (class=\"btn primary\")");
-  if (lista.some((u) => u.includes("/releases/latest"))) fuera.push("«Descargar» aún enlaza releases/latest");
+  for (const u of new Set(enlaces(h))) {
+    if (/\/releases\/latest\b/i.test(u)) fuera.push(`la web aún enlaza releases/latest: ${u}`);
+    else if (/\/releases\/download\//i.test(u) && u !== e.apk && u !== e.suma) fuera.push(`enlace de descarga que no es el de la versión ${v}: ${u}`);
+  }
   for (const m of h.matchAll(/<a\b[^>]*>/g)) {
     if (/\sdownload[\s=>]/.test(m[0].replace(/href="[^"]*"/, "")) && /href="(?:https?:)?\/\//.test(m[0])) {
       fuera.push(`un enlace de otro sitio lleva download (el navegador lo ignora): ${m[0]}`);
@@ -457,6 +467,8 @@ export const PASOS_INSTALAR = [
   "Toca «Instalar». Si sale Play Protect, toca «Analizar app»: el móvil envía el APK para que Play Protect lo analice. Si no encuentra nada, toca «Instalar». Si dice que la app es dañina, no la instales: borra el archivo y vuelve a descargarlo desde esta web.",
   "Muy importante: en cuanto acabes, vuelve a encender esa protección y quita «Permitir de esta fuente» (en Ajustes, búscalo como «Instalar apps desconocidas»). Con cada actualización tendrás que darlo otra vez.",
 ];
+// Revisión final, I-1: el vídeo no se rehace (dueño, 3-12-2026) y su voz no dice todo lo que dicen los pasos.
+export const LINEA_VIDEO_PASOS = "Si el vídeo y los pasos escritos no coinciden, sigue los pasos escritos.";
 export const LINEA_S5 = "Si activaste la Protección avanzada del propio Android, no la apagues para instalar Clavero.";
 export const LINEA_SUMA_INSTALAR =
   "La suma solo prueba que el archivo llegó entero. Lo que prueba que es de Clavero es la firma: lo explica «Cómo comprobar la descarga».";
@@ -494,7 +506,7 @@ function comprobarInstalar() {
   const titulo = etiqueta && h.match(new RegExp(`id="${etiqueta[1]}"[^>]*>([\\s\\S]*?)</`));
   if (!titulo || textoPlano(titulo[1]) !== TITULO_VIDEO) fuera.push(`el título del vídeo (aria-labelledby) no es «${TITULO_VIDEO}»`);
   const t = textoPlano(sec);
-  for (const d of [ROTULO_VIDEO, ANDROID_VIDEO, LINEA_S5, LINEA_SUMA_INSTALAR, ENLACE_MANUAL_INSTALAR]) {
+  for (const d of [ROTULO_VIDEO, ANDROID_VIDEO, LINEA_VIDEO_PASOS, LINEA_S5, LINEA_SUMA_INSTALAR, ENLACE_MANUAL_INSTALAR]) {
     if (!t.includes(d)) fuera.push(`falta «${d}»`);
   }
   const lista = sec.match(/<ol\b[^>]*>([\s\S]*?)<\/ol>/);
@@ -509,6 +521,10 @@ function comprobarInstalar() {
   const despues = (a, b) => tp.includes(a) && tp.includes(b) && tp.indexOf(b) > tp.indexOf(a);
   if (!despues(LINEA_R3, LINEA_MARCAS_INSTALAR)) fuera.push("el pie no tiene la línea de marcas de «instalar» después de la de Android y GitHub");
   if (!despues(LINEA_R4, LINEA_LICENCIA_VIDEO)) fuera.push("el pie no tiene la línea de la licencia del vídeo después de la de Apache-2.0");
+  // Revisión final, M-6: «Cómo comprobar la descarga» lleva a su propio título, no al principio de «Descargar».
+  if (!/<h3 id="comprobar">Cómo comprobar la descarga<\/h3>/.test(h)) fuera.push('falta <h3 id="comprobar">Cómo comprobar la descarga</h3>');
+  const aComprobar = [...sec.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)].filter((m) => textoPlano(m[1]).includes("Cómo comprobar la descarga"));
+  if (aComprobar.length === 0 || aComprobar.some((m) => !m[0].includes('href="#comprobar"'))) fuera.push("los enlaces a «Cómo comprobar la descarga» no van a #comprobar");
   const nav = h.match(/<nav\b[\s\S]*?<\/nav>/);
   if (!nav || !enlaces(nav[0]).includes("#instalar")) fuera.push("el menú no enlaza #instalar");
   return fuera;
@@ -519,6 +535,8 @@ const VIDEO = "docs/assets/instalar.mp4";
 const POSTER = "docs/assets/instalar-poster.png";
 const SUBTITULOS = "docs/assets/instalar.vtt";
 export const MAX_MP4 = 5 * 1024 * 1024;
+// El póster se baja siempre al cargar la página (revisión final, M-2).
+export const MAX_POSTER = 80 * 1024;
 
 // Existen, el vídeo no pesa demasiado, ni él ni el póster llevan rastros del equipo (O-6, S-7) y los subtítulos
 // pasan las mismas reglas que el texto de la web; de otras marcas, solo «Play Protect» y «Honor» (O-1).
@@ -541,14 +559,37 @@ function comprobarMedios() {
     for (const p of problemasDeMetadatos(mp4, "mp4")) fuera.push(`${VIDEO}: ${p}`);
   }
   if (png !== null) for (const p of problemasDeMetadatos(png, "png")) fuera.push(`${POSTER}: ${p}`);
-  if (vtt !== null) {
-    if (!vtt.startsWith("WEBVTT")) fuera.push(`${SUBTITULOS} no empieza por WEBVTT`);
-    const texto = textoDeVtt(vtt);
-    for (const p of problemas(texto)) fuera.push(`${SUBTITULOS}: palabra prohibida ${p}`);
-    const t = normalizar(texto).replace(/play protect|honor/g, " ");
-    for (const n of nombresDeOtrasApps()) if (t.includes(n)) fuera.push(`${SUBTITULOS}: nombre de otra app «${n}»`);
+  if (png !== null && png.length > MAX_POSTER) fuera.push(`${POSTER} pesa ${png.length} bytes (como mucho ${MAX_POSTER}: se baja siempre)`);
+  if (vtt !== null) for (const p of problemasDelVtt(vtt)) fuera.push(`${SUBTITULOS}: ${p}`);
+  if (mp4 !== null) {
+    const h = leer(WEB);
+    const p = h === null ? null : problemaDelTamañoDelVideo(h, mp4.length);
+    if (p !== null) fuera.push(p);
   }
   return fuera;
+}
+
+// Los subtítulos son texto publicado: las mismas reglas que el texto de la web (palabras, también «independiente»,
+// afirmaciones absolutas y nombres de otras apps); de otras marcas, solo «Play Protect» y «Honor», que nombra la línea de
+// marcas del pie (O-1; revisión final, M-3).
+export function problemasDelVtt(vtt) {
+  if (!vtt.startsWith("WEBVTT")) return ["no empieza por WEBVTT"];
+  const texto = textoDeVtt(vtt);
+  const fuera = problemas(texto).map((p) => `palabra prohibida ${p}`);
+  const t = normalizar(texto);
+  for (const a of afirmacionesAbsolutas()) if (t.includes(normalizar(a))) fuera.push(`afirmación absoluta «${a}»`);
+  const sinMarcas = t.replace(/play protect|honor/g, " ");
+  for (const n of nombresDeOtrasApps()) if (sinMarcas.includes(n)) fuera.push(`nombre de otra app «${n}»`);
+  return fuera;
+}
+
+// El enlace de respaldo del vídeo dice su tamaño con el mismo redondeo que «PDF, 1,4 MB» (revisión final, M-1). null
+// si está bien.
+export function problemaDelTamañoDelVideo(h, bytes) {
+  const real = `MP4, ${tamañoEscrito(bytes)}`;
+  const dicho = textoPlano(h).match(/MP4, \d+,\d MB/);
+  if (!dicho) return `la web no dice el tamaño del vídeo («${real}»)`;
+  return dicho[0] === real ? null : `la web dice «${dicho[0]}» y el vídeo pesa «${real}»`;
 }
 
 // Las tareas siguientes añaden aquí sus funciones; cada una devuelve la lista de fallos.

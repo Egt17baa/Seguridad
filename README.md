@@ -31,19 +31,21 @@ Esta rama solo tiene la web de Clavero (`docs/`, publicada con GitHub Pages en <
 
 - **De dónde sale:** `proceso/promo/salida/clavero-instalar.mp4` de la rama `ccr-0aa27f95-u038cd-web` (su `README.md` explica cómo se hizo). Las imágenes son HTML y CSS (`proceso/promo/fuentes/instalar.html`), con las fuentes Inter y Noto Color Emoji (SIL Open Font License 1.1) y DejaVu Sans Mono (licencia Bitstream Vera), instaladas en el equipo; las fuentes no se incrustan ni se publican, solo se ven en los fotogramas. La música, sintetizada con `scripts/musica2.py` de esa rama.
 - **La voz:** ElevenLabs, plan gratuito del dueño, voz «Íñigo», modelo `eleven_v4`, generada el 2-12-2026. Las condiciones de ese plan piden poner «elevenlabs.io» en el título al publicar y solo permiten el uso no comercial (dueño, 3-12-2026; Abogado, `proceso/instalar/abogado-inicio.md`, O-2). Por eso el título del vídeo en la web y en el propio MP4 lo dice, y el pie dice que el vídeo no entra en la licencia Apache-2.0. **No se usa en la ficha de Google Play ni en nada con ánimo de lucro.** Si eso cambia, se vuelve a mirar (plan de pago u otra voz).
-- **Riesgo con nombre (dueño, 3-12-2026):** la voz dice «si quieres, quita el permiso que diste»; los pasos escritos de la web lo recomiendan sin «si quieres». Los pasos escritos son la versión completa y el rótulo de debajo del vídeo lo presenta como ilustración.
+- **Riesgo con nombre (dueño, 3-12-2026; ampliado en la revisión final, I-1):** el vídeo no se rehace y su voz (y sus subtítulos) dice menos que los pasos escritos: «si quieres, quita el permiso que diste» (los pasos lo recomiendan); «Apágala solo para instalar», sin el «si aun así se bloquea» ni el «no abras nada más»; «toca Analizar app y, cuando termine, Instalar», sin qué hacer si Play Protect avisa de una app dañina; y «puedes comprobar la suma», con una pantalla que la compara en el móvil. Los pasos escritos son la versión completa, y debajo del vídeo se dice «Si el vídeo y los pasos escritos no coinciden, sigue los pasos escritos.». Si algún día se rehace la voz, con los textos de S-1 a S-4 de `proceso/instalar/experto-seguridad.md`.
 - **Cómo se rehace** (desde `origen.mp4`, con ffmpeg; sin metadatos heredados y con el título de la atribución):
 
   ```bash
   ffmpeg -i origen.mp4 -map_metadata -1 -map_chapters -1 -vf scale=720:1280 -c:v libx264 -crf 28 -preset slow \
     -pix_fmt yuv420p -c:a aac -b:a 96k -ac 1 -movflags +faststart \
     -metadata title="Cómo instalar Clavero. Voz sintética hecha con elevenlabs.io." docs/assets/instalar.mp4
-  ffmpeg -ss 1.2 -i docs/assets/instalar.mp4 -frames:v 1 -map_metadata -1 -vf scale=540:960 docs/assets/instalar-poster.png
+  ffmpeg -ss 1.2 -i docs/assets/instalar.mp4 -frames:v 1 -map_metadata -1 \
+    -vf "scale=540:-2,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=sierra2_4a" docs/assets/instalar-poster.png
   ffprobe -v error -show_format -show_streams docs/assets/instalar.mp4 | grep TAG:   # solo encoder, title y los de las pistas
   ```
 
-  El póster es un fotograma del principio, sin la versión ni la pantalla de Play Protect. Los subtítulos siguen el guion (`proceso/promo/guiones/instalar.txt`), con los tiempos de las pausas de la voz (`ffmpeg -i voz.mp3 -af silencedetect=noise=-35dB:d=0.25 -f null -`) más 0,8 s, que es cuando empieza la voz en el vídeo.
-- `check-textos` (`comprobarMedios`) comprueba que los tres archivos existen, que el MP4 no pasa de 5 MB, que ni el MP4 (fuera de los datos comprimidos) ni el PNG llevan rutas, correos ni bloques de texto, y que los subtítulos pasan las reglas de palabras y de nombres (de otras marcas, solo «Play Protect» y «Honor»).
+  El póster es un fotograma del principio, sin la versión ni la pantalla de Play Protect, con 64 colores para que pese menos de 80 KB (se baja siempre al cargar la página). Los subtítulos siguen el guion (`proceso/promo/guiones/instalar.txt`), con los tiempos de las pausas de la voz (`ffmpeg -i voz.mp3 -af silencedetect=noise=-35dB:d=0.25 -f null -`) más 0,8 s, que es cuando empieza la voz en el vídeo.
+- `check-textos` (`comprobarMedios`) comprueba que los tres archivos existen, que el MP4 no pasa de 5 MB y el póster de 80 KB, que el tamaño que dice la web del MP4 es el suyo (con el redondeo de «PDF, 1,4 MB»), que ni el MP4 ni el PNG llevan rutas, correos ni bloques de texto (fuera de los datos comprimidos, `mdat` e `IDAT`, y en tramos legibles de 6 o más caracteres, como `strings`), y que los subtítulos pasan las mismas reglas que el texto de la web (de otras marcas, solo «Play Protect» y «Honor»).
+- **La ruta de Honor** (Ajustes → Seguridad y privacidad → Protección avanzada → Protección del dispositivo) y los textos de Play Protect los da el dueño (2-12-2026); falta apuntar aquí la fecha en que se comprobaron en un móvil (R-6 del Abogado). Si un día no coinciden, se quitan o se cambian, en la web y, si hace falta, en el vídeo.
 
 ## Publicar la web (la primera vez)
 
@@ -59,6 +61,7 @@ La web se actualiza y se fusiona en `gh-pages` solo con la *release* ya publicad
 
 1. `git fetch origin main` y repasar la web (`docs/index.html`) y el manual (`fuentes/manual/`): versión, textos y pantallas que hayan cambiado, sin tocar lo que no cambió.
 2. Regenerar el PDF (`node scripts/manual-pdf.mjs`) y pasar `check-pdf`, `check-textos` y `check-web`.
+   Repasar también «Cómo instalarla»: que la ruta de Honor, los textos de Play Protect y lo que enseña el vídeo (pantallas de la app, la dirección de la web) siguen valiendo; si no, se cambian los pasos o se rehace el vídeo (README, «El vídeo de instalar»).
    Antes de fusionar, comprobar que los dos enlaces directos de «Descargar» (el APK y su `.sha256`, con la versión nueva) bajan el archivo: con cada URL, `curl -sIL <url> | grep -iE '^(HTTP|location|content-disposition)'` tiene que dar un `302` y una `location` con `response-content-disposition=attachment` y el nombre del archivo (el proxy de una sesión en la nube puede contestar `401` a la segunda petición: lo que cuenta es la redirección). `check-textos` exige que los enlaces lleven la versión de `main`, pero no puede saber si el archivo existe (S-6 de `proceso/instalar/experto-seguridad.md`).
 3. Copiar `docs/privacidad.html` de `main` (debe quedar idéntico), el mismo día en que el cambio de la política se fusiona en `main`.
 4. No se suben `node_modules`, Playwright, Chromium, axe-core ni capturas de pantalla.
