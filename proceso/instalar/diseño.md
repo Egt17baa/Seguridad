@@ -39,7 +39,7 @@ Por qué: quien llega desde el móvil hoy aterriza en la página de *Releases*, 
 - `comprobarNadaDeFuera`: solo URL absolutas al repositorio o al sitio; ningún `<video>`/`<source>` de fuera.
 - `gh-pages` protegida: todo entra por un PR con el check «textos»; el despliegue lo aprueba el dueño.
 - Reglas de textos del proyecto: palabras prohibidas, nombres de otras apps solo en las líneas de marcas, «Ilustración: …», ningún dato del dueño.
-- La voz del vídeo (ElevenLabs, voz «Íñigo», créditos gratis del dueño, 2-12-2026): según la ayuda de ElevenLabs, el plan gratuito exige poner «elevenlabs.io» en el título al publicar y solo admite uso no comercial (Abogado, O-2; a confirmar por el dueño, §9).
+- La voz del vídeo (ElevenLabs, voz «Íñigo», plan gratuito, 2-12-2026): según la ayuda de ElevenLabs, el plan gratuito exige poner «elevenlabs.io» en el título al publicar y solo admite uso no comercial (Abogado, O-2; a confirmar por el dueño, §9).
 
 ## 4. Enfoques (descarga directa)
 
@@ -119,7 +119,7 @@ Dos líneas nuevas, sin tocar `LINEA_R3` ni `LINEA_R4` (que están también en e
 
 ## 6. Revisión del Abogado al principio (resumen)
 
-«Se puede seguir, con cambios» (`abogado-inicio.md`). O-1 marcas (§5.2, §5.3), O-2 voz sintética (§5.2, §5.3, §9), O-3 los pasos condicionales y con advertencia (§5.2), O-4 «Analizar app» sin afirmar qué datos envía (§5.2), O-5 rótulos del vídeo (§5.2), O-6 sin metadatos ni datos del dueño (§5.2, §5.4). Recomendados: R-1 la política, la próxima vez; R-2 subtítulos (sí); R-3 texto del enlace del manual (sí); R-4 fuentes del vídeo en el README (sí); R-5 «desde GitHub» y «Todas las versiones» (sí); R-6 la ruta de Honor, comprobada por el dueño en un móvil real y con fecha (§9).
+«Se puede seguir, con cambios» (`abogado-inicio.md`). O-1 marcas (§5.2, §5.3), O-2 voz sintética (§5.2, §5.3, §9), O-3 los pasos condicionales y con advertencia (§5.2), O-4 «Analizar app» sin afirmar qué datos envía (§5.2), O-5 rótulos del vídeo (§5.2), O-6 sin metadatos ni datos del dueño (§5.2, §5.4). Recomendados: R-1 la política, la próxima vez; R-2 subtítulos (sí); R-3 texto del enlace del manual (sí); R-4 fuentes del vídeo en el README (sí); R-5 «desde GitHub» y «Todas las versiones» (sí); R-6 la ruta de Honor, comprobada en un móvil real, con fecha (§9).
 
 ## 7. Revisión de `experto-seguridad-cripto` (resumen) y lo decidido entre los dos
 
@@ -137,6 +137,6 @@ S-1 orden y advertencia del paso 3; S-2 quitar el permiso de la fuente, recomend
 ## 9. Lo que decide el dueño
 
 1. **La voz del vídeo (O-2). Decidido (dueño, 3-12-2026):** plan gratuito de ElevenLabs; se pone la atribución «elevenlabs.io» en el título y en el pie, y el vídeo queda fuera de Apache-2.0 y solo para uso no comercial (§5.2, §5.3).
-2. **La frase 6 del vídeo («si quieres, quita el permiso»). Decidido (dueño, 3-12-2026):** el vídeo se queda como está. Riesgo con nombre: el vídeo dice «si quieres» y el paso 5 escrito lo recomienda; los pasos escritos son la versión completa (lo aceptaba el Abogado, O-3) y el rótulo de debajo del vídeo lo presenta como ilustración. Ampliado en la revisión final (I-1): la voz tampoco dice el «si aun así se bloquea» ni el «no abras nada más» del paso 3, ni qué hacer si Play Protect avisa de una app dañina, y enseña a comprobar la suma en el móvil; por eso, debajo del vídeo, «Si el vídeo y los pasos escritos no coinciden, sigue los pasos escritos.» (para el Abogado al final). Rehacer la voz sigue siendo posible, si el dueño lo decide.
+2. **La frase 6 del vídeo («si quieres, quita el permiso»). Decidido (dueño, 3-12-2026):** el vídeo se queda como está. Riesgo con nombre: el vídeo dice «si quieres» y el paso 5 escrito lo recomienda; los pasos escritos son la versión completa (lo aceptaba el Abogado, O-3) y el rótulo de debajo del vídeo lo presenta como ilustración. Ampliado en la revisión final (I-1): la voz tampoco dice el «si aun así se bloquea» ni el «no abras nada más» del paso 3, ni qué hacer si Play Protect avisa de una app dañina, y enseña a comprobar la suma en el móvil; por eso, debajo del vídeo, una línea que dice en qué se queda corto (O-7 del Abogado al final) y un último subtítulo que remite a los pasos escritos (R-7). Rehacer la voz sigue siendo posible, si el dueño lo decide.
 3. **La ruta de Honor (R-6):** comprobada en un móvil real y con fecha; si un día no coincide, se quita.
 4. **Fuera de este cambio:** *releases* inmutables en GitHub (S-6) y llave de acceso en la cuenta (S-10).

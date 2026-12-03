@@ -468,7 +468,9 @@ export const PASOS_INSTALAR = [
   "Muy importante: en cuanto acabes, vuelve a encender esa protección y quita «Permitir de esta fuente» (en Ajustes, búscalo como «Instalar apps desconocidas»). Con cada actualización tendrás que darlo otra vez.",
 ];
 // Revisión final, I-1: el vídeo no se rehace (dueño, 3-12-2026) y su voz no dice todo lo que dicen los pasos.
-export const LINEA_VIDEO_PASOS = "Si el vídeo y los pasos escritos no coinciden, sigue los pasos escritos.";
+// Abogado final, O-7: dice en qué se queda corto el vídeo.
+export const LINEA_VIDEO_PASOS =
+  "El vídeo es un resumen. Los pasos escritos dicen además cuándo apagar la protección de la marca, qué hacer si Play Protect avisa de que la app es dañina y que quites «Permitir de esta fuente» al acabar: si no coinciden, sigue los pasos escritos.";
 export const LINEA_S5 = "Si activaste la Protección avanzada del propio Android, no la apagues para instalar Clavero.";
 export const LINEA_SUMA_INSTALAR =
   "La suma solo prueba que el archivo llegó entero. Lo que prueba que es de Clavero es la firma: lo explica «Cómo comprobar la descarga».";
