@@ -59,5 +59,6 @@ La web se actualiza y se fusiona en `gh-pages` solo con la *release* ya publicad
 
 1. `git fetch origin main` y repasar la web (`docs/index.html`) y el manual (`fuentes/manual/`): versión, textos y pantallas que hayan cambiado, sin tocar lo que no cambió.
 2. Regenerar el PDF (`node scripts/manual-pdf.mjs`) y pasar `check-pdf`, `check-textos` y `check-web`.
+   Antes de fusionar, comprobar que los dos enlaces directos de «Descargar» (el APK y su `.sha256`, con la versión nueva) bajan el archivo: con cada URL, `curl -sIL <url> | grep -iE '^(HTTP|location|content-disposition)'` tiene que dar un `302` y una `location` con `response-content-disposition=attachment` y el nombre del archivo (el proxy de una sesión en la nube puede contestar `401` a la segunda petición: lo que cuenta es la redirección). `check-textos` exige que los enlaces lleven la versión de `main`, pero no puede saber si el archivo existe (S-6 de `proceso/instalar/experto-seguridad.md`).
 3. Copiar `docs/privacidad.html` de `main` (debe quedar idéntico), el mismo día en que el cambio de la política se fusiona en `main`.
 4. No se suben `node_modules`, Playwright, Chromium, axe-core ni capturas de pantalla.

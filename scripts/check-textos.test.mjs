@@ -219,3 +219,9 @@ import { problemasDeMetadatos, textoDeVtt } from "./lib/medios.mjs";
   assert.equal(problemasDeMetadatos(Buffer.from("no es un mp4"), "mp4").length, 1);
   assert.equal(textoDeVtt("WEBVTT\n\n00:00.800 --> 00:04.000\nUno.\n\n00:04.000 --> 00:06.000\nDos <b>x</b>.\n").trim(), "Uno. Dos x.");
 }
+import { enlacesDeDescarga } from "./check-textos.mjs";
+assert.deepEqual(enlacesDeDescarga("2.1.2"), {
+  apk: "https://github.com/Egt17baa/Seguridad/releases/download/v2.1.2/Clavero-v2.1.2.apk",
+  suma: "https://github.com/Egt17baa/Seguridad/releases/download/v2.1.2/Clavero-v2.1.2.apk.sha256",
+  todas: "https://github.com/Egt17baa/Seguridad/releases",
+});

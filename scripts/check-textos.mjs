@@ -411,6 +411,38 @@ function comprobarTamañoDelPdf() {
   return dichos.filter((d) => d !== real).map((d) => `la web dice «PDF, ${d}» y el PDF pesa ${real}`);
 }
 
+// ---- Descarga directa (proceso/instalar/, §5.1) ----
+// Los enlaces que bajan el APK y su suma sin pasar por la página de la release (GitHub los sirve como descarga).
+export function enlacesDeDescarga(v) {
+  const base = `${REPO}/releases/download/v${v}/Clavero-v${v}.apk`;
+  return { apk: base, suma: `${base}.sha256`, todas: `${REPO}/releases` };
+}
+export const FRASE_SUMA_FIRMA =
+  "La suma viene del mismo sitio que el APK: si alguien cambiara los dos en GitHub, seguirían coincidiendo. Por eso cuenta también la firma, que solo puede poner quien tiene la clave del autor.";
+
+function comprobarDescargaDirecta() {
+  const h = leer(WEB);
+  if (h === null) return [`${WEB} falta`];
+  const descarga = seccion(h, "descargar");
+  if (descarga === null) return ['falta <section id="descargar">'];
+  const e = enlacesDeDescarga(versionDeLaApp());
+  const fuera = [];
+  const lista = enlaces(descarga);
+  for (const [que, url] of Object.entries(e)) if (!lista.includes(url)) fuera.push(`«Descargar» no enlaza ${que}: ${url}`);
+  const boton = [...descarga.matchAll(/<a\b[^>]*>/g)].map((m) => m[0]).find((a) => a.includes(`href="${e.apk}"`));
+  if (!boton || !/class="btn primary"/.test(boton)) fuera.push("el enlace del APK no es el botón principal (class=\"btn primary\")");
+  if (lista.some((u) => u.includes("/releases/latest"))) fuera.push("«Descargar» aún enlaza releases/latest");
+  for (const m of h.matchAll(/<a\b[^>]*>/g)) {
+    if (/\sdownload[\s=>]/.test(m[0].replace(/href="[^"]*"/, "")) && /href="(?:https?:)?\/\//.test(m[0])) {
+      fuera.push(`un enlace de otro sitio lleva download (el navegador lo ignora): ${m[0]}`);
+    }
+  }
+  const t = textoPlano(descarga);
+  if (!t.includes(FRASE_SUMA_FIRMA)) fuera.push(`falta «${FRASE_SUMA_FIRMA}»`);
+  if (t.includes("de la misma página")) fuera.push("sobra «de la misma página»");
+  return fuera;
+}
+
 // ---- El vídeo de «Cómo instalarla» (proceso/instalar/) ----
 const VIDEO = "docs/assets/instalar.mp4";
 const POSTER = "docs/assets/instalar-poster.png";
@@ -456,7 +488,7 @@ export const COMPROBACIONES = [
   comprobarLoQuePideElAbogado, comprobarEnlacesPropiosWeb, comprobarInformesEnlazados, comprobarVersionWeb,
   comprobarCapitulosCitados, comprobarPalabrasManual, comprobarNombresManual, comprobarPortadaManual,
   comprobarEstructuraManual, comprobarEnlacesManual, comprobarCapitulos, comprobarPdfAlDia, comprobarTamañoDelPdf,
-  comprobarMedios, comprobarOrden,
+  comprobarMedios, comprobarDescargaDirecta, comprobarOrden,
 ];
 
 // Solo al ejecutarlo directamente: importarlo no corre nada ni sale.

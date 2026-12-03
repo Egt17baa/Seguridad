@@ -200,6 +200,8 @@
   .dl { text-align: center; padding: clamp(24px, 6vw, 64px); }
   .dl .sub { margin-inline: auto; }
   .dl .actions { justify-content: center; }
+  .mas-enlaces { margin: 14px 0 0; font-size: .92rem; color: var(--ink-soft); }
+  .mas-enlaces a { display: inline-block; padding-block: 10px; }
   .steps { counter-reset: s; list-style: none; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); margin: 36px 0 0; text-align: left; }
   .steps li { counter-increment: s; padding: 18px; border-radius: 16px; background: oklch(100% 0 0 / .08); border: 1px solid var(--glass-line); color: var(--ink-soft); }
   .steps li b { color: var(--ink); }

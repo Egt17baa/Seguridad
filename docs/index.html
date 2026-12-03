@@ -148,17 +148,19 @@
     <h2 id="t-descargar">Descárgala gratis</h2>
     <p class="sub">Clavero 2.1.2 para Android 8.0 o posterior, desde GitHub.</p>
     <div class="actions">
-      <a class="btn primary" href="https://github.com/Egt17baa/Seguridad/releases/latest" rel="noopener noreferrer">Descargar el APK</a>
+      <a class="btn primary" href="https://github.com/Egt17baa/Seguridad/releases/download/v2.1.2/Clavero-v2.1.2.apk" rel="noopener noreferrer">Descargar el APK</a>
       <a class="btn ghost" href="https://github.com/Egt17baa/Seguridad" rel="noopener noreferrer">Ver el código</a>
     </div>
+    <p class="mas-enlaces"><a href="https://github.com/Egt17baa/Seguridad/releases/download/v2.1.2/Clavero-v2.1.2.apk.sha256" rel="noopener noreferrer">Descargar su suma (<code>.sha256</code>)</a> · <a href="https://github.com/Egt17baa/Seguridad/releases" rel="noopener noreferrer">Todas las versiones</a></p>
     <ol class="steps">
-      <li><b>Descarga</b><br>el archivo <code>Clavero-v2.1.2.apk</code> y su <code>Clavero-v2.1.2.apk.sha256</code>, de la misma página.</li>
+      <li><b>Descarga</b><br>el archivo <code>Clavero-v2.1.2.apk</code> con el botón, y su <code>Clavero-v2.1.2.apk.sha256</code> con el enlace de debajo.</li>
       <li><b>Comprueba</b><br>que la suma del APK coincide con la del archivo <code>.sha256</code>. Abajo te contamos cómo.</li>
       <li><b>Instala</b><br>y crea tu bóveda con una contraseña maestra que recuerdes. Android puede pedirte permiso para instalar una app descargada.</li>
     </ol>
     <div class="comprobar">
       <h3>Cómo comprobar la descarga</h3>
       <p>La primera vez, calcula la suma SHA-256 del APK y compárala con la que trae el archivo <code>.sha256</code>: tienen que ser iguales, letra a letra. Así sabes que el archivo llegó entero y coincide con lo publicado en GitHub.</p>
+      <p>La suma viene del mismo sitio que el APK: si alguien cambiara los dos en GitHub, seguirían coincidiendo. Por eso cuenta también la firma, que solo puede poner quien tiene la clave del autor.</p>
       <ul>
         <li>En Windows: <code>certutil -hashfile Clavero-v2.1.2.apk SHA256</code></li>
         <li>En macOS o Linux: <code>shasum -a 256 Clavero-v2.1.2.apk</code></li>
