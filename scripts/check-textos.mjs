@@ -42,8 +42,9 @@ function comprobarOrden() {
 // ---- La web (tarea 3) ----
 const WEB = "docs/index.html";
 const CSS = "docs/assets/web.css";
+// media-src 'self': el vídeo de «Cómo instalarla» y sus subtítulos, servidos desde la propia web (S-8).
 export const CSP =
-  "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'";
 export const FRASE_O3 =
   "Clavero no ha pasado una auditoría de seguridad independiente. Las revisiones publicadas las ha hecho el propio proyecto.";
 export const LINEA_R1 =
@@ -89,7 +90,7 @@ function comprobarPalabrasWeb() {
 function comprobarNombresWeb() {
   const h = leer(WEB);
   if (h === null) return [`${WEB} falta`];
-  const t = normalizar(textoDeLaWeb(h)).replace(normalizar(LINEA_R3), " ");
+  const t = quitarLineasDeMarcas(normalizar(textoDeLaWeb(h)));
   return nombresDeOtrasApps().filter((n) => t.includes(n)).map((n) => `nombre de otra app «${n}» fuera de la línea de marcas`);
 }
 
@@ -443,6 +444,76 @@ function comprobarDescargaDirecta() {
   return fuera;
 }
 
+// ---- «Cómo instalarla» (proceso/instalar/, §5.2 y §5.3) ----
+export const TITULO_VIDEO = "Vídeo: cómo instalar Clavero (1 minuto). Voz sintética hecha con elevenlabs.io.";
+export const ROTULO_VIDEO =
+  "Ilustración: tu móvil puede verse distinto. El nombre del archivo que sale en el vídeo es de ejemplo: descarga siempre el de esta página.";
+export const ANDROID_VIDEO =
+  "Los pasos son los de Android 13 o posterior; los nombres y el sitio de cada opción cambian según la marca. Clavero funciona desde Android 8.0.";
+export const PASOS_INSTALAR = [
+  "Desde el móvil, toca «Descargar el APK» y, debajo, el enlace de su suma. Si puedes, comprueba la suma antes de seguir, por ejemplo desde un ordenador (lo explica «Cómo comprobar la descarga»).",
+  "Abre el APK desde «Descargas». La primera vez, Android te pide permiso: toca «Ajustes» y activa «Permitir de esta fuente» para la app con la que lo abriste.",
+  "Si aun así la instalación se bloquea, puede ser una protección propia de la marca de tu móvil. En un Honor, por ejemplo, está en Ajustes → Seguridad y privacidad → Protección avanzada → Protección del dispositivo, y te pedirá la huella. Si decides apagarla, que sea solo para instalar este APK: mientras está apagada, el móvil te protege menos, así que no abras ni instales nada más.",
+  "Toca «Instalar». Si sale Play Protect, toca «Analizar app»: el móvil envía el APK para que Play Protect lo analice. Si no encuentra nada, toca «Instalar». Si dice que la app es dañina, no la instales: borra el archivo y vuelve a descargarlo desde esta web.",
+  "Muy importante: en cuanto acabes, vuelve a encender esa protección y quita «Permitir de esta fuente» (en Ajustes, búscalo como «Instalar apps desconocidas»). Con cada actualización tendrás que darlo otra vez.",
+];
+export const LINEA_S5 = "Si activaste la Protección avanzada del propio Android, no la apagues para instalar Clavero.";
+export const LINEA_SUMA_INSTALAR =
+  "La suma solo prueba que el archivo llegó entero. Lo que prueba que es de Clavero es la firma: lo explica «Cómo comprobar la descarga».";
+export const ENLACE_MANUAL_INSTALAR = "Manual en PDF (la instalación está en el capítulo 1)";
+export const LINEA_MARCAS_INSTALAR =
+  "Play Protect es una marca de Google LLC. Honor es una marca de su titular. Se nombran solo para explicar cómo instalar Clavero, y Clavero no tiene relación con ellas.";
+export const LINEA_LICENCIA_VIDEO =
+  "El vídeo «Cómo instalarla» no entra en esa licencia: su voz sintética se hizo con el plan gratuito de elevenlabs.io y sigue las condiciones de ese servicio.";
+
+// El texto sin las dos líneas de marcas, las únicas donde puede salir «Google» (O-1).
+export function quitarLineasDeMarcas(texto) {
+  let t = normalizar(texto);
+  for (const l of [LINEA_R3, LINEA_MARCAS_INSTALAR]) t = t.split(normalizar(l)).join(" ");
+  return t;
+}
+
+function comprobarInstalar() {
+  const h = leer(WEB);
+  if (h === null) return [`${WEB} falta`];
+  const sec = seccion(h, "instalar");
+  if (sec === null) return ['falta <section id="instalar">'];
+  const fuera = [];
+  const ordenIds = [...h.matchAll(/<section\b[^>]*\bid="([^"]+)"/g)].map((m) => m[1]);
+  if (ordenIds[ordenIds.indexOf("descargar") + 1] !== "instalar") fuera.push("«instalar» no va justo después de «descargar»");
+  const video = sec.match(/<video\b[^>]*>[\s\S]*?<\/video>/);
+  if (!video) return [...fuera, "la sección «instalar» no tiene <video>"];
+  const abre = video[0].match(/<video\b[^>]*>/)[0];
+  for (const a of ["controls", 'preload="none"', "playsinline", 'poster="assets/instalar-poster.png"']) {
+    if (!abre.includes(a)) fuera.push(`el <video> no lleva ${a}`);
+  }
+  if (/\sautoplay[\s=>]/.test(abre)) fuera.push("el <video> lleva autoplay");
+  if (!/<source src="assets\/instalar\.mp4" type="video\/mp4">/.test(video[0])) fuera.push("falta <source> del MP4");
+  if (!/<track kind="captions" srclang="es" src="assets\/instalar\.vtt"[^>]*>/.test(video[0])) fuera.push("faltan los subtítulos (<track>)");
+  const etiqueta = abre.match(/aria-labelledby="([^"]+)"/);
+  const titulo = etiqueta && h.match(new RegExp(`id="${etiqueta[1]}"[^>]*>([\\s\\S]*?)</`));
+  if (!titulo || textoPlano(titulo[1]) !== TITULO_VIDEO) fuera.push(`el título del vídeo (aria-labelledby) no es «${TITULO_VIDEO}»`);
+  const t = textoPlano(sec);
+  for (const d of [ROTULO_VIDEO, ANDROID_VIDEO, LINEA_S5, LINEA_SUMA_INSTALAR, ENLACE_MANUAL_INSTALAR]) {
+    if (!t.includes(d)) fuera.push(`falta «${d}»`);
+  }
+  const lista = sec.match(/<ol\b[^>]*>([\s\S]*?)<\/ol>/);
+  const pasos = lista ? [...lista[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => textoPlano(m[1])) : [];
+  if (JSON.stringify(pasos) !== JSON.stringify(PASOS_INSTALAR)) fuera.push("los pasos escritos no son los cinco del diseño, en orden");
+  const manual = [...sec.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)].map((m) => m[0]).find((a) => textoPlano(a) === ENLACE_MANUAL_INSTALAR);
+  if (!manual || !/href="manual\/clavero-manual\.pdf"/.test(manual) || !/\sdownload[\s>=]/.test(manual)) {
+    fuera.push("el enlace del manual no baja manual/clavero-manual.pdf con download");
+  }
+  const pie = h.match(/<footer\b[\s\S]*?<\/footer>/);
+  const tp = pie ? textoPlano(pie[0]) : "";
+  const despues = (a, b) => tp.includes(a) && tp.includes(b) && tp.indexOf(b) > tp.indexOf(a);
+  if (!despues(LINEA_R3, LINEA_MARCAS_INSTALAR)) fuera.push("el pie no tiene la línea de marcas de «instalar» después de la de Android y GitHub");
+  if (!despues(LINEA_R4, LINEA_LICENCIA_VIDEO)) fuera.push("el pie no tiene la línea de la licencia del vídeo después de la de Apache-2.0");
+  const nav = h.match(/<nav\b[\s\S]*?<\/nav>/);
+  if (!nav || !enlaces(nav[0]).includes("#instalar")) fuera.push("el menú no enlaza #instalar");
+  return fuera;
+}
+
 // ---- El vídeo de «Cómo instalarla» (proceso/instalar/) ----
 const VIDEO = "docs/assets/instalar.mp4";
 const POSTER = "docs/assets/instalar-poster.png";
@@ -488,7 +559,7 @@ export const COMPROBACIONES = [
   comprobarLoQuePideElAbogado, comprobarEnlacesPropiosWeb, comprobarInformesEnlazados, comprobarVersionWeb,
   comprobarCapitulosCitados, comprobarPalabrasManual, comprobarNombresManual, comprobarPortadaManual,
   comprobarEstructuraManual, comprobarEnlacesManual, comprobarCapitulos, comprobarPdfAlDia, comprobarTamañoDelPdf,
-  comprobarMedios, comprobarDescargaDirecta, comprobarOrden,
+  comprobarMedios, comprobarDescargaDirecta, comprobarInstalar, comprobarOrden,
 ];
 
 // Solo al ejecutarlo directamente: importarlo no corre nada ni sale.

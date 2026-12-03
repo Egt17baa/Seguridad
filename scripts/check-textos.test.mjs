@@ -225,3 +225,9 @@ assert.deepEqual(enlacesDeDescarga("2.1.2"), {
   suma: "https://github.com/Egt17baa/Seguridad/releases/download/v2.1.2/Clavero-v2.1.2.apk.sha256",
   todas: "https://github.com/Egt17baa/Seguridad/releases",
 });
+import { CSP, quitarLineasDeMarcas, LINEA_MARCAS_INSTALAR, LINEA_R3, PASOS_INSTALAR } from "./check-textos.mjs";
+assert.ok(CSP.includes("media-src 'self'") && !/media-src[^;]*(?:blob:|data:|https?:)/.test(CSP));
+assert.ok(!quitarLineasDeMarcas(`a ${LINEA_R3} b ${LINEA_MARCAS_INSTALAR} c`).toLowerCase().includes("google"));
+assert.ok(quitarLineasDeMarcas("toca Google Play Protect").toLowerCase().includes("google"));
+assert.equal(PASOS_INSTALAR.length, 5);
+assert.ok(PASOS_INSTALAR[4].includes("quita «Permitir de esta fuente»") && !PASOS_INSTALAR.join(" ").includes("Google"));
