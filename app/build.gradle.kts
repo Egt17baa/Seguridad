@@ -26,7 +26,7 @@ val firmaDePrueba = providers.gradleProperty("firmaDePrueba").orNull == "true"
 
 android {
     namespace = "app.seguridad"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         // Fixed for ever once on Google Play. The Kotlin namespace stays app.seguridad: only the installed identity changes.

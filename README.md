@@ -110,7 +110,7 @@ Estos formatos se leerán siempre: hay tests con datos reales escritos por versi
 
 ## Compilar
 
-Hace falta el JDK 17 o posterior y el SDK de Android (compileSdk 36).
+Hace falta el JDK 17 o posterior y el SDK de Android con la plataforma 37 (`platforms;android-37.0`; compileSdk 37, targetSdk 36).
 
 ```bash
 export ANDROID_HOME=/ruta/al/android-sdk
