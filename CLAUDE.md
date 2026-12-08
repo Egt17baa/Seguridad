@@ -152,7 +152,7 @@ Todo trabajo en este repositorio sigue el traspaso vigente en `docs/superpowers/
 - **Bloqueo durante la copia (R66):** `confirm` y `copyTo` apuntan la época del bloqueo al empezar a guardar, y `applyImport` da `Stale` si cambió, aunque la bóveda se haya abierto otra vez; la copia se queda.
 - **2FA de un acceso (R67, R71):** un 2FA del archivo cuyo secreto ya está en cualquier entrada de la bóveda, también un acceso, es duplicado; si es de otro tipo no se puede reemplazar: su fila solo ofrece «Saltar» y «Conservar los dos», y no cuenta como reemplazo ni gasta etiquetas.
 - **«Sin cifrar» (R33):** la pantalla de importar y la oferta de quitar el archivo dicen que el archivo exportado está sin cifrar solo si se exportó sin contraseña (`IMPORT_NOT_PROTECTED`, `IMPORT_REMOVE_EXPLAIN`, fijados en `ImportTextsTest`); el README, la ficha y las notas dicen lo mismo.
-- **jvm-check (R29):** siempre con el wrapper, `./gradlew -p jvm-check test` (Gradle 9.6); un Gradle 8 instalado falla la verificación de dependencias, y las sumas `-gradle813` no se vuelven a añadir.
+- **jvm-check (R29):** siempre con el wrapper, `./gradlew -p jvm-check test` (Gradle 9.9); un Gradle 8 instalado falla la verificación de dependencias, y las sumas `-gradle813` no se vuelven a añadir.
 - **`BiometricVault` (tarea 1):** todas sus operaciones van en `KeyOpsQueue`, sobre un dispatcher de un solo hilo, cada una entera (activar: de crear la clave a `doFinal` y las preferencias, con el diálogo dentro); `disable` es `suspend` y sus seis llamadas lo esperan; un `disable` cancela la activación en curso. La fila no es reentrante.
 
 **Decisiones del dueño y del controlador de la 1.3.x que siguen vigentes** (el detalle está en `docs/superpowers/handoff/sdd-1.3.0/progress.md` y `sdd-1.3.1/progress.md`, en las líneas «Ruling» y «Owner decision»):
@@ -231,6 +231,6 @@ Todo trabajo en este repositorio sigue el traspaso vigente en `docs/superpowers/
 ```bash
 export ANDROID_HOME=/opt/android-sdk     # en las sesiones en la nube, donde esté instalado el SDK (a veces /home/user/android-sdk)
 ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkLicense :app:checkFragmentVersion :app:checkAssets :app:checkCrateLicenses --no-daemon --max-workers=1
-./gradlew -p jvm-check test --no-daemon --max-workers=1   # el wrapper (Gradle 9.6), nunca un gradle instalado (R29): un Gradle 8 falla la verificación de dependencias
+./gradlew -p jvm-check test --no-daemon --max-workers=1   # el wrapper (Gradle 9.9), nunca un gradle instalado (R29): un Gradle 8 falla la verificación de dependencias
 (cd nucleo && cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --locked)   # 3.0: el núcleo de Rust; los tests de la JVM usan su .so de linux (tarea cargoHost)
 ```
