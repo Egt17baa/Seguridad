@@ -1,0 +1,30 @@
+[package]
+name = "clavero_nucleo"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "El núcleo de Clavero: los secretos en memoria que controla y pone a cero."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.22"
+zeroize = { version = "1.9", features = ["zeroize_derive"] }
+
+[dev-dependencies]
+proptest = "1.12"
+static_assertions = "1.1"
+
+[features]
+# Solo en los tests (I-1): nunca en la .so de release; la CI lo comprueba (scripts/nucleo/comprobar-so.sh).
+test-rng = []
+canario = []
+
+[profile.release]
+panic = "unwind"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+opt-level = 3
