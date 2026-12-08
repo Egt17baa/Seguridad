@@ -8,7 +8,7 @@
 
 - **Bloqueo:** el `LaunchedEffect` quitado solo leía `store.lockEpoch` para pedir el foco una vez por apertura (`focusedOpening`). Las comprobaciones de la época que protegen las escrituras no cambian (`VaultList.kt:447, 501, 676, 702, 723`).
 - **Estado guardado:** no hay ningún `rememberSaveable` ni `Bundle` nuevo. `list.query` sigue en el ViewModel. El campo quitado era un contador `Int`.
-- **Teclado:** `NoLearningInput` sigue cubriendo toda la interfaz (`MainActivity.kt:18`, `ui/NoLearningInput.kt:19`), y el campo mantiene `autoCorrectEnabled = false`. El teclado se abre solo menos veces, no más.
+- **Teclado:** `NoLearningInput` sigue cubriendo toda la interfaz (`MainActivity.kt:69`, `ui/NoLearningInput.kt:19`), y el campo mantiene `autoCorrectEnabled = false`. El teclado se abre solo menos veces, no más.
 - **Portapapeles, registros, criptografía y validación:** el cambio no los toca.
 
 ## Revisión experto-seguridad-cripto
