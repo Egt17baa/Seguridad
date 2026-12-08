@@ -113,3 +113,9 @@ Director: aprobada con condiciones. Lo que pidió y cómo quedó:
 - «Continúa con la v3.0» no es permiso para el PR ni para empezar la parte 1.
 - Cierre: jvm-check sobre `e874418`, repetido: 2 769 tests, 0 fallos (`./gradlew -p jvm-check test`). Tras cambiar CLAUDE.md y `docs/PUBLICAR.md`: `:app:testDebugUnitTest --rerun` de `app.seguridad.tools.*` y `app.seguridad.nucleo.*`, 601 tests, 0 fallos. El resto, del commit `e874418`: el núcleo (fmt, clippy, tests con y sin canario, deny y Miri) y `:app:testDebugUnitTest :app:assembleDebug :app:lintDebug` y las comprobaciones de licencias y de assets, en verde.
 Task 0.10: complete (revisión final, code-review, security-review, auditoría y el director con condiciones; queda el primer PR en verde, cuando lo pida el dueño).
+
+## Parte 1
+
+- Plan: `docs/superpowers/plans/2026-12-08-clavero-3.0-parte-1.md`. Base: `main` en `0df4ac9` (PR #31, parte 0 fusionada). Ejecución por subagentes.
+- Task 1.0: las comprobaciones obligatorias de `main` pasan a ser `build`, `jvm-check` y `nucleo` (README y `docs/PUBLICAR.md`); estado de CLAUDE.md al día; la 0 bis sigue pendiente y bloquea la parte 4.
+- Ruling (director, antes del plan): el `KdfLock` de Kotlin sigue siendo el único cerrojo de derivación hasta la parte 6, porque `imports/` y SLIP-0039 siguen derivando con Bouncy Castle. Es un desvío de la §9 («`KdfLock` en Rust») y queda apuntado aquí, según las Restricciones del plan. La guarda de Rust se decide después del inventario de la tarea 1.5.

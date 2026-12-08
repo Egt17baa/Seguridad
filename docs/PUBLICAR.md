@@ -161,7 +161,7 @@ Guarda el `.jks` y sus contraseñas en un gestor de contraseñas y en una copia 
 
 **Ajustes de GitHub** (antes de la primera etiqueta firmada desde la 1.3.0, y después de cualquier cambio de los ajustes). Los pasos están en el [README](../README.md#entorno-de-firma), «Entorno de firma», en el orden en que se hacen: justo después de fusionar la 1.3.0 en `main` y antes de crear la etiqueta `v1.3.0`.
 
-- [ ] `main` protegida con un ruleset sin nadie en la lista de omisión: sin borrar ni *force push*, con PR obligatorio (0 aprobaciones, solo *Merge*) y con `build` y `jvm-check` como comprobaciones obligatorias, con la fuente *GitHub Actions*.
+- [ ] `main` protegida con un ruleset sin nadie en la lista de omisión: sin borrar ni *force push*, con PR obligatorio (0 aprobaciones, solo *Merge*) y con `build`, `jvm-check` y `nucleo` como comprobaciones obligatorias, con la fuente *GitHub Actions*.
 - [ ] Ruleset de las etiquetas `v*` activo (crear, mover y borrar), con su lista de omisión revisada: con el rol *Admin* en *Always*, tu cuenta y cualquier sesión que la use crean etiquetas, y las frena la aprobación del entorno.
 - [ ] Entorno `firma` con las reglas *Branch* `main` y *Tag* `v*`, *Required reviewers* (tú, sin *Prevent self-review* y sin la omisión de administradores) y los cuatro `SEGURIDAD_*`. Solo apruebas las ejecuciones que has lanzado tú.
 - [ ] Una ejecución a mano desde `main` (pone en marcha **build-firma** y **play-bundle**, dos aprobaciones) con la huella del apartado 1 en el resumen de **build-firma** y en el de **play-bundle**, que deja un AAB como artefacto. La huella coincide con la del APK de la 1.2.2 de *Releases* (apartado 1).
