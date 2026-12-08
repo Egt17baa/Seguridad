@@ -250,7 +250,7 @@ Los trabajos que firman (**build-firma** y **play-bundle**) declaran el entorno 
 - [ ] 6. **Permisos de Actions** (*Settings → Actions → General*): *Workflow permissions* = *Read repository contents and packages permissions*, sin *Allow GitHub Actions to create and approve pull requests*; y, en la aprobación de los workflows de pull requests desde forks, la opción más estricta (pedir aprobación a todos los colaboradores externos).
 - [ ] 7. **Comprobar que funciona**, y después borrar la rama y la etiqueta de prueba:
   - en una rama `claude/prueba-secretos`, un workflow con `test -n "${{ secrets.SEGURIDAD_KEY_ALIAS }}" && echo PRESENTE || echo VACIO` (no imprime el valor) debe decir `VACIO`;
-  - un `git push` directo a `main` se rechaza, y un PR con **build**, **jvm-check** o **nucleo** en rojo no se puede fusionar. Al fusionar uno en verde, la ejecución del push a `main` solo ejecuta **build** (con el aviso de la clave de prueba), **dependency-metadata** y **jvm-check** (los demás salen como omitidos) y no pide ninguna aprobación;
+  - un `git push` directo a `main` se rechaza, y un PR con **build**, **jvm-check** o **nucleo** en rojo no se puede fusionar. Al fusionar uno en verde, la ejecución del push a `main` solo ejecuta **build** (con el aviso de la clave de prueba), **dependency-metadata**, **jvm-check** y **nucleo** (los demás salen como omitidos) y no pide ninguna aprobación;
   - una etiqueta `vprueba` empujada desde una sesión de agente: o la rechaza el ruleset, o **build-firma** se queda esperando tu aprobación. Recházala.
 - [ ] 8. **Publicar:** crea la etiqueta `v1.3.0` sobre el commit de la fusión en `main` y aprueba **build-firma** y, cuando termine, **play-bundle**.
 
