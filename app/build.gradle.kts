@@ -40,6 +40,9 @@ android {
         buildConfigField("String", "DEBUG_CERT_SHA256", "\"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\"")
     }
 
+    // 3.0, part 0: the .so of the Rust core (gradle/nucleo.gradle.kts, cargoAndroid), for three ABIs.
+    sourceSets.getByName("main").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibs").get().asFile.path)
+
     signingConfigs {
         // Shared debug key (not secret, never accepted by Play) so local and CI test builds update each other.
         getByName("debug") {

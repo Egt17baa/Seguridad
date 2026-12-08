@@ -7,6 +7,7 @@ import app.seguridad.android.PrefsPlaceStore
 import app.seguridad.android.SafBackupTarget
 import app.seguridad.android.androidTrustedChain
 import app.seguridad.android.revokeSharedCopy
+import app.seguridad.nucleo.Nucleo
 import app.seguridad.tools.qr.QrHandoff
 import app.seguridad.ui.screens.DECRYPT_TMP_PREFIX
 import app.seguridad.vault.BACKUP_CHECK_DIR
@@ -19,6 +20,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 class SeguridadApp : Application() {
+    /**
+     * 3.0, part 0: whether the Rust core loaded. Without it (no .so for this processor) nothing else is created: no
+     * container, no settings, no files touched; MainActivity shows only NUCLEO_ABI.
+     */
+    var nucleoListo = false
+        private set
+
     val container: AppContainer by lazy {
         AppContainer(
             filesDir,
@@ -44,6 +52,11 @@ class SeguridadApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 3.0, part 0: the core first (System.loadLibrary; its JNI_OnLoad only registers the native methods).
+        nucleoListo = Nucleo.cargar()
+        if (!nucleoListo) return
+        // The first call through the bridge, off the main thread (I-2): nothing visible depends on it.
+        container.appScope.launch(Dispatchers.IO) { runCatching { Nucleo.version() } }
         // A decrypted file left behind if the app died before it was saved.
         cacheDir.listFiles { f -> f.name.startsWith(DECRYPT_TMP_PREFIX) && f.name.endsWith(".tmp") }?.forEach { it.delete() }
         // Same for what «Abrir lo recibido» decrypted (one subfolder per operation): never survives a process death, nor

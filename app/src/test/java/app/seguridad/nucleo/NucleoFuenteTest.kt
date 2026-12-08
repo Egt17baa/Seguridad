@@ -1,5 +1,6 @@
 package app.seguridad.nucleo
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,5 +36,36 @@ class NucleoFuenteTest {
                 assertFalse("${f.name} must not use $bad", bad in t)
             }
         }
+    }
+
+    @Test
+    fun laAppCargaElNucleoAntesQueNada() {
+        val app = repoFile("app/src/main/java/app/seguridad/SeguridadApp.kt").readText()
+        val onCreate = app.substringAfter("override fun onCreate()")
+        val carga = onCreate.indexOf("Nucleo.cargar()")
+        assertTrue("SeguridadApp.onCreate loads the core", carga >= 0)
+        assertTrue("before any use of the container", carga < onCreate.indexOf("container"))
+        assertTrue("and without the core it stops there", "if (!nucleoListo) return" in onCreate.substring(carga, onCreate.indexOf("container")))
+
+        val activity = repoFile("app/src/main/java/app/seguridad/MainActivity.kt").readText()
+        val create = activity.substringAfter("override fun onCreate(").substringBefore("override fun ")
+        val abi = create.indexOf("NucleoAbiScreen()")
+        assertTrue("MainActivity shows NUCLEO_ABI (NucleoAbiScreen) without the core", abi >= 0)
+        assertTrue("before using the container", create.indexOf("container").let { it < 0 || abi < it })
+        // Every other lifecycle method that reaches the container stops first without the core (it is never created).
+        for (metodo in activity.split("override fun ").drop(1).filterNot { it.startsWith("onCreate(") }) {
+            val cuerpo = metodo.substringBefore("\n    }\n")
+            if ("container" in cuerpo) {
+                val guarda = cuerpo.indexOf("if (!nucleoListo) return")
+                assertTrue("${metodo.substringBefore("(")} stops without the core", guarda >= 0 && guarda < cuerpo.indexOf("container"))
+            }
+        }
+    }
+
+    @Test
+    fun losTextosSonLosDelAbogado() {
+        assertEquals("Esta versión de Clavero no funciona con el procesador de este móvil.", NUCLEO_ABI)
+        assertEquals("Algo ha fallado dentro de la app y no se ha terminado lo que estabas haciendo.", NUCLEO_INTERNO)
+        assertTrue("the screen shows NUCLEO_ABI", "Text(NUCLEO_ABI" in repoFile("app/src/main/java/app/seguridad/ui/NucleoAbi.kt").readText())
     }
 }
