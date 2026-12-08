@@ -36,7 +36,7 @@ Petición del dueño (8-12-2026): todo a la última versión estable o a la más
 | C10 | coroutines (`-android`, `-core`, `-test`) | 1.10.2 | 1.11.0 | Maven Central | 0 | 0 | Apache-2.0 |  |
 | C11 | junit | 4.13.2 | 4.13.2 | Maven Central | 0 | - | EPL-1.0 (solo tests) | Ya es la última. |
 | C12 | bouncycastle `bcprov-jdk18on` | 1.86 | 1.87 | Maven Central | 0 | 0 | Bouncy Castle Licence (tipo MIT) | En el APK hasta la parte 7 y en los tests como oráculo. Parche; actualizar la versión en `NOTICE`/`bouncycastle.txt` si la citan. |
-| C13 | biometric `androidx.biometric:biometric` | 1.1.0 | 1.4.0 | Google Maven | 0 | 0 | Apache-2.0 | `compileSdk` 36. Toca `BiometricVault` (huella): repetir en el móvil «Activar huella» y el desbloqueo; va al README. |
+| C13 | biometric `androidx.biometric:biometric` | 1.1.0 | 1.4.0 | Google Maven | 0 | 0 | Apache-2.0 | `compileSdk` 36.1 (su `aar-metadata.properties`; corregido por el dictamen del director, que la aplaza a una tarea propia, la 1.1 ter). Toca `BiometricVault` (huella): repetir en el móvil «Activar huella» y el desbloqueo; va al README. |
 | C14 | fragment `androidx.fragment:fragment-ktx` | 1.9.1 | 1.9.1 | Google Maven | 0 | - | Apache-2.0 | **Ya es la última estable**: la excepción de `fragment` no hace falta. `checkFragmentVersion` (>= 1.3.0) se queda como guarda. |
 | C15 | zxingEmbedded `com.journeyapps:zxing-android-embedded` | 4.3.0 | 4.3.0 | Maven Central | 0 | - | Apache-2.0 | Ya es la última. Trae `zxing:core` 3.4.1 y `appcompat` 1.2.0 (sección 6). |
 | C16 | licenseReport (plugin `com.github.jk1.dependency-license-report`) | 3.1.4 | 3.1.6 | Portal de plugins | 0 | 0 | Apache-2.0 | Solo build. |
@@ -125,6 +125,8 @@ No va en el APK; son herramientas que corren en la máquina de compilación o en
 | `org.jdom:jdom2` 2.0.6 | GHSA-2363-cqg2-863c (XXE en JDOM) | 2.0.6.1 | No: lee los XML del propio proyecto y del SDK, no datos externos. |
 
 AGP 9.5.3 trae los mismos `bundletool` 1.18.3 y no se puede saber sin resolverlo si sube estos seis: se vuelve a lanzar `buildEnvironment` + OSV tras aplicar (paso 3) y el resultado se apunta aquí.
+
+**Medida tras AGP 9.5.3 (8-12-2026, R-6 del dictamen del director).** `./gradlew buildEnvironment` con AGP 9.5.3, Kotlin 2.4.21 y Gradle 9.9.3 resuelve 118 artefactos, y OSV (`querybatch`, ecosistema `Maven`) da **los mismos seis con los mismos siete avisos** que con la 9.5.0: `bcprov-jdk18on` 1.80.2 (GHSA-9pwp-9qqc-pr26 y GHSA-qp49-qgx5-5m26), `bcpkix-jdk18on` 1.80.2 (GHSA-wg6q-6289-32hp), `guava` 33.4.0-jre (GHSA-xxph-c9ww-hj94), `commons-lang3` 3.16.0 (GHSA-j288-q9x7-2f5v), `jose4j` 0.9.5 (GHSA-3677-xxcr-wjqv) y `jdom2` 2.0.6 (GHSA-2363-cqg2-863c). AGP 9.5.3 no los sube. Por R-6 no se fuerzan con `constraints`: quedan como riesgo con nombre en `progress.md` («Parte 1»), con su motivo. Se vuelve a medir con cada subida de AGP o de Kotlin (los plugins están en el mismo *classpath*): tras Kotlin 2.5.0, el resultado está más abajo, en esta misma sección.
 
 ## 9. Crates de `nucleo/Cargo.lock`
 
@@ -281,7 +283,7 @@ Los 75 **se quedan**: están en su última estable (`syn` 2.0.119 es la última 
 
 ## 11. Excepciones (Rulings para el director)
 
-- **R-1, `compileSdk` 37 y la BOM de Compose (decisión del director, la más grande).** `core` 1.19.0 en adelante, `ui` 1.12 en adelante y `material3` 1.5.0 exigen `compileSdk` 37 (comprobado en el `aar-metadata.properties` de cada AAR; `activity` 1.13.0 y `biometric` 1.4.0 piden 36). Hoy el proyecto compila con 36 y el SDK local tiene solo `android-36`.
+- **R-1, `compileSdk` 37 y la BOM de Compose (decisión del director, la más grande).** `core` 1.19.0 en adelante, `ui` 1.12 en adelante y `material3` 1.5.0 exigen `compileSdk` 37 (comprobado en el `aar-metadata.properties` de cada AAR; `activity` 1.13.0 pide 36 y `biometric` 1.4.0, 36.1). Hoy el proyecto compila con 36 y el SDK local tiene solo `android-36`.
   - **Opción (a), la que propongo:** subir el `compileSdk` a 37 (la plataforma 37.0 es estable y AGP 9.5 admite hasta la API 37) y mantener `targetSdk` 36, así que el comportamiento en ejecución no cambia; hay que instalar `platforms;android-37.0` en la CI (`sdkmanager`), en los comentarios de `docs/PUBLICAR.md` si se cita, y revisar los avisos nuevos de `lint`. Con esto, todo el catálogo queda en la última.
   - **Opción (b), excepción:** quedarse con `compileSdk` 36 y limitar a BOM 2026.06.00 (ui 1.11.3, material3 1.4.0, compileSdk 35) y `core-ktx` 1.18.0 (compileSdk 36). Sin vulnerabilidades en ninguna; se queda atrás una versión mayor de `material3` y de Compose. Solo tendría sentido si el director no quiere tocar `compileSdk`.
   - En cualquiera de las dos, el comentario de Gboard manda: repetir en el móvil «campo normal y campo en un diálogo» con `NoLearningInput` y anotarlo en el README, «Pruebas de la 3.0, parte 1».

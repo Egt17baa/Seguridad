@@ -1,5 +1,5 @@
 [versions]
-agp = "9.5.0"
+agp = "9.5.3"
 kotlin = "2.4.21"
 coreKtx = "1.16.0"
 activityCompose = "1.10.1"
@@ -17,7 +17,7 @@ biometric = "1.1.0"
 # ActivityResultRegistry; 1.2.5 rejected its request codes and every picker and the QR scanner failed. See checkFragmentVersion.
 fragment = "1.9.1"
 zxingEmbedded = "4.3.0"
-licenseReport = "3.1.4"
+licenseReport = "3.1.6"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
