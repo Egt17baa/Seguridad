@@ -9,6 +9,7 @@
 //!   sale con `Set*ArrayRegion`; nunca con `Get*ArrayElements` ni un `jstring`.
 //!   Kotlin pone su array a cero al volver (`Nucleo.conSecreto`).
 
+use core::any::Any;
 use core::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
@@ -42,7 +43,7 @@ fn entrada<'local, R: Default>(
         Outcome::Err(c) => c,
         Outcome::Panic(carga) => {
             // El mensaje del *panic* se suelta sin leerlo.
-            drop(carga);
+            soltar(carga);
             Codigo::Interno
         }
     };
@@ -50,6 +51,15 @@ fn entrada<'local, R: Default>(
     // y Kotlin ve la excepción que haya pendiente, si la hay.
     let _ = env.with_env(|env| lanzar(env, codigo)).into_outcome();
     R::default()
+}
+
+/// Suelta la carga de un *panic* sin dejar que otro *panic* (el de su `Drop`)
+/// salga a la JVM, que abortaría el proceso. Si soltarla falla, la segunda
+/// carga se olvida: son unos bytes de un fallo que no debería pasar.
+fn soltar(carga: Box<dyn Any + Send>) {
+    if let Err(otra) = catch_unwind(AssertUnwindSafe(move || drop(carga))) {
+        core::mem::forget(otra);
+    }
 }
 
 fn lanzar(env: &mut Env<'_>, codigo: Codigo) -> Result<(), Codigo> {
@@ -92,6 +102,7 @@ mod prueba {
         });
     }
 
+    #[allow(clippy::panic)]
     pub(super) extern "system" fn probar_secreto<'local>(
         mut env: EnvUnowned<'local>,
         _: JClass<'local>,
@@ -106,6 +117,13 @@ mod prueba {
                 .map_err(|_| Codigo::SinMemoria)?;
             copia.exponer_mut().resize(n, 0i8);
             bytes.get_region(env, 0, copia.exponer_mut())?;
+            // Fallar con el secreto ya copiado (foco 4): 0x7F, un *panic*;
+            // 0x7E, un error. `copia` se pone a cero al soltarse en los dos.
+            match copia.exponer().first() {
+                Some(0x7F) => panic!("con-el-secreto-dentro"),
+                Some(0x7E) => return Err(Codigo::ArgumentoInvalido),
+                _ => {}
+            }
             jint::try_from(copia.exponer().len()).map_err(|_| Codigo::ArgumentoInvalido)
         })
     }
@@ -149,6 +167,8 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     let clase = env.find_class(jni_str!("app/seguridad/nucleo/NucleoNativo"))?;
     let excepcion = env.find_class(jni_str!("app/seguridad/nucleo/NucleoException"))?;
     let excepcion = env.new_global_ref(excepcion)?;
+    // La app tiene un solo cargador de clases; si otro cargara la `.so`, se
+    // quedaría la clase del primero (y `System.loadLibrary` lo impide antes).
     let _ = EXCEPCION.set(excepcion);
 
     #[cfg_attr(not(feature = "test-rng"), allow(unused_mut))]
@@ -209,8 +229,8 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
 /// Instala el *hook* de *panic* vacío y registra las entradas.
 #[unsafe(no_mangle)]
 pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut c_void) -> jint {
-    std::panic::set_hook(Box::new(|_| {}));
     let resultado = catch_unwind(AssertUnwindSafe(|| {
+        std::panic::set_hook(Box::new(|_| {}));
         if vm.is_null() {
             return Err(Codigo::Interno);
         }
@@ -220,6 +240,10 @@ pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut c_void) -> 
     }));
     match resultado {
         Ok(Ok(())) => JNI_VERSION_1_6,
-        _ => JNI_ERR,
+        Ok(Err(_)) => JNI_ERR,
+        Err(carga) => {
+            soltar(carga);
+            JNI_ERR
+        }
     }
 }

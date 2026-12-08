@@ -55,6 +55,10 @@ class CrateLicensesTest {
         assertEquals(list.sortedWith(compareBy({ it.first }, { it.second })), list)
         val gradle = read("gradle/nucleo.gradle.kts")
         assertTrue("checkCrateLicenses compares NOTICE with the script", "checkCrateLicenses" in gradle && "licencias-crates.sh" in gradle)
+        // I-2 of the branch review of part 0: `check` alone is never run, so the CI and CLAUDE.md name the task.
+        val ci = read(".github/workflows/build-apk.yml")
+        assertTrue("the CI runs checkCrateLicenses", Regex("""run: \./gradlew [^\n]*:app:checkCrateLicenses""").containsMatchIn(ci))
+        assertTrue("CLAUDE.md runs checkCrateLicenses", Regex("""\./gradlew [^\n]*:app:checkCrateLicenses""").containsMatchIn(read("CLAUDE.md")))
     }
 
     /** O-1 to O-3 and O-5 of the licence gate: what cargo deny does not see (the standard library and the NDK). */

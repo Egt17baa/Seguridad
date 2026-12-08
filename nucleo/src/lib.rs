@@ -4,6 +4,7 @@
     clippy::print_stdout,
     clippy::print_stderr,
     clippy::dbg_macro,
+    clippy::undocumented_unsafe_blocks,
     missing_docs
 )]
 #![warn(clippy::pedantic)]

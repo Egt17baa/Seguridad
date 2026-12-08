@@ -9,8 +9,8 @@ object Nucleo {
     private var cargado: Boolean? = null
 
     /**
-     * Loads `libclavero_nucleo.so` once. False if this device's processor has no .so in the APK (or it does not
-     * load): the app then shows only [NUCLEO_ABI].
+     * Loads `libclavero_nucleo.so` once. False if it does not load (no .so for this device's processor, or a .so that
+     * is missing or fails): the app then shows only [textoSinNucleo].
      */
     fun cargar(): Boolean = synchronized(cerrojo) {
         cargado ?: try {

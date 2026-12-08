@@ -42,10 +42,21 @@ val cargoAndroid = tasks.register<Exec>("cargoAndroid") {
     val sdk = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
     val ndk = System.getenv("ANDROID_NDK_HOME") ?: sdk?.let { "$it/ndk/$nucleoNdkFijado" }
     environment("ANDROID_NDK_HOME", ndk ?: "")
-    // 16 KB pages (Android 15+ devices and Play): every LOAD segment aligned to 0x4000.
-    environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
-    environment("CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
-    environment("CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
+    // 16 KB pages (Android 15+ devices and Play): every LOAD segment aligned to 0x4000. FA0-09 of the audit of part 0:
+    // the paths of the machine that builds (its user, in ~/.cargo and in the checkout) never reach the .so.
+    val cargoHome = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
+    val rustupHome = System.getenv("RUSTUP_HOME") ?: "${System.getProperty("user.home")}/.rustup"
+    val rustflags = listOf(
+        "-C", "link-arg=-Wl,-z,max-page-size=16384",
+        "--remap-path-prefix=$cargoHome=/cargo", "--remap-path-prefix=$rustupHome=/rustup",
+        "--remap-path-prefix=${nucleoDir.path}=/nucleo",
+    ).joinToString(" ")
+    environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS", rustflags)
+    environment("CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS", rustflags)
+    environment("CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS", rustflags)
+    // Minor 5 of the branch review: another NDK or other flags build the .so again.
+    inputs.property("nucleoNdk", ndk.orEmpty())
+    inputs.property("nucleoRustflags", rustflags)
     commandLine(
         "cargo", "ndk", "--platform", "26",
         "-t", "arm64-v8a", "-t", "armeabi-v7a", "-t", "x86_64",

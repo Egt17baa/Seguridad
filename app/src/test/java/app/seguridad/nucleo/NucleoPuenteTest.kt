@@ -115,6 +115,24 @@ class NucleoPuenteTest {
         assertArrayEquals(byteArrayOf(0, 0, 0), array)
     }
 
+    /**
+     * Focus 4 with Rust failing while it holds the secret (Minor 7 of the branch review, FA0-07 of the audit): a
+     * first byte 0x7F makes `probarSecreto` panic after copying it, and 0x7E return an error; the array is at zero.
+     */
+    @Test
+    fun elArrayQuedaACeroSiRustFallaConElSecretoDentro() {
+        for ((primero, codigo) in listOf(0x7F to Codigo.INTERNO, 0x7E to Codigo.ARGUMENTO_INVALIDO)) {
+            val array = byteArrayOf(primero.toByte(), 5, 6, 7)
+            try {
+                Nucleo.conSecreto(array) { NucleoNativo.probarSecreto(it) }
+                fail("probarSecreto must fail with ${"%02X".format(primero)}")
+            } catch (e: NucleoException) {
+                assertEquals(codigo, e.codigo)
+            }
+            assertArrayEquals(ByteArray(4), array)
+        }
+    }
+
     @Test
     fun elArrayDeCharsQuedaACero() {
         val chars = "a😀".toCharArray()

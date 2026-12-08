@@ -229,7 +229,7 @@ Todo trabajo en este repositorio sigue el traspaso vigente en `docs/superpowers/
 
 ```bash
 export ANDROID_HOME=/opt/android-sdk     # en las sesiones en la nube, donde esté instalado el SDK (a veces /home/user/android-sdk)
-./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkLicense :app:checkFragmentVersion :app:checkAssets --no-daemon --max-workers=1
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkLicense :app:checkFragmentVersion :app:checkAssets :app:checkCrateLicenses --no-daemon --max-workers=1
 ./gradlew -p jvm-check test --no-daemon --max-workers=1   # el wrapper (Gradle 9.6), nunca un gradle instalado (R29): un Gradle 8 falla la verificación de dependencias
 (cd nucleo && cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --locked)   # 3.0: el núcleo de Rust; los tests de la JVM usan su .so de linux (tarea cargoHost)
 ```

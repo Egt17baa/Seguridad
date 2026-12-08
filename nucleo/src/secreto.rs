@@ -24,6 +24,10 @@ impl<T: Zeroize> Secreto<T> {
     }
 
     /// El valor, para cambiarlo.
+    ///
+    /// Lo que se saque de aquí por valor (`mem::take`, `mem::replace`…) ya no
+    /// es de este `Secreto` y no se pone a cero al soltarlo: hay que dejarlo
+    /// en otro `Secreto` o borrarlo a mano.
     pub const fn exponer_mut(&mut self) -> &mut T {
         &mut self.0
     }

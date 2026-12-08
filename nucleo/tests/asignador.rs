@@ -146,8 +146,9 @@ fn alloc_zeroed_da_ceros() {
 
 #[test]
 fn el_global_es_el_que_borra() {
-    // Lo que pasa por el asignador global también se pone a cero: un Vec
-    // que se suelta y uno que crece, sin que nada se rompa.
+    // Con el asignador global de la `.so`, un Vec que crece y se suelta no
+    // rompe nada. Que lo ponga a cero lo comprueba el test de unidad
+    // `el_global_pone_a_cero_al_soltar_y_al_crecer` (src/asignador.rs).
     let mut v: Vec<u8> = Vec::with_capacity(4);
     for i in 0..100_000u32 {
         v.push(u8::try_from(i % 251).unwrap());

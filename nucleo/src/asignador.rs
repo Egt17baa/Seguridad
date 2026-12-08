@@ -34,6 +34,8 @@ unsafe fn poner_a_cero(ptr: *mut u8, size: usize) {
     let bloque = unsafe { core::slice::from_raw_parts_mut(ptr.cast::<MaybeUninit<u8>>(), size) };
     // `zeroize` escribe con una barrera que el optimizador no puede quitar.
     bloque.zeroize();
+    #[cfg(test)]
+    pruebas::borrar(size);
 }
 
 // SAFETY: cumple el contrato de `GlobalAlloc` delegando en `A` para reservar y
@@ -142,10 +144,40 @@ mod pruebas {
     std::thread_local! {
         // Con inicio `const` y sin destructor: leerlo no reserva memoria.
         static RESERVAS: Cell<usize> = const { Cell::new(0) };
+        static BORRADOS: Cell<usize> = const { Cell::new(0) };
     }
 
     pub(super) fn contar() {
         RESERVAS.with(|c| c.set(c.get() + 1));
+    }
+
+    pub(super) fn borrar(size: usize) {
+        BORRADOS.with(|c| c.set(c.get() + size));
+    }
+
+    fn borrados() -> usize {
+        BORRADOS.with(Cell::get)
+    }
+
+    /// El asignador global de los tests es el de la `.so` (`lib.rs`): soltar un
+    /// bloque y hacerlo crecer pasa por `poner_a_cero` con todos sus bytes.
+    #[test]
+    fn el_global_pone_a_cero_al_soltar_y_al_crecer() {
+        let antes = borrados();
+        let v = vec![0xA5u8; 1000];
+        drop(v);
+        assert!(
+            borrados() - antes >= 1000,
+            "soltar pone a cero el bloque entero"
+        );
+        let mut v = vec![0x5Au8; 1000];
+        let antes = borrados();
+        v.reserve_exact(1_000_000);
+        assert!(
+            borrados() - antes >= 1000,
+            "crecer pone a cero el bloque viejo"
+        );
+        drop(v);
     }
 
     fn reservas() -> usize {

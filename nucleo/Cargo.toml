@@ -17,7 +17,6 @@ log = { version = "0.4", features = ["max_level_off", "release_max_level_off"] }
 zeroize = { version = "1.9", features = ["zeroize_derive"] }
 
 [dev-dependencies]
-proptest = "1.12"
 static_assertions = "1.1"
 
 [features]
@@ -27,6 +26,8 @@ canario = []
 
 [profile.release]
 panic = "unwind"
+# FA0-11 of the audit of part 0: an overflow is a panic (caught at the bridge, INTERNO), never a wrapped length.
+overflow-checks = true
 lto = "fat"
 codegen-units = 1
 strip = "symbols"

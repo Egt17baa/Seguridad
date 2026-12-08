@@ -20,10 +20,17 @@ class NucleoFuenteTest {
 
     @Test
     fun nadaDeJString() {
-        val jni = repoFile("nucleo/src/jni.rs").readText()
-        for (bad in listOf("get_string(", "GetStringUTFChars", "get_array_elements", "GetByteArrayElements", "GetCharArrayElements")) {
-            assertFalse("jni.rs must not use $bad", bad in jni)
+        // I-4 of the branch review: also the names of jni 0.22 (elements and modified UTF-8 copies), in every file.
+        val prohibidos = listOf(
+            "get_string(", "GetStringUTFChars", "get_array_elements", "GetByteArrayElements", "GetCharArrayElements",
+            "get_elements(", "get_elements_critical(", "get_primitive_array_critical", "mutf8_chars(", "try_to_string(",
+            "to_str(", "JavaStr", "MUTF8Chars", "AutoElements",
+        )
+        for (f in repoFile("nucleo/src").walk().filter { it.isFile && it.extension == "rs" }) {
+            val t = f.readText()
+            for (bad in prohibidos) assertFalse("${f.name} must not use $bad", bad in t)
         }
+        val jni = repoFile("nucleo/src/jni.rs").readText()
         assertTrue("the panic hook is installed in JNI_OnLoad", "set_hook" in jni && "JNI_OnLoad" in jni)
     }
 
@@ -36,6 +43,15 @@ class NucleoFuenteTest {
                 assertFalse("${f.name} must not use $bad", bad in t)
             }
         }
+    }
+
+    /** FA0-06 of the audit: `log` (through `jni`) stays off at compile time; comprobar-so.sh checks the binary. */
+    @Test
+    fun logApagadoAlCompilar() {
+        val cargo = repoFile("nucleo/Cargo.toml").readText()
+        assertTrue(Regex("""(?m)^log = \{ version = "0\.4", features = \["max_level_off", "release_max_level_off"\] \}$""").containsMatchIn(cargo))
+        val so = repoFile("scripts/nucleo/comprobar-so.sh").readText()
+        assertTrue("the .so is checked for liblog and __android_log", "liblog" in so && "__android_log" in so)
     }
 
     @Test
@@ -52,20 +68,43 @@ class NucleoFuenteTest {
         val abi = create.indexOf("NucleoAbiScreen()")
         assertTrue("MainActivity shows NUCLEO_ABI (NucleoAbiScreen) without the core", abi >= 0)
         assertTrue("before using the container", create.indexOf("container").let { it < 0 || abi < it })
-        // Every other lifecycle method that reaches the container stops first without the core (it is never created).
-        for (metodo in activity.split("override fun ").drop(1).filterNot { it.startsWith("onCreate(") }) {
+        // Every other lifecycle method stops first without the core: the container is never created, and it may be
+        // reached indirectly. onWindowFocusChanged is the exception: it still clears a leftover copy of the clipboard
+        // without the core, so the guard is in clearAfterMs, the only part of clearStaleCopy that reads the container
+        // (I-1 of the branch review and FA0-03 of the audit of part 0).
+        for (metodo in activity.split("override fun ").drop(1).filterNot { it.startsWith("onCreate(") || it.startsWith("onWindowFocusChanged(") }) {
             val cuerpo = metodo.substringBefore("\n    }\n")
-            if ("container" in cuerpo) {
-                val guarda = cuerpo.indexOf("if (!nucleoListo) return")
-                assertTrue("${metodo.substringBefore("(")} stops without the core", guarda >= 0 && guarda < cuerpo.indexOf("container"))
-            }
+            val lineas = cuerpo.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("//") }
+            assertTrue("${metodo.substringBefore("(")} stops without the core right after super", lineas.getOrNull(1)?.startsWith("super.") == true && lineas.getOrNull(2) == "if (!nucleoListo) return")
         }
+        val foco = activity.substringAfter("override fun onWindowFocusChanged(").substringBefore("\n    }\n")
+        assertTrue("onWindowFocusChanged only clears the clipboard", foco.lines().drop(1).map { it.trim() }.filter { it.isNotEmpty() } == listOf("super.onWindowFocusChanged(hasFocus)", "if (hasFocus) clearStaleCopy(this)"))
+        val portapapeles = repoFile("app/src/main/java/app/seguridad/android/Clipboard.kt").readText()
+        val espera = portapapeles.substringAfter("private fun clearAfterMs(").substringBefore("\n}\n")
+        assertTrue("clearAfterMs reads the container only with the core", Regex("""takeIf \{ it\.nucleoListo \}\?\.container""").containsMatchIn(espera))
+        val parado = portapapeles.substringAfter("fun clearStaleCopy(").substringBefore("\n}\n")
+        assertFalse("clearStaleCopy reaches the container only through clearAfterMs", "container" in parado)
     }
 
     @Test
     fun losTextosSonLosDelAbogado() {
         assertEquals("Esta versión de Clavero no funciona con el procesador de este móvil.", NUCLEO_ABI)
         assertEquals("Algo ha fallado dentro de la app y no se ha terminado lo que estabas haciendo.", NUCLEO_INTERNO)
-        assertTrue("the screen shows NUCLEO_ABI", "Text(NUCLEO_ABI" in repoFile("app/src/main/java/app/seguridad/ui/NucleoAbi.kt").readText())
+        assertEquals("Esta copia de Clavero está incompleta o dañada. Vuelve a instalarla desde donde la descargaste.", NUCLEO_NO_CARGA)
+        val pantalla = repoFile("app/src/main/java/app/seguridad/ui/NucleoAbi.kt").readText()
+        assertTrue("the screen chooses its text from this device's ABIs", "Text(textoSinNucleo(Build.SUPPORTED_ABIS.toList())" in pantalla)
+    }
+
+    /** I-3 of the branch review: NUCLEO_ABI only when no ABI of the device has a .so; any other failure, NUCLEO_NO_CARGA. */
+    @Test
+    fun elTextoSinNucleoDependeDeLaAbi() {
+        assertEquals(NUCLEO_ABI, textoSinNucleo(listOf("x86")))
+        assertEquals(NUCLEO_ABI, textoSinNucleo(listOf("mips", "armeabi")))
+        assertEquals(NUCLEO_ABI, textoSinNucleo(emptyList()))
+        assertEquals(NUCLEO_NO_CARGA, textoSinNucleo(listOf("arm64-v8a", "armeabi-v7a", "armeabi")))
+        assertEquals(NUCLEO_NO_CARGA, textoSinNucleo(listOf("x86_64", "x86")))
+        assertEquals(NUCLEO_NO_CARGA, textoSinNucleo(listOf("armeabi-v7a")))
+        val gradle = repoFile("gradle/nucleo.gradle.kts").readText()
+        assertEquals("the ABIs are those cargoAndroid builds", ABIS_DEL_NUCLEO, Regex(""""-t", "([a-z0-9_-]+)"""").findAll(gradle).map { it.groupValues[1] }.toSet())
     }
 }

@@ -42,6 +42,24 @@ deny = [
     { crate = "rustls" },
     { crate = "native-tls" },
     { crate = "tokio" },
+    # Minor 11 of the branch review: the other HTTP, socket and async network crates.
+    { crate = "hyper-util" },
+    { crate = "h2" },
+    { crate = "h3" },
+    { crate = "quinn" },
+    { crate = "curl" },
+    { crate = "curl-sys" },
+    { crate = "isahc" },
+    { crate = "surf" },
+    { crate = "attohttpc" },
+    { crate = "minreq" },
+    { crate = "tungstenite" },
+    { crate = "async-std" },
+    { crate = "smol" },
+    { crate = "mio" },
+    { crate = "socket2" },
+    { crate = "trust-dns-resolver" },
+    { crate = "hickory-resolver" },
 ]
 
 [sources]
