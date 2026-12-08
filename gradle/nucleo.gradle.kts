@@ -87,7 +87,7 @@ val checkCrateLicenses = tasks.register("checkCrateLicenses") {
     description = "Fails if NOTICE does not list exactly the crates of the core's .so, with their versions and licences."
     val script = File(raizNucleo, "scripts/nucleo/licencias-crates.sh")
     val notice = File(raizNucleo, "NOTICE")
-    inputs.files(script, notice, File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"))
+    inputs.files(script, notice, File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"), File(raizNucleo, "scripts/nucleo/barrido-cabeceras.sh"), File(raizNucleo, "scripts/nucleo/avisos-revisados.txt"))
         .withPropertyName("crateLicenceInputs").withPathSensitivity(PathSensitivity.RELATIVE)
     val stamp = layout.buildDirectory.file("checkCrateLicenses/ok")
     outputs.file(stamp)
@@ -112,6 +112,12 @@ val checkCrateLicenses = tasks.register("checkCrateLicenses") {
                     "Missing from NOTICE: $faltan\nIn NOTICE but not in the .so: $sobran",
             )
         }
+        // R-3 of the licence gate of part 1: a notice in the header of a source file that nobody reviewed fails too.
+        val barrido = File(raizNucleo, "scripts/nucleo/barrido-cabeceras.sh")
+        val salidaBarrido = File(temporaryDir, "barrido-cabeceras.out")
+        val procesoBarrido = ProcessBuilder("bash", barrido.path).directory(raizNucleo)
+            .redirectErrorStream(true).redirectOutput(salidaBarrido).start()
+        if (procesoBarrido.waitFor() != 0) throw GradleException("barrido-cabeceras.sh failed:\n${salidaBarrido.readText()}")
         stamp.get().asFile.apply { parentFile.mkdirs() }.writeText("ok\n")
         logger.lifecycle("checkCrateLicenses: ${deCargo.size} crates, the same as NOTICE")
     }

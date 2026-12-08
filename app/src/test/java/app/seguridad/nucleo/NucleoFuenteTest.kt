@@ -34,6 +34,22 @@ class NucleoFuenteTest {
         assertTrue("the panic hook is installed in JNI_OnLoad", "set_hook" in jni && "JNI_OnLoad" in jni)
     }
 
+    /**
+     * R-2 of the licence gate of part 1: blake3's `Hash::to_hex`, `Hash::from_hex` and `Display` come from
+     * wireguard-tools' encoding.c (GPL-2.0-OR-MIT, Copyright (C) 2015-2026 Jason A. Donenfeld). The core works with the
+     * bytes (`as_bytes`) and never turns a blake3 hash into text with them; if it ever does, that notice goes in mit-rust.txt.
+     */
+    @Test
+    fun blake3SinHexadecimalDeBlake3() {
+        for (f in repoFile("nucleo/src").walk().filter { it.isFile && it.extension == "rs" }) {
+            val t = f.readText()
+            if ("blake3" !in t) continue
+            for (bad in listOf("to_hex", "from_hex", "to_string(", "format!(", "write!(", "writeln!(")) {
+                assertFalse("${f.name} uses blake3 and $bad (R-2: wireguard-tools origin)", bad in t)
+            }
+        }
+    }
+
     @Test
     fun sinRegistrosEnElNucleo() {
         val src = repoFile("nucleo/src").walk().filter { it.isFile && it.extension == "rs" }

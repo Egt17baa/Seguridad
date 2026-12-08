@@ -1,0 +1,86 @@
+# 3.0, part 1 (R-3): the files of the crates of the .so whose comments say «copyright», «adapted from», «derived from»,
+# «ported from» or «based on», reviewed by the Abogado Digital (abogado-parte-1-licencias.md, §2 and «Aplicado») and,
+# for the crates of part 0, by the sweep of part 1. Format: «crate-version path». A new version of a crate is reviewed again.
+# With an attribution: polyval mul32.rs and mul64.rs (BearSSL, MIT, in mit-rust.txt) and polyval intrinsics x86.rs and
+# armv8.rs (HPCrypt, Apache-2.0 and MIT, also in mit-rust.txt, as a precaution). The others only describe an algorithm or
+# a technique, or are dual Apache-2.0 + MIT, public domain or relicensed with permission, as the dictamen says; none needs
+# a notice. blake3 hex.rs (wireguard-tools, GPL-2.0-OR-MIT) is not used by the core (NucleoFuenteTest, R-2).
+aes-0.9.4 src/backends/fixslice/mix_columns.rs
+aes-0.9.4 src/backends/fixslice/mod.rs
+aes-0.9.4 src/backends/fixslice/sbox.rs
+aes-0.9.4 src/backends/x86_vaes256.rs
+aes-0.9.4 src/backends/x86_vaes512.rs
+aes-0.9.4 src/lib.rs
+aes-gcm-0.11.1 src/lib.rs
+argon2-0.6.0 src/memory.rs
+arrayvec-0.7.9 src/arrayvec_impl.rs
+arrayvec-0.7.9 src/char.rs
+base64ct-1.8.3 src/lib.rs
+blake3-1.8.9 src/hex.rs
+blake3-1.8.9 src/portable.rs
+blake3-1.8.9 src/rust_sse2.rs
+blake3-1.8.9 src/rust_sse41.rs
+bytes-1.12.2 src/bytes_mut.rs
+chacha20-0.10.2 src/backends/neon.rs
+chacha20poly1305-0.11.0 src/lib.rs
+cmov-0.5.4 src/backends/soft.rs
+cmov-0.5.4 src/macros.rs
+combine-4.6.10 src/lib.rs
+cpubits-0.1.1 src/lib.rs
+ctutils-0.4.9 src/lib.rs
+ctutils-0.4.9 src/traits/ct_assign.rs
+ctutils-0.4.9 src/traits/ct_select.rs
+digest-0.11.3 src/dev/rng.rs
+inout-0.2.6 src/inout.rs
+inout-0.2.6 src/inout_buf.rs
+inout-0.2.6 src/reserved.rs
+jni-0.22.4 src/env.rs
+jni-0.22.4 src/lib.rs
+jni-0.22.4 src/macros.rs
+jni-0.22.4 src/refs/reference.rs
+jni-0.22.4 src/vm/java_vm.rs
+keccak-0.2.2 src/backends/aarch64_sha3.rs
+keccak-0.2.2 src/backends/soft.rs
+libc-0.2.191 src/macros.rs
+libc-0.2.191 src/new/glibc/mod.rs
+libc-0.2.191 src/new/netbsd/utmpx_.rs
+libc-0.2.191 src/new/qurt/mod.rs
+libc-0.2.191 src/new/qurt/signal.rs
+libc-0.2.191 src/unix/bsd/freebsdlike/freebsd/mod.rs
+libc-0.2.191 src/unix/linux_like/mod.rs
+libc-0.2.191 src/unix/nuttx/mod.rs
+libc-0.2.191 src/unix/solarish/mod.rs
+log-0.4.35 src/kv/key.rs
+log-0.4.35 src/kv/source.rs
+log-0.4.35 src/lib.rs
+log-0.4.35 src/macros.rs
+memchr-2.8.4 src/arch/aarch64/neon/memchr.rs
+memchr-2.8.4 src/arch/all/memchr.rs
+memchr-2.8.4 src/arch/all/mod.rs
+memchr-2.8.4 src/arch/all/packedpair/mod.rs
+memchr-2.8.4 src/arch/all/rabinkarp.rs
+memchr-2.8.4 src/arch/all/twoway.rs
+memchr-2.8.4 src/arch/generic/memchr.rs
+memchr-2.8.4 src/arch/wasm32/simd128/memchr.rs
+memchr-2.8.4 src/arch/x86_64/avx2/memchr.rs
+memchr-2.8.4 src/arch/x86_64/avx2/packedpair.rs
+memchr-2.8.4 src/arch/x86_64/memchr.rs
+memchr-2.8.4 src/arch/x86_64/sse2/memchr.rs
+memchr-2.8.4 src/memmem/searcher.rs
+memchr-2.8.4 src/tests/packedpair.rs
+pbkdf2-0.13.0 src/mcf.rs
+pbkdf2-0.13.0 src/params.rs
+poly1305-0.9.1 src/backend/avx2.rs
+polyval-0.7.3 src/backend/intrinsics/armv8.rs
+polyval-0.7.3 src/backend/intrinsics/x86.rs
+polyval-0.7.3 src/field_element/mul32.rs
+polyval-0.7.3 src/field_element/mul64.rs
+polyval-0.7.3 src/field_element/mulx.rs
+salsa20-0.11.0 src/xsalsa.rs
+scrypt-0.12.0 src/params.rs
+sha2-0.11.3 src/sha256/aarch64_sha2.rs
+sha2-0.11.3 src/sha512/aarch64_sha3.rs
+simdutf8-0.1.5 src/lib.rs
+subtle-2.6.1 src/lib.rs
+thiserror-2.0.21 src/display.rs
+universal-hash-0.6.1 src/lib.rs

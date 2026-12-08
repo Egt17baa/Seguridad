@@ -133,4 +133,33 @@ class CrateLicensesTest {
         assertTrue("it looks for link-lib and *_ffi", "rustc-link-" in script && "_ffi" in script)
         assertTrue("blake3 is pure", "\"pure\"" in read("nucleo/Cargo.toml").lines().first { it.startsWith("blake3") })
     }
+
+    /** R-5 of the licence gate of part 1 (O-1): the BearSSL notice of the code of polyval, MIT, in the app. */
+    @Test
+    fun elAvisoDeBearSslEstaMientrasPolyvalEste() {
+        if (crates().none { it.first == "polyval" }) return
+        val mit = read("app/src/main/assets/licenses/mit-rust.txt")
+        assertTrue("BearSSL notice (Thomas Pornin)", Regex("""(?m)^polyval\b.*BearSSL.*Copyright \(c\) 2016 Thomas Pornin""").containsMatchIn(mit))
+        assertTrue("the notice of HPCrypt, named in the source of polyval", Regex("""(?m)^polyval\b.*HPCrypt.*Copyright \(c\) 2024 HPCrypt Contributors""").containsMatchIn(mit))
+        assertTrue("NOTICE names BearSSL", "BearSSL" in read("NOTICE"))
+        assertTrue("Licencias names BearSSL", "BearSSL" in read("app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt"))
+    }
+
+    /** R-3: the sweep of the headers of the sources is a gate: a notice that is not reviewed fails. */
+    @Test
+    fun elBarridoDeCabecerasEsUnaPuerta() {
+        val script = read("scripts/nucleo/barrido-cabeceras.sh")
+        assertTrue("it looks for the notices", listOf("copyright", "adapted from", "derived from", "ported from", "based on").all { it in script })
+        val reviewed = read("scripts/nucleo/avisos-revisados.txt").lines().filter { it.isNotBlank() && !it.startsWith("#") }
+        assertTrue("the BearSSL files are reviewed", reviewed.any { it.startsWith("polyval-0.7.3 src/field_element/mul32.rs") })
+        assertTrue("the gradle task runs it", "barrido-cabeceras.sh" in read("gradle/nucleo.gradle.kts"))
+    }
+
+    /** O-2 and O-3 of the licence gate: no false «también con la licencia MIT» and blake3, subtle are not RustCrypto. */
+    @Test
+    fun losTextosDeLasPrimitivasSonExactos() {
+        val screen = read("app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt")
+        assertTrue("O-2", "Salvo blake3 y constant_time_eq, se ofrecen también con la licencia MIT" in screen)
+        assertTrue("O-3", "the RustCrypto crates aes, aes-gcm" in read("NOTICE") && "RustCrypto crates of the primitives" !in read("NOTICE"))
+    }
 }
