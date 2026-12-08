@@ -9,6 +9,9 @@ plugins {
     alias(libs.plugins.license.report)
 }
 
+// 3.0, part 0: the Rust core (cargoHost for the JVM tests; cargoAndroid for the APK).
+apply(from = file("../gradle/nucleo.gradle.kts"))
+
 fun loadProps(name: String) = Properties().apply {
     rootProject.file(name).takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }

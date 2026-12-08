@@ -26,6 +26,9 @@ sourceSets {
 
 kotlin { jvmToolchain(21) }
 
+// 3.0, part 0: the Rust core (cargoHost for the JVM tests; cargoAndroid for the APK).
+apply(from = file("../gradle/nucleo.gradle.kts"))
+
 dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)

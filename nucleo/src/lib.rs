@@ -10,6 +10,8 @@
 
 pub mod asignador;
 pub mod error;
+mod jni;
+mod marcadores;
 pub mod secreto;
 
 use std::alloc::System;
