@@ -90,10 +90,24 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # 3.0, part 0: the Rust core. The toolchain is the one nucleo/rust-toolchain.toml pins (rustup reads it); cargo-ndk
+      # and the NDK are pinned here. No third-party action: rustup, cargo and sdkmanager are already on the runner.
+      - name: Install the Rust core's toolchain, cargo-ndk and the NDK
+        run: |
+          (cd nucleo && rustup toolchain install)
+          cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
       # All the checks run first, with no signing secret in the environment (audit 1.3.0): the unit tests, lint and the
       # licence and asset checks cannot read the upload key.
       - name: Test, lint, licences and assets
         run: ./gradlew :app:testDebugUnitTest :app:lintRelease :app:checkLicense :app:checkFragmentVersion :app:checkAssets --no-daemon
+
+      # 3.0, part 0: the core's .so is built here, with no signing secret in the environment: its build scripts and
+      # proc macros never run next to the key (the packaging step below finds cargoAndroid up to date).
+      - name: Build the Rust core (three ABIs)
+        run: ./gradlew :app:cargoAndroid --no-daemon
 
       # The secrets exist only inside this step, which only packages the APK. This narrows what can read them, but does
       # not close it: the Gradle build scripts and plugins still run here, and a process an earlier step left running
@@ -135,6 +149,19 @@ jobs:
       # exported, and exactly the permissions of 1.2.2. --release also rejects a debuggable APK.
       - name: Check the merged manifest
         run: bash scripts/check-manifest.sh --release app/build/outputs/apk/release/app-release.apk
+
+      # 3.0, part 0 (I-1): the core's .so in the APK, exactly for arm64-v8a, armeabi-v7a and x86_64, each with 16 KB
+      # pages and no marker of a test feature (scripts/nucleo/comprobar-so.sh).
+      - name: Check the core's .so in the APK
+        run: |
+          rm -rf "$RUNNER_TEMP/so" && mkdir -p "$RUNNER_TEMP/so"
+          unzip -q -o app/build/outputs/apk/release/app-release.apk 'lib/*/libclavero_nucleo.so' -d "$RUNNER_TEMP/so"
+          abis="$(ls "$RUNNER_TEMP/so/lib" | sort | tr '\n' ' ')"
+          if [ "$abis" != "arm64-v8a armeabi-v7a x86_64 " ]; then
+            echo "::error::El APK lleva el núcleo para: $abis (tienen que ser arm64-v8a, armeabi-v7a y x86_64)."
+            exit 1
+          fi
+          for so in "$RUNNER_TEMP"/so/lib/*/libclavero_nucleo.so; do bash scripts/nucleo/comprobar-so.sh "$so"; done
 
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk Clavero.apk
@@ -258,14 +285,112 @@ jobs:
             21
             17
 
+      # 3.0, part 0: the JVM tests load the core's linux .so (cargoHost, feature test-rng), built with the pinned toolchain.
+      - name: Install the Rust core's toolchain
+        run: (cd nucleo && rustup toolchain install)
+
       # The wrapper (Gradle 9.6.0) runs the separate jvm-check build; the JDK 21 toolchain is the one setup-java installed.
       - name: JVM tests
         run: ./gradlew -p jvm-check test --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 -Porg.gradle.java.installations.auto-download=false
 
+  # 3.0, part 0: the Rust core on its own. Format and clippy, the tests (also with canario), licences, bans and sources
+  # (cargo-deny, nucleo/deny.toml), advisories (cargo-audit), Miri on the allocator and the secrets (M-8), the release
+  # .so of the three ABIs checked by scripts/nucleo/comprobar-so.sh, a check that the check catches a test feature
+  # (review focus 3), and the Cargo.lock changes against the base (M-13). No secrets; every tool pinned.
+  nucleo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install the toolchains, the tools and the NDK
+        run: |
+          (cd nucleo && rustup toolchain install)
+          rustup toolchain install nightly-2026-11-15 --profile minimal --component miri,rust-src
+          cargo install cargo-ndk --version 4.1.2 --locked
+          cargo install cargo-deny --version 0.22.3 --locked
+          cargo install cargo-audit --version 0.23.0 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+      - name: Format and clippy
+        working-directory: nucleo
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+
+      - name: Tests
+        working-directory: nucleo
+        run: |
+          cargo test --locked
+          cargo test --locked --features canario
+
+      - name: Licences, bans, sources and advisories (cargo-deny)
+        working-directory: nucleo
+        run: cargo deny --locked check
+
+      - name: Advisories (cargo-audit)
+        working-directory: nucleo
+        run: cargo audit
+
+      - name: Miri (the allocator and the secrets)
+        working-directory: nucleo
+        run: |
+          cargo +nightly-2026-11-15 miri test --locked --test asignador
+          cargo +nightly-2026-11-15 miri test --locked --lib secreto
+
+      - name: Release .so of the three ABIs, checked
+        working-directory: nucleo
+        env:
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: -C link-arg=-Wl,-z,max-page-size=16384
+          CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS: -C link-arg=-Wl,-z,max-page-size=16384
+          CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS: -C link-arg=-Wl,-z,max-page-size=16384
+        run: |
+          cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$RUNNER_TEMP/jniLibs" build --release --locked
+          bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/arm64-v8a/libclavero_nucleo.so" aarch64-linux-android
+          bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/armeabi-v7a/libclavero_nucleo.so" armv7-linux-androideabi
+          bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/x86_64/libclavero_nucleo.so" x86_64-linux-android
+
+      # Review focus 3: a release .so built with a test feature must fail the check (so the check is known to work).
+      - name: The check catches a test feature in a release .so
+        working-directory: nucleo
+        env:
+          CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS: -C link-arg=-Wl,-z,max-page-size=16384
+        run: |
+          cargo ndk --platform 26 -t x86_64 -o "$RUNNER_TEMP/marcador" build --release --locked --features test-rng --target-dir target/marcador
+          if bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/marcador/x86_64/libclavero_nucleo.so"; then
+            echo "::error::comprobar-so.sh no ha visto el marcador de test-rng en una .so de release."
+            exit 1
+          fi
+          echo "comprobar-so.sh rechaza la .so con test-rng, como debe."
+
+      - name: Summarise the Cargo.lock changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          paquetes() { awk '/^name = /{n=$3} /^version = /{print n" "$3}' | tr -d '"' | sort; }
+          {
+            echo "### Cambios de \`nucleo/Cargo.lock\`"
+            echo
+            if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2> /dev/null; then
+              echo "Sin una base con la que comparar."
+            elif ! git cat-file -e "$BASE:nucleo/Cargo.lock" 2> /dev/null; then
+              echo "La base no tiene \`nucleo/Cargo.lock\`: todo es nuevo ($(paquetes < nucleo/Cargo.lock | wc -l) crates)."
+            else
+              git show "$BASE:nucleo/Cargo.lock" | paquetes > "$RUNNER_TEMP/antes.txt"
+              paquetes < nucleo/Cargo.lock > "$RUNNER_TEMP/ahora.txt"
+              echo "Entran: $(comm -13 "$RUNNER_TEMP/antes.txt" "$RUNNER_TEMP/ahora.txt" | tr '\n' ',' | sed 's/,$//')"
+              echo
+              echo "Salen: $(comm -23 "$RUNNER_TEMP/antes.txt" "$RUNNER_TEMP/ahora.txt" | tr '\n' ',' | sed 's/,$//')"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # Attaches the APK of a version tag to that tag's release (created if it does not exist yet). The build-firma job
   # only gets here with the production key: a tag push without it fails. Can write releases, but never sees the key.
   release-apk:
-    needs: [build-firma, jvm-check]
+    needs: [build-firma, jvm-check, nucleo]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -293,7 +418,7 @@ jobs:
   # Play rejects the public test key, so without the SEGURIDAD_* secrets this job fails instead of building an unusable
   # bundle.
   play-bundle:
-    needs: [build-firma, jvm-check]
+    needs: [build-firma, jvm-check, nucleo]
     # Signing secrets are used only for pushed version tags or manual runs from main, never arbitrary branches.
     if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
     environment: firma
@@ -327,6 +452,20 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # 3.0, part 0: the Rust core. The toolchain is the one nucleo/rust-toolchain.toml pins (rustup reads it); cargo-ndk
+      # and the NDK are pinned here. No third-party action: rustup, cargo and sdkmanager are already on the runner.
+      - name: Install the Rust core's toolchain, cargo-ndk and the NDK
+        run: |
+          (cd nucleo && rustup toolchain install)
+          cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+      # 3.0, part 0: the core's .so is built here, with no signing secret in the environment: its build scripts and
+      # proc macros never run next to the key (the packaging step below finds cargoAndroid up to date).
+      - name: Build the Rust core (three ABIs)
+        run: ./gradlew :app:cargoAndroid --no-daemon
+
       # Only packaging runs with the secrets here; the checks ran in build-firma, without them (see the build job).
       - name: Build signed bundle
         env:
@@ -353,6 +492,18 @@ jobs:
       # script reads the AAB's base module (proto manifest and resource table) with aapt2, with no other tool.
       - name: Check the bundle's merged manifest
         run: bash scripts/check-manifest.sh --release app/build/outputs/bundle/release/app-release.aab
+
+      # 3.0, part 0: the same check of the core's .so as in the APK, on the bundle Play receives.
+      - name: Check the core's .so in the bundle
+        run: |
+          rm -rf "$RUNNER_TEMP/so" && mkdir -p "$RUNNER_TEMP/so"
+          unzip -q -o app/build/outputs/bundle/release/app-release.aab 'base/lib/*/libclavero_nucleo.so' -d "$RUNNER_TEMP/so"
+          abis="$(ls "$RUNNER_TEMP/so/base/lib" | sort | tr '\n' ' ')"
+          if [ "$abis" != "arm64-v8a armeabi-v7a x86_64 " ]; then
+            echo "::error::El AAB lleva el núcleo para: $abis (tienen que ser arm64-v8a, armeabi-v7a y x86_64)."
+            exit 1
+          fi
+          for so in "$RUNNER_TEMP"/so/base/lib/*/libclavero_nucleo.so; do bash scripts/nucleo/comprobar-so.sh "$so"; done
 
       # The AAB is JAR-signed: keytool prints its certificate. Anything other than the upload key fails, so the
       # artefact for Play is never signed with another key.
