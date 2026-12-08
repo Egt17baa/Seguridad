@@ -2,6 +2,7 @@ package app.seguridad.tools
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
@@ -137,7 +138,7 @@ class CrateLicensesTest {
     /** R-5 of the licence gate of part 1 (O-1): the BearSSL notice of the code of polyval, MIT, in the app. */
     @Test
     fun elAvisoDeBearSslEstaMientrasPolyvalEste() {
-        if (crates().none { it.first == "polyval" }) return
+        assumeTrue("polyval is in the .so", crates().any { it.first == "polyval" })
         val mit = read("app/src/main/assets/licenses/mit-rust.txt")
         assertTrue("BearSSL notice (Thomas Pornin)", Regex("""(?m)^polyval\b.*BearSSL.*Copyright \(c\) 2016 Thomas Pornin""").containsMatchIn(mit))
         assertTrue("the notice of HPCrypt, named in the source of polyval", Regex("""(?m)^polyval\b.*HPCrypt.*Copyright \(c\) 2024 HPCrypt Contributors""").containsMatchIn(mit))
@@ -152,7 +153,25 @@ class CrateLicensesTest {
         assertTrue("it looks for the notices", listOf("copyright", "adapted from", "derived from", "ported from", "based on").all { it in script })
         val reviewed = read("scripts/nucleo/avisos-revisados.txt").lines().filter { it.isNotBlank() && !it.startsWith("#") }
         assertTrue("the BearSSL files are reviewed", reviewed.any { it.startsWith("polyval-0.7.3 src/field_element/mul32.rs") })
-        assertTrue("the gradle task runs it", "barrido-cabeceras.sh" in read("gradle/nucleo.gradle.kts"))
+        val gradle = read("gradle/nucleo.gradle.kts")
+        assertTrue("the gradle task runs it and has it as input", gradle.split("barrido-cabeceras.sh").size > 2 && "avisos-revisados.txt" in gradle)
+        // It really runs: with the real list it passes, and with an empty list it fails naming the files (a gate that opens).
+        fun sweep(list: String?): Pair<Int, String> {
+            val pb = ProcessBuilder("bash", File(repo, "scripts/nucleo/barrido-cabeceras.sh").path).directory(repo).redirectErrorStream(true)
+            if (list != null) pb.environment()["AVISOS_REVISADOS"] = list
+            val p = pb.start()
+            val out = p.inputStream.bufferedReader().readText()
+            return p.waitFor() to out
+        }
+        val ok = sweep(null)
+        assertEquals(ok.second, 0, ok.first)
+        val empty = File.createTempFile("avisos", ".txt")
+        try {
+            val bad = sweep(empty.path)
+            assertTrue("an empty allow-list fails: ${bad.second}", bad.first != 0 && "polyval-0.7.3 src/field_element/mul32.rs" in bad.second)
+        } finally {
+            empty.delete()
+        }
     }
 
     /** O-2 and O-3 of the licence gate: no false «también con la licencia MIT» and blake3, subtle are not RustCrypto. */

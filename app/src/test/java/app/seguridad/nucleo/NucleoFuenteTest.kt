@@ -35,17 +35,34 @@ class NucleoFuenteTest {
     }
 
     /**
-     * R-2 of the licence gate of part 1: blake3's `Hash::to_hex`, `Hash::from_hex` and `Display` come from
+     * R-2 of the licence gate of part 1: blake3's `Hash::to_hex`, `Hash::from_hex`, `FromStr` and `Display` come from
      * wireguard-tools' encoding.c (GPL-2.0-OR-MIT, Copyright (C) 2015-2026 Jason A. Donenfeld). The core works with the
-     * bytes (`as_bytes`) and never turns a blake3 hash into text with them; if it ever does, that notice goes in mit-rust.txt.
+     * bytes (`as_bytes`) and never turns a blake3 hash into text or back with them; if it ever does, that notice goes in
+     * mit-rust.txt. Practical rule, in every file that mentions blake3: no `to_hex`, `from_hex`, `from_str` or
+     * `ArrayString` (the type `to_hex` returns), no `parse::<…Hash>` and no `blake3::Hash` inside a `format!`-like macro or
+     * a `Display` impl; no `finalize(` inside a format-like macro; and a file that names the type `Hash` of blake3 (so it
+     * can hold one in a binding) has no format-like macro with a `{…}` placeholder. An ordinary `format!` in a file that
+     * only uses `Hasher` and `as_bytes` is fine. A hash hidden behind a type alias or a generic is outside what a source
+     * check can see: the review of the task that adds it looks for it (README, «Licencias»).
      */
     @Test
     fun blake3SinHexadecimalDeBlake3() {
+        val tokens = listOf("to_hex", "from_hex", "from_str", "ArrayString")
+        val patterns = listOf(
+            Regex("""parse::<[^>]*Hash>"""),
+            Regex("""(?s)\b(?:format|write|writeln|print|println|eprint|eprintln|panic|assert|assert_eq|debug_assert)!\([^;]*?blake3::Hash"""),
+            Regex("""(?s)impl\s+(?:core::|std::)?fmt::(?:Display|Debug|LowerHex|UpperHex)[^{]*blake3::Hash"""),
+        )
+        val macro = """(?s)\b(?:format|write|writeln|print|println|eprint|eprintln|panic|assert|assert_eq|debug_assert)!\("""
+        val namesHash = Regex("""blake3::Hash\b|use\s+blake3::\{[^}]*\bHash\b""")
         for (f in repoFile("nucleo/src").walk().filter { it.isFile && it.extension == "rs" }) {
             val t = f.readText()
             if ("blake3" !in t) continue
-            for (bad in listOf("to_hex", "from_hex", "to_string(", "format!(", "write!(", "writeln!(")) {
-                assertFalse("${f.name} uses blake3 and $bad (R-2: wireguard-tools origin)", bad in t)
+            for (bad in tokens) assertFalse("${f.name} uses blake3 and $bad (R-2: wireguard-tools origin)", bad in t)
+            for (r in patterns) assertFalse("${f.name} formats or parses a blake3 Hash (R-2): ${r.pattern}", r.containsMatchIn(t))
+            assertFalse("${f.name} formats a finalize() of blake3 (R-2)", Regex(macro + """[^;]*finalize\(""").containsMatchIn(t))
+            if (namesHash.containsMatchIn(t)) {
+                assertFalse("${f.name} names blake3's Hash and uses a format placeholder (R-2)", Regex(macro + """[^;]*\{[^}]*\}""").containsMatchIn(t))
             }
         }
     }

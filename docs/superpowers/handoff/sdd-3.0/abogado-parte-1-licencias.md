@@ -253,3 +253,39 @@ polyval 0.7.3 (used under Apache-2.0; also in ghash and AES-GCM), the code adapt
 2. `app/src/main/assets/licenses/bsd-3-clause-subtle.txt`.
 3. `LicensesScreen.kt`: las entradas «Crates de Rust del núcleo para las primitivas criptográficas…» y «subtle…».
 4. `README.md`, «Licencias»: el párrafo del núcleo (lista por ABI, avisos MIT y BSD, y la frase de las primitivas de RustCrypto).
+
+## Confirmación del Abogado Digital (8-12-2026, sobre `64b34b1`)
+
+**Veredicto final: se puede fusionar.** O-1 a O-3 y R-1 a R-5 están aplicados. Lo que queda abajo como R-6 es una recomendación y no detiene la fusión.
+
+**Comprobado en `git show 64b34b1`:**
+- **O-1.** `app/src/main/assets/licenses/mit-rust.txt:6` lleva el aviso de BearSSL. `NOTICE:43-46` y la entrada MIT de `LicensesScreen.kt` (la de «Código de Rust del núcleo con la licencia MIT») lo nombran. `CrateLicensesTest` lo exige.
+- **O-2.** La entrada de las primitivas de `LicensesScreen.kt` dice ahora «Salvo blake3 y constant_time_eq…».
+- **O-3.** `NOTICE:39-43` separa los crates de RustCrypto de `blake3` y `subtle`.
+- **R-2.** `NucleoFuenteTest.blake3SinHexadecimalDeBlake3` hace que el núcleo no use las funciones de hexadecimal de `blake3`.
+- **R-3.** El barrido de cabeceras (`scripts/nucleo/barrido-cabeceras.sh`) entra en `checkCrateLicenses` (`gradle/nucleo.gradle.kts:90` y `:116-120`).
+- **R-4.** Lo pide `README.md:215` y está.
+
+**Punto 1: HPCrypt.** **Basta.**
+- `mit-rust.txt:7` reproduce el aviso que da la propia fuente (`polyval-0.7.3/src/backend/intrinsics/x86.rs:2-3` y `armv8.rs:2-3`): «Apache 2.0 + MIT», «Copyright (c) 2024 HPCrypt Contributors».
+- Es lo más que se puede cumplir con lo que se sabe:
+  - aunque fuera «Apache-2.0 AND MIT», las dos están cubiertas, con el texto de la Apache-2.0 en `apache-2.0.txt` y el aviso y el permiso MIT en `mit-rust.txt`;
+  - lo único que no se puede descartar es un `NOTICE` de HPCrypt (art. 4.d de la Apache-2.0).
+- El riesgo es bajo:
+  - la cabecera la puso el titular del crate, que lo distribuye como «Apache-2.0 OR MIT»;
+  - un `NOTICE` no comprobado obligaría, como mucho, a añadir texto, nunca a quitar código.
+- **Condición:** si HPCrypt se localiza (por ejemplo, al subir de versión `polyval`) y trae un `NOTICE`, su contenido entra en el `NOTICE` de Clavero en ese PR. Hasta entonces la línea se queda, y la mención «Apache-2.0 and MIT, as its source header says» de `mit-rust.txt:7` es exacta.
+
+**Punto 2: la lista permitida y los crates de la parte 0.** **Lo confirmo, con una precisión.** He leído cada línea que el barrido encuentra en los archivos de `scripts/nucleo/avisos-revisados.txt:8-86` que no estaban en mi §2.
+- **Ninguno exige atribución:**
+  - **`jni-0.22.4`** (`env.rs`, `lib.rs`, `macros.rs`, `refs/reference.rs`, `vm/java_vm.rs`), **`log-0.4.35`** (`kv/key.rs`, `kv/source.rs`, `lib.rs:25` y `:977`), **`memchr-2.8.4`** (los 14 archivos), **`bytes-1.12.2/src/bytes_mut.rs:69`**, **`thiserror-2.0.21/src/display.rs:54`**, **`scrypt-0.12.0/src/params.rs:86`**, **`universal-hash-0.6.1/src/lib.rs:98`**, **`polyval-0.7.3/src/field_element/mulx.rs:58`** y **`libc-0.2.191`** (`macros.rs:838`, `new/glibc/mod.rs:7`, `new/netbsd/utmpx_.rs:30`, `new/qurt/*`, `freebsd/mod.rs:573`, `nuttx/mod.rs:3`, `solarish/mod.rs:563`): son «based on» o «derived from» con el sentido de «según» o de un requisito de seguridad de punteros, o describen una plataforma. No copian código de nadie.
+  - **`log-0.4.35/src/lib.rs:1-3` y `macros.rs:1-3`** («Copyright … The Rust Project Developers»), **`memchr-2.8.4/src/arch/all/twoway.rs:52`** (tomado de la biblioteca estándar de Rust) y **`arrayvec-0.7.9/src/char.rs:1-7`**: código del Proyecto Rust, con doble licencia Apache-2.0 + MIT, cubierto por la Apache-2.0 elegida. El Proyecto Rust no tiene un `NOTICE` que reproducir.
+  - **`combine-4.6.10/src/lib.rs:1`** (inspirado en las bibliotecas de Haskell) y **`salsa20-0.11.0/src/xsalsa.rs:18`** (un artículo): ideas y algoritmos, que no son objeto de protección (art. 96.4 TRLPI; TJUE, C-406/10, *SAS Institute*).
+  - **`simdutf8-0.1.5/src/lib.rs:22-23`** («based on the implementation from simdjson», portado por simd-json.rs y «heavily improved»): una reimplementación del algoritmo, cuyo resultado el autor publica como «MIT OR Apache-2.0». Su aviso MIT no se usa (se elige la Apache-2.0) y no hay `NOTICE`. No hace falta nada.
+  - **`subtle-2.6.1/src/lib.rs:4`:** el aviso del propio crate, ya en `bsd-3-clause-subtle.txt`. Las líneas `:70-73` y `:109` citan los trabajos en los que se basa, como ideas.
+- **La precisión, en `libc-0.2.191/src/unix/linux_like/mod.rs:1727`:** «adapted from … torvalds/linux … rust/kernel/ioctl.rs». Ese archivo del núcleo de Linux es GPL-2.0, y este bloque se compila para Android. **No exige atribución ni trae copyleft:**
+  - son cinco funciones `const` de una línea (`_IOC`, `_IO`, `_IOR`, `_IOW` y `_IOWR`) que solo componen el número de un `ioctl` según la interfaz binaria del núcleo;
+  - esa expresión está dictada por la interfaz, y la interfaz y la funcionalidad no se protegen (art. 96.4 TRLPI; C-406/10);
+  - las cabeceras UAPI de Linux, de donde viene esa codificación, llevan la «Linux-syscall-note», que excluye de la GPL a los programas que usan esa interfaz;
+  - además, son funciones `const` que el núcleo de Clavero no usa, así que no dejan código en la `.so`.
+- **R-6 (recomendación, no detiene la fusión).** `scripts/nucleo/avisos-revisados.txt:4-7` dice que los demás «only describe an algorithm…, as the dictamen says». Debería nombrar el caso de `libc-0.2.191 src/unix/linux_like/mod.rs` (Linux, GPL-2.0, solo la codificación de la interfaz de `ioctl`, sin atribución, según esta confirmación) y el de `simdutf8`. Así, quien suba de versión `libc` sabrá por qué está permitido. Si una versión nueva de `libc` copia algo del núcleo de Linux que no sea esa interfaz, vuelve a mí.

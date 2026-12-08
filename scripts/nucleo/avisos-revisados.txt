@@ -5,6 +5,15 @@
 # armv8.rs (HPCrypt, Apache-2.0 and MIT, also in mit-rust.txt, as a precaution). The others only describe an algorithm or
 # a technique, or are dual Apache-2.0 + MIT, public domain or relicensed with permission, as the dictamen says; none needs
 # a notice. blake3 hex.rs (wireguard-tools, GPL-2.0-OR-MIT) is not used by the core (NucleoFuenteTest, R-2).
+# Cases the Abogado named (R-6 of his confirmation of 64b34b1):
+#  - libc-0.2.191 src/unix/linux_like/mod.rs: the encoding of the ioctl macros, from the Linux kernel UAPI headers (GPL-2.0
+#    WITH Linux-syscall-note, which excludes programs that only use that interface); const functions that the core does not
+#    use, so no code is left in the .so; no attribution. A new libc that copies anything else from the Linux kernel goes back
+#    to the Abogado before the version is accepted here.
+#  - simdutf8-0.1.5 src/lib.rs: a Rust reimplementation of the algorithm of simdjson (Apache-2.0 there); simdutf8 itself is
+#    MIT OR Apache-2.0 and used under Apache-2.0; no code of simdjson is copied.
+#  - blake3-1.8.9 src/wasm32_simd.rs: «based on rust_sse2.rs of the same distribution»; WebAssembly only, not compiled for Android.
+#  - blake3-1.8.9 src/rust_sse2.rs and rust_sse41.rs: from stdsimd (Rust project, Apache-2.0 + MIT), x86 only.
 aes-0.9.4 src/backends/fixslice/mix_columns.rs
 aes-0.9.4 src/backends/fixslice/mod.rs
 aes-0.9.4 src/backends/fixslice/sbox.rs
@@ -20,6 +29,7 @@ blake3-1.8.9 src/hex.rs
 blake3-1.8.9 src/portable.rs
 blake3-1.8.9 src/rust_sse2.rs
 blake3-1.8.9 src/rust_sse41.rs
+blake3-1.8.9 src/wasm32_simd.rs
 bytes-1.12.2 src/bytes_mut.rs
 chacha20-0.10.2 src/backends/neon.rs
 chacha20poly1305-0.11.0 src/lib.rs

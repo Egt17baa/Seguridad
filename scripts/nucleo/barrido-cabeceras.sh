@@ -9,10 +9,13 @@
 # «ported from» and «based on» (any case). Every file that matches must be in scripts/nucleo/avisos-revisados.txt
 # («crate-version path», the version included, so a new version of a crate is reviewed again). A file that is not there
 # fails: the Abogado Digital reviews the notice and the file is added with its attribution, if it needs one (avisos-revisados.txt
-# says where each one is attributed). checkCrateLicenses runs it.
+# says where each one is attributed). checkCrateLicenses runs it. It looks at line comments (`//`, `///`, `//!`) and at
+# block comments (lines that start with `/*` or ` *`). AVISOS_REVISADOS=<file> replaces the allow-list (for the tests).
+# It fails if licencias-crates.sh fails or lists no crate, and if it finds no file with a notice at all (polyval is
+# always there: a sweep that finds nothing is broken, not clean).
 set -euo pipefail
 raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-lista="$raiz/scripts/nucleo/avisos-revisados.txt"
+lista="${AVISOS_REVISADOS:-$raiz/scripts/nucleo/avisos-revisados.txt}"
 registro="$(cargo metadata --locked --format-version 1 --manifest-path "$raiz/nucleo/Cargo.toml" |
     python3 -I -c '
 import json, sys
@@ -20,16 +23,20 @@ meta = json.load(sys.stdin)
 for p in meta["packages"]:
     print(p["name"], p["version"], p["manifest_path"].rsplit("/", 1)[0])
 ')"
+# The list first, so that a failure of licencias-crates.sh stops the sweep (a process substitution is not covered by -e).
+crates="$(bash "$raiz/scripts/nucleo/licencias-crates.sh")"
+[ -n "$crates" ] || { echo "barrido-cabeceras: licencias-crates.sh lists no crate" >&2; exit 1; }
 encontrados="$(mktemp)"
 trap 'rm -f "$encontrados"' EXIT
 while read -r nombre version _; do
     dir="$(awk -v n="$nombre" -v v="$version" '$1 == n && $2 == v { print $3 }' <<< "$registro")"
     [ -n "$dir" ] && [ -d "$dir/src" ] || { echo "barrido-cabeceras: no sources of $nombre $version" >&2; exit 1; }
-    (cd "$dir" && grep -rIlE -i '^\s*//.*(copyright|adapted from|derived from|ported from|based on)' src --include='*.rs' || true) |
+    (cd "$dir" && grep -rIlE -i '^\s*(//|/\*|\*).*(copyright|adapted from|derived from|ported from|based on)' src --include='*.rs' || true) |
         sed "s|^|$nombre-$version |"
-done < <(bash "$raiz/scripts/nucleo/licencias-crates.sh") | LC_ALL=C sort -u > "$encontrados"
+done <<< "$crates" | LC_ALL=C sort -u > "$encontrados"
 
-grep -v -E '^\s*(#|$)' "$lista" | LC_ALL=C sort -u > "$encontrados.revisados"
+[ -s "$encontrados" ] || { echo "barrido-cabeceras: no file with a notice found: the sweep is broken" >&2; exit 1; }
+{ grep -v -E '^\s*(#|$)' "$lista" || true; } | LC_ALL=C sort -u > "$encontrados.revisados"
 trap 'rm -f "$encontrados" "$encontrados.revisados"' EXIT
 nuevos="$(LC_ALL=C comm -23 "$encontrados" "$encontrados.revisados")"
 if [ -n "$nuevos" ]; then
