@@ -1,6 +1,7 @@
 package app.seguridad.tools
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -21,8 +22,11 @@ class SearchFocusSourceTest {
     @Test
     fun vaultListDoesNotFocusSearchOnOpen() {
         val src = File(mainRoot(), "app/seguridad/ui/screens/VaultList.kt").readText()
-        assertFalse("VaultList must not request the focus", "requestFocus" in src)
-        assertFalse("VaultList must not track a focused opening", "focusedOpening" in src)
-        assertFalse("VaultList must not hold a FocusRequester", "FocusRequester" in src)
+        // Only the search item: a dialog of this file may focus its own field.
+        val search = src.substringAfter("item(key = \"search\")", "").substringBefore("item(key = ")
+        assertTrue("the search item is where the test looks", "SEARCH_LABEL" in search)
+        assertFalse("the search field must not request the focus", "requestFocus" in search)
+        assertFalse("the search field must not hold a FocusRequester", "focusRequester" in search || "FocusRequester" in search)
+        assertFalse("no opening is remembered to focus the search", "focusedOpening" in src)
     }
 }

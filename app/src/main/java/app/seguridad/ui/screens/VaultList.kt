@@ -543,7 +543,9 @@ internal fun EntryList(
                     OutlinedTextField(value = list.query, onValueChange = { list.query = searchText(it) }, label = { Text(SEARCH_LABEL) }, singleLine = true,
                         // No corrections or suggestions. autoCorrectEnabled = false does not stop the keyboard from learning: that
                         // is NoLearningInput (IME_FLAG_NO_PERSONALIZED_LEARNING, for every field of the app). 2.1.3 (owner,
-                        // 8-12-2026): no focus when the vault opens; a tap opens the keyboard.
+                        // 8-12-2026): no focus when the vault opens; a tap opens the keyboard. Nothing relies on
+                        // showKeyboardOnFocus = false: with the focus on this field the keyboard still opened after the
+                        // fingerprint prompt (code-review: this flag may have no effect on the String OutlinedTextField).
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, showKeyboardOnFocus = false),
                         modifier = Modifier.fillMaxWidth())
                     // What the search reads, folded, while there is text (M-3): not a row more over every list.
