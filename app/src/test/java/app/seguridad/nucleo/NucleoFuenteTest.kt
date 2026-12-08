@@ -45,6 +45,14 @@ class NucleoFuenteTest {
         }
     }
 
+    /** Code-review of part 0: any failure of System.loadLibrary or JNI_OnLoad gives the screen, never a crash at start. */
+    @Test
+    fun cargarNoCierraLaApp() {
+        val nucleo = repoFile("app/src/main/java/app/seguridad/nucleo/Nucleo.kt").readText()
+        assertTrue("catch (_: LinkageError)" in nucleo && "catch (_: SecurityException)" in nucleo)
+        assertFalse("not only UnsatisfiedLinkError", "catch (_: UnsatisfiedLinkError)" in nucleo)
+    }
+
     /** FA0-06 of the audit: `log` (through `jni`) stays off at compile time; comprobar-so.sh checks the binary. */
     @Test
     fun logApagadoAlCompilar() {
@@ -60,8 +68,18 @@ class NucleoFuenteTest {
         val onCreate = app.substringAfter("override fun onCreate()")
         val carga = onCreate.indexOf("Nucleo.cargar()")
         assertTrue("SeguridadApp.onCreate loads the core", carga >= 0)
+        val sinNucleo = onCreate.substring(carga, onCreate.indexOf("container"))
         assertTrue("before any use of the container", carga < onCreate.indexOf("container"))
-        assertTrue("and without the core it stops there", "if (!nucleoListo) return" in onCreate.substring(carga, onCreate.indexOf("container")))
+        assertTrue("and without the core it stops there", "\n            return\n" in sinNucleo.substringAfter("if (!nucleoListo) {", ""))
+        // Important of the code-review of part 0: without the core, what an earlier process left decrypted in cacheDir is
+        // still deleted (no container needed), as on every start with it.
+        assertTrue("without the core the leftovers go too", "borrarRestos(" in sinNucleo)
+        val restos = app.substringAfter("private fun borrarRestos(").substringBefore("\n    }\n")
+        for (paso in listOf("DECRYPT_TMP_PREFIX", "wipePkTemp(cacheDir)", "removeBackupCheckLeftovers(", "wipeAll()")) {
+            assertTrue("borrarRestos does $paso", paso in restos)
+        }
+        assertFalse("borrarRestos needs no container", "container" in restos)
+        assertTrue("and with the core, the same", "borrarRestos(container.shareTemp)" in onCreate)
 
         val activity = repoFile("app/src/main/java/app/seguridad/MainActivity.kt").readText()
         val create = activity.substringAfter("override fun onCreate(").substringBefore("override fun ")

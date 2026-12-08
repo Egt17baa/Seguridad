@@ -36,14 +36,16 @@ def paquete(p):
 def importa_android(t):
     return re.search(r"(?m)^import androidx?\.", t) is not None
 
-TOP = re.compile(r"(?m)^(?:(?:private|internal|public|data|sealed|enum|abstract|open|inline|value|const|annotation|fun interface)\s+)*"
-                 r"(?:class|object|interface|fun|val|var|typealias)\s+(?:<[^>]*>\s*)?(?:[A-Za-z_][\w.]*\.)?([A-Za-z_]\w*)")
+# `fun interface Foo` declares Foo: it goes before `fun`, which would read `interface` as the name (code-review).
+TOP = re.compile(r"(?m)^(?:(?:private|internal|public|data|sealed|enum|abstract|open|inline|value|const|annotation)\s+)*"
+                 r"(?:fun\s+interface|class|object|interface|fun|val|var|typealias)\s+(?:<[^>]*>\s*)?(?:[A-Za-z_][\w.]*\.)?([A-Za-z_]\w*)")
 
 def declara(t):
     return set(TOP.findall(t))
 
 def referencias(t):
-    """(package, symbol) of each import of the app, and the packages named in full in the code."""
+    """(package, symbol) of each import of the app. Only imports: a name written in full in the code is not followed
+    (v2.1.2 has none that leads out of the copied packages; the oracle compiles, which proves it)."""
     imps = set()
     for m in re.finditer(r"(?m)^import app\.seguridad\.([\w.]+)", t):
         partes = m.group(1).split(".")

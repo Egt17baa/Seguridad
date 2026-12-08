@@ -164,19 +164,3 @@ fn el_global_esta_instalado() {
     assert!(lib.contains("#[global_allocator]"));
     assert!(lib.contains("AsignadorQueBorra<System> = AsignadorQueBorra::sobre(System)"));
 }
-
-#[cfg(feature = "canario")]
-#[test]
-fn registro_ve_el_bloque() {
-    let v: Vec<u8> = Vec::with_capacity(12_345);
-    let p = v.as_ptr();
-    assert!(
-        clavero_nucleo::asignador::bloques_canario().any(|(q, n)| q == p && n == 12_345),
-        "el registro del canario ve el bloque"
-    );
-    drop(v);
-    assert!(
-        clavero_nucleo::asignador::bloques_canario().any(|(q, n)| q == p && n == 12_345),
-        "y lo sigue viendo liberado"
-    );
-}

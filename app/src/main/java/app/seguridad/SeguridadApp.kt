@@ -9,6 +9,7 @@ import app.seguridad.android.androidTrustedChain
 import app.seguridad.android.revokeSharedCopy
 import app.seguridad.nucleo.Nucleo
 import app.seguridad.tools.qr.QrHandoff
+import app.seguridad.tools.share.ShareTemp
 import app.seguridad.ui.screens.DECRYPT_TMP_PREFIX
 import app.seguridad.vault.BACKUP_CHECK_DIR
 import app.seguridad.vault.VaultState
@@ -21,8 +22,9 @@ import kotlinx.coroutines.runBlocking
 
 class SeguridadApp : Application() {
     /**
-     * 3.0, part 0: whether the Rust core loaded. Without it (no .so for this processor) nothing else is created: no
-     * container, no settings, no files touched; MainActivity shows only NUCLEO_ABI.
+     * 3.0, part 0: whether the Rust core loaded. Without it nothing else is created (no container, no settings) and
+     * MainActivity shows only its screen (NUCLEO_ABI or NUCLEO_NO_CARGA); only the leftovers of an earlier process
+     * are deleted from cacheDir ([borrarRestos]).
      */
     var nucleoListo = false
         private set
@@ -54,11 +56,16 @@ class SeguridadApp : Application() {
         super.onCreate()
         // 3.0, part 0: the core first (System.loadLibrary; its JNI_OnLoad only registers the native methods).
         nucleoListo = Nucleo.cargar()
-        if (!nucleoListo) return
+        if (!nucleoListo) {
+            // What an earlier process (2.1.x, or this one with the core) left decrypted goes as on every start.
+            val compartido = ShareTemp(cacheDir, System::currentTimeMillis) { file -> revokeSharedCopy(this, file) }
+            Thread { runCatching { borrarRestos(compartido) } }.start()
+            return
+        }
         // The first call through the bridge, off the main thread (I-2): nothing visible depends on it.
         container.appScope.launch(Dispatchers.IO) { runCatching { Nucleo.version() } }
-        // A decrypted file left behind if the app died before it was saved.
-        cacheDir.listFiles { f -> f.name.startsWith(DECRYPT_TMP_PREFIX) && f.name.endsWith(".tmp") }?.forEach { it.delete() }
+        // What an earlier process left in cacheDir (see borrarRestos), off the main thread.
+        container.appScope.launch(Dispatchers.IO) { borrarRestos(container.shareTemp) }
         // Same for what «Abrir lo recibido» decrypted (one subfolder per operation): never survives a process death, nor
         // the vault being open. Wiped at start and each time the vault is not open, even with the app in the background
         // (the screen's own clean-up only runs while it is in view, and a save picker may be on top). A recursive delete,
@@ -75,12 +82,6 @@ class SeguridadApp : Application() {
                 }
             }
         }
-        // The copy handed to another app by «Compartir»: its share time lived only in memory, so a new process deletes it.
-        // Off the main thread; it cannot race a prepare in practice (the user must reach a tool screen and pick a photo
-        // first), and if it ever did, ShareTemp is synchronized: the wipe runs before or after, never in the middle.
-        container.appScope.launch(Dispatchers.IO) { container.shareTemp.wipeAll() }
-        // What a «Comprobar una copia» cut short by the death of the process left in cacheDir/comprobar/ (never a run going on).
-        container.appScope.launch(Dispatchers.IO) { removeBackupCheckLeftovers(File(cacheDir, BACKUP_CHECK_DIR)) }
         // A few hundred bytes, read before the first frame: the theme, the start notice and the lock time must be the
         // saved ones from the start (a damaged file just gives the defaults). Then, once, whether this start comes after an
         // update from an earlier version (the notice of the new name).
@@ -92,5 +93,22 @@ class SeguridadApp : Application() {
         container.appStarted(System.currentTimeMillis())
         // Branch review, B m-2: the settings of a vault whose deletion was cut half way, once the settings are read.
         container.appScope.launch(Dispatchers.IO) { container.forgetOrphanVaults() }
+    }
+
+    /**
+     * What an earlier process left in cacheDir, deleted at every start (also without the core: no container needed).
+     * Off the main thread.
+     * - A decrypted file left behind if the app died before it was saved.
+     * - What «Abrir lo recibido» decrypted (one subfolder per operation; also wiped each time the vault is not open).
+     * - The copy handed to another app by «Compartir»: its share time lived only in memory, so a new process deletes it
+     *   (and revokes its URI). It cannot race a prepare in practice (the user must reach a tool screen and pick a photo
+     *   first), and if it ever did, ShareTemp is synchronized: the wipe runs before or after, never in the middle.
+     * - What a «Comprobar una copia» cut short by the death of the process left in cacheDir/comprobar/.
+     */
+    private fun borrarRestos(compartido: ShareTemp) {
+        cacheDir.listFiles { f -> f.name.startsWith(DECRYPT_TMP_PREFIX) && f.name.endsWith(".tmp") }?.forEach { it.delete() }
+        wipePkTemp(cacheDir)
+        compartido.wipeAll()
+        removeBackupCheckLeftovers(File(cacheDir, BACKUP_CHECK_DIR))
     }
 }

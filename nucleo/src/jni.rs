@@ -63,8 +63,17 @@ fn soltar(carga: Box<dyn Any + Send>) {
 }
 
 fn lanzar(env: &mut Env<'_>, codigo: Codigo) -> Result<(), Codigo> {
-    if env.exception_check() {
+    // Una excepción de Java pendiente (una llamada JNI que falló) se cambia
+    // por la nuestra; si es un `OutOfMemoryError` de la JVM, es `SinMemoria`.
+    let mut codigo = codigo;
+    if let Some(pendiente) = env.exception_occurred() {
         env.exception_clear();
+        let sin_memoria = env
+            .is_instance_of(&pendiente, jni_str!("java/lang/OutOfMemoryError"))
+            .unwrap_or(false);
+        if codigo == Codigo::Interno && sin_memoria {
+            codigo = Codigo::SinMemoria;
+        }
     }
     let clase = EXCEPCION.get().ok_or(Codigo::Interno)?;
     let objeto = env.new_object(clase, jni_sig!("(I)V"), &[JValue::Int(codigo.valor())])?;
@@ -86,7 +95,7 @@ mod prueba {
     //! (`NucleoPuenteTest`) y nunca están en la `.so` de *release*.
     use jni::objects::{JByteArray, JCharArray, JClass};
     use jni::sys::jint;
-    use jni::{Env, EnvUnowned};
+    use jni::{Env, EnvUnowned, jni_str};
 
     use super::entrada;
     use crate::error::Codigo;
@@ -133,11 +142,23 @@ mod prueba {
         _: JClass<'local>,
         codigo: jint,
     ) {
-        entrada(&mut env, |_| match codigo {
+        entrada(&mut env, |env| match codigo {
             0 => Ok(()),
             2 => Err(Codigo::SinMemoria),
             3 => Err(Codigo::Bloqueada),
             4 => Err(Codigo::ArgumentoInvalido),
+            // Una llamada JNI que falla con una excepción de Java pendiente.
+            5 => {
+                env.throw_new(jni_str!("java/lang/OutOfMemoryError"), jni_str!("prueba"))?;
+                Err(Codigo::Interno)
+            }
+            6 => {
+                env.throw_new(
+                    jni_str!("java/lang/IllegalStateException"),
+                    jni_str!("prueba"),
+                )?;
+                Err(Codigo::Interno)
+            }
             _ => Err(Codigo::Interno),
         });
     }

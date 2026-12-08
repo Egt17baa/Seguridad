@@ -16,7 +16,10 @@ object Nucleo {
         cargado ?: try {
             System.loadLibrary("clavero_nucleo")
             true
-        } catch (_: UnsatisfiedLinkError) {
+        } catch (_: LinkageError) {
+            // UnsatisfiedLinkError, and what JNI_OnLoad can leave (NoClassDefFoundError, ExceptionInInitializerError).
+            false
+        } catch (_: SecurityException) {
             false
         }.also { cargado = it }
     }

@@ -85,6 +85,22 @@ class NucleoPuenteTest {
         assertEquals("the panic writes nothing on stderr", "", stderr)
     }
 
+    /**
+     * A Java exception pending when a JNI call fails (code-review of part 0): an OutOfMemoryError of the JVM arrives as
+     * SIN_MEMORIA (5), anything else as INTERNO (6); only a NucleoException reaches Kotlin.
+     */
+    @Test
+    fun unaExcepcionDeJavaLlegaComoCodigo() {
+        for ((valor, codigo) in listOf(5 to Codigo.SIN_MEMORIA, 6 to Codigo.INTERNO)) {
+            try {
+                NucleoNativo.probarError(valor)
+                fail("probarError($valor) must throw")
+            } catch (e: NucleoException) {
+                assertEquals(codigo, e.codigo)
+            }
+        }
+    }
+
     @Test
     fun losCodigosLleganTalCual() {
         for ((valor, codigo) in listOf(1 to Codigo.INTERNO, 2 to Codigo.SIN_MEMORIA, 3 to Codigo.BLOQUEADA, 4 to Codigo.ARGUMENTO_INVALIDO, 99 to Codigo.INTERNO)) {

@@ -17,7 +17,8 @@ val cargoHost = tasks.register<Exec>("cargoHost") {
     inputs.dir(File(nucleoDir, "src")).withPropertyName("nucleoSrc").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"), File(nucleoDir, "rust-toolchain.toml"))
         .withPropertyName("nucleoManifest").withPathSensitivity(PathSensitivity.RELATIVE)
-    outputs.file(File(nucleoDir, "target/jvm/debug/libclavero_nucleo.so")).withPropertyName("nucleoHostSo")
+    // The host's file name (libclavero_nucleo.so on linux, .dylib on macOS, .dll on Windows), so it can be up to date.
+    outputs.file(File(nucleoDir, "target/jvm/debug/${System.mapLibraryName("clavero_nucleo")}")).withPropertyName("nucleoHostSo")
 }
 
 tasks.withType<Test>().configureEach {
@@ -91,10 +92,12 @@ val checkCrateLicenses = tasks.register("checkCrateLicenses") {
     val stamp = layout.buildDirectory.file("checkCrateLicenses/ok")
     outputs.file(stamp)
     doLast {
-        val proceso = ProcessBuilder("bash", script.path).directory(raizNucleo).redirectErrorStream(false).start()
+        // stderr to a file: reading stdout to the end while stderr fills its pipe would block both (code-review).
+        val errores = File(temporaryDir, "licencias-crates.err")
+        val proceso = ProcessBuilder("bash", script.path).directory(raizNucleo)
+            .redirectError(ProcessBuilder.Redirect.to(errores)).start()
         val salida = proceso.inputStream.bufferedReader().readText()
-        val error = proceso.errorStream.bufferedReader().readText()
-        if (proceso.waitFor() != 0) throw GradleException("licencias-crates.sh failed:\n$error")
+        if (proceso.waitFor() != 0) throw GradleException("licencias-crates.sh failed:\n${errores.readText()}")
         val deCargo = salida.trim().lines().filter { it.isNotBlank() }
         val texto = notice.readText()
         if ("--- crates ---\n" !in texto || "\n--- fin de crates ---" !in texto) {
