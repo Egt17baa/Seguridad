@@ -328,7 +328,7 @@ jobs:
         working-directory: nucleo
         run: |
           cargo fmt --check
-          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo clippy --locked --all-targets --all-features -- -D warnings -W clippy::pedantic
 
       - name: Tests
         working-directory: nucleo
@@ -361,6 +361,23 @@ jobs:
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/arm64-v8a/libclavero_nucleo.so" aarch64-linux-android
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/armeabi-v7a/libclavero_nucleo.so" armv7-linux-androideabi
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/x86_64/libclavero_nucleo.so" x86_64-linux-android
+
+      # 3.0, part 1 (task 1.1): blake3 is pure Rust in the three ABIs (its build script runs, but with `pure` it links
+      # nothing and turns on no *_ffi cfg), and the check fails when it is not (a fake output with a link line).
+      - name: blake3 has no C code in the three ABIs
+        working-directory: nucleo
+        run: |
+          bash ../scripts/nucleo/comprobar-blake3.sh target
+          for abi in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
+            test -n "$(find "target/$abi/release/build" -path '*/blake3-*/output' -type f)"
+          done
+          falso="$RUNNER_TEMP/blake3-falso/x/build/blake3-0"
+          mkdir -p "$falso"
+          printf 'cargo::rustc-link-lib=static=blake3_sse2\ncargo::rustc-cfg=blake3_sse2_ffi\n' > "$falso/output"
+          if bash ../scripts/nucleo/comprobar-blake3.sh "$RUNNER_TEMP/blake3-falso" 2> /dev/null; then
+            echo "::error::comprobar-blake3.sh ha aceptado una salida de blake3 que enlaza código en C."
+            exit 1
+          fi
 
       # Review focus 3: a release .so built with a test feature must fail the check, and for that reason (its marker),
       # with each of the two test features (Minor 2 of the branch review, FA0-04 of the audit).

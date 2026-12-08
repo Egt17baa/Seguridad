@@ -15,6 +15,23 @@ jni = "0.22"
 # features every log call of `jni` is removed at compile time, so nothing can reach logcat even if a logger appeared.
 log = { version = "0.4", features = ["max_level_off", "release_max_level_off"] }
 zeroize = "1.9"
+# 3.0, part 1 (task 1.1): the RustCrypto primitives; the core's own code only composes them (DC-3), never a primitive.
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+twofish = { version = "0.8.0", features = ["zeroize"] }
+serpent = { version = "0.6.0", features = ["zeroize"] }
+camellia = { version = "0.2.1", features = ["zeroize"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+scrypt = { version = "0.12.0", default-features = false }
+pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
+hkdf = "0.13.0"
+hmac = "0.13.0"
+sha1 = { version = "0.11.0", default-features = false }
+sha2 = { version = "0.11.3", default-features = false }
+sha3 = { version = "0.12.0", default-features = false }
+blake2 = { version = "0.11.0", default-features = false }
+blake3 = { version = "1.8.9", default-features = false, features = ["pure", "zeroize"] }
+subtle = { version = "2.6.1", default-features = false }
 
 [dev-dependencies]
 static_assertions = "1.1"

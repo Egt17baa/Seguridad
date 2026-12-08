@@ -97,4 +97,40 @@ class CrateLicensesTest {
         assertTrue("NOTICE names the NDK $ndk", "NDK $ndk" in notice)
         assertTrue("llvm-ndk.txt is from the NDK $ndk", "NDK $ndk" in read("app/src/main/assets/licenses/llvm-ndk.txt").lineSequence().first())
     }
+
+    /** 3.0, part 1 (task 1.1): the list is the union of the three ABIs, and the licences chosen among several are fixed. */
+    @Test
+    fun laListaUneLasTresAbiYLasLicenciasElegidas() {
+        val script = read("scripts/nucleo/licencias-crates.sh")
+        for (abi in listOf("aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android")) {
+            assertTrue("the script looks at $abi", abi in script)
+        }
+        val list = crates().associateBy { it.first }
+        // The dependencies by platform: cpufeatures and libc are not in every ABI, so one ABI alone would miss them.
+        assertTrue("cpufeatures (aarch64 and x86_64) is attributed", list.containsKey("cpufeatures"))
+        assertTrue("libc (aarch64) is attributed", list.containsKey("libc"))
+        // password-hash and phc are in Cargo.lock but off (argon2 without its password-hash feature): not in the .so.
+        assertTrue("an off optional dependency is not attributed", !list.containsKey("password-hash") && !list.containsKey("phc"))
+        assertEquals("RA-3: blake3 under Apache-2.0", "Apache-2.0", list["blake3"]?.third)
+        assertEquals("constant_time_eq under Apache-2.0", "Apache-2.0", list["constant_time_eq"]?.third)
+        assertEquals("subtle is BSD-3-Clause", "BSD-3-Clause", list["subtle"]?.third)
+        for (name in listOf("aes-gcm", "chacha20poly1305", "twofish", "serpent", "camellia", "argon2", "scrypt", "pbkdf2", "hkdf", "hmac", "sha1", "sha2", "sha3", "blake2", "blake3", "subtle")) {
+            assertTrue("$name is a crate of the .so", list.containsKey(name))
+        }
+        val bsd = read("app/src/main/assets/licenses/bsd-3-clause-subtle.txt")
+        assertTrue("the subtle notice", "Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence." in bsd)
+        assertTrue("the BSD-3-Clause conditions", "Neither the name of the copyright holder" in bsd && "Redistributions in binary form must reproduce" in bsd)
+        assertTrue("Licencias links it", "\"bsd-3-clause-subtle.txt\"" in read("app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt"))
+    }
+
+    /** 3.0, part 1 (task 1.1): blake3 without C code in the three ABIs, and clippy pedantic in the CI. */
+    @Test
+    fun blake3NoLlevaCodigoEnCYLaCiMiraClippyPedantic() {
+        val ci = read(".github/workflows/build-apk.yml")
+        assertTrue("the CI checks blake3", "comprobar-blake3.sh target" in ci)
+        assertTrue("clippy pedantic", "-D warnings -W clippy::pedantic" in ci)
+        val script = read("scripts/nucleo/comprobar-blake3.sh")
+        assertTrue("it looks for link-lib and *_ffi", "rustc-link-" in script && "_ffi" in script)
+        assertTrue("blake3 is pure", "\"pure\"" in read("nucleo/Cargo.toml").lines().first { it.startsWith("blake3") })
+    }
 }

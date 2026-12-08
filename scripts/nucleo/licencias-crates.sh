@@ -1,24 +1,27 @@
 #!/usr/bin/env bash
-# 3.0, part 0 (task 0.8, O-4): the crates that the core's .so links, one per line: «name version licence».
+# 3.0, part 0 (task 0.8, O-4); part 1 (task 1.1): the crates that the core's .so links, one per line: «name version licence».
 #
 #   bash scripts/nucleo/licencias-crates.sh
 #
-# From `cargo metadata` for aarch64-linux-android (the three ABIs have the same dependencies): the normal dependencies
-# of clavero_nucleo, transitively, without the procedural macros and what only they use (they run at compile time and
-# are not in the .so). When a crate offers several licences, the one Clavero uses is chosen: Apache-2.0 if it is one of
-# them (the app's own), otherwise MIT. checkCrateLicenses compares this list with the «--- crates ---» block of NOTICE.
+# From `cargo tree` for each of the three ABIs of the APK (aarch64-linux-android, armv7-linux-androideabi and
+# x86_64-linux-android), united: the dependencies by platform are not the same (cpufeatures and libc enter on aarch64
+# and x86_64, libc only on aarch64), so one ABI alone would leave a crate unattributed. `cargo tree` follows the features
+# that are on, like rustc does; `cargo metadata` lists optional dependencies that are off (password-hash and phc, through
+# argon2), so it is used only for the licences. The normal dependencies of clavero_nucleo, transitively, without the
+# procedural macros and what only they use (they run at compile time and are not in the .so). When a crate offers several
+# licences, the one Clavero uses is chosen: Apache-2.0 if it is one of them (the app's own), otherwise MIT.
+# checkCrateLicenses compares this list with the «--- crates ---» block of NOTICE.
 set -euo pipefail
 raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cargo metadata --locked --format-version 1 --filter-platform aarch64-linux-android \
-    --manifest-path "$raiz/nucleo/Cargo.toml" | python3 -I -c '
-import json, sys
-
-meta = json.load(sys.stdin)
-paquetes = {p["id"]: p for p in meta["packages"]}
-nodos = {n["id"]: n for n in meta["resolve"]["nodes"]}
-
-def es_macro(pid):
-    return any("proc-macro" in t["kind"] for t in paquetes[pid]["targets"])
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+for abi in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
+    cargo tree --locked -e normal --no-dedupe --prefix depth --target "$abi" \
+        --manifest-path "$raiz/nucleo/Cargo.toml" > "$tmp/$abi.tree"
+done
+cargo metadata --locked --format-version 1 --manifest-path "$raiz/nucleo/Cargo.toml" > "$tmp/meta.json"
+python3 -I -c '
+import json, re, sys
 
 def elegir(licencia):
     alternativas = [a.strip().strip("()") for a in licencia.replace("/", " OR ").split(" OR ")]
@@ -29,17 +32,26 @@ def elegir(licencia):
             return preferida
     return licencia
 
-raiz = next(pid for pid, p in paquetes.items() if p["name"] == "clavero_nucleo")
-vistos, pendientes = set(), [raiz]
-while pendientes:
-    pid = pendientes.pop()
-    for dep in nodos[pid]["deps"]:
-        normal = any(k["kind"] is None for k in dep["dep_kinds"])
-        if normal and not es_macro(dep["pkg"]) and dep["pkg"] not in vistos:
-            vistos.add(dep["pkg"])
-            pendientes.append(dep["pkg"])
+with open(sys.argv[1]) as f:
+    licencias = {(p["name"], p["version"]): p.get("license") or "SIN-LICENCIA" for p in json.load(f)["packages"]}
 
-for pid in sorted(vistos, key=lambda i: (paquetes[i]["name"], paquetes[i]["version"])):
-    p = paquetes[pid]
-    print(p["name"], p["version"], elegir(p.get("license") or "SIN-LICENCIA"))
-'
+def de_una_abi(ruta):
+    crates, saltar = set(), None
+    for linea in open(ruta):
+        m = re.match(r"(\d+)(\S+) v(\S+)(.*)", linea.rstrip("\n"))
+        if not m:
+            continue
+        profundidad, nombre, version, resto = int(m[1]), m[2], m[3], m[4]
+        if saltar is not None and profundidad > saltar:
+            continue
+        saltar = profundidad if "(proc-macro)" in resto else None
+        if profundidad > 0 and saltar is None:
+            crates.add((nombre, version))
+    return crates
+
+union = set()
+for ruta in sys.argv[2:]:
+    union |= de_una_abi(ruta)
+for nombre, version in sorted(union):
+    print(nombre, version, elegir(licencias[(nombre, version)]))
+' "$tmp/meta.json" "$tmp"/aarch64-linux-android.tree "$tmp"/armv7-linux-androideabi.tree "$tmp"/x86_64-linux-android.tree
