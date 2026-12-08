@@ -8,8 +8,17 @@
 )]
 #![warn(clippy::pedantic)]
 
+pub mod asignador;
 pub mod error;
 pub mod secreto;
+
+use std::alloc::System;
+
+use asignador::AsignadorQueBorra;
+
+/// Todo lo que reserva el núcleo pasa por aquí y se pone a cero al liberarse.
+#[global_allocator]
+static ASIGNADOR: AsignadorQueBorra<System> = AsignadorQueBorra::sobre(System);
 
 /// La versión del núcleo (la de `Cargo.toml`).
 #[must_use]

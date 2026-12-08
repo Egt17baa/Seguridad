@@ -28,3 +28,7 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 opt-level = 3
+
+[[bench]]
+name = "asignador"
+harness = false
