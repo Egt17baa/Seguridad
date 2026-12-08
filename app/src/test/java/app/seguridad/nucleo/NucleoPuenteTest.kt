@@ -61,7 +61,7 @@ class NucleoPuenteTest {
         val old = System.err
         System.setErr(PrintStream(err, true))
         try {
-            runCatching { NucleoNativo.probarPanico() }
+            val _ = runCatching { NucleoNativo.probarPanico() }
         } finally {
             System.setErr(old)
         }

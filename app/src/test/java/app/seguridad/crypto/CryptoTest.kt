@@ -635,7 +635,7 @@ class CryptoTest {
         )
         for (r in runs) {
             val cipher = ChaCha20Poly1305()
-            val call = { chaChaPoly(KeyParameter(r.key), r.encrypt, Kat.nonce, Kat.aad, r.data, cipher) }
+            val call = { val _ = chaChaPoly(KeyParameter(r.key), r.encrypt, Kat.nonce, Kat.aad, r.data, cipher) }
             if (r.fails) assertFails { call() } else call()
             assertWiped("${r.what}: ChaCha20Poly1305.key", chaChaOwnKey(cipher))
             assertEquals("${r.what}: the engine key words", List(8) { 0 }, chaChaEngineKeyWords(cipher))
@@ -667,7 +667,7 @@ class CryptoTest {
 
             // A bad tag: Bouncy Castle has already decrypted everything into the buffer; it must not be left there.
             val bad = mutableListOf<ByteArray>()
-            assertFails { p.decrypt(flipLastBit(ct)) { ByteArray(it).also(bad::add) } }
+            assertFails { val _ = p.decrypt(flipLastBit(ct)) { ByteArray(it).also(bad::add) } }
             assertEquals("${p.name}: one output buffer", 1, bad.size)
             assertWiped("${p.name}: the buffer after a bad tag", bad[0], Kat.pt.size)
         }

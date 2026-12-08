@@ -59,11 +59,11 @@ class SeguridadApp : Application() {
         if (!nucleoListo) {
             // What an earlier process (2.1.x, or this one with the core) left decrypted goes as on every start.
             val compartido = ShareTemp(cacheDir, System::currentTimeMillis) { file -> revokeSharedCopy(this, file) }
-            Thread { runCatching { borrarRestos(compartido) } }.start()
+            Thread { val _ = runCatching { borrarRestos(compartido) } }.start()
             return
         }
         // The first call through the bridge, off the main thread (I-2): nothing visible depends on it.
-        container.appScope.launch(Dispatchers.IO) { runCatching { Nucleo.version() } }
+        container.appScope.launch(Dispatchers.IO) { val _ = runCatching { Nucleo.version() } }
         // What an earlier process left in cacheDir (see borrarRestos), off the main thread.
         container.appScope.launch(Dispatchers.IO) { borrarRestos(container.shareTemp) }
         // Same for what «Abrir lo recibido» decrypted (one subfolder per operation): never survives a process death, nor

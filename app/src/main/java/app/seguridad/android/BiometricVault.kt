@@ -127,7 +127,7 @@ object BiometricVault {
     private fun keyStore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     private fun deleteKey(vaultId: String) {
-        runCatching { keyStore().deleteEntry(aliasOf(vaultId)) }
+        val _ = runCatching { keyStore().deleteEntry(aliasOf(vaultId)) }
     }
 
     /** The key of 1.1 and 1.2.2, plus setIsStrongBoxBacked(true) when [strongBox]; nothing else changes. */

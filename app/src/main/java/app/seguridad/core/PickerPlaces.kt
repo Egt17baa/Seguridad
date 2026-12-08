@@ -82,7 +82,11 @@ class PickerPlaces(
     /** A result that comes back after a lock (the picker took the app away) is not remembered by a private place. */
     fun remember(place: PickerPlace, uri: String) {
         if (!acceptable(uri)) return
-        if (place.kept) runCatching { kept.put(place.name, uri) } else if (isOpen()) session[place] = uri
+        if (place.kept) {
+            val _ = runCatching { kept.put(place.name, uri) }
+        } else if (isOpen()) {
+            session[place] = uri
+        }
     }
 
     private fun isOpen() = runCatching(sessionOpen).getOrDefault(false)
@@ -96,7 +100,7 @@ class PickerPlaces(
     /** With the vault: every place, kept or not. */
     fun forgetAll() {
         session.clear()
-        runCatching { kept.clear() }
+        val _ = runCatching { kept.clear() }
     }
 
     private fun acceptable(uri: String): Boolean {

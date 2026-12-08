@@ -98,7 +98,9 @@ fun copySensitiveNow(context: Context, text: String) {
         val clear = wipeOwnCopy(described = desc != null, seenLabel = desc?.label) {
             runCatching { cm.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull().let { it == null || it == text }
         }
-        if (clear) runCatching { cm.wipe() }
+        if (clear) {
+            val _ = runCatching { cm.wipe() }
+        }
     }
 }
 
@@ -131,12 +133,14 @@ fun clearStaleCopy(context: Context) {
     reopenedCopyTimer?.cancel()
     reopenedCopyTimer = null
     if (wait == 0L) {
-        runCatching { cm.wipe() }
+        val _ = runCatching { cm.wipe() }
         return
     }
     reopenedCopyTimer = clipboardScope.launch {
         delay(wait)
         val now = runCatching { cm.primaryClipDescription }.getOrNull()
-        if (wipeOwnCopy(described = now != null, seenLabel = now?.label) { now?.timestamp == copiedAt }) runCatching { cm.wipe() }
+        if (wipeOwnCopy(described = now != null, seenLabel = now?.label) { now?.timestamp == copiedAt }) {
+            val _ = runCatching { cm.wipe() }
+        }
     }
 }

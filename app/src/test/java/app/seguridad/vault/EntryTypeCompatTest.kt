@@ -34,7 +34,7 @@ class EntryTypeCompatTest {
         // Nothing matches on the label: the name is the only key.
         val byLabel = oldNote.replace("\"NOTE\"", "\"Nota segura\"")
         try {
-            appJson.decodeFromString<VaultEntry>(byLabel)
+            val _ = appJson.decodeFromString<VaultEntry>(byLabel)
             org.junit.Assert.fail("a label was read as a type")
         } catch (e: kotlinx.serialization.SerializationException) {
             // expected

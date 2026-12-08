@@ -536,7 +536,7 @@ internal fun copyOfferedPassword(context: Context, scope: CoroutineScope, store:
     val live = liveEntry(store, e.id)?.takeIf { it.passwordForHealth().isNotEmpty() } ?: return twoStep.clear()
     copySensitive(context, live.passwordForHealth()) {
         twoStep.clear()
-        scope.launch { runCatching { store.markUsed(live.id) } }
+        scope.launch { val _ = runCatching { store.markUsed(live.id) } }
         onMessage(PASSWORD_COPIED)
     }
 }

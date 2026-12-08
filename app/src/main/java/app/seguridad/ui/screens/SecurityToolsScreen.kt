@@ -553,7 +553,7 @@ private fun SeedGrid(words: List<String>) {
 
 /** Deletes a document the save dialog created when nothing could be written to it, instead of leaving it empty. */
 internal fun discardDocument(context: Context, uri: Uri) {
-    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+    val _ = runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
 }
 
 /**

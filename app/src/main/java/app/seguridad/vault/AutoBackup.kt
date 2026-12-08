@@ -436,7 +436,9 @@ class AutoBackup(
         scope.launch {
             lock.withLock {
                 val state = a6()
-                if (currentA6Request(state) == request) onA6((state ?: A6State(request)).copy(said = said))
+                if (currentA6Request(state) == request) {
+                    val _ = onA6((state ?: A6State(request)).copy(said = said))
+                }
             }
         }
     }

@@ -247,7 +247,7 @@ fun VaultEntryDetailScreen(
     var duplicated by remember { mutableStateOf<Pair<String, String>?>(null) }
     // Review M-5: one copy per tap, however fast the second comes.
     var duplicating by remember { mutableStateOf(false) }
-    val used: () -> Unit = { scope.launch { runCatching { store.markUsed(entry.id) } } }
+    val used: () -> Unit = { scope.launch { val _ = runCatching { store.markUsed(entry.id) } } }
     // 2.0, task 6: any copy ends the offer of «Copiar contraseña»; «Copiar» of the user starts it (design «Copiar usuario
     // y luego contraseña»), for 30 s, with only the entry's id.
     val copied: () -> Unit = {

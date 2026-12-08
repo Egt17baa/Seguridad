@@ -453,7 +453,7 @@ class AutoBackupF3Test {
         auto(s, t)
         val old = threeCopies(s, t)
         dying = true
-        runCatching { s.importReplace(text, "maestra-b".toCharArray()) }
+        val _ = runCatching { s.importReplace(text, "maestra-b".toCharArray()) }
         // Restart: everything is read again from disk.
         settings = reloaded().apply { load() }
         val s2 = vaultStore(File(tmp.root, "a")).apply { load() }

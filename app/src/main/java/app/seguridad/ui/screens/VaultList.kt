@@ -458,7 +458,7 @@ internal fun EntryList(
 
     // Copying counts as a use («Recientes», the order «por uso»): a bookkeeping save that never blocks nor closes anything.
     fun used(id: String) {
-        scope.launch { runCatching { store.markUsed(id) } }
+        scope.launch { val _ = runCatching { store.markUsed(id) } }
     }
 
     // Each copy reads what it copies from the open vault at the tap, and goes with the clipboard's rules (sensitive, cleared
