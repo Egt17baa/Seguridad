@@ -304,7 +304,7 @@ private fun runAead(cipher: AEADCipher, input: ByteArray, alloc: (Int) -> ByteAr
  * GCM over any 128-bit block cipher from Bouncy Castle.
  *
  * CRY-A03: [KeyParameter] copies the key, `getKey()` returns that copy and `GCMBlockCipher.lastKey` is the same array
- * (bcprov 1.86, pinned by CryptoTest), so one `fill(0)` wipes both, also when the tag fails. The caller's [key] is not
+ * (bcprov 1.87, pinned by CryptoTest), so one `fill(0)` wipes both, also when the tag fails. The caller's [key] is not
  * touched: it is the caller's to wipe. Twofish's working key is that same array, so it goes too. What stays until the garbage
  * collector, because the API has no way to wipe it: the round keys the engine expands from the key (re-keying an engine
  * allocates new arrays and leaves the old ones), and the hash subkey and tables GCM derives from it (accepted risk).
@@ -389,7 +389,7 @@ fun aead(
  * Unlike GCM, [ChaCha20Poly1305] keeps more than the [KeyParameter]: its own copy of the key in a private field, the key words
  * of its engine and the Poly1305 key derived from it. None of them has a wipe method, but `init` overwrites all three, so a
  * last `init` in decrypt mode (there is no nonce-reuse check there) with an all-zero key wipes them with the public API
- * (bcprov 1.86; CryptoTest pins it). That does not work for the GCM engines: re-keying Twofish, Serpent or Camellia allocates
+ * (bcprov 1.87; CryptoTest pins it). That does not work for the GCM engines: re-keying Twofish, Serpent or Camellia allocates
  * new arrays and leaves the old ones. [cipher] and [alloc] are there so a test can look at what is left.
  */
 internal fun chaChaPoly(
