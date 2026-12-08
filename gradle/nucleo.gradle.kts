@@ -67,3 +67,39 @@ val cargoAndroid = tasks.register<Exec>("cargoAndroid") {
 // Only when an APK or an AAB is packaged: the merge of the native libraries runs then and never for unit tests.
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(cargoAndroid) }
 
+// Task 0.8 (O-4): every crate of the .so is attributed in NOTICE. scripts/nucleo/licencias-crates.sh lists them from
+// `cargo metadata`; this fails if the «--- crates ---» block of NOTICE misses one, has one too many, or has another
+// version or licence. CrateLicensesTest checks that Licencias names each one.
+val checkCrateLicenses = tasks.register("checkCrateLicenses") {
+    group = "verification"
+    description = "Fails if NOTICE does not list exactly the crates of the core's .so, with their versions and licences."
+    val script = File(raizNucleo, "scripts/nucleo/licencias-crates.sh")
+    val notice = File(raizNucleo, "NOTICE")
+    inputs.files(script, notice, File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"))
+        .withPropertyName("crateLicenceInputs").withPathSensitivity(PathSensitivity.RELATIVE)
+    val stamp = layout.buildDirectory.file("checkCrateLicenses/ok")
+    outputs.file(stamp)
+    doLast {
+        val proceso = ProcessBuilder("bash", script.path).directory(raizNucleo).redirectErrorStream(false).start()
+        val salida = proceso.inputStream.bufferedReader().readText()
+        val error = proceso.errorStream.bufferedReader().readText()
+        if (proceso.waitFor() != 0) throw GradleException("licencias-crates.sh failed:\n$error")
+        val deCargo = salida.trim().lines().filter { it.isNotBlank() }
+        val texto = notice.readText()
+        if ("--- crates ---\n" !in texto || "\n--- fin de crates ---" !in texto) {
+            throw GradleException("NOTICE has no «--- crates ---» block.")
+        }
+        val deNotice = texto.substringAfter("--- crates ---\n").substringBefore("\n--- fin de crates ---").lines()
+        val faltan = deCargo - deNotice.toSet()
+        val sobran = deNotice - deCargo.toSet()
+        if (faltan.isNotEmpty() || sobran.isNotEmpty()) {
+            throw GradleException(
+                "NOTICE does not match the crates of the core's .so (O-4: attribute them in the same PR).\n" +
+                    "Missing from NOTICE: $faltan\nIn NOTICE but not in the .so: $sobran",
+            )
+        }
+        stamp.get().asFile.apply { parentFile.mkdirs() }.writeText("ok\n")
+        logger.lifecycle("checkCrateLicenses: ${deCargo.size} crates, the same as NOTICE")
+    }
+}
+plugins.withId("com.android.application") { tasks.named("check") { dependsOn(checkCrateLicenses) } }

@@ -91,6 +91,7 @@ name = "clavero_nucleo"
 version = "0.1.0"
 dependencies = [
  "jni",
+ "log",
  "proptest",
  "static_assertions",
  "zeroize",
