@@ -530,10 +530,10 @@ Lo que no se puede probar en la CI (no hay móvil ni emulador con huella). Antes
 
 **Pruebas de la 2.1.3.** Con el APK firmado de la 2.1.3 (*Actions → Build APK* desde `main`), instalado en el móvil encima de la 2.1.2 con una bóveda de prueba (antes, exporta una copia `.sgbak` de la tuya). Usa solo datos inventados. Si una prueba no sale, anota su nombre: lo que no salga no se cuenta en las notas de la versión.
 
-- [ ] 2.1.3, versión y permisos: Ajustes → Acerca de dice «Clavero 2.1.3», y `bash scripts/check-manifest.sh --release` sobre el APK firmado solo cambia en `versionName` y `versionCode` frente a la 2.1.2.
+- [ ] 2.1.3, versión y permisos: Ajustes → Acerca de dice «Clavero 2.1.3», y `bash scripts/check-manifest.sh --release` sobre el APK firmado pasa con los mismos permisos de la 2.1.2; el manifiesto solo cambia en `versionName` y `versionCode`.
 - [ ] 2.1.3, abrir con la huella: no sale el teclado y «Buscar» no está activa.
 - [ ] 2.1.3, abrir con la maestra: lo mismo.
 - [ ] 2.1.3, girar el móvil con la bóveda abierta: no sale el teclado.
-- [ ] 2.1.3, volver de otra app con la bóveda abierta (con un bloqueo que no sea «Al salir»): no sale el teclado.
+- [ ] 2.1.3, volver de otra app sin bloquear: en pantalla dividida o en ventana flotante, tocar la otra app y volver a Clavero; y, a pantalla completa, elegir un archivo (por ejemplo, «Adjuntar») y volver: no sale el teclado. (A pantalla completa, salir de Clavero bloquea siempre; al volver es la prueba de abrir con la huella o con la maestra.)
 - [ ] 2.1.3, TalkBack: al abrir la bóveda, no lee «Buscar» como el campo que tiene el foco.
 - [ ] 2.1.3, buscar: tocar «Buscar» abre el teclado, escribir filtra la lista y borrar el texto la enseña entera.
