@@ -41,3 +41,4 @@ google-services.json
 # Copias de un parche (revisión de la rama, N-1)
 *.orig
 *.rej
+nucleo/target/

@@ -1,0 +1,199 @@
+//! El asignador que pone a cero (M-7).
+//!
+//! Envuelve otro asignador (en la `.so`, `System`): antes de liberar un bloque
+//! lo pone a cero, y `realloc` nunca delega en el de dentro (que podría mover
+//! el bloque y dejar el viejo intacto): reserva uno nuevo, copia y libera el
+//! viejo, que así también se pone a cero.
+//!
+//! Lo que no cubre: la pila, los registros y la memoria que no pasa por aquí
+//! (la de la JVM, la del sistema). Eso lo dicen J-1 a J-9 del diseño.
+
+use core::alloc::{GlobalAlloc, Layout};
+use core::mem::MaybeUninit;
+
+use zeroize::Zeroize;
+
+/// Un asignador que pone a cero cada bloque al liberarlo.
+pub struct AsignadorQueBorra<A: GlobalAlloc>(A);
+
+impl<A: GlobalAlloc> AsignadorQueBorra<A> {
+    /// Envuelve el asignador `interior`.
+    pub const fn sobre(interior: A) -> Self {
+        Self(interior)
+    }
+}
+
+/// Pone a cero `size` bytes desde `ptr`, sin que el compilador lo quite.
+///
+/// # Safety
+///
+/// `ptr` apunta a un bloque vivo de al menos `size` bytes escribibles.
+unsafe fn poner_a_cero(ptr: *mut u8, size: usize) {
+    // SAFETY: lo garantiza el llamante; `MaybeUninit<u8>` admite bytes sin
+    // iniciar, así que no se crea ninguna referencia a memoria inválida.
+    let bloque = unsafe { core::slice::from_raw_parts_mut(ptr.cast::<MaybeUninit<u8>>(), size) };
+    // `zeroize` escribe con una barrera que el optimizador no puede quitar.
+    bloque.zeroize();
+    #[cfg(test)]
+    pruebas::borrar(size);
+}
+
+// SAFETY: cumple el contrato de `GlobalAlloc` delegando en `A` para reservar y
+// liberar; `realloc` reserva con `alloc` y libera con `dealloc` (de este mismo
+// asignador), así que todos los bloques salen y vuelven a `A` con su layout.
+unsafe impl<A: GlobalAlloc> GlobalAlloc for AsignadorQueBorra<A> {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        #[cfg(test)]
+        pruebas::contar();
+        // SAFETY: mismo contrato que el llamante.
+        let p = unsafe { self.0.alloc(layout) };
+        #[cfg(feature = "canario")]
+        canario::apuntar(p, layout.size());
+        p
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        #[cfg(test)]
+        pruebas::contar();
+        // SAFETY: mismo contrato que el llamante.
+        let p = unsafe { self.0.alloc_zeroed(layout) };
+        #[cfg(feature = "canario")]
+        canario::apuntar(p, layout.size());
+        p
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: `ptr` es un bloque vivo de este asignador con `layout`.
+        unsafe { poner_a_cero(ptr, layout.size()) };
+        // SAFETY: mismo contrato que el llamante.
+        unsafe { self.0.dealloc(ptr, layout) };
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        // SAFETY: el contrato de `realloc` garantiza que `new_size`, redondeado
+        // a `layout.align()`, no desborda `isize`, y que no es cero.
+        let nuevo_layout = unsafe { Layout::from_size_align_unchecked(new_size, layout.align()) };
+        // SAFETY: `nuevo_layout` es válido y no tiene tamaño cero.
+        let nuevo = unsafe { self.alloc(nuevo_layout) };
+        if nuevo.is_null() {
+            // El bloque viejo sigue vivo y sin tocar, como pide el contrato.
+            return nuevo;
+        }
+        // SAFETY: los dos bloques están vivos, no se solapan (el nuevo acaba
+        // de reservarse) y tienen al menos el menor de los dos tamaños.
+        unsafe { core::ptr::copy_nonoverlapping(ptr, nuevo, layout.size().min(new_size)) };
+        // SAFETY: `ptr` es un bloque vivo de este asignador con `layout`.
+        unsafe { self.dealloc(ptr, layout) };
+        nuevo
+    }
+}
+
+/// Los bloques que ha visto el asignador, vivos y liberados (solo con la
+/// *feature* `canario`, que nunca va en la `.so` de *release*). Guarda los
+/// últimos 65 536.
+#[cfg(feature = "canario")]
+pub fn bloques_canario() -> impl Iterator<Item = (*const u8, usize)> {
+    canario::bloques()
+}
+
+#[cfg(feature = "canario")]
+mod canario {
+    use std::sync::{Mutex, PoisonError};
+
+    const ENTRADAS: usize = 65_536;
+
+    struct Registro {
+        bloques: [(usize, usize); ENTRADAS],
+        siguiente: usize,
+        total: usize,
+    }
+
+    // `Mutex::new` es `const` y no reserva memoria: el registro no vuelve a
+    // entrar en el asignador.
+    static REGISTRO: Mutex<Registro> = Mutex::new(Registro {
+        bloques: [(0, 0); ENTRADAS],
+        siguiente: 0,
+        total: 0,
+    });
+
+    pub(super) fn apuntar(p: *mut u8, size: usize) {
+        if p.is_null() {
+            return;
+        }
+        let mut r = REGISTRO.lock().unwrap_or_else(PoisonError::into_inner);
+        let i = r.siguiente;
+        r.bloques[i] = (p as usize, size);
+        r.siguiente = (i + 1) % ENTRADAS;
+        r.total = (r.total + 1).min(ENTRADAS);
+    }
+
+    pub(super) fn bloques() -> impl Iterator<Item = (*const u8, usize)> {
+        // Se reserva fuera del cerrojo: reservar dentro volvería a entrar en él.
+        let mut copia: Vec<(usize, usize)> = Vec::with_capacity(ENTRADAS);
+        let r = REGISTRO.lock().unwrap_or_else(PoisonError::into_inner);
+        copia.extend_from_slice(&r.bloques[..r.total]);
+        drop(r);
+        copia.into_iter().map(|(p, n)| (p as *const u8, n))
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use std::cell::Cell;
+
+    std::thread_local! {
+        // Con inicio `const` y sin destructor: leerlo no reserva memoria.
+        static RESERVAS: Cell<usize> = const { Cell::new(0) };
+        static BORRADOS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn contar() {
+        RESERVAS.with(|c| c.set(c.get() + 1));
+    }
+
+    pub(super) fn borrar(size: usize) {
+        BORRADOS.with(|c| c.set(c.get() + size));
+    }
+
+    fn borrados() -> usize {
+        BORRADOS.with(Cell::get)
+    }
+
+    /// El asignador global de los tests es el de la `.so` (`lib.rs`): soltar un
+    /// bloque y hacerlo crecer pasa por `poner_a_cero` con todos sus bytes.
+    #[test]
+    fn el_global_pone_a_cero_al_soltar_y_al_crecer() {
+        let antes = borrados();
+        let v = vec![0xA5u8; 1000];
+        drop(v);
+        assert!(
+            borrados() - antes >= 1000,
+            "soltar pone a cero el bloque entero"
+        );
+        let mut v = vec![0x5Au8; 1000];
+        let antes = borrados();
+        v.reserve_exact(1_000_000);
+        assert!(
+            borrados() - antes >= 1000,
+            "crecer pone a cero el bloque viejo"
+        );
+        drop(v);
+    }
+
+    fn reservas() -> usize {
+        RESERVAS.with(Cell::get)
+    }
+
+    #[test]
+    fn tamano_cero_no_se_llama() {
+        let antes = reservas();
+        let v: Vec<u8> = Vec::new();
+        let s = String::new();
+        let b: Box<[u8]> = Box::default();
+        drop((v, s, b));
+        assert_eq!(reservas(), antes, "lo vacío no llega al asignador");
+        let v: Vec<u8> = Vec::with_capacity(1);
+        drop(v);
+        assert_eq!(reservas(), antes + 1, "y lo demás sí");
+    }
+}

@@ -255,7 +255,7 @@ class WorkflowHardeningTest {
         assertTrue(secrets(altered(playHead, playHead.replaceFirst(trustedIf, "    if: always()\n"))).isNotEmpty())
         val firmaHead = yaml.substring(yaml.indexOf("  build-firma:\n"))
         assertTrue(secrets(altered(firmaHead, firmaHead.replaceFirst(trustedIf, ""))).isNotEmpty())
-        assertTrue(secrets(altered(playHead, playHead.replaceFirst("    needs: [build-firma, jvm-check]\n", "    needs: [jvm-check]\n"))).isNotEmpty())
+        assertTrue(secrets(altered(playHead, playHead.replaceFirst("    needs: [build-firma, jvm-check, nucleo]\n", "    needs: [jvm-check, nucleo]\n"))).isNotEmpty())
         assertTrue(certificate(altered("746398EA", "746398EB"), publicar).isNotEmpty())
         assertTrue(certificate(altered("if [ \"\$FP\" != \"\$UPLOAD_CERT_SHA256\" ]; then", "if false; then"), publicar).isNotEmpty())
     }

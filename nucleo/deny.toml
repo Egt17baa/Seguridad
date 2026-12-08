@@ -1,0 +1,68 @@
+# 3.0, part 0 (task 0.8): what may enter the core (cargo-deny, `cargo deny --locked check`, in the CI job «nucleo»).
+# RA-1 and O-1 to O-3 of the Abogado: permissive licences only (Unicode-3.0 for data), no MPL and no copyleft, no
+# network crate, no logging, and only crates.io.
+
+[graph]
+# The .so of the APK (the linux one only runs the tests).
+targets = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android"]
+# Development dependencies (proptest, static_assertions) never reach the .so.
+exclude-dev = true
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.93
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+deny = [
+    # `log` only through `jni` (and the core's own line that turns it off at compile time); nothing else may log.
+    { crate = "log", wrappers = ["jni", "clavero_nucleo"] },
+    { crate = "tracing" },
+    { crate = "android_logger" },
+    { crate = "env_logger" },
+    # No network in the core.
+    { crate = "reqwest" },
+    { crate = "hyper" },
+    { crate = "ureq" },
+    { crate = "openssl" },
+    { crate = "openssl-sys" },
+    # R-1 of the Abogado (licence gate of part 0): no TLS and no async runtime either; the network stays in Kotlin.
+    { crate = "rustls" },
+    { crate = "native-tls" },
+    { crate = "tokio" },
+    # Minor 11 of the branch review: the other HTTP, socket and async network crates.
+    { crate = "hyper-util" },
+    { crate = "h2" },
+    { crate = "h3" },
+    { crate = "quinn" },
+    { crate = "curl" },
+    { crate = "curl-sys" },
+    { crate = "isahc" },
+    { crate = "surf" },
+    { crate = "attohttpc" },
+    { crate = "minreq" },
+    { crate = "tungstenite" },
+    { crate = "async-std" },
+    { crate = "smol" },
+    { crate = "mio" },
+    { crate = "socket2" },
+    { crate = "trust-dns-resolver" },
+    { crate = "hickory-resolver" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

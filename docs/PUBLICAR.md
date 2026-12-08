@@ -38,6 +38,8 @@ keytool -list -v -keystore tu.jks -alias TU_ALIAS | grep SHA256
 
 Solo las versiones etiquetadas publican un APK. Cada etiqueta `v*` (por ejemplo `v1.3.0`) adjunta a su release `Clavero-v1.3.0.apk` y `Clavero-v1.3.0.apk.sha256` (hasta la 1.2.2 se llamaban `Seguridad-vX.Y.Z.apk`); si la release no existe aún, se crea con el nombre de la etiqueta. Los push a `main` ya no publican nada (antes iba a `apk-latest`): así no llegan a nadie versiones sin estabilizar. Desde la 1.3.0 tampoco se firman con la clave de subida: dejan un APK de prueba como artefacto.
 
+**Releases inmutables (desde el 8-12-2026).** Con «Enable release immutability» activado en *Settings → General → Releases*, una release publicada ya no admite archivos. Por eso no se publica la release en la web antes de que la CI adjunte el APK: con la `v2.1.3` pasó eso, la release quedó sin APK y ese nombre de etiqueta no se puede volver a usar. El orden que pide GitHub es borrador, archivos y después publicar. Hasta que `release-apk` cree la release como borrador (pendiente, §3.7), no se pone ninguna etiqueta nueva.
+
 1. En GitHub, abre el repositorio → *Releases* → la última versión.
 2. Descarga `Clavero-vX.Y.Z.apk` (hasta la 1.2.2, `Seguridad-vX.Y.Z.apk`) y comprueba su huella (apartado 1) y su SHA-256.
 3. En el móvil, permite instalar apps de esa fuente e instálalo. Después puedes volver a quitar ese permiso.
@@ -128,6 +130,8 @@ Las respuestas de la revisión final del Abogado Digital (31-10-2026), con las d
 ### 3.7 Acciones pendientes del dueño
 
 Lo que no se puede decidir ni hacer desde el repositorio:
+
+- [ ] **El flujo de publicación con releases inmutables** (8-12-2026): antes de la próxima etiqueta (la `v3.0.0`), `release-apk` tiene que crear la release como borrador con el APK y su `.sha256`, y el dueño la publica después con sus notas; o bien se desactiva la inmutabilidad. Lo decide el dueño.
 
 - [ ] **Marca «Clavero»** (revisión final del Abogado Digital, P-1). Antes de la primera subida, haz la búsqueda oficial en TMview, EUIPO, OEPM y WIPO, en la clase 9, por los riesgos CLAVIS y CLAVISTER. Decide si presentas una marca española en la clase 9 (la tasa electrónica que dio la propuesta de nombre es de 127,88 €). Mientras no esté registrada, no uses «®».
 - [ ] **Verificación de desarrolladores de Android para el APK de GitHub** (P-4). Para que el APK de *Releases* se pueda instalar en los móviles certificados cuando la verificación llegue a todo el mundo (2027), habrá que registrar el paquete y la clave con la que se firma. Confírmalo en la guía oficial (developer.android.com/developer-verification) antes de esa fecha.

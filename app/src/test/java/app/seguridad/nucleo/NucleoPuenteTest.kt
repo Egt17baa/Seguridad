@@ -1,0 +1,181 @@
+package app.seguridad.nucleo
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.BeforeClass
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.PrintStream
+import java.util.concurrent.TimeUnit
+
+/**
+ * 3.0, part 0 (tasks 0.4 and 0.5): the JNI bridge, on the linux .so built with the test-rng feature (cargoHost).
+ * Review focus 1 (a panic is INTERNO and writes nothing) and 4 (a secret array is zero after the call, also on failure).
+ */
+class NucleoPuenteTest {
+    companion object {
+        @BeforeClass
+        @JvmStatic
+        fun cargar() {
+            assertTrue("the linux .so of the core loads (java.library.path=${System.getProperty("java.library.path")})", Nucleo.cargar())
+        }
+
+        private fun repoFile(path: String): File {
+            var dir: File? = File(".").absoluteFile
+            while (dir != null) {
+                val f = File(dir, path)
+                if (f.exists() && File(dir, "nucleo").isDirectory) return f
+                dir = dir.parentFile
+            }
+            error("$path not found")
+        }
+    }
+
+    @Test
+    fun laVersionLlega() {
+        val toml = repoFile("nucleo/Cargo.toml").readText()
+        val version = Regex("""(?m)^version\s*=\s*"([^"]+)"""").find(toml)!!.groupValues[1]
+        assertEquals(version, Nucleo.version())
+    }
+
+    @Test
+    fun unPanicoLlegaComoInterno() {
+        try {
+            NucleoNativo.probarPanico()
+            fail("a panic must arrive as NucleoException")
+        } catch (e: NucleoException) {
+            assertEquals(Codigo.INTERNO, e.codigo)
+            assertFalse("the panic message never leaves Rust", "dato-que-no-debe-salir" in e.message.orEmpty())
+            assertFalse("dato-que-no-debe-salir" in e.toString())
+        }
+    }
+
+    @Test
+    fun elHookNoEscribe() {
+        // In this process: System.err receives nothing.
+        val err = ByteArrayOutputStream()
+        val old = System.err
+        System.setErr(PrintStream(err, true))
+        try {
+            runCatching { NucleoNativo.probarPanico() }
+        } finally {
+            System.setErr(old)
+        }
+        assertEquals("", err.toString())
+        // File descriptor 2 too: in a child JVM, whose whole stderr is read.
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        val pb = ProcessBuilder(
+            java,
+            "-cp", System.getProperty("java.class.path"),
+            "-Djava.library.path=" + System.getProperty("java.library.path"),
+            PanicoEnOtroProceso::class.java.name,
+        )
+        pb.environment().remove("JAVA_TOOL_OPTIONS") // the JVM writes «Picked up…» to stderr otherwise
+        pb.environment().remove("JDK_JAVA_OPTIONS")
+        val p = pb.start()
+        val out = p.inputStream.readBytes().decodeToString()
+        val stderr = p.errorStream.readBytes().decodeToString()
+        assertTrue(p.waitFor(60, TimeUnit.SECONDS))
+        assertEquals("child: $out", 0, p.exitValue())
+        assertEquals("INTERNO", out.trim())
+        assertEquals("the panic writes nothing on stderr", "", stderr)
+    }
+
+    /**
+     * A Java exception pending when a JNI call fails (code-review of part 0): an OutOfMemoryError of the JVM arrives as
+     * SIN_MEMORIA (5), anything else as INTERNO (6); only a NucleoException reaches Kotlin.
+     */
+    @Test
+    fun unaExcepcionDeJavaLlegaComoCodigo() {
+        for ((valor, codigo) in listOf(5 to Codigo.SIN_MEMORIA, 6 to Codigo.INTERNO)) {
+            try {
+                NucleoNativo.probarError(valor)
+                fail("probarError($valor) must throw")
+            } catch (e: NucleoException) {
+                assertEquals(codigo, e.codigo)
+            }
+        }
+    }
+
+    @Test
+    fun losCodigosLleganTalCual() {
+        for ((valor, codigo) in listOf(1 to Codigo.INTERNO, 2 to Codigo.SIN_MEMORIA, 3 to Codigo.BLOQUEADA, 4 to Codigo.ARGUMENTO_INVALIDO, 99 to Codigo.INTERNO)) {
+            try {
+                NucleoNativo.probarError(valor)
+                fail("probarError($valor) must throw")
+            } catch (e: NucleoException) {
+                assertEquals(codigo, e.codigo)
+                assertEquals(codigo.name, e.message)
+            }
+        }
+        // 0 is «fine»: nothing is thrown.
+        NucleoNativo.probarError(0)
+    }
+
+    @Test
+    fun elArrayQuedaACeroAunqueFalle() {
+        val array = byteArrayOf(1, 2, 3)
+        var longitud = -1
+        try {
+            Nucleo.conSecreto(array) {
+                longitud = NucleoNativo.probarSecreto(it)
+                throw IllegalStateException()
+            }
+        } catch (_: IllegalStateException) {
+        }
+        assertEquals(3, longitud)
+        assertArrayEquals(byteArrayOf(0, 0, 0), array)
+    }
+
+    /**
+     * Focus 4 with Rust failing while it holds the secret (Minor 7 of the branch review, FA0-07 of the audit): a
+     * first byte 0x7F makes `probarSecreto` panic after copying it, and 0x7E return an error; the array is at zero.
+     */
+    @Test
+    fun elArrayQuedaACeroSiRustFallaConElSecretoDentro() {
+        for ((primero, codigo) in listOf(0x7F to Codigo.INTERNO, 0x7E to Codigo.ARGUMENTO_INVALIDO)) {
+            val array = byteArrayOf(primero.toByte(), 5, 6, 7)
+            try {
+                Nucleo.conSecreto(array) { NucleoNativo.probarSecreto(it) }
+                fail("probarSecreto must fail with ${"%02X".format(primero)}")
+            } catch (e: NucleoException) {
+                assertEquals(codigo, e.codigo)
+            }
+            assertArrayEquals(ByteArray(4), array)
+        }
+    }
+
+    @Test
+    fun elArrayDeCharsQuedaACero() {
+        val chars = "a😀".toCharArray()
+        val n = Nucleo.conSecreto(chars) { NucleoNativo.probarCopiaUtf16(it) }
+        assertEquals(3, n)
+        assertArrayEquals(CharArray(3), chars)
+    }
+
+    @Test
+    fun unSecretoVacioYUnoGrande() {
+        assertEquals(0, Nucleo.conSecreto(ByteArray(0)) { NucleoNativo.probarSecreto(it) })
+        val grande = ByteArray(1 shl 20) { 7 }
+        assertEquals(1 shl 20, Nucleo.conSecreto(grande) { NucleoNativo.probarSecreto(it) })
+        assertTrue(grande.all { it == 0.toByte() })
+    }
+}
+
+/** Run by [NucleoPuenteTest.elHookNoEscribe] in a child JVM: a panic, then «INTERNO» on stdout. */
+object PanicoEnOtroProceso {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        check(Nucleo.cargar())
+        try {
+            NucleoNativo.probarPanico()
+            println("SIN_EXCEPCION")
+        } catch (e: NucleoException) {
+            println(e.codigo.name)
+        }
+    }
+}

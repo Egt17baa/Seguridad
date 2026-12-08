@@ -26,9 +26,12 @@ private val clipboardScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 /** Label of everything this app copies, so a leftover copy can be recognised later. */
 const val CLIP_LABEL = CLIPBOARD_OWN_LABEL
 
-/** How long a copy stays, from Ajustes. */
+/**
+ * How long a copy stays, from Ajustes. Without the core (3.0) the container is never created: a leftover copy is still
+ * cleared, with the default time (I-1 of the branch review of part 0).
+ */
 private fun clearAfterMs(context: Context): Long {
-    val seconds = (context.applicationContext as? SeguridadApp)?.container?.settings?.settings?.value?.clipboard?.seconds
+    val seconds = (context.applicationContext as? SeguridadApp)?.takeIf { it.nucleoListo }?.container?.settings?.settings?.value?.clipboard?.seconds
         ?: ClipboardClear.S45.seconds
     return seconds * 1_000L
 }

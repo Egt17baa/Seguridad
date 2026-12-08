@@ -1,0 +1,30 @@
+# El núcleo de Clavero en Rust (3.0, en construcción)
+
+`clavero_nucleo` es el núcleo nuevo de Clavero. Se compila como `libclavero_nucleo.so` y la app lo carga con `System.loadLibrary` desde `app.seguridad.nucleo.Nucleo`. La 3.0 se hace por partes (diseño `docs/superpowers/specs/2026-12-08-clavero-3.0-nucleo-rust-design.md`, plan `docs/superpowers/plans/2026-12-08-clavero-3.0.md`). La parte 0 solo pone los cimientos:
+- `src/error.rs`: los códigos que cruzan a Kotlin (`Codigo`), sin texto.
+- `src/secreto.rs`: `Secreto<T>`, que se pone a cero al soltarse, y `BufferUtf16`.
+- `src/asignador.rs`: el asignador global, que pone a cero cada bloque al liberarlo y al moverlo con `realloc`.
+- `src/jni.rs`: `JNI_OnLoad`, `RegisterNatives` y las entradas, que nunca dejan salir un *panic* a la JVM y no escriben nada en `logcat`.
+- `src/marcadores.rs`: las marcas de las *features* de prueba, que la CI busca en la `.so` de *release* (I-1).
+
+## Compilar y probar
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --locked
+cargo test --locked --features canario
+cargo +nightly-2026-11-15 miri test --locked --test asignador   # Miri, donde hay unsafe
+cargo +nightly-2026-11-15 miri test --locked --lib secreto
+cargo deny --locked check                       # licencias, fuentes y crates prohibidos
+```
+
+Los tests de la JVM usan la `.so` de linux (tarea `cargoHost` de `gradle/nucleo.gradle.kts`, con `--features test-rng`). La del APK la compila `cargoAndroid` con `cargo-ndk`, para arm64-v8a, armeabi-v7a y x86_64, con páginas de 16 KB; `scripts/nucleo/comprobar-so.sh` comprueba cada una.
+
+## Reglas
+
+- La versión de Rust la fija `rust-toolchain.toml`; el NDK, `gradle/nucleo.gradle.kts`. Si cambia alguna, se repasan `NOTICE`, la pantalla de licencias y `app/src/main/assets/licenses/` (`CrateLicensesTest` falla hasta entonces).
+- Solo crates de crates.io con las licencias de `deny.toml`, y cada crate nuevo se atribuye en el mismo PR (`NOTICE`, bloque «--- crates ---», que comprueba `checkCrateLicenses`).
+- Nada de red ni de registros: `deny.toml` prohíbe esos crates, y `log` solo entra a través de `jni`, apagado al compilar.
+- Cada `unsafe` lleva su comentario `SAFETY`. Los del asignador y de `secreto.rs` se prueban con Miri en la CI; los de `jni.rs` hablan con la JVM, que Miri no puede ejecutar, y los cubren los tests de la JVM (`NucleoPuenteTest`).
+- Las primitivas criptográficas, solo de la lista aprobada (la regla de `CLAUDE.md`, «Solo primitivas estándar»).

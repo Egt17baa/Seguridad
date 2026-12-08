@@ -1,0 +1,119 @@
+// 3.0, part 0: the Rust core (nucleo/). Applied by app/build.gradle.kts and jvm-check/build.gradle.kts.
+//
+// cargoHost builds the linux .so with the test-rng feature (never in the APK) for the JVM tests, which find it
+// through java.library.path. cargoAndroid (task 0.6) builds the .so of the APK.
+
+val raizNucleo: File = listOf(rootDir, rootDir.parentFile).first { File(it, "nucleo/Cargo.toml").isFile }
+val nucleoDir = File(raizNucleo, "nucleo")
+
+val cargoHost = tasks.register<Exec>("cargoHost") {
+    description = "Builds the linux .so of the Rust core (feature test-rng) for the JVM tests."
+    workingDir = nucleoDir
+    // Its own target dir: `cargo test` and `cargo build` without the feature never overwrite this .so.
+    commandLine(
+        "cargo", "build", "--locked", "--features", "test-rng",
+        "--manifest-path", File(nucleoDir, "Cargo.toml").path, "--target-dir", File(nucleoDir, "target/jvm").path,
+    )
+    inputs.dir(File(nucleoDir, "src")).withPropertyName("nucleoSrc").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"), File(nucleoDir, "rust-toolchain.toml"))
+        .withPropertyName("nucleoManifest").withPathSensitivity(PathSensitivity.RELATIVE)
+    // The host's file name (libclavero_nucleo.so on linux, .dylib on macOS, .dll on Windows), so it can be up to date.
+    outputs.file(File(nucleoDir, "target/jvm/debug/${System.mapLibraryName("clavero_nucleo")}")).withPropertyName("nucleoHostSo")
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(cargoHost)
+    systemProperty("java.library.path", File(nucleoDir, "target/jvm/debug").path)
+}
+
+// Task 0.6: the .so of the APK, for the three ABIs, with 16 KB pages. Only the packaging tasks depend on it (never the
+// unit tests), and it needs an NDK of version 28 or later: ANDROID_NDK_HOME, or the pinned one in the SDK.
+val nucleoNdkFijado = "29.0.14206865"
+val nucleoJniLibs = layout.buildDirectory.dir("nucleoJniLibs")
+extra["nucleoJniLibs"] = nucleoJniLibs
+
+val cargoAndroid = tasks.register<Exec>("cargoAndroid") {
+    description = "Builds the release .so of the Rust core for arm64-v8a, armeabi-v7a and x86_64 (cargo-ndk)."
+    workingDir = nucleoDir
+    inputs.dir(File(nucleoDir, "src")).withPropertyName("nucleoSrc").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"), File(nucleoDir, "rust-toolchain.toml"))
+        .withPropertyName("nucleoManifest").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(nucleoJniLibs).withPropertyName("nucleoJniLibs")
+    val salida = nucleoJniLibs.get().asFile
+    val sdk = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+    val ndk = System.getenv("ANDROID_NDK_HOME") ?: sdk?.let { "$it/ndk/$nucleoNdkFijado" }
+    environment("ANDROID_NDK_HOME", ndk ?: "")
+    // 16 KB pages (Android 15+ devices and Play): every LOAD segment aligned to 0x4000. FA0-09 of the audit of part 0:
+    // the paths of the machine that builds (its user, in ~/.cargo and in the checkout) never reach the .so.
+    val cargoHome = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
+    val rustupHome = System.getenv("RUSTUP_HOME") ?: "${System.getProperty("user.home")}/.rustup"
+    val rustflags = listOf(
+        "-C", "link-arg=-Wl,-z,max-page-size=16384",
+        "--remap-path-prefix=$cargoHome=/cargo", "--remap-path-prefix=$rustupHome=/rustup",
+        "--remap-path-prefix=${nucleoDir.path}=/nucleo",
+    ).joinToString(" ")
+    environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS", rustflags)
+    environment("CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS", rustflags)
+    environment("CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS", rustflags)
+    // Minor 5 of the branch review: another NDK or other flags build the .so again.
+    inputs.property("nucleoNdk", ndk.orEmpty())
+    inputs.property("nucleoRustflags", rustflags)
+    commandLine(
+        "cargo", "ndk", "--platform", "26",
+        "-t", "arm64-v8a", "-t", "armeabi-v7a", "-t", "x86_64",
+        "-o", salida.path,
+        "build", "--release", "--locked", "--target-dir", File(nucleoDir, "target/android").path,
+    )
+    doFirst {
+        val props = ndk?.let { File(it, "source.properties") }
+        require(props != null && props.isFile) {
+            "cargoAndroid: no NDK. Set ANDROID_NDK_HOME to an NDK of version 28 or later (the CI uses $nucleoNdkFijado)."
+        }
+        val revision = props.readLines().firstOrNull { it.startsWith("Pkg.Revision") }?.substringAfter("=")?.trim().orEmpty()
+        val mayor = revision.substringBefore(".").toIntOrNull() ?: 0
+        require(mayor >= 28) { "cargoAndroid: the NDK at $ndk is $revision; it must be 28 or later (16 KB pages)." }
+        salida.deleteRecursively()
+    }
+}
+
+// Only when an APK or an AAB is packaged: the merge of the native libraries runs then and never for unit tests.
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(cargoAndroid) }
+
+// Task 0.8 (O-4): every crate of the .so is attributed in NOTICE. scripts/nucleo/licencias-crates.sh lists them from
+// `cargo metadata`; this fails if the «--- crates ---» block of NOTICE misses one, has one too many, or has another
+// version or licence. CrateLicensesTest checks that Licencias names each one.
+val checkCrateLicenses = tasks.register("checkCrateLicenses") {
+    group = "verification"
+    description = "Fails if NOTICE does not list exactly the crates of the core's .so, with their versions and licences."
+    val script = File(raizNucleo, "scripts/nucleo/licencias-crates.sh")
+    val notice = File(raizNucleo, "NOTICE")
+    inputs.files(script, notice, File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"))
+        .withPropertyName("crateLicenceInputs").withPathSensitivity(PathSensitivity.RELATIVE)
+    val stamp = layout.buildDirectory.file("checkCrateLicenses/ok")
+    outputs.file(stamp)
+    doLast {
+        // stderr to a file: reading stdout to the end while stderr fills its pipe would block both (code-review).
+        val errores = File(temporaryDir, "licencias-crates.err")
+        val proceso = ProcessBuilder("bash", script.path).directory(raizNucleo)
+            .redirectError(ProcessBuilder.Redirect.to(errores)).start()
+        val salida = proceso.inputStream.bufferedReader().readText()
+        if (proceso.waitFor() != 0) throw GradleException("licencias-crates.sh failed:\n${errores.readText()}")
+        val deCargo = salida.trim().lines().filter { it.isNotBlank() }
+        val texto = notice.readText()
+        if ("--- crates ---\n" !in texto || "\n--- fin de crates ---" !in texto) {
+            throw GradleException("NOTICE has no «--- crates ---» block.")
+        }
+        val deNotice = texto.substringAfter("--- crates ---\n").substringBefore("\n--- fin de crates ---").lines()
+        val faltan = deCargo - deNotice.toSet()
+        val sobran = deNotice - deCargo.toSet()
+        if (faltan.isNotEmpty() || sobran.isNotEmpty()) {
+            throw GradleException(
+                "NOTICE does not match the crates of the core's .so (O-4: attribute them in the same PR).\n" +
+                    "Missing from NOTICE: $faltan\nIn NOTICE but not in the .so: $sobran",
+            )
+        }
+        stamp.get().asFile.apply { parentFile.mkdirs() }.writeText("ok\n")
+        logger.lifecycle("checkCrateLicenses: ${deCargo.size} crates, the same as NOTICE")
+    }
+}
+plugins.withId("com.android.application") { tasks.named("check") { dependsOn(checkCrateLicenses) } }

@@ -1,0 +1,38 @@
+[package]
+name = "clavero_nucleo"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "El núcleo de Clavero: los secretos en memoria que controla y pone a cero."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.22"
+# `jni` depends on `log`. The core never logs (no logger is installed, and nucleo/src has no `log::`); with these
+# features every log call of `jni` is removed at compile time, so nothing can reach logcat even if a logger appeared.
+log = { version = "0.4", features = ["max_level_off", "release_max_level_off"] }
+zeroize = "1.9"
+
+[dev-dependencies]
+static_assertions = "1.1"
+
+[features]
+# Solo en los tests (I-1): nunca en la .so de release; la CI lo comprueba (scripts/nucleo/comprobar-so.sh).
+test-rng = []
+canario = []
+
+[profile.release]
+panic = "unwind"
+# FA0-11 of the audit of part 0: an overflow is a panic (caught at the bridge, INTERNO), never a wrapped length.
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+opt-level = 3
+
+[[bench]]
+name = "asignador"
+harness = false

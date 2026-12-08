@@ -16,6 +16,7 @@ import app.seguridad.android.secureWindow
 import app.seguridad.ui.AppNavHost
 import app.seguridad.ui.ClipboardHistoryNotice
 import app.seguridad.ui.NoLearningInput
+import app.seguridad.ui.NucleoAbiScreen
 import app.seguridad.ui.theme.SeguridadTheme
 import app.seguridad.ui.theme.applyWindowLook
 import app.seguridad.ui.theme.currentLook
@@ -37,6 +38,9 @@ import kotlinx.coroutines.launch
 class MainActivity : FragmentActivity() {
     private val container get() = (application as SeguridadApp).container
 
+    /** 3.0, part 0: false when the core's .so did not load; then the container is never created. */
+    private val nucleoListo get() = (application as SeguridadApp).nucleoListo
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // B-1: whatever another app put in the intent that started Clavero never reaches the navigation.
@@ -46,6 +50,11 @@ class MainActivity : FragmentActivity() {
         // 2.1, Aspecto (task 3): the theme's window background, put back when «Transparente» stops showing the wallpaper
         // (code-review: the theme's drawable, not the decor view's, which Android may have wrapped).
         val opaqueBackground = themeWindowBackground(this)
+        // 3.0, part 0: no .so for this processor: only the NUCLEO_ABI screen, and nothing else of the app is created.
+        if (!nucleoListo) {
+            setContent { NucleoAbiScreen() }
+            return
+        }
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
             val dark = settings.theme.isDark()
@@ -76,6 +85,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (!nucleoListo) return
         // Back from a picker or the QR scanner: if the vault was kept open longer than allowed (the idle ticker may
         // not have run while the app was in the background), it locks before anything is shown.
         container.vault.lockIfIdle()
@@ -99,16 +109,19 @@ class MainActivity : FragmentActivity() {
      */
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
+        if (!nucleoListo) return
         awayInMultiWindow(!isTopResumedActivity)
     }
 
     override fun onPause() {
         super.onPause()
+        if (!nucleoListo) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) awayInMultiWindow(true)
     }
 
     override fun onResume() {
         super.onResume()
+        if (!nucleoListo) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) awayInMultiWindow(false)
     }
 
@@ -128,6 +141,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (!nucleoListo) return
         // Leaving the app locks the vault, except while a picker or the QR scanner we opened is on top.
         // Rotating, folding or resizing recreates the activity without leaving the app: no lock then.
         // Before the lock: a screen that sees it (as «PIN y códigos») must know it came from leaving the app. A rotation,
