@@ -36,17 +36,22 @@ with open(sys.argv[1]) as f:
     licencias = {(p["name"], p["version"]): p.get("license") or "SIN-LICENCIA" for p in json.load(f)["packages"]}
 
 def de_una_abi(ruta):
-    crates, saltar = set(), None
+    crates, saltar, raiz = set(), None, False
     for linea in open(ruta):
         m = re.match(r"(\d+)(\S+) v(\S+)(.*)", linea.rstrip("\n"))
         if not m:
             continue
         profundidad, nombre, version, resto = int(m[1]), m[2], m[3], m[4]
+        if profundidad == 0 and nombre == "clavero_nucleo":
+            raiz = True
         if saltar is not None and profundidad > saltar:
             continue
         saltar = profundidad if "(proc-macro)" in resto else None
         if profundidad > 0 and saltar is None:
             crates.add((nombre, version))
+    # Fail closed: a tree with no root or no crates is a broken run, never an empty list.
+    if not raiz or not crates:
+        sys.exit(f"licencias-crates.sh: {ruta}: tree without clavero_nucleo or without crates")
     return crates
 
 union = set()
