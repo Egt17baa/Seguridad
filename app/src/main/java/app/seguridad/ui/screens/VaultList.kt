@@ -7,8 +7,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -260,9 +258,6 @@ internal class EntryListViewModel(private val store: VaultStore, private val tot
      * lock (also with another tab on screen) and at every change of the search or the filter.
      */
     val selection = Selection()
-
-    /** The lock counter of the opening whose search box already got the focus (2.0, task 6: once per opening). */
-    var focusedOpening = -1
 
     /** [dueSoon] counted on [day]: review M-7, the next day counts again (as «Caducan pronto», with its own `now`). */
     private class Cache(val data: VaultData, val index: SearchIndex, val weak: Set<String>, val no2fa: Set<String>, val day: java.time.LocalDate, val dueSoon: Int)
@@ -545,21 +540,14 @@ internal fun EntryList(
         LazyColumn(state = listState, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (selecting) 176.dp else 96.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item(key = "search") {
                 Column {
-                    val focus = remember { FocusRequester() }
                     OutlinedTextField(value = list.query, onValueChange = { list.query = searchText(it) }, label = { Text(SEARCH_LABEL) }, singleLine = true,
                         // No corrections or suggestions. autoCorrectEnabled = false does not stop the keyboard from learning: that
-                        // is NoLearningInput (IME_FLAG_NO_PERSONALIZED_LEARNING, for every field of the app). 2.0, task 6: the
-                        // focus comes here when the vault opens, without the keyboard; a tap opens it.
+                        // is NoLearningInput (IME_FLAG_NO_PERSONALIZED_LEARNING, for every field of the app). 2.1.3 (owner,
+                        // 8-12-2026): no focus when the vault opens; a tap opens the keyboard. Nothing relies on
+                        // showKeyboardOnFocus = false: with the focus on this field the keyboard still opened after the
+                        // fingerprint prompt (code-review: this flag may have no effect on the String OutlinedTextField).
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, showKeyboardOnFocus = false),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus))
-                    // Once per opening of the vault (its lock counter), from inside this item: it is composed by then.
-                    LaunchedEffect(Unit) {
-                        val opening = store.lockEpoch
-                        if (list.focusedOpening != opening) {
-                            list.focusedOpening = opening
-                            runCatching { focus.requestFocus() }
-                        }
-                    }
+                        modifier = Modifier.fillMaxWidth())
                     // What the search reads, folded, while there is text (M-3): not a row more over every list.
                     if (!totpOnly && list.query.isNotBlank()) MoreInfo { Text(SEARCH_MORE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
