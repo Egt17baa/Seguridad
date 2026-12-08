@@ -544,3 +544,7 @@ Lo que no se puede probar en la CI (no hay móvil ni emulador con huella). Antes
 - [ ] 2.1.3, volver de otra app sin bloquear: en pantalla dividida o en ventana flotante, tocar la otra app y volver a Clavero; y, a pantalla completa, elegir un archivo (por ejemplo, «Adjuntar») y volver: no sale el teclado. (A pantalla completa, salir de Clavero bloquea siempre; al volver es la prueba de abrir con la huella o con la maestra.)
 - [ ] 2.1.3, TalkBack: al abrir la bóveda, no lee «Buscar» como el campo que tiene el foco.
 - [ ] 2.1.3, buscar: tocar «Buscar» abre el teclado, escribir filtra la lista y borrar el texto la enseña entera.
+
+**Pruebas de la 3.0, parte 1.** Las dependencias al día (Kotlin, AndroidX, okhttp y Compose) cambian piezas que los tests de la JVM no ven. Con el APK de la rama de la parte 1 (*Actions → Build APK*, artefacto de la tarea `build`): va firmado con la clave de prueba pública, así que no se instala encima de la 2.1.3 publicada; se prueba en un móvil o un emulador sin la tuya (o en un perfil de trabajo o de invitado), con una bóveda nueva de prueba. Usa solo datos inventados.
+
+- [ ] 3.0, parte 1, «¿Filtrada?» con red (okhttp 5.5.1): en Herramientas → «¿Filtrada?», escribir `password` y pulsar «Comprobar», con Wi-Fi y después solo con datos móviles. Las dos veces sale «⚠ Aparece … veces en filtraciones…», nunca «No se pudo comprobar. Revisa la conexión.». En la bóveda, ⋮ → «🩺 Salud de la bóveda» → «Comprobar filtraciones» termina con «Comprobación terminada: …».
