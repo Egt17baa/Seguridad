@@ -140,12 +140,12 @@ mod tests {
             bytes(&[0xD800, 0x0041], Uso::Existente),
             Ok(vec![0xF0, 0x90, 0x81, 0x81])
         );
-        // Two high ones: the second is taken as the pair of the first (U+10000).
+        // Dos altos: el segundo es la pareja del primero (U+10000).
         assert_eq!(
             bytes(&[0x0061, 0xD800, 0xD800], Uso::Existente),
             Ok(vec![0x61, 0xF0, 0x90, 0x80, 0x80])
         );
-        // A real pair is still a real pair: U+1F600.
+        // Un par de verdad sigue siendo un par de verdad: U+1F600.
         assert_eq!(
             bytes(&[0xD83D, 0xDE00], Uso::Existente),
             Ok(vec![0xF0, 0x9F, 0x98, 0x80])
@@ -161,7 +161,7 @@ mod tests {
                 Err(Codigo::ContrasenaNoEsTexto)
             );
         }
-        // In EXISTING, the low one left after a high one took a high one as its pair.
+        // En EXISTENTE, el bajo que queda cuando un alto tomó a otro alto como pareja.
         assert_eq!(
             bytes(&[0xD800, 0xD800, 0xDC00], Uso::Existente),
             Err(Codigo::ContrasenaNoEsTexto)
@@ -200,7 +200,7 @@ mod tests {
             bytes(&[0x0061, 0xDC00], Uso::Reemplazando),
             Ok(vec![0x61, 0x3F])
         );
-        // A high one before a unit that is not a low one, and one at the end: «?» and the unit as it is.
+        // Un alto antes de una unidad que no es baja, y uno al final: «?» y la unidad tal cual.
         assert_eq!(
             bytes(&[0xD800, 0x0041, 0xDBFF], Uso::Reemplazando),
             Ok(vec![0x3F, 0x41, 0x3F])
@@ -213,15 +213,14 @@ mod tests {
 
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(2000))]
-        /// Any units: what is accepted has exactly the size measured in the first pass (no growth), and
-        /// REPLACING never fails and equals `String::from_utf16_lossy` with each U+FFFD as «?».
+        /// Unidades cualesquiera (también U+FFFD propios): lo aceptado tiene justo el tamaño de la primera pasada
+        /// (no crece), y REEMPLAZANDO nunca falla y es `char::decode_utf16` con cada sustituto suelto como «?».
         #[test]
-        fn cualquier_unidad(unidades in prop::collection::vec(prop_oneof![any::<u16>(), 0xD800u16..0xE000], 0..40)) {
-            let lossy = String::from_utf16_lossy(&unidades).replace('\u{FFFD}', "?");
-            // Only when the input had no U+FFFD of its own.
-            if !unidades.contains(&0xFFFD) {
-                prop_assert_eq!(bytes(&unidades, Uso::Reemplazando), Ok(lossy.into_bytes()));
-            }
+        fn cualquier_unidad(unidades in prop::collection::vec(prop_oneof![any::<u16>(), 0xD800u16..0xE000, Just(0xFFFDu16)], 0..40)) {
+            let esperado: String = char::decode_utf16(unidades.iter().copied())
+                .map(|r| r.unwrap_or('?'))
+                .collect();
+            prop_assert_eq!(bytes(&unidades, Uso::Reemplazando), Ok(esperado.into_bytes()));
             for uso in USOS {
                 if let Ok(b) = codificar(&unidades, uso) {
                     prop_assert_eq!(b.len(), b.capacity());

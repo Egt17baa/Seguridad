@@ -92,6 +92,78 @@ class ContrasenaDiferencialTest {
         assertEquals(0, rechazadas[REEMPLAZANDO])
     }
 
+    /** Compares Rust with the oracle for [chars] in the three uses; true if some use accepted it. */
+    private fun comoElOraculo(chars: CharArray, donde: String): Boolean {
+        var acepta = false
+        for (uso in NUEVA..REEMPLAZANDO) {
+            val esperado = oraculo(chars.copyOf(), uso)
+            val obtenido = rust(chars.copyOf(), uso)
+            if (esperado == null) {
+                assertEquals("both refuse: $donde, uso $uso", null, obtenido)
+            } else {
+                assertNotNull("Rust refused: $donde, uso $uso", obtenido)
+                assertArrayEquals("$donde, uso $uso", esperado, obtenido)
+                acepta = true
+            }
+        }
+        return acepta
+    }
+
+    /**
+     * m-1 of the review: the edges that random cases hit only by chance: the UTF-8 length boundaries, NUL, U+FFFD and
+     * the noncharacters, the highest pair, reversed pairs, and lone surrogates at the start, in the middle and at the end.
+     */
+    @Test
+    fun losCasosLimiteComoElOraculo() {
+        val casos = listOf(
+            intArrayOf(),
+            intArrayOf(0x0000),
+            intArrayOf(0x007F),
+            intArrayOf(0x0080),
+            intArrayOf(0x07FF),
+            intArrayOf(0x0800),
+            intArrayOf(0xFFFD),
+            intArrayOf(0xFFFE),
+            intArrayOf(0xFFFF),
+            intArrayOf(0xD800, 0xDC00),
+            intArrayOf(0xDBFF, 0xDFFF),
+            intArrayOf(0xD800),
+            intArrayOf(0xDC00),
+            intArrayOf(0xD800, 0xD800, 0xDC00),
+            intArrayOf(0xDBFF, 0xFFFF),
+            intArrayOf(0xDC00, 0xD800),
+            intArrayOf(0xFFFD, 0xDC00),
+            intArrayOf(0xDC00, 0x0061, 0x0062),
+            intArrayOf(0x0061, 0xDC00, 0x0062),
+            intArrayOf(0x0061, 0x0062, 0xDC00),
+            intArrayOf(0xD800, 0x0061, 0x0062),
+            intArrayOf(0x0061, 0xD800, 0x0062),
+            intArrayOf(0x0061, 0x0062, 0xD800),
+            intArrayOf(0x0000, 0xD83D, 0xDE00, 0x0000),
+        )
+        for (caso in casos) {
+            val chars = CharArray(caso.size) { caso[it].toChar() }
+            comoElOraculo(chars, "units ${caso.joinToString(" ") { "%04X".format(it) }}")
+        }
+        // The highest pair is U+10FFFF in the three uses.
+        val maximo = byteArrayOf(0xF4.toByte(), 0x8F.toByte(), 0xBF.toByte(), 0xBF.toByte())
+        for (uso in NUEVA..REEMPLAZANDO) assertArrayEquals(maximo, rust(charArrayOf('\uDBFF', '\uDFFF'), uso))
+    }
+
+    /** m-2 of the review: one password of 100 000 units, with pairs and lone surrogates, in the three uses. */
+    @Test
+    fun unaContrasenaGrandeComoElOraculo() {
+        val r = Random(0x3_0_1_2_2)
+        val grande = CharArray(100_000) { unidad(r) }
+        comoElOraculo(grande, "100 000 random units")
+        // REPLACING accepts it, so its size really went through the measuring pass and one reservation.
+        assertTrue(rust(grande.copyOf(), REEMPLAZANDO)!!.size >= 100_000)
+        // And one that every use accepts: only valid text, with pairs.
+        val valida = CharArray(100_000) { i -> if (i % 2 == 0) '\uD83D' else '\uDE00' }
+        assertTrue(comoElOraculo(valida, "50 000 pairs"))
+        assertEquals(200_000, rust(valida.copyOf(), NUEVA)!!.size)
+    }
+
     @Test
     fun losCasosDelBrief() {
         assertArrayEquals(byteArrayOf(0xF0.toByte(), 0x90.toByte(), 0x81.toByte(), 0x81.toByte()), rust(charArrayOf('\uD800', 'A'), EXISTENTE))

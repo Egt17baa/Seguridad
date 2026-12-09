@@ -4,7 +4,7 @@
     not(any(test, feature = "test-rng")),
     expect(
         dead_code,
-        reason = "task 1.2: only the test entry uses it until the derivations of task 1.5"
+        reason = "tarea 1.2: solo la usa la entrada de prueba hasta las derivaciones de la tarea 1.5"
     )
 )]
 pub(crate) mod contrasena;
