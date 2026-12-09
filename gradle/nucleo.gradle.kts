@@ -28,7 +28,7 @@ tasks.withType<Test>().configureEach {
 
 // Task 0.6: the .so of the APK, for the three ABIs, with 16 KB pages. Only the packaging tasks depend on it (never the
 // unit tests), and it needs an NDK of version 28 or later: ANDROID_NDK_HOME, or the pinned one in the SDK.
-val nucleoNdkFijado = "29.0.14206865"
+val nucleoNdkFijado = "30.0.16248370"
 val nucleoJniLibs = layout.buildDirectory.dir("nucleoJniLibs")
 extra["nucleoJniLibs"] = nucleoJniLibs
 

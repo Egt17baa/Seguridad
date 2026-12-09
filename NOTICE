@@ -33,7 +33,7 @@ It includes third-party components under their own licenses, listed in the app
     Unicode, Inc., under the Unicode License v3 (Unicode-3.0), whose text is
     in app/src/main/assets/licenses/unicode-3.0.txt;
   - the LLVM libunwind and compiler-rt builtins of the Android
-    NDK 29.0.14206865 (Apache-2.0 WITH LLVM-exception; the parts still under
+    NDK 30.0.16248370 (Apache-2.0 WITH LLVM-exception; the parts still under
     the legacy LLVM licences, University of Illinois/NCSA and MIT, with their
     notices in app/src/main/assets/licenses/llvm-ndk.txt);
   - these crates from crates.io, each with the licence Clavero uses for it (3.0, part 1 adds the crates of the

@@ -1,4 +1,4 @@
-LLVM libunwind and compiler-rt builtins of the Android NDK 29.0.14206865, linked in the Clavero core (libclavero_nucleo.so). From NOTICE.toolchain of that NDK, without changes: the LLVM Project licence with its exceptions and the legacy LLVM licence (lines 1833-2110), the legacy licence of compiler-rt (lines 2348-2424) and that of libc++abi (lines 2972-3048), from which libunwind was split; NOTICE.toolchain has no block of its own for libunwind.
+LLVM libunwind and compiler-rt builtins of the Android NDK 30.0.16248370, linked in the Clavero core (libclavero_nucleo.so). From NOTICE.toolchain of that NDK, without changes: the LLVM Project licence with its exceptions and the legacy LLVM licence (lines 1833-2110), the legacy licence of compiler-rt (lines 2348-2424) and that of libc++abi (lines 2972-3048), from which libunwind was split; NOTICE.toolchain has no block of its own for libunwind.
 
 ==============================================================================
 The LLVM Project is under the Apache License v2.0 with LLVM Exceptions:
