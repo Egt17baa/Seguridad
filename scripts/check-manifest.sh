@@ -19,7 +19,10 @@
 #     app's activity can join Clavero's task. It is the only difference of the manifest from Clavero 1.4.3 besides
 #     versionName and versionCode (the CI sets it, the run's number);
 #   - the permissions (aapt2 dump permissions) are not exactly those of Seguridad 1.2.2 (EXPECTED_PERMISSIONS);
-#   - with --release, the APK is debuggable.
+#   - with --release, the APK is debuggable;
+#   - the final manifest has any <uses-library> (E: uses-library in aapt2 dump xmltree), also with required="false" and
+#     also in a debug APK (3.0, part 1, task 1.1 bis, the director's ruling of 9-12-2026: the two of androidx.window are
+#     removed in app/src/main/AndroidManifest.xml, and no other library may load into Clavero's process).
 # A debuggable APK (android:debuggable="true", the local debug APK) also may export
 # androidx.compose.ui.tooling.PreviewActivity, which Compose's ui-tooling (debugImplementation only) adds; a
 # non-debuggable APK never may. CI runs this with --release on the release APK, so a release that were made
@@ -187,6 +190,12 @@ while IFS=$'\t' read -r kind name exported perm filter grant affinity; do
     fail "componente exportado no permitido: <$kind> $name (android:exported=$exported, intent-filter=$filter)"
   fi
 done <<< "$components"
+
+# Task 1.1 bis (the director's ruling of 9-12-2026): no <uses-library> at all, whatever its required.
+uses_library="$(printf '%s\n' "$tree" | grep -E '^ *E: uses-library( |$)' -A3 | grep -oE 'name\(0x01010003\)="[^"]*"' | sed 's/^name(0x01010003)=//; s/"//g' || true)"
+if printf '%s\n' "$tree" | grep -qE '^ *E: uses-library( |$)'; then
+  fail "uses-library en el manifiesto final: $(printf '%s\n' "$uses_library" | paste -sd ',' - | sed 's/,/, /g') (ninguna biblioteca más puede cargarse en el proceso de Clavero)"
+fi
 
 [ "$main_activity" -eq 1 ] || fail "$MAIN_ACTIVITY aparece $main_activity veces en el manifiesto (debe estar una vez)"
 [ "$file_provider" -eq 1 ] || fail "$FILE_PROVIDER aparece $file_provider veces en el manifiesto (debe estar una vez)"

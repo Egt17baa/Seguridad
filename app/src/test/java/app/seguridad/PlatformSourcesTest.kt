@@ -60,6 +60,33 @@ class PlatformSourcesTest {
     }
 
     /**
+     * 3.0, part 1 (task 1.1 bis, the director's ruling of 9-12-2026, option (b)): androidx.window, which Compose UI pulls
+     * in, would add two optional <uses-library> entries (androidx.window.extensions and androidx.window.sidecar), and with
+     * them the phone maker's window library would load into Clavero's process. The app's manifest removes both with
+     * tools:node="remove", so B-2 stays the only difference from 1.4.3, and check-manifest.sh fails on any <uses-library>
+     * left in the final manifest (also required="false", also in a debug APK).
+     */
+    @Test fun theWindowLibrariesAreRemovedAndTheCheckRefusesAnyUsesLibrary() {
+        var dir: File? = File(".").absoluteFile
+        while (dir != null && !File(dir, "app/src/main/AndroidManifest.xml").isFile) dir = dir.parentFile
+        val manifest = File(dir, "app/src/main/AndroidManifest.xml").readText()
+            .replace(Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL), "")
+        assertTrue("tools namespace", """xmlns:tools="http://schemas.android.com/tools"""" in manifest)
+        val usesLibrary = Regex("""<uses-library\b[^>]*>""").findAll(manifest).map { it.value.replace(Regex("""\s+"""), " ") }.toList()
+        assertEquals(
+            listOf(
+                """<uses-library android:name="androidx.window.extensions" tools:node="remove" />""",
+                """<uses-library android:name="androidx.window.sidecar" tools:node="remove" />""",
+            ),
+            usesLibrary,
+        )
+        val application = manifest.substringAfter("<application").substringBefore("</application>")
+        for (u in usesLibrary) assertTrue("$u inside <application>", u.substringBefore(" tools:") in application.replace(Regex("""\s+"""), " "))
+        val script = File(dir, "scripts/check-manifest.sh").readText()
+        assertTrue("check-manifest.sh refuses any uses-library", "E: uses-library" in script && "uses-library en el manifiesto final" in script)
+    }
+
+    /**
      * 2.0, audit B-3: deleting a vault forgets its fingerprint for good: [BiometricVault.forget] drops the wrapped key
      * (written at once, commit) and the Keystore key, then deletes that vault's preferences file, never the first
      * vault's, which also keeps what is known about this phone's StrongBox. The app passes it to the container.

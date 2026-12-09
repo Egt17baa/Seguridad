@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Only asked for when the user taps "Escanear QR". -->
@@ -16,6 +17,13 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Seguridad">
+        <!-- 3.0, part 1 (task 1.1 bis, the director's ruling of 9-12-2026, option (b)): androidx.window, which Compose UI
+             pulls in since 1.11, adds these two optional libraries, and with them the phone maker's window library would
+             load into Clavero's process. They are removed, so the manifest keeps B-2 as its only difference from 1.4.3;
+             androidx.window catches their absence (the window size comes from WindowMetricsCalculator, multi-window from
+             the platform). check-manifest.sh fails on any <uses-library> left in the final manifest. -->
+        <uses-library android:name="androidx.window.extensions" tools:node="remove" />
+        <uses-library android:name="androidx.window.sidecar" tools:node="remove" />
         <!-- configChanges (1.4.2, F-5): a turn or a resize is redrawn by Compose, not a re-created activity. Some phones'
              fingerprint dialog is portrait-only and turned the screen upright and back, which ended «Activar huella».
              taskAffinity="" (2.0, audit B-2, the owner's decision of 21-11-2026): no other app's activity can join
