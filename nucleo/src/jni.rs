@@ -11,6 +11,7 @@
 
 use core::any::Any;
 use core::ffi::c_void;
+use core::ops::RangeInclusive;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
@@ -23,7 +24,10 @@ use zeroize::Zeroizing;
 use crate::error::Codigo;
 use crate::prim::aead::{Alg, abrir, sellar};
 use crate::prim::contrasena::Uso;
-use crate::prim::kdf::{Coste, LARGO_SAL, argon2id_crudo, argon2id_del_puente, pbkdf2, scrypt};
+use crate::prim::kdf::{
+    Coste, LARGO_SAL, SALIDA_ARGON2, SALIDA_OTRAS, argon2id_crudo, argon2id_del_puente, pbkdf2,
+    scrypt,
+};
 use crate::prim::reservar;
 use crate::prim::resumen::{Resumen, hkdf_sha256, resumir, sha1_hex_contrasena};
 use crate::secreto::Secreto;
@@ -250,10 +254,14 @@ fn aead_y_entregar<R>(
     entregar(&salida)
 }
 
-/// Una salida de `largo` bytes a cero, reservada con [`reservar`], que se pone a cero al soltarse. Un largo negativo
-/// es [`Codigo::ArgumentoInvalido`]; el rango lo comprueba cada derivación.
-fn salida_de(largo: jint) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+/// Una salida de `largo` bytes a cero, reservada con [`reservar`], que se pone a cero al soltarse. Un largo negativo o
+/// fuera de `rango` (el de la derivación) es [`Codigo::ArgumentoInvalido`], **antes** de reservar nada (m-4 de la
+/// revisión de la 1.5; decisión (a): los topes antes de reservar).
+fn salida_de(largo: jint, rango: &RangeInclusive<usize>) -> Result<Zeroizing<Vec<u8>>, Codigo> {
     let largo = usize::try_from(largo).map_err(|_| Codigo::ArgumentoInvalido)?;
+    if !rango.contains(&largo) {
+        return Err(Codigo::ArgumentoInvalido);
+    }
     let mut salida = Zeroizing::new(Vec::new());
     reservar(&mut salida, largo)?;
     salida.resize(largo, 0);
@@ -308,7 +316,7 @@ extern "system" fn argon2id_crudo_entrada<'local>(
     largo: jint,
 ) -> JByteArray<'local> {
     entrada(&mut env, |env| {
-        let mut salida = salida_de(largo)?;
+        let mut salida = salida_de(largo, &SALIDA_ARGON2)?;
         let coste = Coste::del_puente(memoria_kib, iteraciones, paralelismo)?;
         let contrasena = copiar_bytes(env, &contrasena)?;
         let sal = copiar_bytes(env, &sal)?;
@@ -335,7 +343,7 @@ extern "system" fn scrypt_entrada<'local>(
         let n = u64::try_from(n).map_err(|_| Codigo::ArgumentoInvalido)?;
         let r = u32::try_from(r).map_err(|_| Codigo::ArgumentoInvalido)?;
         let p = u32::try_from(p).map_err(|_| Codigo::ArgumentoInvalido)?;
-        let mut salida = salida_de(largo)?;
+        let mut salida = salida_de(largo, &SALIDA_OTRAS)?;
         let contrasena = copiar_bytes(env, &contrasena)?;
         let sal = copiar_bytes(env, &sal)?;
         scrypt(&contrasena, &sal, n, r, p, &mut salida)?;
@@ -357,7 +365,7 @@ extern "system" fn pbkdf2_entrada<'local>(
     entrada(&mut env, |env| {
         let alg = Resumen::de(alg)?;
         let iteraciones = u32::try_from(iteraciones).map_err(|_| Codigo::ArgumentoInvalido)?;
-        let mut salida = salida_de(largo)?;
+        let mut salida = salida_de(largo, &SALIDA_OTRAS)?;
         let contrasena = copiar_bytes(env, &contrasena)?;
         let sal = copiar_bytes(env, &sal)?;
         pbkdf2(alg, &contrasena, &sal, iteraciones, &mut salida)?;

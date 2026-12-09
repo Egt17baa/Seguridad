@@ -18,6 +18,28 @@ class NucleoFuenteTest {
         error("$path not found")
     }
 
+    /**
+     * R-15 (the director's ruling on task 1.5): the `scrypt` crate can abort the process if the system does not give it
+     * its memory, so nothing in the app calls the core's scrypt until part 5 decides that risk. Only the facade itself
+     * (`app/seguridad/nucleo/`) may name it.
+     */
+    @Test
+    fun nadieLlamaAlScryptDelNucleo() {
+        val raiz = repoFile("app/src/main/java")
+        val nucleo = File(raiz, "app/seguridad/nucleo").canonicalFile
+        val llamada = Regex("""\bNucleo(?:Nativo)?\s*\.\s*scrypt\b|import\s+app\.seguridad\.nucleo\.Nucleo(?:Nativo)?\.scrypt\b""")
+        val fuera = raiz.walk()
+            .filter { it.isFile && (it.extension == "kt" || it.extension == "java") }
+            .filterNot { it.canonicalFile.startsWith(nucleo) }
+            .filter { llamada.containsMatchIn(it.readText()) }
+            .map { it.name }
+            .toList()
+        assertEquals("callers of the core's scrypt outside nucleo/ (R-15)", emptyList<String>(), fuera)
+        // The check itself sees a call.
+        assertTrue(llamada.containsMatchIn("val k = Nucleo.scrypt(pw, sal, 16, 1, 1, 32)"))
+        assertTrue(llamada.containsMatchIn("NucleoNativo .scrypt("))
+    }
+
     @Test
     fun nadaDeJString() {
         // I-4 of the branch review: also the names of jni 0.22 (elements and modified UTF-8 copies), in every file.

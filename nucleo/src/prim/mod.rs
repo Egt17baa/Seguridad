@@ -39,7 +39,7 @@ pub(crate) mod fallos {
     }
 
     /// Si la reserva que se va a hacer es la que debe fallar; avanza la cuenta atrás.
-    pub(super) fn toca_fallar() -> bool {
+    pub(crate) fn toca_fallar() -> bool {
         match CUENTA_ATRAS.get() {
             0 => false,
             1 => {

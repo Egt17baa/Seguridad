@@ -280,16 +280,33 @@ class KdfRustTest {
                 assertEquals("call $i", Codigo.ARGUMENTO_INVALIDO, e.codigo)
             }
         }
+        // m-4 de la revisión: un largo enorme se rechaza antes de reservar nada. Con la primera reserva puesta a fallar,
+        // tiene que salir ARGUMENTO_INVALIDO y no SIN_MEMORIA (lo que probaría que la salida se reservó antes).
+        val enormes = listOf<Pair<String, () -> Any>>(
+            "argon2idCrudo" to { NucleoNativo.argon2idCrudo(ByteArray(1), ByteArray(16), ByteArray(0), ByteArray(0), 8, 1, 1, Int.MAX_VALUE) },
+            "scrypt" to { NucleoNativo.scrypt(ByteArray(1), ByteArray(1), 16, 1, 1, Int.MAX_VALUE) },
+            "pbkdf2" to { NucleoNativo.pbkdf2(2, ByteArray(1), ByteArray(1), 1, Int.MAX_VALUE) },
+        )
+        for ((nombre, llamada) in enormes) {
+            try {
+                conLaReservaQueFalla(1) { llamada() }
+                fail("$nombre with Int.MAX_VALUE must be refused")
+            } catch (e: NucleoException) {
+                assertEquals(nombre, Codigo.ARGUMENTO_INVALIDO, e.codigo)
+            }
+        }
         assertEquals(0, Nucleo.usoDelPuente(PasswordUse.NEW))
         assertEquals(1, Nucleo.usoDelPuente(PasswordUse.EXISTING))
     }
 
     /**
-     * The guard waits: eight derivations started at once from eight threads, with no `KdfLock` (as the tests that call
-     * `argon2id` directly do), all finish with the oracle's key; none fails.
+     * The guard does not fail (m-3 of the review of task 1.5): eight derivations started at once from eight threads, with
+     * no `KdfLock` (as the tests that call `argon2id` directly do), all give the oracle's key; none fails, as one would
+     * with a guard built on `try_lock`. That it waits and excludes is tested in Rust (`la_guarda_espera`,
+     * `la_guarda_excluye` in `nucleo/src/prim/kdf.rs`).
      */
     @Test
-    fun laGuardaEsperaEnLaJvm() {
+    fun laGuardaNoFallaEnLaJvm() {
         val hilos = Executors.newFixedThreadPool(8)
         try {
             val salida = CountDownLatch(1)

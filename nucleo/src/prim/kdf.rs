@@ -7,6 +7,7 @@
 //!   tarea 1.5 (los tests llaman a `argon2id` sin el `KdfLock` de Kotlin); el `KdfLock` de Kotlin sigue siendo el
 //!   cerrojo de la app hasta la parte 6.
 
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::{Mutex, PoisonError};
 
 use argon2::{Algorithm, Argon2, AssociatedData, Block, ParamsBuilder, Version};
@@ -25,9 +26,9 @@ pub(crate) const MEMORIA_MAXIMA_KIB: u32 = 128 * 1024;
 /// La sal de `argon2id` (`SALT_BYTES`).
 pub(crate) const LARGO_SAL: usize = 16;
 /// Lo que puede medir la salida de `argon2id` (su `require(length in 4..1024)`).
-const SALIDA_ARGON2: core::ops::RangeInclusive<usize> = 4..=1024;
+pub(crate) const SALIDA_ARGON2: core::ops::RangeInclusive<usize> = 4..=1024;
 /// Lo que puede medir la salida de scrypt y PBKDF2 (sin llamante en la app todavía: las partes 5 y 6).
-const SALIDA_OTRAS: core::ops::RangeInclusive<usize> = 1..=1024;
+pub(crate) const SALIDA_OTRAS: core::ops::RangeInclusive<usize> = 1..=1024;
 /// El tope de memoria de scrypt, en bytes: el de `checkScrypt` (`imports/ImportKdf.kt`), 128 MiB, para 128·N·r y
 /// para 128·r·p.
 const SCRYPT_MAXIMO: u128 = 128 * 1024 * 1024;
@@ -242,15 +243,41 @@ pub(crate) fn scrypt(
     }
     let log_n = u8::try_from(n.trailing_zeros()).map_err(|_| Codigo::Interno)?;
     let params = scrypt::Params::new(log_n, r, p).map_err(|_| Codigo::ArgumentoInvalido)?;
-    // Lo que el crate reserva a la vez: B (128·r·p), V (128·r·N) y T (128·r); cabe en usize porque ya es ≤ 256 MiB.
+    // Lo que el crate reserva a la vez: B (128·r·p), V (128·r·N) y T (128·r). Con los topes de arriba es como mucho
+    // 256 MiB + 128·r (unos 320 MiB); cabe en el `usize` y el `isize` de 32 bits, y la conversión está comprobada.
     let sonda = usize::try_from(r128 * (u128::from(n) + u128::from(p) + 1))
         .map_err(|_| Codigo::SinMemoria)?;
     con_guarda(|| {
-        let mut prueba: Vec<u8> = Vec::new();
-        reservar(&mut prueba, sonda)?;
-        drop(prueba);
+        sondear(sonda)?;
         scrypt::scrypt(contrasena, sal, &params, salida).map_err(|_| Codigo::ArgumentoInvalido)
     })
+}
+
+/// La sonda de [`scrypt`] (R-15): pide `bytes` al sistema y los devuelve **sin escribirlos** (m-1 de la revisión de la
+/// 1.5). Va directa a [`System`], no al asignador del núcleo, que pondría a cero el bloque al soltarlo y tocaría así
+/// todas sus páginas (con *overcommit*, unos 320 MiB de RSS y un `memset` antes de que el crate empiece). Lo que
+/// comprueba es que hay **espacio de direcciones** para la reserva del crate, que en 32 bits (armeabi-v7a) se fragmenta
+/// y puede faltar; con *overcommit*, no que haya memoria física. 0 bytes no reserva nada. Un tamaño que no cabe en un
+/// [`Layout`] o que el sistema no da es [`Codigo::SinMemoria`]. El reservador de los tests ([`reservar`]) la alcanza.
+fn sondear(bytes: usize) -> Result<(), Codigo> {
+    #[cfg(any(test, feature = "test-rng"))]
+    if crate::prim::fallos::toca_fallar() {
+        return Err(Codigo::SinMemoria);
+    }
+    if bytes == 0 {
+        return Ok(());
+    }
+    let layout = Layout::from_size_align(bytes, 1).map_err(|_| Codigo::SinMemoria)?;
+    // SAFETY: `layout` tiene un tamaño distinto de cero (comprobado arriba) y una alineación válida (1), que es lo que
+    // pide `GlobalAlloc::alloc`. El bloque no se lee ni se escribe: solo se devuelve abajo.
+    let bloque = unsafe { System.alloc(layout) };
+    if bloque.is_null() {
+        return Err(Codigo::SinMemoria);
+    }
+    // SAFETY: `bloque` no es nulo y lo acaba de dar `System.alloc` con este mismo `layout`; se libera una sola vez y no
+    // se usa después. Nunca se escribió, así que no guarda ningún dato que borrar.
+    unsafe { System.dealloc(bloque, layout) };
+    Ok(())
 }
 
 /// PBKDF2 (RFC 8018) con HMAC-SHA256 ([`Resumen::Sha256`]) o HMAC-SHA512 ([`Resumen::Sha512`]) en `salida`. Otro
@@ -314,7 +341,7 @@ mod tests {
 
     use super::{
         Coste, LARGO_SAL, MEMORIA_MAXIMA_KIB, MEMORIA_POR_DEFECTO_KIB, argon2id, argon2id_crudo,
-        argon2id_del_puente, comprobar, con_guarda, pbkdf2, scrypt,
+        argon2id_del_puente, comprobar, con_guarda, pbkdf2, scrypt, sondear,
     };
     use crate::error::Codigo;
     use crate::prim::contrasena::{Uso, codificar};
@@ -629,6 +656,23 @@ mod tests {
                 Err(Codigo::ArgumentoInvalido)
             );
         }
+    }
+
+    /// m-1 de la revisión de la 1.5: la sonda pide la memoria al sistema y la devuelve sin escribirla. Un tamaño que el
+    /// sistema no puede dar (por encima de `isize::MAX`) es `SIN_MEMORIA`; 0 no reserva nada. Corre en Miri.
+    #[test]
+    fn la_sonda_no_aborta() {
+        assert_eq!(sondear(0), Ok(()));
+        assert_eq!(sondear(1 << 20), Ok(()));
+        assert_eq!(sondear(usize::MAX), Err(Codigo::SinMemoria));
+        assert_eq!(
+            sondear(isize::MAX.cast_unsigned() + 1),
+            Err(Codigo::SinMemoria)
+        );
+        // El reservador de los tests también la alcanza (lo usa `sin_memoria_no_aborta` con scrypt).
+        fallos::fallar_la(1);
+        assert_eq!(sondear(16), Err(Codigo::SinMemoria));
+        assert_eq!(sondear(16), Ok(()));
     }
 
     /// PBKDF2-HMAC-SHA256: RFC 7914 §11.

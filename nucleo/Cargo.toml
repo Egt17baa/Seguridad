@@ -65,6 +65,16 @@ opt-level = 3
 [profile.dev.package.twofish]
 opt-level = 3
 
+# Ruling del director sobre la tarea 1.5 (director-1.5.md §3, 9-12-2026): lo mismo para Argon2id. Sin optimizar, un
+# Argon2id de 64 MiB y 3 pasadas tardaba unos 1,87 s con la .so de los tests de la JVM (Bouncy Castle, unos 0,14 s).
+# `argon2` hace las pasadas y `blake2` su compresión (H' y los bloques iniciales). Solo el perfil de los tests: el APK,
+# de depuración y de release, ya se compila con `--release` (opt-level 3 y LTO).
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 [[bench]]
 name = "asignador"
 harness = false
