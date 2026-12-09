@@ -132,13 +132,19 @@ class ResumenDiferencialTest {
             assertArrayEquals(
                 "case $caso: rawKeyHkdf",
                 rawKeyHkdf(clave, sal, Dialect.SEGURIDAD),
-                Nucleo.hkdfSha256(clave, sal, "$prefijo-raw-key".toByteArray(), 32),
+                Nucleo.hkdfSha256(clave, sal, "seguridad-raw-key".toByteArray(), 32),
             )
-            for (capa in listOf(Aead.AES_256_GCM, Aead.TWOFISH_256_GCM, Aead.SERPENT_256_GCM)) {
+            // The labels as literals (m-3 of the review), copied from v2.1.2 (crypto/Crypto.kt:332-336): a typo shared
+            // with how the oracle builds them would not show otherwise.
+            for ((capa, etiqueta) in listOf(
+                Aead.AES_256_GCM to "seguridad-cascade-AES_256_GCM",
+                Aead.TWOFISH_256_GCM to "seguridad-cascade-TWOFISH_256_GCM",
+                Aead.SERPENT_256_GCM to "seguridad-cascade-SERPENT_256_GCM",
+            )) {
                 assertArrayEquals(
                     "case $caso: cascadeKey ${capa.name}",
                     cascadeKey(clave, capa.name, Dialect.SEGURIDAD),
-                    Nucleo.hkdfSha256(clave, null, "$prefijo-cascade-${capa.name}".toByteArray(), 32),
+                    Nucleo.hkdfSha256(clave, null, etiqueta.toByteArray(), 32),
                 )
             }
             // An empty salt that is not null is «no salt» too, in Bouncy Castle and in Rust; and other lengths.
@@ -147,8 +153,8 @@ class ResumenDiferencialTest {
             assertArrayEquals("case $caso: empty salt", hkdfBc(clave, ByteArray(0), info, largo), Nucleo.hkdfSha256(clave, ByteArray(0), info, largo))
             assertArrayEquals("case $caso: no salt", hkdfBc(clave, null, info, largo), Nucleo.hkdfSha256(clave, null, info, largo))
         }
-        // The labels are the ones of v2.1.2 (crypto/Crypto.kt:332-336, :467-471).
-        assertEquals("seguridad-cascade-AES_256_GCM", "$prefijo-cascade-${Aead.AES_256_GCM.name}")
+        // The oracle's dialect still builds those four labels (crypto/Crypto.kt:332-336, :467-471).
+        assertEquals("seguridad", prefijo)
         // The longest output (255 × 32) as Bouncy Castle; one more, or a negative length, is ARGUMENTO_INVALIDO.
         assertArrayEquals(hkdfBc(byteArrayOf(1), null, byteArrayOf(), 8160), Nucleo.hkdfSha256(byteArrayOf(1), null, byteArrayOf(), 8160))
         for (largo in listOf(8161, -1, Int.MIN_VALUE)) {
@@ -161,9 +167,9 @@ class ResumenDiferencialTest {
         }
     }
 
-    /** Runs [f] with the next [veces] allocations of a primitive failing, and always turns that off afterwards. */
-    private fun <T> conReservasQueFallan(veces: Int, f: () -> T): T = try {
-        NucleoNativo.probarReservaFalla(veces)
+    /** Runs [f] with allocation number [n] of a primitive failing, and always turns that off afterwards. */
+    private fun <T> conLaReservaQueFalla(n: Int, f: () -> T): T = try {
+        NucleoNativo.probarReservaFalla(n)
         f()
     } finally {
         NucleoNativo.probarReservaFalla(0)
@@ -180,7 +186,7 @@ class ResumenDiferencialTest {
         for ((nombre, llamada) in llamadas) {
             // The first allocation (the copy of the input) fails.
             try {
-                conReservasQueFallan(1) { llamada() }
+                conLaReservaQueFalla(1) { llamada() }
                 fail("$nombre with a failing allocation must throw")
             } catch (_: OutOfMemoryError) {
             }
@@ -189,10 +195,32 @@ class ResumenDiferencialTest {
         }
         // Under the facade it is the bridge's SIN_MEMORIA, not an error of the JVM.
         try {
-            conReservasQueFallan(1) { NucleoNativo.resumen(2, ByteArray(3)) }
+            conLaReservaQueFalla(1) { NucleoNativo.resumen(2, ByteArray(3)) }
             fail("must throw")
         } catch (e: NucleoException) {
             assertEquals(Codigo.SIN_MEMORIA, e.codigo)
         }
+        // Each later allocation, alone (the controller's ruling: only allocation number n fails). The order is the one of
+        // nucleo/src/jni.rs: resumen copies the input (1) and reserves the output (2); sha1HexContrasena copies the UTF-16
+        // (1), encodes the UTF-8 (2) and writes the hex (3); hkdfSha256 copies ikm (1), the salt if not null (2) and info
+        // (3, or 2 without salt), then reserves the output (4, or 3). An empty array is an allocation too.
+        val porReserva = listOf<Triple<String, Int, () -> Any>>(
+            Triple("resumen, output", 2) { Nucleo.resumen(2, ByteArray(10)) },
+            Triple("sha1HexContrasena, UTF-8", 2) { Nucleo.sha1HexContrasena("abc".toCharArray()) },
+            Triple("sha1HexContrasena, hex", 3) { Nucleo.sha1HexContrasena("abc".toCharArray()) },
+            Triple("hkdfSha256, salt", 2) { Nucleo.hkdfSha256(ByteArray(32), ByteArray(16), byteArrayOf(1), 32) },
+            Triple("hkdfSha256, output", 4) { Nucleo.hkdfSha256(ByteArray(32), ByteArray(16), byteArrayOf(1), 32) },
+            Triple("hkdfSha256 without salt, output", 3) { Nucleo.hkdfSha256(ByteArray(32), null, byteArrayOf(1), 32) },
+        )
+        for ((nombre, n, llamada) in porReserva) {
+            try {
+                conLaReservaQueFalla(n) { llamada() }
+                fail("$nombre (allocation $n) must throw")
+            } catch (_: OutOfMemoryError) {
+            }
+        }
+        // One past the last allocation: nothing fails (the count is turned off afterwards by conLaReservaQueFalla).
+        assertEquals(32, conLaReservaQueFalla(3) { Nucleo.resumen(2, ByteArray(10)) }.size)
+        assertEquals(32, conLaReservaQueFalla(5) { Nucleo.hkdfSha256(ByteArray(32), ByteArray(16), byteArrayOf(1), 32) }.size)
     }
 }

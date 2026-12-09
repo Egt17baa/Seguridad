@@ -24,8 +24,11 @@ camellia = { version = "0.2.1", features = ["zeroize"] }
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 scrypt = { version = "0.12.0", default-features = false }
 pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
-# Tarea 1.3: `zeroize` en los resúmenes y en HMAC borra al soltarse su estado (y el del HMAC de HKDF), que vive en la pila.
 hkdf = "0.13.0"
+# Tarea 1.3: `zeroize` en los resúmenes y en `hmac` borra al soltarse el estado de sus núcleos, que vive en la pila;
+# `hkdf` no tiene esa feature y la recibe a través de `hmac`. Límite con nombre (m-1 de la revisión de la 1.3): las
+# copias de trabajo que `hmac` y `hkdf` dejan en la pila (clave ⊕ ipad/opad, los bloques T(i)) no se borran;
+# véase `hkdf_sha256` en src/prim/resumen.rs.
 hmac = { version = "0.13.0", features = ["zeroize"] }
 sha1 = { version = "0.11.0", default-features = false, features = ["zeroize"] }
 sha2 = { version = "0.11.3", default-features = false, features = ["zeroize"] }

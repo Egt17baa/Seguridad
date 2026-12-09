@@ -117,8 +117,15 @@ pub(crate) fn sha1_hex_contrasena(unidades: &[u16]) -> Result<Zeroizing<Vec<u8>>
     Ok(hex)
 }
 
-/// HMAC-SHA256 (RFC 2104). Acepta la clave vacía, como el `HMac` de Bouncy Castle (`HashLab.kt:89`). El estado con la
-/// clave se borra al soltarse (`zeroize` de `hmac`).
+/// HMAC-SHA256 (RFC 2104). Acepta la clave vacía, como el `HMac` de Bouncy Castle (`HashLab.kt:89`).
+///
+/// - Los núcleos interior y exterior del resumen se borran al soltarse (`zeroize` de `hmac`, que activa el de
+///   `digest`).
+/// - **Límite con nombre** (m-1 de la revisión de la 1.3): `hmac` 0.13 deja en la pila, sin borrar, el bloque
+///   `clave ⊕ ipad` y `⊕ opad` con que arranca (`HmacCore::new_from_slice`, `get_der_key`). Es código del crate; no se
+///   reescribe (DC-3). Bouncy Castle tampoco lo borraba en v2.1.2.
+/// - La salida es `[u8; 32]` sin `Zeroizing`: una etiqueta no es una clave. Si un llamante la usa como material
+///   secreto (un HMAC como derivación), la envuelve él.
 #[cfg_attr(
     not(test),
     expect(
@@ -134,7 +141,7 @@ pub(crate) fn hmac_sha256(clave: &[u8], datos: &[u8]) -> Result<[u8; 32], Codigo
     Ok(salida)
 }
 
-/// HMAC-SHA512 (RFC 2104), con las mismas reglas que [`hmac_sha256`].
+/// HMAC-SHA512 (RFC 2104), con las mismas reglas y el mismo límite que [`hmac_sha256`] (la salida, `[u8; 64]`).
 #[cfg_attr(
     not(test),
     expect(
@@ -153,6 +160,12 @@ pub(crate) fn hmac_sha512(clave: &[u8], datos: &[u8]) -> Result<[u8; 64], Codigo
 /// HKDF-SHA256 (RFC 5869): extrae el PRK de `ikm` con `sal` y lo expande con `info` en toda `salida`. `None` es «sin
 /// sal» (32 ceros, como `HKDFParameters(key, null, …)` de Bouncy Castle), igual que la sal vacía. Más de 255 × 32
 /// bytes de salida es [`Codigo::ArgumentoInvalido`]. El PRK se pone a cero al terminar.
+///
+/// **Límite con nombre** (m-1 de la revisión de la 1.3): dentro de `hkdf` 0.13 y `hmac` 0.13 quedan en la pila, sin
+/// borrar, el bloque `clave ⊕ ipad/opad` de cada HMAC (la sal al extraer y el PRK al expandir, `get_der_key`) y cada
+/// bloque T(i) de la expansión (`output` y `prev` de `expand_multi_info`). Con 32 bytes de salida, T(1) **es** la clave
+/// derivada. Es código de los crates y no se reescribe (DC-3); Bouncy Castle tampoco lo borraba en v2.1.2. Solo se
+/// leería con un volcado de la memoria del proceso.
 pub(crate) fn hkdf_sha256(
     ikm: &[u8],
     sal: Option<&[u8]>,
@@ -340,16 +353,28 @@ mod tests {
         }
     }
 
-    /// La salida se reserva con `reservar`: si no cabe, `SinMemoria`.
+    /// La salida se reserva con `reservar`: si no cabe, `SinMemoria`. `resumir` reserva una sola vez (la salida); en
+    /// `sha1_hex_contrasena`, la 1 es el UTF-8 de la contraseña y la 2 el hex.
     #[test]
     fn sin_memoria_en_la_salida() {
-        fallos::fallar_las_siguientes(1);
+        fallos::fallar_la(1);
         assert_eq!(
             resumir(Resumen::Sha256, ABC).map(|v| v.to_vec()),
             Err(Codigo::SinMemoria)
         );
-        fallos::fallar_las_siguientes(0);
         assert_eq!(r(Resumen::Sha256, ABC).len(), 32);
+        let unidades: Vec<u16> = "abc".encode_utf16().collect();
+        for n in [1, 2] {
+            fallos::fallar_la(n);
+            assert_eq!(
+                sha1_hex_contrasena(&unidades).map(|v| v.to_vec()),
+                Err(Codigo::SinMemoria),
+                "reserva {n}"
+            );
+        }
+        fallos::fallar_la(3);
+        assert!(sha1_hex_contrasena(&unidades).is_ok());
+        fallos::fallar_la(0);
     }
 
     /// El SHA-1 de una contraseña en hex en mayúsculas (lo que pide Have I Been Pwned), con un sustituto suelto como «?».
@@ -417,6 +442,64 @@ mod tests {
             assert_eq!(a, Ok(h(s256)), "HMAC-SHA256, caso {i}");
             let b = hmac_sha512(clave, datos).map(|m| m.to_vec());
             assert_eq!(b, Ok(h(s512)), "HMAC-SHA512, caso {i}");
+        }
+    }
+
+    /// Las claves de los bordes del bloque, donde `hmac` cambia de camino (la clave se rellena o se resume): 64 y 65
+    /// bytes para SHA-256 y 128 y 129 para SHA-512, más la vacía. La clave es `(i·7 + 3) mod 256` y los datos
+    /// «Clavero HMAC borde». Los valores esperados se calcularon con `hmac` de Python 3 y se comprobaron con
+    /// `openssl dgst -mac HMAC` (OpenSSL 3), salvo la clave vacía, que OpenSSL no acepta: solo Python.
+    #[test]
+    fn hmac_en_los_bordes_del_bloque() {
+        let clave = |n: usize| -> Vec<u8> {
+            (0..n)
+                .map(|i| u8::try_from((i * 7 + 3) % 256).unwrap_or(0))
+                .collect()
+        };
+        let datos = b"Clavero HMAC borde";
+        for (n, s256, s512) in [
+            (
+                0,
+                "33d14eb6baac96e6e1fa8340076bb6f114e38994dc6aaa66f396e02947c3ef73",
+                "5c537bdeda2e144d26d5ddf4fa16af3fa32e0afd3d218029e7092068c6313f19\
+                 4e1dd830e2890ccc31738b8c47994ddc7f8934ca5043992f34b00534fa54a4fb",
+            ),
+            (
+                64,
+                "832a93b1991f118fc6c5f53b6a3c86a138c12ef7d2ebe86663caf802f435cbd4",
+                "2f1c10b2b61557fe725bc7cee74e7014aedbd90800d6e3cc919481f1c55ade00\
+                 4c91abf560ad9c13a062ca137162bc786e5dd7f3c4db15a9e8d5939fb25694ce",
+            ),
+            (
+                65,
+                "15f5d621a2ce18cde4860840f30b8825c03977bd727f8933b09698d6d4fda2ce",
+                "bac6dd21243990cd100f884df9aef7534a3f2b0f1258febb58643c1275c50f0b\
+                 81c9b017719bfc5b180763077919f2b00bba884009b0a0192f933d533d4f7b09",
+            ),
+            (
+                128,
+                "6837a15d8620e2c09552e02f6a2ad958a75e866ae76cf161b35ecfd41bcc3086",
+                "d3b24210aeec2d570d9dfd7a778c00bcd75676786238584c1d599a70944721df\
+                 426b45a09e3393b45495793754ec6388775cf0aa11bc9e523b3784b310ecdfee",
+            ),
+            (
+                129,
+                "882208a3c39b5a0487225105f35e4c33dc68611f975265fa9ac7356180f246a9",
+                "1569193851021e7bf78671f1341fb619a69a162dc24a96208d44f00d80bfd62e\
+                 8e97ccf4480ad59de08c3c7f703aa5edb867c660e9c2eec11d768e24897e0f26",
+            ),
+        ] {
+            let k = clave(n);
+            assert_eq!(
+                hmac_sha256(&k, datos).map(|m| m.to_vec()),
+                Ok(h(s256)),
+                "HMAC-SHA256, clave de {n} bytes"
+            );
+            assert_eq!(
+                hmac_sha512(&k, datos).map(|m| m.to_vec()),
+                Ok(h(s512)),
+                "HMAC-SHA512, clave de {n} bytes"
+            );
         }
     }
 

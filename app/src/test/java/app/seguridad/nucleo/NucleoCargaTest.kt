@@ -10,6 +10,7 @@ import app.seguridad.crypto.PASSWORD_NOT_TEXT
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -34,12 +35,23 @@ class NucleoCargaTest {
         )
         pb.environment().remove("JAVA_TOOL_OPTIONS")
         pb.environment().remove("JDK_JAVA_OPTIONS")
-        val p = pb.start()
-        val out = p.inputStream.readBytes().decodeToString()
-        val err = p.errorStream.readBytes().decodeToString()
-        assertTrue(p.waitFor(60, TimeUnit.SECONDS))
-        assertEquals("child: $out $err", 0, p.exitValue())
-        assertEquals("antes 0, después de la primera llamada 1, al final 1", "0 1 1 OK", out.trim())
+        // m-4 of the review: one stream (stderr into stdout) to a file, so a full pipe never blocks the child, and the
+        // time limit is waited for before reading anything.
+        val salida = File.createTempFile("carga-en-otro-proceso", ".txt")
+        try {
+            pb.redirectErrorStream(true)
+            pb.redirectOutput(salida)
+            val p = pb.start()
+            if (!p.waitFor(60, TimeUnit.SECONDS)) {
+                p.destroyForcibly()
+                fail("the child JVM did not end in 60 s")
+            }
+            val out = salida.readText()
+            assertEquals("child: $out", 0, p.exitValue())
+            assertEquals("antes 0, después de la primera llamada 1, al final 1", "0 1 1 OK", out.trim())
+        } finally {
+            salida.delete()
+        }
     }
 
     private fun excepcion(codigo: Codigo) = NucleoException(codigo)

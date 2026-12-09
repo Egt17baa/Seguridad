@@ -276,15 +276,16 @@ mod prueba {
         })
     }
 
-    /// Tarea 1.3: las `veces` reservas siguientes de una primitiva en este hilo fallan con `SIN_MEMORIA` (0 lo apaga).
+    /// Tarea 1.3: la reserva número `n` de una primitiva en este hilo, contando desde la siguiente, falla con
+    /// `SIN_MEMORIA`; las anteriores salen bien, y 0 lo apaga. Un valor negativo es `ARGUMENTO_INVALIDO`.
     pub(super) extern "system" fn probar_reserva_falla<'local>(
         mut env: EnvUnowned<'local>,
         _: JClass<'local>,
-        veces: jint,
+        n: jint,
     ) {
         entrada(&mut env, |_: &mut Env<'local>| {
-            let veces = u32::try_from(veces).map_err(|_| Codigo::ArgumentoInvalido)?;
-            crate::prim::fallos::fallar_las_siguientes(veces);
+            let n = u32::try_from(n).map_err(|_| Codigo::ArgumentoInvalido)?;
+            crate::prim::fallos::fallar_la(n);
             Ok(())
         });
     }

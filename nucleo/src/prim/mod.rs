@@ -16,30 +16,38 @@ pub(crate) fn reservar<T>(v: &mut Vec<T>, n: usize) -> Result<(), Codigo> {
     v.try_reserve_exact(n).map_err(|_| Codigo::SinMemoria)
 }
 
-/// Solo en los tests (`test-rng`, nunca en la `.so` de *release*): hace fallar las reservas siguientes de [`reservar`]
-/// en **este hilo** (`NucleoNativo.probarReservaFalla`). Es por hilo para que los tests de Rust, que corren en paralelo,
-/// no se estorben; una llamada JNI corre en el hilo de Java que la hace.
+/// Solo en los tests (`test-rng`, nunca en la `.so` de *release*): hace fallar **una** reserva de [`reservar`] en
+/// **este hilo**, la número `n` contando desde la siguiente (`NucleoNativo.probarReservaFalla`; Ruling del controlador
+/// en la ronda de menores de la 1.3). Es por hilo para que los tests de Rust, que corren en paralelo, no se estorben;
+/// una llamada JNI corre en el hilo de Java que la hace.
 #[cfg(any(test, feature = "test-rng"))]
 pub(crate) mod fallos {
     use core::cell::Cell;
 
     thread_local! {
-        static PENDIENTES: Cell<u32> = const { Cell::new(0) };
+        /// Cuántas reservas faltan para la que falla (contándola); 0 es ninguna.
+        static CUENTA_ATRAS: Cell<u32> = const { Cell::new(0) };
     }
 
-    /// Las `veces` reservas siguientes de este hilo fallan (0 lo apaga).
-    pub(crate) fn fallar_las_siguientes(veces: u32) {
-        PENDIENTES.set(veces);
+    /// La reserva número `n` de este hilo, contando desde la siguiente, falla; las anteriores y las posteriores salen
+    /// bien, y 0 lo apaga. Si esa reserva no llega a hacerse, la cuenta sigue para las llamadas siguientes del hilo:
+    /// quien la pone la apaga después con 0.
+    pub(crate) fn fallar_la(n: u32) {
+        CUENTA_ATRAS.set(n);
     }
 
-    /// Si la reserva que se va a hacer debe fallar; gasta una de las pendientes.
+    /// Si la reserva que se va a hacer es la que debe fallar; avanza la cuenta atrás.
     pub(super) fn toca_fallar() -> bool {
-        let n = PENDIENTES.get();
-        if n == 0 {
-            false
-        } else {
-            PENDIENTES.set(n - 1);
-            true
+        match CUENTA_ATRAS.get() {
+            0 => false,
+            1 => {
+                CUENTA_ATRAS.set(0);
+                true
+            }
+            n => {
+                CUENTA_ATRAS.set(n - 1);
+                false
+            }
         }
     }
 }
@@ -57,12 +65,22 @@ mod tests {
         assert!(v.capacity() >= 16);
     }
 
+    /// Ruling del controlador (ronda de menores de la 1.3): `fallar_la(n)` hace fallar solo la reserva número `n`,
+    /// contando desde la siguiente; las anteriores y las posteriores salen bien, y 0 lo apaga.
     #[test]
-    fn las_reservas_de_prueba_fallan_las_veces_pedidas() {
+    fn falla_solo_la_reserva_pedida() {
         let mut v: Vec<u8> = Vec::new();
-        fallos::fallar_las_siguientes(2);
-        assert_eq!(reservar(&mut v, 1), Err(Codigo::SinMemoria));
+        fallos::fallar_la(2);
+        assert_eq!(reservar(&mut v, 1), Ok(()));
         assert_eq!(reservar(&mut v, 1), Err(Codigo::SinMemoria));
         assert_eq!(reservar(&mut v, 1), Ok(()));
+        fallos::fallar_la(1);
+        assert_eq!(reservar(&mut v, 1), Err(Codigo::SinMemoria));
+        assert_eq!(reservar(&mut v, 1), Ok(()));
+        fallos::fallar_la(3);
+        fallos::fallar_la(0);
+        for _ in 0..4 {
+            assert_eq!(reservar(&mut v, 1), Ok(()));
+        }
     }
 }

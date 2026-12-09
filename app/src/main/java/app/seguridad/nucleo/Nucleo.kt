@@ -6,6 +6,7 @@ import app.seguridad.crypto.KDF_PARAMS_INVALID
 import app.seguridad.crypto.KdfParams
 import app.seguridad.crypto.PASSWORD_NOT_TEXT
 import app.seguridad.crypto.kdfOutOfMemoryText
+import org.jetbrains.annotations.VisibleForTesting
 
 /**
  * The Kotlin facade of the Rust core (3.0). Native calls go off the main thread (I-2), except those of the buffer
@@ -17,7 +18,11 @@ object Nucleo {
     @Volatile
     private var cargado: Boolean? = null
 
-    /** How many times [cargar] really tried `System.loadLibrary` in this process: 1 after the first call, and it stays 1. */
+    /**
+     * How many times [cargar] really tried `System.loadLibrary` in this process: 1 after the first call, and it stays 1.
+     * Only the tests read it (m-7 of the review of task 1.3).
+     */
+    @VisibleForTesting
     @Volatile
     internal var intentosDeCarga = 0
         private set

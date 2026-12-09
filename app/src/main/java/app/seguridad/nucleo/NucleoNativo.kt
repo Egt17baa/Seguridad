@@ -40,10 +40,12 @@ internal object NucleoNativo {
     @JvmStatic external fun probarCodificarContrasena(chars: CharArray, uso: Int): ByteArray
 
     /**
-     * The next [veces] allocations of a primitive on this thread fail with `SIN_MEMORIA` (0 turns it off; task 1.3), so
-     * the tests reach the out-of-memory paths. Per thread, as a JNI call runs on the Java thread that makes it.
+     * Allocation number [n] of a primitive on this thread, counting from the next one, fails with `SIN_MEMORIA`; the
+     * earlier ones succeed, and 0 turns it off (task 1.3, the controller's ruling in its round of minors), so the tests
+     * reach each out-of-memory path. If that allocation never happens, the count stays for the thread's next calls: the
+     * test turns it off with 0 afterwards. Per thread, as a JNI call runs on the Java thread that makes it.
      */
-    @JvmStatic external fun probarReservaFalla(veces: Int)
+    @JvmStatic external fun probarReservaFalla(n: Int)
 
     /** Writes invented patterns in the core's memory and aborts the process (nucleo/src/prueba_abort.rs). Never returns. */
     @JvmStatic external fun probarAbort()
