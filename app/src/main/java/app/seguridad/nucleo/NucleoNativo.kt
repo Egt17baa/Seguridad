@@ -10,6 +10,21 @@ package app.seguridad.nucleo
 internal object NucleoNativo {
     @JvmStatic external fun version(): String
 
+    /**
+     * The digest [alg] of [datos] (task 1.3 of part 1): 1 SHA-1, 2 SHA-256, 3 SHA-512, 4 SHA3-256, 5 BLAKE2b-512 and
+     * 6 BLAKE3-256 (`Resumen` in `nucleo/src/prim/resumen.rs`); another value is `ARGUMENTO_INVALIDO`.
+     */
+    @JvmStatic external fun resumen(alg: Int, datos: ByteArray): ByteArray
+
+    /**
+     * The SHA-1 of the password [chars] in UTF-8 (a lone surrogate is «?»), as uppercase hex in ASCII (what Have I Been
+     * Pwned expects). The UTF-8 of the password never leaves Rust; the caller wipes the result.
+     */
+    @JvmStatic external fun sha1HexContrasena(chars: CharArray): ByteArray
+
+    /** HKDF-SHA256 (RFC 5869) of [largo] bytes, 0 to 8160; a null [sal] is «no salt», like `HKDFParameters(key, null, …)`. */
+    @JvmStatic external fun hkdfSha256(ikm: ByteArray, sal: ByteArray?, info: ByteArray, largo: Int): ByteArray
+
     @JvmStatic external fun probarPanico()
 
     @JvmStatic external fun probarSecreto(bytes: ByteArray): Int
@@ -23,6 +38,12 @@ internal object NucleoNativo {
      * only for the differential test with the oracle. In the APK the encoding never leaves Rust.
      */
     @JvmStatic external fun probarCodificarContrasena(chars: CharArray, uso: Int): ByteArray
+
+    /**
+     * The next [veces] allocations of a primitive on this thread fail with `SIN_MEMORIA` (0 turns it off; task 1.3), so
+     * the tests reach the out-of-memory paths. Per thread, as a JNI call runs on the Java thread that makes it.
+     */
+    @JvmStatic external fun probarReservaFalla(veces: Int)
 
     /** Writes invented patterns in the core's memory and aborts the process (nucleo/src/prueba_abort.rs). Never returns. */
     @JvmStatic external fun probarAbort()

@@ -14,12 +14,16 @@ use core::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
-use jni::objects::{JClass, JString, JThrowable};
-use jni::refs::Global;
-use jni::sys::{JNI_ERR, JNI_VERSION_1_6, jint};
+use jni::objects::{JByteArray, JCharArray, JClass, JString, JThrowable};
+use jni::refs::{Global, Reference};
+use jni::sys::{JNI_ERR, JNI_VERSION_1_6, jint, jsize};
 use jni::{Env, EnvUnowned, JValue, JavaVM, NativeMethod, Outcome, jni_sig, jni_str};
+use zeroize::Zeroizing;
 
 use crate::error::Codigo;
+use crate::prim::reservar;
+use crate::prim::resumen::{Resumen, hkdf_sha256, resumir, sha1_hex_contrasena};
+use crate::secreto::Secreto;
 
 /// La clase de `NucleoException`, guardada en `JNI_OnLoad` (con el cargador de
 /// clases de la app, que es el que ve `System.loadLibrary`).
@@ -87,6 +91,94 @@ extern "system" fn version<'local>(
     _: JClass<'local>,
 ) -> JString<'local> {
     entrada(&mut env, |env| Ok(env.new_string(crate::version())?))
+}
+
+/// Los bytes que se leen de un `byte[]` en cada `GetByteArrayRegion`: un trozo fijo en la pila, que se pone a cero.
+const TROZO: usize = 16 * 1024;
+
+/// Copia un `byte[]` de Kotlin a memoria de Rust que se pone a cero al soltarse. La copia se reserva entera una vez
+/// con [`reservar`] ([`Codigo::SinMemoria`] si no cabe) y se llena por trozos con `GetByteArrayRegion`, sin `unsafe`
+/// para pasar de `jbyte` a `u8`.
+fn copiar_bytes(env: &Env<'_>, array: &JByteArray<'_>) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+    let n = array.len(env)?;
+    let mut copia = Zeroizing::new(Vec::new());
+    reservar(&mut copia, n)?;
+    let mut trozo = Zeroizing::new([0i8; TROZO]);
+    while copia.len() < n {
+        let k = (n - copia.len()).min(TROZO);
+        let inicio = jsize::try_from(copia.len()).map_err(|_| Codigo::ArgumentoInvalido)?;
+        array.get_region(env, inicio, &mut trozo[..k])?;
+        copia.extend(trozo[..k].iter().map(|b| b.cast_unsigned()));
+    }
+    Ok(copia)
+}
+
+/// Copia un `char[]` (una contraseña, en UTF-16) a un [`Secreto`], con una sola reserva hecha con [`reservar`].
+fn copiar_utf16(env: &Env<'_>, array: &JCharArray<'_>) -> Result<Secreto<Vec<u16>>, Codigo> {
+    let n = array.len(env)?;
+    let mut copia = Secreto::new(Vec::new());
+    reservar(copia.exponer_mut(), n)?;
+    copia.exponer_mut().resize(n, 0u16);
+    array.get_region(env, 0, copia.exponer_mut())?;
+    Ok(copia)
+}
+
+/// `NucleoNativo.resumen(alg, datos)`: el resumen `alg` ([`Resumen`]) de `datos`.
+extern "system" fn resumen<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    alg: jint,
+    datos: JByteArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let alg = Resumen::de(alg)?;
+        let datos = copiar_bytes(env, &datos)?;
+        let salida = resumir(alg, &datos)?;
+        Ok(env.byte_array_from_slice(&salida)?)
+    })
+}
+
+/// `NucleoNativo.sha1HexContrasena(chars)`: el SHA-1 de la contraseña en hex ASCII en mayúsculas. Su UTF-8 nunca sale
+/// de Rust.
+extern "system" fn sha1_hex_contrasena_entrada<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    chars: JCharArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let unidades = copiar_utf16(env, &chars)?;
+        let hex = sha1_hex_contrasena(unidades.exponer())?;
+        Ok(env.byte_array_from_slice(&hex)?)
+    })
+}
+
+/// `NucleoNativo.hkdfSha256(ikm, sal, info, largo)`: HKDF-SHA256 de `largo` bytes. Una `sal` nula es «sin sal».
+extern "system" fn hkdf_sha256_entrada<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    ikm: JByteArray<'local>,
+    sal: JByteArray<'local>,
+    info: JByteArray<'local>,
+    largo: jint,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let largo = usize::try_from(largo).map_err(|_| Codigo::ArgumentoInvalido)?;
+        if largo > 255 * 32 {
+            return Err(Codigo::ArgumentoInvalido);
+        }
+        let ikm = copiar_bytes(env, &ikm)?;
+        let sal = if sal.is_null() {
+            None
+        } else {
+            Some(copiar_bytes(env, &sal)?)
+        };
+        let info = copiar_bytes(env, &info)?;
+        let mut salida = Zeroizing::new(Vec::new());
+        reservar(&mut salida, largo)?;
+        salida.resize(largo, 0);
+        hkdf_sha256(&ikm, sal.as_ref().map(|s| s.as_slice()), &info, &mut salida)?;
+        Ok(env.byte_array_from_slice(&salida)?)
+    })
 }
 
 #[cfg(feature = "test-rng")]
@@ -184,6 +276,19 @@ mod prueba {
         })
     }
 
+    /// Tarea 1.3: las `veces` reservas siguientes de una primitiva en este hilo fallan con `SIN_MEMORIA` (0 lo apaga).
+    pub(super) extern "system" fn probar_reserva_falla<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+        veces: jint,
+    ) {
+        entrada(&mut env, |_: &mut Env<'local>| {
+            let veces = u32::try_from(veces).map_err(|_| Codigo::ArgumentoInvalido)?;
+            crate::prim::fallos::fallar_las_siguientes(veces);
+            Ok(())
+        });
+    }
+
     /// Tarea 1.2: la contraseña de `chars` en UTF-8 para `uso` (0, nueva; 1, existente; 2, reemplazando), para
     /// el test diferencial con el oráculo (`ContrasenaDiferencialTest`). En el APK la codificación nunca sale de
     /// Rust: solo esta entrada de prueba la devuelve.
@@ -236,6 +341,30 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
                 version as *mut c_void,
             )
         },
+        // SAFETY: `resumen` es (EnvUnowned, JClass, jint, JByteArray) -> JByteArray, estático `(I[B)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("resumen"),
+                jni_str!("(I[B)[B"),
+                resumen as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, JCharArray) -> JByteArray, estático `([C)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("sha1HexContrasena"),
+                jni_str!("([C)[B"),
+                sha1_hex_contrasena_entrada as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, JByteArray, JByteArray, JByteArray, jint) -> JByteArray, estático `([B[B[BI)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("hkdfSha256"),
+                jni_str!("([B[B[BI)[B"),
+                hkdf_sha256_entrada as *mut c_void,
+            )
+        },
     ];
     #[cfg(feature = "test-rng")]
     metodos.extend([
@@ -277,6 +406,14 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
                 jni_str!("probarCodificarContrasena"),
                 jni_str!("([CI)[B"),
                 prueba::probar_codificar_contrasena as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jint) -> (), estático `(I)V`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("probarReservaFalla"),
+                jni_str!("(I)V"),
+                prueba::probar_reserva_falla as *mut c_void,
             )
         },
     ]);

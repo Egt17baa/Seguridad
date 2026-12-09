@@ -1,0 +1,121 @@
+package app.seguridad.nucleo
+
+import app.seguridad.crypto.CryptoFailure
+import app.seguridad.crypto.DEFAULT_KDF_MEMORY_KIB
+import app.seguridad.crypto.KDF_NO_MEMORY_NOW
+import app.seguridad.crypto.KDF_OUT_OF_MEMORY
+import app.seguridad.crypto.KDF_PARAMS_INVALID
+import app.seguridad.crypto.KdfParams
+import app.seguridad.crypto.PASSWORD_NOT_TEXT
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * 3.0, part 1 (task 1.3): the facade loads the core lazily and once, without an `Application`, and turns each [Codigo]
+ * into what Kotlin threw before (the table of «Restricciones» of part 1).
+ */
+class NucleoCargaTest {
+    /**
+     * In a child JVM, where nothing loaded the core before: the first call of the facade loads it (one attempt), and
+     * the next calls, and [Nucleo.cargar] itself, do not load it again.
+     */
+    @Test
+    fun laCargaEsPerezosaEIdempotente() {
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        val pb = ProcessBuilder(
+            java,
+            "-cp", System.getProperty("java.class.path"),
+            "-Djava.library.path=" + System.getProperty("java.library.path"),
+            CargaEnOtroProceso::class.java.name,
+        )
+        pb.environment().remove("JAVA_TOOL_OPTIONS")
+        pb.environment().remove("JDK_JAVA_OPTIONS")
+        val p = pb.start()
+        val out = p.inputStream.readBytes().decodeToString()
+        val err = p.errorStream.readBytes().decodeToString()
+        assertTrue(p.waitFor(60, TimeUnit.SECONDS))
+        assertEquals("child: $out $err", 0, p.exitValue())
+        assertEquals("antes 0, después de la primera llamada 1, al final 1", "0 1 1 OK", out.trim())
+    }
+
+    private fun excepcion(codigo: Codigo) = NucleoException(codigo)
+
+    private fun mensaje(t: Throwable): String? {
+        assertTrue("$t is a CryptoFailure", t is CryptoFailure)
+        return t.message
+    }
+
+    @Test
+    fun traduceCadaCodigo() {
+        val estandar = KdfParams()
+        val alto = KdfParams(memoryKiB = DEFAULT_KDF_MEMORY_KIB * 2)
+        val contextos = listOf(Nucleo.Contexto.AEAD, Nucleo.Contexto.OTRA, Nucleo.Contexto.Derivacion(estandar), Nucleo.Contexto.Derivacion(alto))
+        val porDefecto = CryptoFailure().message
+        for (c in contextos) {
+            assertEquals(porDefecto, mensaje(Nucleo.traducir(excepcion(Codigo.AUTENTICACION), c)))
+            assertEquals(PASSWORD_NOT_TEXT, mensaje(Nucleo.traducir(excepcion(Codigo.CONTRASENA_NO_ES_TEXTO), c)))
+            assertEquals(KDF_PARAMS_INVALID, mensaje(Nucleo.traducir(excepcion(Codigo.KDF_PARAMETROS_INVALIDOS), c)))
+            assertEquals(KDF_OUT_OF_MEMORY, mensaje(Nucleo.traducir(excepcion(Codigo.KDF_NO_CABE), c)))
+            // INTERNO and BLOQUEADA have no row: the NucleoException itself, with no new text.
+            for (codigo in listOf(Codigo.INTERNO, Codigo.BLOQUEADA)) {
+                val e = excepcion(codigo)
+                assertSame(e, Nucleo.traducir(e, c))
+            }
+        }
+        // SIN_MEMORIA: kdfOutOfMemoryText(p) in a derivation, an OutOfMemoryError outside one.
+        assertEquals(KDF_NO_MEMORY_NOW, mensaje(Nucleo.traducir(excepcion(Codigo.SIN_MEMORIA), Nucleo.Contexto.Derivacion(estandar))))
+        assertEquals(KDF_OUT_OF_MEMORY, mensaje(Nucleo.traducir(excepcion(Codigo.SIN_MEMORIA), Nucleo.Contexto.Derivacion(alto))))
+        for (c in listOf(Nucleo.Contexto.AEAD, Nucleo.Contexto.OTRA)) {
+            assertTrue(Nucleo.traducir(excepcion(Codigo.SIN_MEMORIA), c) is OutOfMemoryError)
+        }
+        // ARGUMENTO_INVALIDO: CryptoFailure() in aead (a key of the wrong length), the NucleoException elsewhere.
+        assertEquals(porDefecto, mensaje(Nucleo.traducir(excepcion(Codigo.ARGUMENTO_INVALIDO), Nucleo.Contexto.AEAD)))
+        for (c in listOf(Nucleo.Contexto.OTRA, Nucleo.Contexto.Derivacion(estandar))) {
+            val e = excepcion(Codigo.ARGUMENTO_INVALIDO)
+            assertSame(e, Nucleo.traducir(e, c))
+        }
+    }
+
+    /** Through the bridge: a code thrown by Rust reaches [Nucleo.llamar] and comes out translated. */
+    @Test
+    fun llamarTraduceLoQueLanzaRust() {
+        assertTrue(Nucleo.cargar())
+        try {
+            Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoNativo.probarError(2) }
+            error("must throw")
+        } catch (_: OutOfMemoryError) {
+        }
+        try {
+            Nucleo.llamar(Nucleo.Contexto.AEAD) { NucleoNativo.probarError(4) }
+            error("must throw")
+        } catch (e: CryptoFailure) {
+            assertEquals(CryptoFailure().message, e.message)
+        }
+        try {
+            Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoNativo.probarError(3) }
+            error("must throw")
+        } catch (e: NucleoException) {
+            assertEquals(Codigo.BLOQUEADA, e.codigo)
+        }
+    }
+}
+
+/** Run by [NucleoCargaTest.laCargaEsPerezosaEIdempotente] in a child JVM: never calls [Nucleo.cargar] before the facade. */
+object CargaEnOtroProceso {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val antes = Nucleo.intentosDeCarga
+        val sha256 = Nucleo.resumen(2, "abc".toByteArray())
+        val despues = Nucleo.intentosDeCarga
+        repeat(3) { Nucleo.resumen(1, ByteArray(it)) }
+        check(Nucleo.cargar())
+        Nucleo.version()
+        val alFinal = Nucleo.intentosDeCarga
+        val bien = sha256.joinToString("") { "%02x".format(it) } == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        println("$antes $despues $alFinal ${if (bien) "OK" else "MAL"}")
+    }
+}

@@ -7,11 +7,19 @@
 use zeroize::Zeroizing;
 
 use crate::error::Codigo;
+use crate::prim::reservar;
 
 /// Para qué es una contraseña, que decide qué se hace con un sustituto suelto (`PasswordUse` de Kotlin).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Uso {
     /// Protege algo nuevo: un sustituto suelto se rechaza (`PasswordUse.NEW`, como Bouncy Castle 1.82 y siguientes).
+    #[cfg_attr(
+        not(any(test, feature = "test-rng")),
+        expect(
+            dead_code,
+            reason = "tarea 1.3: la .so ya codifica (sha1HexContrasena, con Reemplazando), pero solo las derivaciones de la tarea 1.5 piden una contraseña nueva"
+        )
+    )]
     Nueva,
     /// Abre algo hecho antes: la regla de Bouncy Castle 1.80 (`PasswordUse.EXISTING`). Un sustituto alto toma
     /// **la unidad que siga** como pareja; un bajo suelto o un alto al final se rechazan.
@@ -61,7 +69,7 @@ fn pieza(unidades: &[u16], i: usize, uso: Uso) -> Result<(Pieza, usize), Codigo>
 /// `unidades` (UTF-16) en UTF-8 para `uso`, en un `Vec` del tamaño exacto que se pone a cero al soltarse.
 ///
 /// Una primera pasada mide (y rechaza con [`Codigo::ContrasenaNoEsTexto`] antes de reservar nada); la salida se
-/// reserva una vez con `try_reserve_exact` ([`Codigo::SinMemoria`] si no cabe) y no crece.
+/// reserva una vez con [`reservar`] ([`Codigo::SinMemoria`] si no cabe) y no crece.
 pub(crate) fn codificar(unidades: &[u16], uso: Uso) -> Result<Zeroizing<Vec<u8>>, Codigo> {
     let mut tamano = 0usize;
     let mut i = 0;
@@ -75,9 +83,7 @@ pub(crate) fn codificar(unidades: &[u16], uso: Uso) -> Result<Zeroizing<Vec<u8>>
         i += ocupa;
     }
     let mut salida = Zeroizing::new(Vec::new());
-    salida
-        .try_reserve_exact(tamano)
-        .map_err(|_| Codigo::SinMemoria)?;
+    reservar(&mut salida, tamano)?;
     salida.resize(tamano, 0);
     let mut o = 0;
     i = 0;

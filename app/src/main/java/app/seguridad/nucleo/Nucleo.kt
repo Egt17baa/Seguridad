@@ -1,19 +1,36 @@
 package app.seguridad.nucleo
 
+import app.seguridad.crypto.CryptoFailure
+import app.seguridad.crypto.KDF_OUT_OF_MEMORY
+import app.seguridad.crypto.KDF_PARAMS_INVALID
+import app.seguridad.crypto.KdfParams
+import app.seguridad.crypto.PASSWORD_NOT_TEXT
+import app.seguridad.crypto.kdfOutOfMemoryText
+
 /**
  * The Kotlin facade of the Rust core (3.0). Native calls go off the main thread (I-2), except those of the buffer
  * of a custom field (part 4).
  */
 object Nucleo {
     private val cerrojo = Any()
+
+    @Volatile
     private var cargado: Boolean? = null
+
+    /** How many times [cargar] really tried `System.loadLibrary` in this process: 1 after the first call, and it stays 1. */
+    @Volatile
+    internal var intentosDeCarga = 0
+        private set
 
     /**
      * Loads `libclavero_nucleo.so` once. False if it does not load (no .so for this device's processor, or a .so that
-     * is missing or fails): the app then shows only [textoSinNucleo].
+     * is missing or fails): the app then shows only [textoSinNucleo]. Lazy and idempotent: every call of the facade
+     * calls it first (task 1.3 of part 1), so code without an `Application`, like the JVM tests, loads the core on its
+     * first use; after the first call it is one volatile read.
      */
-    fun cargar(): Boolean = synchronized(cerrojo) {
+    fun cargar(): Boolean = cargado ?: synchronized(cerrojo) {
         cargado ?: try {
+            intentosDeCarga++
             System.loadLibrary("clavero_nucleo")
             true
         } catch (_: LinkageError) {
@@ -25,7 +42,64 @@ object Nucleo {
     }
 
     /** The core's version (the one in `nucleo/Cargo.toml`). */
-    fun version(): String = NucleoNativo.version()
+    fun version(): String = llamar(Contexto.OTRA) { NucleoNativo.version() }
+
+    /**
+     * The digest [alg] of [datos] (1 SHA-1, 2 SHA-256, 3 SHA-512, 4 SHA3-256, 5 BLAKE2b-512, 6 BLAKE3-256). Out of
+     * memory is an [OutOfMemoryError], as it was in the JVM.
+     */
+    internal fun resumen(alg: Int, datos: ByteArray): ByteArray = llamar(Contexto.OTRA) { NucleoNativo.resumen(alg, datos) }
+
+    /** The SHA-1 of the password [chars] as uppercase hex in ASCII; the caller wipes the result (and its own [chars]). */
+    internal fun sha1HexContrasena(chars: CharArray): ByteArray = llamar(Contexto.OTRA) { NucleoNativo.sha1HexContrasena(chars) }
+
+    /** HKDF-SHA256 of [largo] bytes; a null [sal] is «no salt». The caller wipes the result, which is a key. */
+    internal fun hkdfSha256(ikm: ByteArray, sal: ByteArray?, info: ByteArray, largo: Int): ByteArray =
+        llamar(Contexto.OTRA) { NucleoNativo.hkdfSha256(ikm, sal, info, largo) }
+
+    /** Where a [NucleoException] happens, which decides what Kotlin throws for it ([traducir]). */
+    internal sealed interface Contexto {
+        /** `aead`: a key of the wrong length (ARGUMENTO_INVALIDO) is `CryptoFailure()`, as before. */
+        data object AEAD : Contexto
+
+        /** A derivation of cost [p]: out of memory is `CryptoFailure(kdfOutOfMemoryText(p))`. */
+        data class Derivacion(val p: KdfParams) : Contexto
+
+        /** Anything else (the digests, HKDF): out of memory is an [OutOfMemoryError]. */
+        data object OTRA : Contexto
+    }
+
+    /**
+     * What Kotlin throws for [e] in [contexto] (the table of «Restricciones» of part 1), so every screen keeps its text:
+     * AUTENTICACION is `CryptoFailure()`, CONTRASENA_NO_ES_TEXTO [PASSWORD_NOT_TEXT], KDF_PARAMETROS_INVALIDOS
+     * [KDF_PARAMS_INVALID], KDF_NO_CABE [KDF_OUT_OF_MEMORY], and SIN_MEMORIA [kdfOutOfMemoryText] in a derivation and an
+     * [OutOfMemoryError] outside one (each `catch (e: OutOfMemoryError)` of today still gives its `*_NO_MEMORY`).
+     * ARGUMENTO_INVALIDO is `CryptoFailure()` only in `aead`. The codes with no row (INTERNO, BLOQUEADA, and
+     * ARGUMENTO_INVALIDO elsewhere) stay the [NucleoException] itself, with no new text.
+     */
+    internal fun traducir(e: NucleoException, contexto: Contexto): Throwable = when (e.codigo) {
+        Codigo.AUTENTICACION -> CryptoFailure()
+        Codigo.CONTRASENA_NO_ES_TEXTO -> CryptoFailure(PASSWORD_NOT_TEXT)
+        Codigo.KDF_PARAMETROS_INVALIDOS -> CryptoFailure(KDF_PARAMS_INVALID)
+        Codigo.KDF_NO_CABE -> CryptoFailure(KDF_OUT_OF_MEMORY)
+        Codigo.SIN_MEMORIA -> if (contexto is Contexto.Derivacion) CryptoFailure(kdfOutOfMemoryText(contexto.p)) else OutOfMemoryError()
+        Codigo.ARGUMENTO_INVALIDO -> if (contexto == Contexto.AEAD) CryptoFailure() else e
+        Codigo.INTERNO, Codigo.BLOQUEADA -> e
+    }
+
+    /**
+     * Loads the core if it is not loaded yet, runs the native call [f] and translates its [NucleoException]
+     * ([traducir]). Without the core it is a [NucleoException] of [Codigo.INTERNO]: the app shows [textoSinNucleo]
+     * before any screen can get here.
+     */
+    internal inline fun <T> llamar(contexto: Contexto, f: () -> T): T {
+        if (!cargar()) throw NucleoException(Codigo.INTERNO)
+        return try {
+            f()
+        } catch (e: NucleoException) {
+            throw traducir(e, contexto)
+        }
+    }
 
     /** Runs [f] with a secret [array] and always leaves the array at zero afterwards, also if [f] fails. */
     internal inline fun <T> conSecreto(array: ByteArray, f: (ByteArray) -> T): T =
