@@ -242,7 +242,7 @@ class WorkflowHardeningTest {
             assertTrue(from, from in yaml)
             return yaml.replaceFirst(from, to).also { assertTrue("the alteration changes the YAML", it != yaml) }
         }
-        assertTrue(pinning(altered("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09", "actions/checkout@v5")).isNotEmpty())
+        assertTrue(pinning(altered("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "actions/checkout@v7")).isNotEmpty())
         assertTrue(readOnly(altered("  pull_request:\n", "  pull_request_target:\n")).isNotEmpty())
         assertTrue(readOnly(altered("permissions:\n  contents: read\n", "permissions: write-all\n")).isNotEmpty())
         assertTrue(readOnly(altered("permissions:\n  contents: read\n", "permissions:\n  contents: write\n")).isNotEmpty())
