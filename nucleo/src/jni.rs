@@ -16,12 +16,14 @@ use std::sync::OnceLock;
 
 use jni::objects::{JByteArray, JCharArray, JClass, JString, JThrowable};
 use jni::refs::{Global, Reference};
-use jni::sys::{JNI_ERR, JNI_VERSION_1_6, jboolean, jint, jsize};
+use jni::sys::{JNI_ERR, JNI_VERSION_1_6, jboolean, jint, jlong, jsize};
 use jni::{Env, EnvUnowned, JValue, JavaVM, NativeMethod, Outcome, jni_sig, jni_str};
 use zeroize::Zeroizing;
 
 use crate::error::Codigo;
 use crate::prim::aead::{Alg, abrir, sellar};
+use crate::prim::contrasena::Uso;
+use crate::prim::kdf::{Coste, LARGO_SAL, argon2id_crudo, argon2id_del_puente, pbkdf2, scrypt};
 use crate::prim::reservar;
 use crate::prim::resumen::{Resumen, hkdf_sha256, resumir, sha1_hex_contrasena};
 use crate::secreto::Secreto;
@@ -248,19 +250,174 @@ fn aead_y_entregar<R>(
     entregar(&salida)
 }
 
+/// Una salida de `largo` bytes a cero, reservada con [`reservar`], que se pone a cero al soltarse. Un largo negativo
+/// es [`Codigo::ArgumentoInvalido`]; el rango lo comprueba cada derivación.
+fn salida_de(largo: jint) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+    let largo = usize::try_from(largo).map_err(|_| Codigo::ArgumentoInvalido)?;
+    let mut salida = Zeroizing::new(Vec::new());
+    reservar(&mut salida, largo)?;
+    salida.resize(largo, 0);
+    Ok(salida)
+}
+
+/// `NucleoNativo.argon2id(contrasena, uso, sal, memoriaKiB, iteraciones, paralelismo, montonKiB, largo)`: Argon2id de
+/// la contraseña (UTF-16) codificada para `uso` (0 nueva, 1 existente), en **una** llamada: su UTF-8 nunca sale de
+/// Rust. La sal se lee a un array fijo de 16 bytes (otro largo es `ARGUMENTO_INVALIDO`); lo demás lo comprueba
+/// [`argon2id_del_puente`], en el orden de `argon2id` de Kotlin. Los bloques se sueltan antes de crear el array de Kotlin.
+extern "system" fn argon2id_entrada<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    contrasena: JCharArray<'local>,
+    uso: jint,
+    sal: JByteArray<'local>,
+    memoria_kib: jint,
+    iteraciones: jint,
+    paralelismo: jint,
+    monton_kib: jlong,
+    largo: jint,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let uso = Uso::de_derivacion(uso)?;
+        let sal = copiar_fijo::<LARGO_SAL>(env, &sal)?;
+        let unidades = copiar_utf16(env, &contrasena)?;
+        let salida = argon2id_del_puente(
+            unidades.exponer(),
+            uso,
+            &sal,
+            (memoria_kib, iteraciones, paralelismo),
+            monton_kib,
+            largo,
+        )?;
+        drop(unidades);
+        Ok(env.byte_array_from_slice(&salida)?)
+    })
+}
+
+/// `NucleoNativo.argon2idCrudo(contrasena, sal, secreto, ad, memoriaKiB, iteraciones, paralelismo, largo)`: Argon2id
+/// en bruto ([`argon2id_crudo`]), para el vector de la RFC 9106.
+extern "system" fn argon2id_crudo_entrada<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    contrasena: JByteArray<'local>,
+    sal: JByteArray<'local>,
+    secreto: JByteArray<'local>,
+    ad: JByteArray<'local>,
+    memoria_kib: jint,
+    iteraciones: jint,
+    paralelismo: jint,
+    largo: jint,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let mut salida = salida_de(largo)?;
+        let coste = Coste::del_puente(memoria_kib, iteraciones, paralelismo)?;
+        let contrasena = copiar_bytes(env, &contrasena)?;
+        let sal = copiar_bytes(env, &sal)?;
+        let secreto = copiar_bytes(env, &secreto)?;
+        let ad = copiar_bytes(env, &ad)?;
+        argon2id_crudo(&contrasena, &sal, &secreto, &ad, &coste, &mut salida)?;
+        Ok(env.byte_array_from_slice(&salida)?)
+    })
+}
+
+/// `NucleoNativo.scrypt(contrasena, sal, n, r, p, largo)`: scrypt (RFC 7914, [`scrypt`]). Un `n`, `r` o `p` negativo es
+/// `ARGUMENTO_INVALIDO`.
+extern "system" fn scrypt_entrada<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    contrasena: JByteArray<'local>,
+    sal: JByteArray<'local>,
+    n: jlong,
+    r: jint,
+    p: jint,
+    largo: jint,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let n = u64::try_from(n).map_err(|_| Codigo::ArgumentoInvalido)?;
+        let r = u32::try_from(r).map_err(|_| Codigo::ArgumentoInvalido)?;
+        let p = u32::try_from(p).map_err(|_| Codigo::ArgumentoInvalido)?;
+        let mut salida = salida_de(largo)?;
+        let contrasena = copiar_bytes(env, &contrasena)?;
+        let sal = copiar_bytes(env, &sal)?;
+        scrypt(&contrasena, &sal, n, r, p, &mut salida)?;
+        Ok(env.byte_array_from_slice(&salida)?)
+    })
+}
+
+/// `NucleoNativo.pbkdf2(alg, contrasena, sal, iteraciones, largo)`: PBKDF2 con HMAC-SHA256 (`alg` 2) o HMAC-SHA512
+/// (3), los valores de [`Resumen`]; otro, o unas iteraciones negativas, es `ARGUMENTO_INVALIDO`.
+extern "system" fn pbkdf2_entrada<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    alg: jint,
+    contrasena: JByteArray<'local>,
+    sal: JByteArray<'local>,
+    iteraciones: jint,
+    largo: jint,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let alg = Resumen::de(alg)?;
+        let iteraciones = u32::try_from(iteraciones).map_err(|_| Codigo::ArgumentoInvalido)?;
+        let mut salida = salida_de(largo)?;
+        let contrasena = copiar_bytes(env, &contrasena)?;
+        let sal = copiar_bytes(env, &sal)?;
+        pbkdf2(alg, &contrasena, &sal, iteraciones, &mut salida)?;
+        Ok(env.byte_array_from_slice(&salida)?)
+    })
+}
+
+/// Las entradas de las derivaciones (tarea 1.5), que `registrar` añade siempre.
+fn metodos_kdf() -> [NativeMethod<'static>; 4] {
+    [
+        // SAFETY: (EnvUnowned, JClass, JCharArray, jint, JByteArray, jint, jint, jint, jlong, jint) -> JByteArray,
+        // estático `([CI[BIIIJI)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("argon2id"),
+                jni_str!("([CI[BIIIJI)[B"),
+                argon2id_entrada as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, JByteArray ×4, jint ×4) -> JByteArray, estático `([B[B[B[BIIII)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("argon2idCrudo"),
+                jni_str!("([B[B[B[BIIII)[B"),
+                argon2id_crudo_entrada as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, JByteArray ×2, jlong, jint ×3) -> JByteArray, estático `([B[BJIII)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("scrypt"),
+                jni_str!("([B[BJIII)[B"),
+                scrypt_entrada as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jint, JByteArray ×2, jint ×2) -> JByteArray, estático `(I[B[BII)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("pbkdf2"),
+                jni_str!("(I[B[BII)[B"),
+                pbkdf2_entrada as *mut c_void,
+            )
+        },
+    ]
+}
+
 #[cfg(feature = "test-rng")]
 mod prueba {
     //! Entradas que solo existen con `test-rng`: las usan los tests de Kotlin
     //! (`NucleoPuenteTest`) y nunca están en la `.so` de *release*.
     use core::ffi::c_void;
     use jni::objects::{JByteArray, JCharArray, JClass};
-    use jni::sys::jint;
+    use jni::sys::{jint, jlong};
 
     use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 
     use super::entrada;
     use crate::error::Codigo;
     use crate::prim::contrasena::{Uso, codificar};
+    use crate::prim::kdf::{Coste, comprobar};
     use crate::secreto::{BufferUtf16, Secreto};
 
     #[allow(clippy::panic)]
@@ -388,8 +545,27 @@ mod prueba {
         })
     }
 
+    /// Tarea 1.5: lo que dice `comprobar` (el `checkSane` de Rust) del coste `memoria_kib`, `iteraciones` y
+    /// `paralelismo` con el montón `monton_kib` (negativo es 0, como en `argon2id`): 0 si lo acepta, o el valor de su
+    /// código, sin excepción. Para la tabla de fronteras de `KdfRustTest`, sin derivar 128 MiB en cada caso bueno.
+    pub(super) extern "system" fn probar_comprobar_kdf<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+        memoria_kib: jint,
+        iteraciones: jint,
+        paralelismo: jint,
+        monton_kib: jlong,
+    ) -> jint {
+        entrada(&mut env, |_: &mut Env<'local>| {
+            let monton_kib = u64::try_from(monton_kib).unwrap_or(0);
+            let r = Coste::del_puente(memoria_kib, iteraciones, paralelismo)
+                .and_then(|c| comprobar(&c, monton_kib));
+            Ok(r.err().map_or(0, Codigo::valor))
+        })
+    }
+
     /// Las entradas de prueba, que `registrar` añade solo con `test-rng`.
-    pub(super) fn metodos() -> [NativeMethod<'static>; 6] {
+    pub(super) fn metodos() -> [NativeMethod<'static>; 7] {
         [
             // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
             unsafe {
@@ -439,6 +615,14 @@ mod prueba {
                     probar_reserva_falla as *mut c_void,
                 )
             },
+            // SAFETY: (EnvUnowned, JClass, jint ×3, jlong) -> jint, estático `(IIIJ)I`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarComprobarKdf"),
+                    jni_str!("(IIIJ)I"),
+                    probar_comprobar_kdf as *mut c_void,
+                )
+            },
         ]
     }
 }
@@ -451,10 +635,6 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     // quedaría la clase del primero (y `System.loadLibrary` lo impide antes).
     let _ = EXCEPCION.set(excepcion);
 
-    #[cfg_attr(
-        not(any(feature = "test-rng", feature = "prueba-abort")),
-        allow(unused_mut)
-    )]
     let mut metodos = vec![
         // SAFETY: `version` es `extern "system"` con la firma de un método
         // estático `()Ljava/lang/String;`: (EnvUnowned, JClass) -> JString.
@@ -498,6 +678,7 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
             )
         },
     ];
+    metodos.extend(metodos_kdf());
     #[cfg(feature = "test-rng")]
     metodos.extend(prueba::metodos());
     // Tarea 1.6 (FA0-10): solo en la `.so` de la variante pruebaAbort.

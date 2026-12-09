@@ -5,6 +5,7 @@ import app.seguridad.crypto.KDF_OUT_OF_MEMORY
 import app.seguridad.crypto.KDF_PARAMS_INVALID
 import app.seguridad.crypto.KdfParams
 import app.seguridad.crypto.PASSWORD_NOT_TEXT
+import app.seguridad.crypto.PasswordUse
 import app.seguridad.crypto.kdfOutOfMemoryText
 import org.jetbrains.annotations.VisibleForTesting
 
@@ -69,6 +70,44 @@ object Nucleo {
      */
     internal fun aead(alg: Int, cifrar: Boolean, clave: ByteArray, nonce: ByteArray, aad: ByteArray, datos: ByteArray): ByteArray =
         llamar(Contexto.AEAD) { NucleoNativo.aead(alg, cifrar, clave, nonce, aad, datos) }
+
+    /**
+     * How a [PasswordUse] crosses the bridge (task 1.5 of part 1, the final form): 0 [PasswordUse.NEW] and 1
+     * [PasswordUse.EXISTING] (`Uso::de_derivacion` in `nucleo/src/prim/contrasena.rs`). Written out, never the `ordinal`,
+     * so reordering the enum cannot change a key.
+     */
+    internal fun usoDelPuente(uso: PasswordUse): Int = when (uso) {
+        PasswordUse.NEW -> 0
+        PasswordUse.EXISTING -> 1
+    }
+
+    /**
+     * Argon2id of the password [contrasena] encoded for [uso], with the cost [p] checked against [montonKiB] as
+     * `KdfParams.checkSane` does, in one native call (its UTF-8 never leaves Rust). The texts are today's: refused
+     * parameters [KDF_PARAMS_INVALID], a cost that does not fit [KDF_OUT_OF_MEMORY], a password that is not text
+     * [PASSWORD_NOT_TEXT], and memory that runs out [kdfOutOfMemoryText]. The caller wipes the result.
+     */
+    internal fun argon2id(contrasena: CharArray, uso: PasswordUse, sal: ByteArray, p: KdfParams, montonKiB: Long, largo: Int): ByteArray =
+        llamar(Contexto.Derivacion(p)) {
+            NucleoNativo.argon2id(contrasena, usoDelPuente(uso), sal, p.memoryKiB, p.iterations, p.parallelism, montonKiB, largo)
+        }
+
+    /** Raw Argon2id with [secreto] and [ad] (the RFC 9106 vector), in the same context as [argon2id]. */
+    internal fun argon2idCrudo(contrasena: ByteArray, sal: ByteArray, secreto: ByteArray, ad: ByteArray, p: KdfParams, largo: Int): ByteArray =
+        llamar(Contexto.Derivacion(p)) {
+            NucleoNativo.argon2idCrudo(contrasena, sal, secreto, ad, p.memoryKiB, p.iterations, p.parallelism, largo)
+        }
+
+    /**
+     * scrypt (RFC 7914). Out of memory is an [OutOfMemoryError] ([Contexto.OTRA]), which «Importar de otra app» already
+     * turns into its own text (part 5).
+     */
+    internal fun scrypt(contrasena: ByteArray, sal: ByteArray, n: Long, r: Int, p: Int, largo: Int): ByteArray =
+        llamar(Contexto.OTRA) { NucleoNativo.scrypt(contrasena, sal, n, r, p, largo) }
+
+    /** PBKDF2 with HMAC-SHA256 ([alg] 2) or HMAC-SHA512 (3); out of memory is an [OutOfMemoryError]. */
+    internal fun pbkdf2(alg: Int, contrasena: ByteArray, sal: ByteArray, iteraciones: Int, largo: Int): ByteArray =
+        llamar(Contexto.OTRA) { NucleoNativo.pbkdf2(alg, contrasena, sal, iteraciones, largo) }
 
     /** Where a [NucleoException] happens, which decides what Kotlin throws for it ([traducir]). */
     internal sealed interface Contexto {

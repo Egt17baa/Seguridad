@@ -4,6 +4,7 @@ use crate::error::Codigo;
 
 pub(crate) mod aead;
 pub(crate) mod contrasena;
+pub(crate) mod kdf;
 pub(crate) mod resumen;
 
 /// Reserva sitio para exactamente `n` elementos más en `v`, sin abortar si no cabe (§7.2, R-12): un `Vec` normal que

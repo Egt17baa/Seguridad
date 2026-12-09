@@ -34,6 +34,50 @@ internal object NucleoNativo {
      */
     @JvmStatic external fun aead(alg: Int, cifrar: Boolean, clave: ByteArray, nonce: ByteArray, aad: ByteArray, datos: ByteArray): ByteArray
 
+    /**
+     * Argon2id (RFC 9106, version 0x13; task 1.5 of part 1) of the password [contrasena], encoded in UTF-8 for [uso] (0
+     * for `PasswordUse.NEW`, 1 for `PasswordUse.EXISTING`; another value is `ARGUMENTO_INVALIDO`), in this one call: its
+     * UTF-8 never leaves Rust. [sal] is 16 bytes and [largo] 4 to 1024, or `ARGUMENTO_INVALIDO`; then the cost is checked
+     * as `KdfParams.checkSane(montonKiB)` does (`KDF_PARAMETROS_INVALIDOS`, then `KDF_NO_CABE`), then the password
+     * (`CONTRASENA_NO_ES_TEXTO`). Argon2's memory that does not fit is `SIN_MEMORIA`, never an abort. The caller wipes the
+     * result, which is a key.
+     */
+    @JvmStatic external fun argon2id(
+        contrasena: CharArray,
+        uso: Int,
+        sal: ByteArray,
+        memoriaKiB: Int,
+        iteraciones: Int,
+        paralelismo: Int,
+        montonKiB: Long,
+        largo: Int,
+    ): ByteArray
+
+    /** Raw Argon2id with a secret and associated data (the RFC 9106 vector; `argon2idRaw`), within `checkSane`'s hard bounds. */
+    @JvmStatic external fun argon2idCrudo(
+        contrasena: ByteArray,
+        sal: ByteArray,
+        secreto: ByteArray,
+        ad: ByteArray,
+        memoriaKiB: Int,
+        iteraciones: Int,
+        paralelismo: Int,
+        largo: Int,
+    ): ByteArray
+
+    /**
+     * scrypt (RFC 7914) of [largo] bytes, 1 to 1024. [n] a power of 2 above 1 and under 2^(16·[r]), [r] and [p] from 1, or
+     * `ARGUMENTO_INVALIDO`; 128·N·r or 128·r·p above 128 MiB is `KDF_PARAMETROS_INVALIDOS`. No caller in the app yet
+     * (parts 5 and 6).
+     */
+    @JvmStatic external fun scrypt(contrasena: ByteArray, sal: ByteArray, n: Long, r: Int, p: Int, largo: Int): ByteArray
+
+    /**
+     * PBKDF2 (RFC 8018) with HMAC-SHA256 ([alg] 2) or HMAC-SHA512 (3), of [largo] bytes, 1 to 1024, with at least one
+     * iteration; anything else is `ARGUMENTO_INVALIDO`. No caller in the app yet (parts 5 and 6).
+     */
+    @JvmStatic external fun pbkdf2(alg: Int, contrasena: ByteArray, sal: ByteArray, iteraciones: Int, largo: Int): ByteArray
+
     @JvmStatic external fun probarPanico()
 
     @JvmStatic external fun probarSecreto(bytes: ByteArray): Int
@@ -55,6 +99,12 @@ internal object NucleoNativo {
      * test turns it off with 0 afterwards. Per thread, as a JNI call runs on the Java thread that makes it.
      */
     @JvmStatic external fun probarReservaFalla(n: Int)
+
+    /**
+     * What the core's `checkSane` (`comprobar` in `nucleo/src/prim/kdf.rs`) says of a cost with the heap [montonKiB]: 0
+     * when it accepts it, otherwise the value of its code, with no exception (task 1.5, only for `KdfRustTest`).
+     */
+    @JvmStatic external fun probarComprobarKdf(memoriaKiB: Int, iteraciones: Int, paralelismo: Int, montonKiB: Long): Int
 
     /** Writes invented patterns in the core's memory and aborts the process (nucleo/src/prueba_abort.rs). Never returns. */
     @JvmStatic external fun probarAbort()

@@ -13,19 +13,25 @@ use crate::prim::reservar;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Uso {
     /// Protege algo nuevo: un sustituto suelto se rechaza (`PasswordUse.NEW`, como Bouncy Castle 1.82 y siguientes).
-    #[cfg_attr(
-        not(any(test, feature = "test-rng")),
-        expect(
-            dead_code,
-            reason = "tarea 1.3: la .so ya codifica (sha1HexContrasena, con Reemplazando), pero solo las derivaciones de la tarea 1.5 piden una contraseña nueva"
-        )
-    )]
     Nueva,
     /// Abre algo hecho antes: la regla de Bouncy Castle 1.80 (`PasswordUse.EXISTING`). Un sustituto alto toma
     /// **la unidad que siga** como pareja; un bajo suelto o un alto al final se rechazan.
     Existente,
     /// Cada sustituto suelto es «?», como `String(chars).toByteArray(UTF_8)` (`utf8Replacing`).
     Reemplazando,
+}
+
+impl Uso {
+    /// El uso de una derivación tal como cruza el puente (tarea 1.5, la forma definitiva): 0 es [`Uso::Nueva`]
+    /// (`PasswordUse.NEW`) y 1 [`Uso::Existente`] (`PasswordUse.EXISTING`). [`Uso::Reemplazando`] no deriva nada (solo
+    /// el SHA-1 de Have I Been Pwned), así que no tiene número aquí: otro valor es [`Codigo::ArgumentoInvalido`].
+    pub(crate) fn de_derivacion(valor: i32) -> Result<Self, Codigo> {
+        match valor {
+            0 => Ok(Self::Nueva),
+            1 => Ok(Self::Existente),
+            _ => Err(Codigo::ArgumentoInvalido),
+        }
+    }
 }
 
 /// Lo que da una posición de la entrada: un carácter o el «?» de un sustituto suelto.
@@ -129,6 +135,16 @@ mod tests {
             for uso in USOS {
                 prop_assert_eq!(bytes(&unidades, uso), Ok(texto.as_bytes().to_vec()));
             }
+        }
+    }
+
+    /// Tarea 1.5: el uso de una derivación en el puente, 0 nueva y 1 existente; reemplazando no deriva.
+    #[test]
+    fn uso_de_una_derivacion() {
+        assert_eq!(Uso::de_derivacion(0), Ok(Uso::Nueva));
+        assert_eq!(Uso::de_derivacion(1), Ok(Uso::Existente));
+        for otro in [2, -1, 3, i32::MAX, i32::MIN] {
+            assert_eq!(Uso::de_derivacion(otro), Err(Codigo::ArgumentoInvalido));
         }
     }
 
