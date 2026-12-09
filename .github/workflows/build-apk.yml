@@ -175,6 +175,11 @@ jobs:
             exit 1
           fi
 
+      # Task 1.1 bis (the director's ruling of 9-12-2026): the blake3 of the .so this APK carries, the one Gradle built
+      # (cargoAndroid, gradle/nucleo.gradle.kts: nucleo/target/android), has no C code either.
+      - name: blake3 has no C code in the APK's core
+        run: bash scripts/nucleo/comprobar-blake3.sh nucleo/target/android
+
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk Clavero.apk
 
@@ -367,8 +372,10 @@ jobs:
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/armeabi-v7a/libclavero_nucleo.so" armv7-linux-androideabi
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/x86_64/libclavero_nucleo.so" x86_64-linux-android
 
-      # 3.0, part 1 (task 1.1): blake3 is pure Rust in the three ABIs (its build script runs, but with `pure` it links
-      # nothing and turns on no *_ffi cfg), and the check fails when it is not (a fake output with a link line).
+      # 3.0, part 1 (task 1.1; hardened in task 1.1 bis, the director's ruling of 9-12-2026): blake3 is pure Rust in the
+      # three ABIs (its build script runs, but with `pure` it links nothing and turns on no cfg that builds C), and the
+      # check fails when it is not, for that reason (as the marker step below): a fake output per rule and per layout of
+      # cargo's build directory, a pure output that passes, and an empty directory that fails, also next to a good one.
       - name: blake3 has no C code in the three ABIs
         working-directory: nucleo
         run: |
@@ -376,15 +383,40 @@ jobs:
           for abi in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
             test -n "$(find "target/$abi/release/build" -path '*/blake3/*/run/stdout' -type f)"
           done
-          # A fake output that links C code, in each of the two layouts the script reads (cargo 1.100 and before).
-          for falso in "$RUNNER_TEMP/blake3-falso/x/build/blake3/0/run/stdout" "$RUNNER_TEMP/blake3-falso-viejo/x/build/blake3-0/output"; do
-            mkdir -p "$(dirname "$falso")"
-            printf 'cargo::rustc-link-lib=static=blake3_sse2\ncargo::rustc-cfg=blake3_sse2_ffi\n' > "$falso"
-            if bash ../scripts/nucleo/comprobar-blake3.sh "${falso%%/x/*}" 2> /dev/null; then
-              echo "::error::comprobar-blake3.sh ha aceptado una salida de blake3 que enlaza código en C ($falso)."
-              exit 1
-            fi
+          for disposicion in build/blake3/0/run/stdout build/blake3-0/output; do
+            for caso in \
+              "cargo::rustc-link-lib=static=blake3_sse2|links something" \
+              "cargo:rustc-link-arg=-lblake3|links something" \
+              "cargo::rustc-flags=-l blake3|passes rustc-flags" \
+              "  cargo::rustc-cfg=blake3_sse2_ffi|turns on a blake3_*_ffi cfg" \
+              "cargo::rustc-cfg=blake3_neon|turns on blake3_neon"; do
+              linea="${caso%%|*}" motivo="${caso##*|}"
+              dir="$(mktemp -d "$RUNNER_TEMP/blake3-falso.XXXXXX")"
+              mkdir -p "$(dirname "$dir/x/$disposicion")"
+              printf '%s\n' "$linea" > "$dir/x/$disposicion"
+              if salida="$(bash ../scripts/nucleo/comprobar-blake3.sh "$dir" 2>&1)"; then
+                echo "::error::comprobar-blake3.sh ha aceptado una salida de blake3 con «$linea» ($disposicion)."
+                exit 1
+              fi
+              if ! grep -qF "$motivo" <<< "$salida"; then
+                echo "::error::comprobar-blake3.sh ha rechazado «$linea» ($disposicion), pero no por «$motivo»: $salida"
+                exit 1
+              fi
+            done
+            puro="$(mktemp -d "$RUNNER_TEMP/blake3-puro.XXXXXX")"
+            mkdir -p "$(dirname "$puro/x/$disposicion")"
+            printf 'cargo::rustc-check-cfg=cfg(blake3_sse2_ffi, values(none()))\ncargo::rustc-check-cfg=cfg(blake3_neon, values(none()))\ncargo::rerun-if-env-changed=CARGO_FEATURE_PURE\n' > "$puro/x/$disposicion"
+            bash ../scripts/nucleo/comprobar-blake3.sh "$puro"
           done
+          vacio="$(mktemp -d "$RUNNER_TEMP/blake3-vacio.XXXXXX")"
+          if salida="$(bash ../scripts/nucleo/comprobar-blake3.sh target "$vacio" 2>&1)"; then
+            echo "::error::comprobar-blake3.sh ha aceptado un directorio sin salidas de blake3."
+            exit 1
+          fi
+          if ! grep -qF "no build/blake3" <<< "$salida"; then
+            echo "::error::comprobar-blake3.sh ha rechazado el directorio vacío, pero no por no tener salidas: $salida"
+            exit 1
+          fi
 
       # Review focus 3: a release .so built with a test feature must fail the check, and for that reason (its marker),
       # with each of the two test features (Minor 2 of the branch review, FA0-04 of the audit).

@@ -132,6 +132,20 @@ class CrateLicensesTest {
         assertTrue("clippy pedantic", "-D warnings -W clippy::pedantic" in ci)
         val script = read("scripts/nucleo/comprobar-blake3.sh")
         assertTrue("it looks for link-lib and *_ffi", "rustc-link-" in script && "_ffi" in script)
+        // Task 1.1 bis (the director's ruling of 9-12-2026): every argument, every rule, spaces before an instruction.
+        assertTrue("it checks every directory it gets", "for raiz in \"\$@\"" in script)
+        assertTrue("rustc-flags and blake3_neon too", "rustc-flags" in script && "blake3_neon" in script)
+        assertTrue("an instruction with spaces before it", "^[[:space:]]*cargo::?" in script)
+        // The CI step checks why a fake output fails (as the marker step does), a pure output passes, and an empty
+        // directory fails; and the build job checks the blake3 of the .so its APK carries (gradle/nucleo.gradle.kts).
+        val step = ci.substringAfter("- name: blake3 has no C code in the three ABIs").substringBefore("\n      - name:")
+        assertTrue("the step checks the reason", "grep -qF \"\$motivo\"" in step)
+        for (rule in listOf("rustc-link-lib", "rustc-link-arg", "rustc-flags", "_ffi", "blake3_neon")) assertTrue("a fake output for $rule", rule in step)
+        assertTrue("both layouts", "build/blake3/0/run/stdout" in step && "build/blake3-0/output" in step)
+        assertTrue("a pure output passes", "CARGO_FEATURE_PURE" in step)
+        assertTrue("an empty directory fails for that reason", "no build/blake3" in step)
+        val build = ci.substringAfter("\n  build:\n").substringBefore("\n  build-firma:")
+        assertTrue("the build job checks its own core", "run: bash scripts/nucleo/comprobar-blake3.sh nucleo/target/android" in build)
         assertTrue("blake3 is pure", "\"pure\"" in read("nucleo/Cargo.toml").lines().first { it.startsWith("blake3") })
     }
 
