@@ -192,7 +192,10 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     // quedaría la clase del primero (y `System.loadLibrary` lo impide antes).
     let _ = EXCEPCION.set(excepcion);
 
-    #[cfg_attr(not(feature = "test-rng"), allow(unused_mut))]
+    #[cfg_attr(
+        not(any(feature = "test-rng", feature = "prueba-abort")),
+        allow(unused_mut)
+    )]
     let mut metodos = vec![
         // SAFETY: `version` es `extern "system"` con la firma de un método
         // estático `()Ljava/lang/String;`: (EnvUnowned, JClass) -> JString.
@@ -239,6 +242,18 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
             )
         },
     ]);
+    // Tarea 1.6 (FA0-10): solo en la `.so` de la variante pruebaAbort.
+    #[cfg(feature = "prueba-abort")]
+    metodos.push(
+        // SAFETY: `probar_abort` es (EnvUnowned, JClass) -> (), estático `()V`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("probarAbort"),
+                jni_str!("()V"),
+                crate::prueba_abort::probar_abort as *mut c_void,
+            )
+        },
+    );
     // SAFETY: cada `NativeMethod` de arriba apunta a una función con la firma
     // que declara (comprobado en su línea), y la clase es la que las declara.
     unsafe { env.register_native_methods(&clase, &metodos)? };

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3.0, part 1, task 1.6 (the FA0-10 gate): only in the test variant pruebaAbort, which is never published
+     (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). Its only screen is the test's; MainActivity is removed, so no vault
+     can be made in this app, which is signed with the public debug key. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <activity
+            android:name="app.seguridad.MainActivity"
+            tools:node="remove" />
+        <activity
+            android:name="app.seguridad.pruebaabort.PruebaAbortActivity"
+            android:exported="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

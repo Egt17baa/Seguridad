@@ -14,12 +14,15 @@ cargo fmt --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --locked
 cargo test --locked --features canario
+cargo test --locked --features prueba-abort
 cargo +nightly-2026-11-15 miri test --locked --test asignador   # Miri, donde hay unsafe
 cargo +nightly-2026-11-15 miri test --locked --lib secreto
 cargo deny --locked check                       # licencias, fuentes y crates prohibidos
 ```
 
 Los tests de la JVM usan la `.so` de linux (tarea `cargoHost` de `gradle/nucleo.gradle.kts`, con `--features test-rng`). La del APK la compila `cargoAndroid` con `cargo-ndk`, para arm64-v8a, armeabi-v7a y x86_64, con páginas de 16 KB; `scripts/nucleo/comprobar-so.sh` comprueba cada una.
+
+La *feature* `prueba-abort` (tarea 1.6 de la parte 1, la puerta FA0-10) solo la usa la variante `pruebaAbort` de la app, que no se publica (`cargoAndroidPruebaAbort`); `comprobar-so.sh` la rechaza por su marcador. Véase `docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md`.
 
 ## Reglas
 

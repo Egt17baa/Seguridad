@@ -13,6 +13,8 @@ pub mod asignador;
 pub mod error;
 mod jni;
 mod marcadores;
+#[cfg(feature = "prueba-abort")]
+mod prueba_abort;
 pub mod secreto;
 
 use std::alloc::System;

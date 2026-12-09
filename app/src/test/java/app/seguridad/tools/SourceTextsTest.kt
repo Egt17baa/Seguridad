@@ -67,6 +67,30 @@ class SourceTextsTest {
         assertTrue("Forbidden words in screen texts:\n" + bad.joinToString("\n"), bad.isEmpty())
     }
 
+    /**
+     * 3.0, part 1, task 1.6: the test variant pruebaAbort (never published) has its own screen and strings in
+     * app/src/pruebaAbort, which the test above does not walk. Its texts pass the same check: the owner reads them.
+     */
+    @Test
+    fun theTestVariantTextsUseNoForbiddenWord() {
+        val variante = File(mainRoot().parentFile.parentFile, "pruebaAbort")
+        val files = variante.walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "xml") }.toList()
+        assertTrue("the variant's screen and strings: $files", files.any { it.name == "PruebaAbortActivity.kt" } && files.any { it.name == "strings.xml" })
+        var checked = 0
+        val bad = mutableListOf<String>()
+        for (f in files) {
+            val found = if (f.extension == "kt") kotlinLiterals(f.readText()) else xmlTexts(f.readText())
+            for ((line, lit) in found) {
+                if (isNotUi(lit)) continue
+                checked++
+                val p = ForbiddenWords.problems(lit) + lookNameProblems(lit)
+                if (p.isNotEmpty()) bad += "${f.name}:$line $p «$lit»"
+            }
+        }
+        assertTrue("Too few literals checked: $checked", checked >= 10)
+        assertTrue("Forbidden words in the test variant:\n" + bad.joinToString("\n"), bad.isEmpty())
+    }
+
     /** 2.1, Aspecto, R-A2 (O-A1): no string of the app names a style after another system's look. */
     @Test
     fun noLiteralNamesALookAfterAnotherOne() {

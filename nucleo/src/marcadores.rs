@@ -1,6 +1,6 @@
 //! Marcadores de las *features* de prueba (I-1).
 //!
-//! Con `test-rng` o `canario`, la `.so` lleva estas cadenas; la CI
+//! Con `test-rng`, `canario` o `prueba-abort`, la `.so` lleva estas cadenas; la CI
 //! (`scripts/nucleo/comprobar-so.sh`) falla si aparece alguna en la `.so` de
 //! *release*. `#[used]` impide que el enlazador las quite.
 
@@ -13,3 +13,9 @@ pub static TEST_RNG: [u8; 24] = *b"CLAVERO_FEATURE_TEST_RNG";
 #[cfg(feature = "canario")]
 #[used]
 pub static CANARIO: [u8; 23] = *b"CLAVERO_FEATURE_CANARIO";
+
+/// Está en la `.so` solo si se compiló con `prueba-abort` (la variante
+/// `pruebaAbort` de la app, tarea 1.6 de la parte 1).
+#[cfg(feature = "prueba-abort")]
+#[used]
+pub static PRUEBA_ABORT: [u8; 28] = *b"CLAVERO_FEATURE_PRUEBA_ABORT";

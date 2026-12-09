@@ -40,9 +40,6 @@ android {
         buildConfigField("String", "DEBUG_CERT_SHA256", "\"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\"")
     }
 
-    // 3.0, part 0: the .so of the Rust core (gradle/nucleo.gradle.kts, cargoAndroid), for three ABIs.
-    sourceSets.getByName("main").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibs").get().asFile.path)
-
     signingConfigs {
         // Shared debug key (not secret, never accepted by Play) so local and CI test builds update each other.
         getByName("debug") {
@@ -74,7 +71,25 @@ android {
             // Google Play rejects that signature, so a real upload always needs keystore.properties (or the CI secrets).
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
+        // 3.0, part 1, task 1.6 (the FA0-10 gate): a test app that is never published, to see what Android's crash report
+        // keeps when the core aborts (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). Its own applicationId, so it is
+        // installed next to Clavero without touching it; not debuggable, like the release, so the report is the one a
+        // user's phone makes; signed with the public debug key; its core built with the feature prueba-abort. Its screen
+        // and manifest live only in src/pruebaAbort (the manifest removes MainActivity: no vault can be made in it). The
+        // CI builds it only in a manual run (artifact Clavero-prueba-abort); check-manifest.sh ignores it and refuses it
+        // with --release.
+        create("pruebaAbort") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".pruebaabort"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
+    // 3.0, part 0: the .so of the Rust core (gradle/nucleo.gradle.kts), for three ABIs: cargoAndroid's for debug and
+    // release, cargoAndroidPruebaAbort's (task 1.6) only for pruebaAbort. Never in main, which every variant merges.
+    sourceSets.getByName("debug").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibs").get().asFile.path)
+    sourceSets.getByName("release").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibs").get().asFile.path)
+    sourceSets.getByName("pruebaAbort").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibsPruebaAbort").get().asFile.path)
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -152,6 +167,13 @@ val checkReleaseKey = tasks.register("checkReleaseKey") {
 }
 val releasePackagingTasks = setOf("packageRelease", "packageReleaseBundle", "packageReleaseUniversalApk")
 tasks.matching { it.name in releasePackagingTasks }.configureEach { dependsOn(checkReleaseKey) }
+
+// Task 1.6 (the FA0-10 gate): the unit tests of the test variant pruebaAbort (src/testPruebaAbort: what its screen looks for
+// in the crash report). AGP 9 makes host tests only for the debug build type by default; this adds
+// testPruebaAbortUnitTest, which the CI job prueba-abort runs with --tests 'app.seguridad.pruebaabort.*'.
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("pruebaAbort")) { variant ->
+    variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+}
 
 // Regression guard for Seguridad 1.0.0: androidx.biometric 1.1.0 alone brings androidx.fragment 1.2.5, whose
 // FragmentActivity.startActivityForResult rejects the request codes of ActivityResultRegistry (>= 0x10000) with

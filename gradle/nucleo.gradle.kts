@@ -1,7 +1,8 @@
 // 3.0, part 0: the Rust core (nucleo/). Applied by app/build.gradle.kts and jvm-check/build.gradle.kts.
 //
 // cargoHost builds the linux .so with the test-rng feature (never in the APK) for the JVM tests, which find it
-// through java.library.path. cargoAndroid (task 0.6) builds the .so of the APK.
+// through java.library.path. cargoAndroid (task 0.6) builds the .so of the APK; cargoAndroidPruebaAbort (task 1.6 of part 1)
+// the one of the test variant pruebaAbort, which is never published.
 
 val raizNucleo: File = listOf(rootDir, rootDir.parentFile).first { File(it, "nucleo/Cargo.toml").isFile }
 val nucleoDir = File(raizNucleo, "nucleo")
@@ -31,53 +32,74 @@ tasks.withType<Test>().configureEach {
 val nucleoNdkFijado = "30.0.16248370"
 val nucleoJniLibs = layout.buildDirectory.dir("nucleoJniLibs")
 extra["nucleoJniLibs"] = nucleoJniLibs
+// 3.0, part 1, task 1.6 (the FA0-10 gate): the .so of the test variant pruebaAbort, with the feature prueba-abort. Its own
+// output and target directories: it never goes in the debug or release APK (app/build.gradle.kts adds each directory
+// only to its build type), and scripts/nucleo/comprobar-so.sh rejects it by its marker.
+val nucleoJniLibsPruebaAbort = layout.buildDirectory.dir("nucleoJniLibsPruebaAbort")
+extra["nucleoJniLibsPruebaAbort"] = nucleoJniLibsPruebaAbort
 
-val cargoAndroid = tasks.register<Exec>("cargoAndroid") {
-    description = "Builds the release .so of the Rust core for arm64-v8a, armeabi-v7a and x86_64 (cargo-ndk)."
-    workingDir = nucleoDir
-    inputs.dir(File(nucleoDir, "src")).withPropertyName("nucleoSrc").withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.files(File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"), File(nucleoDir, "rust-toolchain.toml"))
-        .withPropertyName("nucleoManifest").withPathSensitivity(PathSensitivity.RELATIVE)
-    outputs.dir(nucleoJniLibs).withPropertyName("nucleoJniLibs")
-    val salida = nucleoJniLibs.get().asFile
-    val sdk = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
-    val ndk = System.getenv("ANDROID_NDK_HOME") ?: sdk?.let { "$it/ndk/$nucleoNdkFijado" }
-    environment("ANDROID_NDK_HOME", ndk ?: "")
-    // 16 KB pages (Android 15+ devices and Play): every LOAD segment aligned to 0x4000. FA0-09 of the audit of part 0:
-    // the paths of the machine that builds (its user, in ~/.cargo and in the checkout) never reach the .so.
-    val cargoHome = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
-    val rustupHome = System.getenv("RUSTUP_HOME") ?: "${System.getProperty("user.home")}/.rustup"
-    val rustflags = listOf(
-        "-C", "link-arg=-Wl,-z,max-page-size=16384",
-        "--remap-path-prefix=$cargoHome=/cargo", "--remap-path-prefix=$rustupHome=/rustup",
-        "--remap-path-prefix=${nucleoDir.path}=/nucleo",
-    ).joinToString(" ")
-    environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS", rustflags)
-    environment("CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS", rustflags)
-    environment("CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS", rustflags)
-    // Minor 5 of the branch review: another NDK or other flags build the .so again.
-    inputs.property("nucleoNdk", ndk.orEmpty())
-    inputs.property("nucleoRustflags", rustflags)
-    commandLine(
-        "cargo", "ndk", "--platform", "26",
-        "-t", "arm64-v8a", "-t", "armeabi-v7a", "-t", "x86_64",
-        "-o", salida.path,
-        "build", "--release", "--locked", "--target-dir", File(nucleoDir, "target/android").path,
-    )
-    doFirst {
-        val props = ndk?.let { File(it, "source.properties") }
-        require(props != null && props.isFile) {
-            "cargoAndroid: no NDK. Set ANDROID_NDK_HOME to an NDK of version 28 or later (the CI uses $nucleoNdkFijado)."
+fun registrarCargoAndroid(nombre: String, descripcion: String, features: List<String>, salidaDir: Provider<Directory>, targetDir: String) =
+    tasks.register<Exec>(nombre) {
+        description = descripcion
+        workingDir = nucleoDir
+        inputs.dir(File(nucleoDir, "src")).withPropertyName("nucleoSrc").withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.files(File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"), File(nucleoDir, "rust-toolchain.toml"))
+            .withPropertyName("nucleoManifest").withPathSensitivity(PathSensitivity.RELATIVE)
+        outputs.dir(salidaDir).withPropertyName("nucleoJniLibs")
+        val salida = salidaDir.get().asFile
+        val sdk = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+        val ndk = System.getenv("ANDROID_NDK_HOME") ?: sdk?.let { "$it/ndk/$nucleoNdkFijado" }
+        environment("ANDROID_NDK_HOME", ndk ?: "")
+        // 16 KB pages (Android 15+ devices and Play): every LOAD segment aligned to 0x4000. FA0-09 of the audit of part 0:
+        // the paths of the machine that builds (its user, in ~/.cargo and in the checkout) never reach the .so.
+        val cargoHome = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
+        val rustupHome = System.getenv("RUSTUP_HOME") ?: "${System.getProperty("user.home")}/.rustup"
+        val rustflags = listOf(
+            "-C", "link-arg=-Wl,-z,max-page-size=16384",
+            "--remap-path-prefix=$cargoHome=/cargo", "--remap-path-prefix=$rustupHome=/rustup",
+            "--remap-path-prefix=${nucleoDir.path}=/nucleo",
+        ).joinToString(" ")
+        environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS", rustflags)
+        environment("CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS", rustflags)
+        environment("CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS", rustflags)
+        // Minor 5 of the branch review: another NDK or other flags build the .so again.
+        inputs.property("nucleoNdk", ndk.orEmpty())
+        inputs.property("nucleoRustflags", rustflags)
+        inputs.property("nucleoFeatures", features)
+        commandLine(
+            listOf(
+                "cargo", "ndk", "--platform", "26",
+                "-t", "arm64-v8a", "-t", "armeabi-v7a", "-t", "x86_64",
+                "-o", salida.path,
+                "build", "--release", "--locked", "--target-dir", File(nucleoDir, targetDir).path,
+            ) + features.flatMap { listOf("--features", it) },
+        )
+        doFirst {
+            val props = ndk?.let { File(it, "source.properties") }
+            require(props != null && props.isFile) {
+                "$nombre: no NDK. Set ANDROID_NDK_HOME to an NDK of version 28 or later (the CI uses $nucleoNdkFijado)."
+            }
+            val revision = props.readLines().firstOrNull { it.startsWith("Pkg.Revision") }?.substringAfter("=")?.trim().orEmpty()
+            val mayor = revision.substringBefore(".").toIntOrNull() ?: 0
+            require(mayor >= 28) { "$nombre: the NDK at $ndk is $revision; it must be 28 or later (16 KB pages)." }
+            salida.deleteRecursively()
         }
-        val revision = props.readLines().firstOrNull { it.startsWith("Pkg.Revision") }?.substringAfter("=")?.trim().orEmpty()
-        val mayor = revision.substringBefore(".").toIntOrNull() ?: 0
-        require(mayor >= 28) { "cargoAndroid: the NDK at $ndk is $revision; it must be 28 or later (16 KB pages)." }
-        salida.deleteRecursively()
     }
-}
 
-// Only when an APK or an AAB is packaged: the merge of the native libraries runs then and never for unit tests.
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(cargoAndroid) }
+val cargoAndroid = registrarCargoAndroid(
+    "cargoAndroid", "Builds the release .so of the Rust core for arm64-v8a, armeabi-v7a and x86_64 (cargo-ndk).",
+    emptyList(), nucleoJniLibs, "target/android",
+)
+val cargoAndroidPruebaAbort = registrarCargoAndroid(
+    "cargoAndroidPruebaAbort", "Builds the .so of the test variant pruebaAbort (feature prueba-abort; never published).",
+    listOf("prueba-abort"), nucleoJniLibsPruebaAbort, "target/android-prueba-abort",
+)
+
+// Only when an APK or an AAB is packaged: the merge of the native libraries runs then and never for unit tests. Each
+// variant waits only for its own .so: pruebaAbort for cargoAndroidPruebaAbort, every other for cargoAndroid.
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
+    dependsOn(if (name == "mergePruebaAbortJniLibFolders") cargoAndroidPruebaAbort else cargoAndroid)
+}
 
 // Task 0.8 (O-4): every crate of the .so is attributed in NOTICE. scripts/nucleo/licencias-crates.sh lists them from
 // `cargo metadata`; this fails if the «--- crates ---» block of NOTICE misses one, has one too many, or has another

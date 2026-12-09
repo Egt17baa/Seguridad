@@ -1,0 +1,121 @@
+package app.seguridad.pruebaabort
+
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+
+// 3.0, part 1, task 1.6 (the FA0-10 gate): only in the test variant pruebaAbort, which is never published. What its
+// screen looks for in the crash report of its own process (ApplicationExitInfo, REASON_CRASH_NATIVE: Android's
+// tombstone, in the protobuf format of tombstone.proto). The data are invented (O-8): the same patterns that
+// NucleoNativo.probarAbort() writes before it aborts (nucleo/src/prueba_abort.rs).
+
+/** The length of each pattern, in bytes. */
+internal const val LARGO = 16
+
+/** Where each pattern goes: the stack of the frame that aborts, the heap, and the value of a register. */
+internal const val PILA = 1
+internal const val MONTON = 2
+internal const val REGISTRO = 3
+
+/** The largest report this screen reads (a tombstone is usually well under 1 MiB). */
+internal const val TOPE_DEL_INFORME = 64 * 1024 * 1024
+
+/** The invented pattern of [sitio]: `((i·59 + 17 + sitio·31) mod 256) xor 0xA5`, as in the core. */
+internal fun patron(sitio: Int): ByteArray = ByteArray(LARGO) { i -> (((i * 59 + 17 + sitio * 31) and 0xFF) xor 0xA5).toByte() }
+
+/** The value the core puts in a register: the first 8 bytes of the [REGISTRO] pattern, little endian. */
+internal fun valorRegistro(): Long {
+    val p = patron(REGISTRO)
+    var v = 0L
+    for (i in 7 downTo 0) v = (v shl 8) or (p[i].toLong() and 0xFF)
+    return v
+}
+
+/** [v] as an unsigned varint (LEB128), the way the tombstone keeps `Register.u64`. */
+internal fun varint(v: Long): ByteArray {
+    val out = ByteArrayOutputStream()
+    var x = v
+    while (true) {
+        val b = (x and 0x7F).toInt()
+        x = x ushr 7
+        if (x == 0L) {
+            out.write(b)
+            return out.toByteArray()
+        }
+        out.write(b or 0x80)
+    }
+}
+
+/** How many times [aguja] is in [datos], without overlapping. */
+internal fun contar(datos: ByteArray, aguja: ByteArray): Int {
+    if (aguja.isEmpty() || datos.size < aguja.size) return 0
+    var n = 0
+    var i = 0
+    while (i <= datos.size - aguja.size) {
+        var j = 0
+        while (j < aguja.size && datos[i + j] == aguja[j]) j++
+        if (j == aguja.size) {
+            n++
+            i += aguja.size
+        } else {
+            i++
+        }
+    }
+    return n
+}
+
+/** How many copies of each pattern the report holds, and whether it names the core's .so (a sign it is this test's). */
+internal data class Recuento(val pila: Int, val monton: Int, val registro: Int, val conNucleo: Boolean) {
+    val total get() = pila + monton + registro
+}
+
+internal fun recontar(informe: ByteArray) = Recuento(
+    pila = contar(informe, patron(PILA)),
+    monton = contar(informe, patron(MONTON)),
+    registro = contar(informe, varint(valorRegistro())),
+    conNucleo = contar(informe, "libclavero_nucleo.so".toByteArray(Charsets.US_ASCII)) > 0,
+)
+
+/** All of [entrada], or null if it holds more than [tope] bytes (decision (a): never read without a limit). */
+internal fun leerConTope(entrada: InputStream, tope: Int): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    while (true) {
+        val n = entrada.read(buf)
+        if (n < 0) return out.toByteArray()
+        if (out.size() + n > tope) return null
+        out.write(buf, 0, n)
+    }
+}
+
+// The texts of the screen (only in this variant; SourceTextsTest checks them too).
+internal const val TITULO = "Prueba de cierre del núcleo"
+internal const val EXPLICACION = "Esta app solo sirve para una prueba de Clavero y no se publica. «Provocar el cierre» cierra " +
+    "la app desde el núcleo con unos datos inventados. Ábrela otra vez y pulsa «Leer el informe»: busca esos datos en " +
+    "el informe que Android guarda del cierre. No escribas nada tuyo en ella."
+internal const val PROVOCAR = "Provocar el cierre"
+internal const val LEER = "Leer el informe"
+internal const val SIN_ANDROID_12 = "Esta prueba necesita Android 12 o más: antes, Android no da a la app el informe de su cierre."
+internal const val SIN_NUCLEO = "El núcleo no se ha cargado en este móvil, así que no se puede provocar el cierre."
+internal const val SIN_INFORME = "No hay ningún cierre del núcleo de esta app. Pulsa «Provocar el cierre», ábrela otra vez " +
+    "y pulsa «Leer el informe»."
+internal const val SIN_FUNCION = "Esta app no tiene la función de la prueba. Instala el APK de prueba que deja la CI."
+internal const val LEYENDO = "Leyendo el informe…"
+
+internal fun sinTraza(fecha: String) = "Android no da el informe del cierre del $fecha."
+
+internal fun demasiadoGrande(fecha: String) = "El informe del cierre del $fecha es demasiado grande para leerlo (más de 64 MiB)."
+
+internal fun noSeLee(fecha: String) = "No se ha podido leer el informe del cierre del $fecha."
+
+private fun veces(n: Int) = if (n == 1) "1 vez" else "$n veces"
+
+/** The one line the owner copies by hand (FLAG_SECURE: no screenshots). */
+internal fun textoDelRecuento(fecha: String, bytes: Int, r: Recuento): String {
+    val nucleo = if (r.conNucleo) "con el núcleo" else "sin el núcleo: puede que no sea el de esta prueba"
+    val patron = if (r.total == 0) {
+        "no encontrado"
+    } else {
+        "encontrado ${veces(r.total)} (pila: ${r.pila}, montón: ${r.monton}, registro: ${r.registro})"
+    }
+    return "Informe del $fecha, de $bytes bytes, $nucleo. Patrón: $patron."
+}

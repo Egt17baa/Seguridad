@@ -28,6 +28,10 @@
 # non-debuggable APK never may. CI runs this with --release on the release APK, so a release that were made
 # debuggable fails there instead of being checked with the debug rules.
 #
+# 3.0, part 1, task 1.6 (the FA0-10 gate): the test variant pruebaAbort (package io.github.egt17baa.seguridad.pruebaabort,
+# app/build.gradle.kts), which is never published, is ignored: the script says so and exits 0 without its checks. With
+# --release it fails instead: that variant is never a release. Only that exact package; any other goes through every check.
+#
 # aapt2: $AAPT2, else the newest $ANDROID_HOME/build-tools/*/aapt2 (or /opt/android-sdk), else the one on PATH.
 set -euo pipefail
 
@@ -91,6 +95,17 @@ fi
 
 tree="$("$AAPT2_BIN" dump xmltree --file AndroidManifest.xml "$dumped")"
 perms="$("$AAPT2_BIN" dump permissions "$dumped")"
+
+# Task 1.6: the test variant pruebaAbort is ignored, and never passes as a release.
+TEST_VARIANT_PACKAGE="io.github.egt17baa.seguridad.pruebaabort"
+if [ "$(printf '%s\n' "$perms" | sed -n '1s/^package: //p')" = "$TEST_VARIANT_PACKAGE" ]; then
+  if [ "$release" = true ]; then
+    echo "check-manifest: ERROR: --release con la variante de prueba pruebaAbort ($TEST_VARIANT_PACKAGE): nunca se publica" >&2
+    exit 1
+  fi
+  echo "check-manifest: variante de prueba pruebaAbort ($TEST_VARIANT_PACKAGE), que no se publica: no se comprueba"
+  exit 0
+fi
 
 errors=0
 fail() { echo "check-manifest: ERROR: $*" >&2; errors=$((errors + 1)); }

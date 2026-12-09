@@ -40,6 +40,9 @@ static_assertions = "1.1"
 # Solo en los tests (I-1): nunca en la .so de release; la CI lo comprueba (scripts/nucleo/comprobar-so.sh).
 test-rng = []
 canario = []
+# Solo en la variante pruebaAbort de la app (tarea 1.6, la puerta FA0-10), que no se publica: registra
+# NucleoNativo.probarAbort(). Nunca en la .so de release; la CI lo comprueba con su marcador.
+prueba-abort = []
 
 [profile.release]
 panic = "unwind"

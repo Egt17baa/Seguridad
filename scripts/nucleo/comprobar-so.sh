@@ -5,11 +5,12 @@
 #
 # Fails if:
 #   - a LOAD segment is aligned to less than 0x4000 (16 KB pages);
-#   - the .so carries a marker of a test feature (I-1): CLAVERO_FEATURE_TEST_RNG or CLAVERO_FEATURE_CANARIO;
+#   - the .so carries a marker of a test feature (I-1): CLAVERO_FEATURE_TEST_RNG, CLAVERO_FEATURE_CANARIO or (3.0, part 1,
+#     task 1.6) CLAVERO_FEATURE_PRUEBA_ABORT, the feature of the test variant pruebaAbort, which is never published;
 #   - it needs liblog or imports __android_log*, or exports any dynamic symbol other than JNI_OnLoad;
 #   - it carries a path of the machine that built it (/home/, /root/ or /Users/: FA0-09);
 #   - with a target, `cargo tree -e features` (the build without --features, that is, the default features) shows
-#     test-rng or canario enabled for it: it catches a test feature added to `default`, not one passed by hand.
+#     test-rng, canario or prueba-abort enabled for it: it catches a test feature added to `default`, not one passed by hand.
 # llvm-readelf: from $ANDROID_NDK_HOME, or on the PATH.
 set -euo pipefail
 
@@ -40,7 +41,7 @@ while read -r align; do
 done <<< "$loads"
 
 # 2. The markers of the test features (nucleo/src/marcadores.rs).
-for marca in CLAVERO_FEATURE_TEST_RNG CLAVERO_FEATURE_CANARIO; do
+for marca in CLAVERO_FEATURE_TEST_RNG CLAVERO_FEATURE_CANARIO CLAVERO_FEATURE_PRUEBA_ABORT; do
     if grep -a -q "$marca" "$so"; then
         echo "comprobar-so: $so carries $marca: a test feature is in a release .so (I-1)" >&2
         fallo=1
@@ -73,8 +74,8 @@ fi
 if [ -n "$target" ]; then
     raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
     arbol="$(cargo tree --locked --manifest-path "$raiz/nucleo/Cargo.toml" -e features --target "$target" -i clavero_nucleo)"
-    if grep -E -q 'feature "(test-rng|canario)"' <<< "$arbol"; then
-        echo "comprobar-so: cargo enables test-rng or canario for $target" >&2
+    if grep -E -q 'feature "(test-rng|canario|prueba-abort)"' <<< "$arbol"; then
+        echo "comprobar-so: cargo enables test-rng, canario or prueba-abort for $target" >&2
         fallo=1
     fi
 fi

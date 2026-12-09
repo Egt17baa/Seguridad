@@ -1,0 +1,84 @@
+package app.seguridad.pruebaabort
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+
+/**
+ * Task 1.6 of part 1 (the FA0-10 gate): what the test variant's screen looks for in the crash report. Only in the
+ * pruebaAbort variant, which is never published; run with `:app:testPruebaAbortUnitTest --tests 'app.seguridad.pruebaabort.*'`.
+ */
+class InformeDeCierreTest {
+    private fun bytes(vararg b: Int) = ByteArray(b.size) { b[it].toByte() }
+
+    /** The same bytes as `los_patrones_son_los_fijados` in nucleo/src/prueba_abort.rs. */
+    @Test
+    fun losPatronesSonLosDelNucleo() {
+        assertArrayEquals(bytes(0x95, 0xCE, 0x03, 0x44, 0xB9, 0xF2, 0x37, 0x68, 0xAD, 0xE6, 0xDB, 0x1C, 0x51, 0x8A, 0xCF, 0x00), patron(PILA))
+        assertArrayEquals(bytes(0xEA, 0x2F, 0x60, 0xA5, 0x9E, 0xD3, 0x14, 0x49, 0x82, 0xC7, 0x38, 0x7D, 0xB6, 0xEB, 0x2C, 0x61), patron(MONTON))
+        assertEquals(0xAE7530FFBA410CCBuL.toLong(), valorRegistro())
+    }
+
+    /** tombstone.proto: `Register.u64` is a uint64, so the report holds it as a varint (LEB128), not as 8 raw bytes. */
+    @Test
+    fun elRegistroSeBuscaComoVarint() {
+        assertArrayEquals(bytes(0xCB, 0x99, 0x84, 0xD2, 0xFB, 0x9F, 0xCC, 0xBA, 0xAE, 0x01), varint(valorRegistro()))
+        assertArrayEquals(bytes(0x00), varint(0))
+        assertArrayEquals(bytes(0x7F), varint(127))
+        assertArrayEquals(bytes(0x80, 0x01), varint(128))
+        assertArrayEquals(bytes(0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01), varint(-1))
+    }
+
+    @Test
+    fun cuentaSinSolaparYEnLosBordes() {
+        val a = bytes(1, 2)
+        assertEquals(0, contar(ByteArray(0), a))
+        assertEquals(1, contar(bytes(1, 2), a))
+        assertEquals(2, contar(bytes(1, 2, 1, 2), a))
+        assertEquals(1, contar(bytes(0, 1, 2, 1), a))
+        assertEquals(1, contar(bytes(1, 1, 1), bytes(1, 1)))
+        assertEquals(0, contar(bytes(1), a))
+    }
+
+    @Test
+    fun recuentaCadaSitioYSiElInformeEsDelNucleo() {
+        val informe = patron(PILA) + byteArrayOf(9) + patron(PILA) + patron(MONTON) + byteArrayOf(0x10) + varint(valorRegistro()) +
+            "/data/app/x/lib/arm64/libclavero_nucleo.so".toByteArray()
+        assertEquals(Recuento(pila = 2, monton = 1, registro = 1, conNucleo = true), recontar(informe))
+        assertEquals(4, recontar(informe).total)
+        val nada = recontar(ByteArray(300) { it.toByte() })
+        assertEquals(Recuento(pila = 0, monton = 0, registro = 0, conNucleo = false), nada)
+        // A copy cut at either end is not counted: the report's windows can start in the middle of one.
+        assertEquals(0, recontar(patron(PILA).copyOfRange(1, LARGO) + patron(PILA).copyOfRange(0, LARGO - 1)).pila)
+    }
+
+    @Test
+    fun leeConTope() {
+        assertArrayEquals(bytes(1, 2, 3), leerConTope(ByteArrayInputStream(bytes(1, 2, 3)), 3))
+        assertNull(leerConTope(ByteArrayInputStream(bytes(1, 2, 3, 4)), 3))
+        assertArrayEquals(ByteArray(0), leerConTope(ByteArrayInputStream(ByteArray(0)), 3))
+        val grande = ByteArray(200_000) { (it % 251).toByte() }
+        assertArrayEquals(grande, leerConTope(ByteArrayInputStream(grande), 200_000))
+    }
+
+    @Test
+    fun elTextoDiceEncontradoONoEncontrado() {
+        val encontrado = textoDelRecuento("9-12-2026 10:31", 123_456, Recuento(pila = 3, monton = 1, registro = 0, conNucleo = true))
+        assertEquals(
+            "Informe del 9-12-2026 10:31, de 123456 bytes, con el núcleo. Patrón: encontrado 4 veces (pila: 3, montón: 1, registro: 0).",
+            encontrado,
+        )
+        val una = textoDelRecuento("9-12-2026 10:31", 10, Recuento(pila = 0, monton = 0, registro = 1, conNucleo = true))
+        assertTrue(una, "encontrado 1 vez (" in una)
+        val no = textoDelRecuento("9-12-2026 10:31", 10, Recuento(pila = 0, monton = 0, registro = 0, conNucleo = false))
+        assertEquals(
+            "Informe del 9-12-2026 10:31, de 10 bytes, sin el núcleo: puede que no sea el de esta prueba. Patrón: no encontrado.",
+            no,
+        )
+        assertFalse(no, "encontrado " in no.replace("no encontrado", ""))
+    }
+}

@@ -345,6 +345,7 @@ jobs:
         run: |
           cargo test --locked
           cargo test --locked --features canario
+          cargo test --locked --features prueba-abort
 
       - name: Licences, bans, sources and advisories (cargo-deny)
         working-directory: nucleo
@@ -419,12 +420,13 @@ jobs:
           fi
 
       # Review focus 3: a release .so built with a test feature must fail the check, and for that reason (its marker),
-      # with each of the two test features (Minor 2 of the branch review, FA0-04 of the audit).
+      # with each of the test features (Minor 2 of the branch review, FA0-04 of the audit; prueba-abort since task 1.6 of
+      # part 1).
       - name: The check catches a test feature in a release .so
         working-directory: nucleo
         run: |
           export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="$NUCLEO_RUSTFLAGS"
-          for feature in test-rng:CLAVERO_FEATURE_TEST_RNG canario:CLAVERO_FEATURE_CANARIO; do
+          for feature in test-rng:CLAVERO_FEATURE_TEST_RNG canario:CLAVERO_FEATURE_CANARIO prueba-abort:CLAVERO_FEATURE_PRUEBA_ABORT; do
             nombre="${feature%%:*}" marca="${feature##*:}"
             cargo ndk --platform 26 -t x86_64 -o "$RUNNER_TEMP/marcador-$nombre" build --release --locked --features "$nombre" --target-dir "target/marcador-$nombre"
             if salida="$(bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/marcador-$nombre/x86_64/libclavero_nucleo.so" 2>&1)"; then
@@ -466,6 +468,86 @@ jobs:
               echo "Salen: $(comm -23 "$RUNNER_TEMP/antes.txt" "$RUNNER_TEMP/ahora.txt" | tr '\n' ',' | sed 's/,$//')"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # 3.0, part 1, task 1.6 (the FA0-10 gate): the test app pruebaAbort, only in a manual run (Actions → Build APK → Run
+  # workflow, on the branch to test). It is never published: its own applicationId (….pruebaabort), not debuggable, signed
+  # with the public debug key, its core built with the feature prueba-abort, and its only screen makes the core abort with
+  # invented data and reads Android's crash report (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). No environment
+  # and no secret: it never sees the upload key. The artifact Clavero-prueba-abort is for the owner's phone only.
+  prueba-abort:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [nucleo]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the Gradle wrapper (see the build job)
+        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install the Rust core's toolchain, cargo-ndk, the NDK and the Android 37 platform
+        run: |
+          (cd nucleo && rustup toolchain install)
+          cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" "platforms;android-37.0" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Test and build the test app
+        run: ./gradlew :app:testPruebaAbortUnitTest --tests 'app.seguridad.pruebaabort.*' :app:assemblePruebaAbort --no-daemon
+
+      # What makes it the test app, and nothing else: its package, not debuggable, the public debug key, and the core with
+      # the marker of prueba-abort in each of the three ABIs (comprobar-so.sh rejects it for that marker, as it must).
+      - name: Check the test app
+        run: |
+          set -o pipefail
+          apk=app/build/outputs/apk/pruebaAbort/app-pruebaAbort.apk
+          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
+          badging="$("${build_tools}aapt2" dump badging "$apk")"
+          if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebaabort'" <<< "$badging"; then
+            echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebaabort."
+            exit 1
+          fi
+          if grep -q '^application-debuggable' <<< "$badging"; then
+            echo "::error::La app de prueba es debuggable: el informe no sería el de un móvil normal."
+            exit 1
+          fi
+          bash scripts/check-manifest.sh "$apk"
+          if bash scripts/check-manifest.sh --release "$apk" 2> /dev/null; then
+            echo "::error::check-manifest.sh --release ha aceptado la app de prueba."
+            exit 1
+          fi
+          certs="$("${build_tools}apksigner" verify --print-certs "$apk")"
+          fp="$(grep -m 1 'certificate SHA-256 digest' <<< "$certs" | awk '{print toupper($NF)}')"
+          if [ "$fp" != "C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834" ]; then
+            echo "::error::La app de prueba no está firmada con la clave pública de depuración ($fp)."
+            exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/pa" && mkdir -p "$RUNNER_TEMP/pa"
+          unzip -q -o "$apk" 'lib/*/libclavero_nucleo.so' -d "$RUNNER_TEMP/pa"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="$RUNNER_TEMP/pa/lib/$abi/libclavero_nucleo.so"
+            if salida="$(bash scripts/nucleo/comprobar-so.sh "$so" 2>&1)" || ! grep -q "carries CLAVERO_FEATURE_PRUEBA_ABORT" <<< "$salida"; then
+              echo "::error::La .so de $abi de la app de prueba no lleva prueba-abort: $salida"
+              exit 1
+            fi
+          done
+          cp "$apk" Clavero-prueba-abort.apk
+          {
+            echo "### App de prueba de la puerta FA0-10"
+            echo
+            echo "\`Clavero-prueba-abort.apk\`: solo para la prueba del dueño (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). **No se publica.**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Clavero-prueba-abort
+          path: Clavero-prueba-abort.apk
 
   # Attaches the APK of a version tag to that tag's release (created if it does not exist yet). The build-firma job
   # only gets here with the production key: a tag push without it fails. Can write releases, but never sees the key.
