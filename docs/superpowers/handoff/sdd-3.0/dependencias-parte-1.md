@@ -30,7 +30,7 @@ Petición del dueño (8-12-2026): todo a la última versión estable o a la más
 | C4 | activityCompose `androidx.activity:activity-compose` | 1.10.1 | 1.13.0 | Google Maven | 0 | 0 | Apache-2.0 | `compileSdk` 36 basta. |
 | C5 | lifecycle (`viewmodel-compose`, `runtime-compose`) | 2.9.2 (resuelve 2.10.0) | 2.11.1 | Google Maven | 0 | 0 | Apache-2.0 | `compileSdk` 34. |
 | C6 | navigationCompose | 2.9.3 | 2.10.2 | Google Maven | 0 | 0 | Apache-2.0 | `compileSdk` 34. |
-| C7 | composeBom (`ui`, `ui-tooling`, `ui-tooling-preview`, `material3`, `material-icons-core`) | 2025.08.00 (ui 1.9.0, material3 1.3.2) | 2026.12.00 (ui 1.13.1, material3 1.5.0) | Google Maven | 0 | 0 | Apache-2.0 | Comentario de Gboard (`NoLearningInput` usa una API experimental): subirlo exige repetir la prueba en el móvil y va al README, «Pruebas de la 3.0, parte 1». **`ui` 1.12 en adelante y `material3` 1.5.0 exigen `compileSdk` 37** (la BOM 2026.06.00 es la última con ui 1.11.3 y material3 1.4.0, `compileSdk` 35). Ver R-1. |
+| C7 | composeBom (`ui`, `ui-tooling`, `ui-tooling-preview`, `material3`, `material-icons-core`) | 2025.08.00 (ui 1.9.0, material3 1.3.2) | 2026.12.00 (ui 1.13.1, material3 1.5.0) | Google Maven | 0 | 0 | Apache-2.0 | Comentario de Gboard (`NoLearningInput` usa una API experimental): subirlo exige repetir la prueba en el móvil y va al README, «Pruebas de la 3.0, parte 1». **`ui` 1.12 en adelante y `material3` 1.5.0 exigen `compileSdk` 37** (la BOM 2026.06.00 es la última con ui 1.11.3 y material3 1.4.0, `compileSdk` 35). Ver R-1. **Corrección (tarea 1.1 bis, 8-12-2026):** Compose 1.13 (`ui`, `foundation`, `foundation-layout` y `animation` 1.13.0 y 1.13.1, BOM 2026.11.01 y 2026.12.00) pide además `minCompileMinorSdk=1`, es decir, `compileSdk` **37.1** (`checkReleaseAarMetadata` falla con 37.0); `material3` 1.5.0 pide 37.0. La BOM más nueva que cabe en 37.0 es la **2026.09.00** (ui y foundation 1.12.1, material3 1.4.0), que es la que entra, de forma provisional, hasta que el director decida (`progress.md`, «Parte 1»). |
 | C8 | okhttp (y `mockwebserver`) | 5.3.2 | 5.5.1 | Maven Central | 0 | 0 | Apache-2.0 | Solo `api.pwnedpasswords.com`; hay que repetir las pruebas del cliente con el bloqueo de eMudhra (CRY-B01). |
 | C9 | serialization `kotlinx-serialization-json` | 1.11.0 | 1.13.0 | Maven Central | 0 | 0 | su POM no declara licencia (igual que 1.11.0); es Apache-2.0 | `checkLicense` lo comprobará. |
 | C10 | coroutines (`-android`, `-core`, `-test`) | 1.10.2 | 1.11.0 | Maven Central | 0 | 0 | Apache-2.0 |  |
@@ -231,7 +231,7 @@ Una fila por cada fila de las secciones 3 a 9. «Subir» significa a la última 
 | C4 activityCompose | **Subir a 1.13.0.** |
 | C5 lifecycle | **Subir a 2.11.1.** Hoy resuelve 2.10.0 por los tránsitos. |
 | C6 navigationCompose | **Subir a 2.10.2.** |
-| C7 composeBom | **Subir a 2026.12.00** con `compileSdk` 37 (R-1); repetir `NoLearningInput` con Gboard en el móvil y apuntarlo en el README. |
+| C7 composeBom | **Subir a 2026.12.00** con `compileSdk` 37 (R-1); repetir `NoLearningInput` con Gboard en el móvil y apuntarlo en el README. Aplicado (tarea 1.1 bis): 2026.09.00, provisional, porque la 2026.12.00 pide `compileSdk` 37.1 (ver la fila C7). |
 | C8 okhttp | **Subir a 5.5.1** (con `mockwebserver`). |
 | C9 serialization | **Subir a 1.13.0.** |
 | C10 coroutines | **Subir a 1.11.0.** |
@@ -285,7 +285,7 @@ Los 75 **se quedan**: están en su última estable (`syn` 2.0.119 es la última 
 
 ## 11. Excepciones (Rulings para el director)
 
-- **R-1, `compileSdk` 37 y la BOM de Compose (decisión del director, la más grande).** `core` 1.19.0 en adelante, `ui` 1.12 en adelante y `material3` 1.5.0 exigen `compileSdk` 37 (comprobado en el `aar-metadata.properties` de cada AAR; `activity` 1.13.0 pide 36 y `biometric` 1.4.0, 36.1). Hoy el proyecto compila con 36 y el SDK local tiene solo `android-36`.
+- **R-1, `compileSdk` 37 y la BOM de Compose (decisión del director, la más grande).** `core` 1.19.0 en adelante, `ui` 1.12 en adelante y `material3` 1.5.0 exigen `compileSdk` 37, y `ui` 1.13, 37.1 (`minCompileMinorSdk=1`; corregido en la tarea 1.1 bis, fila C7) (comprobado en el `aar-metadata.properties` de cada AAR; `activity` 1.13.0 pide 36 y `biometric` 1.4.0, 36.1). Hoy el proyecto compila con 36 y el SDK local tiene solo `android-36`.
   - **Opción (a), la que propongo:** subir el `compileSdk` a 37 (la plataforma 37.0 es estable y AGP 9.5 admite hasta la API 37) y mantener `targetSdk` 36, así que el comportamiento en ejecución no cambia; hay que instalar `platforms;android-37.0` en la CI (`sdkmanager`), en los comentarios de `docs/PUBLICAR.md` si se cita, y revisar los avisos nuevos de `lint`. Con esto, todo el catálogo queda en la última.
   - **Opción (b), excepción:** quedarse con `compileSdk` 36 y limitar a BOM 2026.06.00 (ui 1.11.3, material3 1.4.0, compileSdk 35) y `core-ktx` 1.18.0 (compileSdk 36). Sin vulnerabilidades en ninguna; se queda atrás una versión mayor de `material3` y de Compose. Solo tendría sentido si el director no quiere tocar `compileSdk`.
   - En cualquiera de las dos, el comentario de Gboard manda: repetir en el móvil «campo normal y campo en un diálogo» con `NoLearningInput` y anotarlo en el README, «Pruebas de la 3.0, parte 1».
