@@ -1,0 +1,605 @@
+//! AEAD y la cascada (3.0, parte 1, tarea 1.4), sobre `aes-gcm`, `chacha20poly1305`, `twofish`, `serpent` y
+//! `camellia`. Los mismos bytes que `aead` de `crypto/Crypto.kt` de `v2.1.2` (el oráculo).
+
+use aes_gcm::AesGcm;
+use aes_gcm::aead::consts::{U12, U16};
+use aes_gcm::aead::{AeadCore, AeadInOut, KeyInit, Nonce, Tag};
+use aes_gcm::aes::Aes256;
+use aes_gcm::aes::cipher::{BlockCipherEncrypt, BlockSizeUser};
+use camellia::Camellia256;
+use chacha20poly1305::ChaCha20Poly1305;
+use serpent::Serpent;
+use twofish::Twofish;
+use zeroize::Zeroizing;
+
+use crate::error::Codigo;
+use crate::prim::reservar;
+use crate::prim::resumen::hkdf_sha256;
+
+/// Los cifrados autenticados del puente: los `id` de `Aead` en `crypto/Crypto.kt:42-49`, que la cabecera guarda. Los
+/// valores no cambian.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Alg {
+    /// AES-256-GCM (NIST SP 800-38D).
+    Aes256Gcm = 1,
+    /// ChaCha20-Poly1305 (RFC 8439).
+    ChaCha20Poly1305 = 2,
+    /// Twofish-256 en GCM.
+    Twofish256Gcm = 3,
+    /// Serpent-256 en GCM (el `SerpentEngine` de Bouncy Castle, no `TnepresEngine`).
+    Serpent256Gcm = 4,
+    /// Camellia-256 en GCM.
+    Camellia256Gcm = 5,
+    /// AES-256-GCM, Twofish-256-GCM y Serpent-256-GCM, cada capa con su clave (HKDF-SHA256).
+    Cascada = 6,
+}
+
+impl Alg {
+    /// El cifrado de un valor del puente; otro valor es [`Codigo::ArgumentoInvalido`].
+    pub(crate) fn de(valor: i32) -> Result<Self, Codigo> {
+        Ok(match valor {
+            1 => Self::Aes256Gcm,
+            2 => Self::ChaCha20Poly1305,
+            3 => Self::Twofish256Gcm,
+            4 => Self::Serpent256Gcm,
+            5 => Self::Camellia256Gcm,
+            6 => Self::Cascada,
+            _ => return Err(Codigo::ArgumentoInvalido),
+        })
+    }
+
+    /// Sus capas: una con la clave tal cual, o las tres de la cascada.
+    fn capas(self) -> &'static [Capa] {
+        match self {
+            Self::Aes256Gcm => &[(Self::Aes256Gcm, None)],
+            Self::ChaCha20Poly1305 => &[(Self::ChaCha20Poly1305, None)],
+            Self::Twofish256Gcm => &[(Self::Twofish256Gcm, None)],
+            Self::Serpent256Gcm => &[(Self::Serpent256Gcm, None)],
+            Self::Camellia256Gcm => &[(Self::Camellia256Gcm, None)],
+            Self::Cascada => &CASCADA,
+        }
+    }
+}
+
+/// Los bytes de una etiqueta (128 bits, como `TAG_BYTES` de `crypto/Crypto.kt`).
+const ETIQUETA: usize = 16;
+
+/// Una capa: el cifrado y, en la cascada, la `info` de HKDF con que se deriva su clave (`None`: la clave tal cual).
+type Capa = (Alg, Option<&'static [u8]>);
+
+/// Las capas de la cascada en el orden de cifrar (`crypto/Crypto.kt:332-339` de `v2.1.2`): HKDF-SHA256 de la clave,
+/// sin sal, con estas `info`. Al descifrar, al revés. El mismo *nonce* vale en las tres porque cada una tiene su clave.
+const CASCADA: [Capa; 3] = [
+    (Alg::Aes256Gcm, Some(b"seguridad-cascade-AES_256_GCM")),
+    (
+        Alg::Twofish256Gcm,
+        Some(b"seguridad-cascade-TWOFISH_256_GCM"),
+    ),
+    (
+        Alg::Serpent256Gcm,
+        Some(b"seguridad-cascade-SERPENT_256_GCM"),
+    ),
+];
+
+/// GCM con *nonce* de 96 bits y etiqueta de 128 sobre un cifrado de bloque de 128 bits. Se construye desde el cifrado
+/// (`AesGcm::from`) porque `serpent` 0.6.0 declara una clave de 16 bytes y `new_from_slice` de `AesGcm` no acepta 32.
+/// La clave expandida del cifrado y la subclave H de GHASH se borran al soltarse (`zeroize` de `aes-gcm`, que llega a
+/// `aes`, `ghash` y `polyval`, y el de `twofish`, `serpent` y `camellia`).
+fn gcm<C>(clave: &[u8; 32]) -> Result<AesGcm<C, U12>, Codigo>
+where
+    C: BlockCipherEncrypt + BlockSizeUser<BlockSize = U16> + KeyInit,
+{
+    C::new_from_slice(clave)
+        .map(AesGcm::from)
+        .map_err(|_| Codigo::Interno)
+}
+
+/// Una capa sobre `buf`, en su sitio. Al cifrar, la etiqueta se añade dentro de la capacidad que ya tiene `buf` (nunca
+/// se realoja: si no cabe, [`Codigo::Interno`]). Al descifrar, la etiqueta se comprueba **antes** de descifrar
+/// (`aes-gcm` 0.11.1, `src/lib.rs:296-307`; `chacha20poly1305` 0.11.0, `src/cipher.rs:84-97`), así que una etiqueta
+/// que no autentica da [`Codigo::Autenticacion`] con `buf` sin tocar; si autentica, `buf` se corta al texto en claro.
+fn capa<A>(
+    cifrado: &A,
+    cifrar: bool,
+    nonce: &[u8; 12],
+    aad: &[u8],
+    buf: &mut Vec<u8>,
+) -> Result<(), Codigo>
+where
+    A: AeadInOut + AeadCore<NonceSize = U12, TagSize = U16>,
+{
+    let nonce = Nonce::<A>::from(*nonce);
+    if cifrar {
+        if buf.capacity() - buf.len() < ETIQUETA {
+            return Err(Codigo::Interno);
+        }
+        let etiqueta = cifrado
+            .encrypt_inout_detached(&nonce, aad, buf.as_mut_slice().into())
+            .map_err(|_| Codigo::Interno)?;
+        buf.extend_from_slice(&etiqueta);
+    } else {
+        let n = buf
+            .len()
+            .checked_sub(ETIQUETA)
+            .ok_or(Codigo::Autenticacion)?;
+        let (texto, etiqueta) = buf.split_at_mut(n);
+        let etiqueta = Tag::<A>::try_from(&*etiqueta).map_err(|_| Codigo::Interno)?;
+        cifrado
+            .decrypt_inout_detached(&nonce, aad, texto.into(), &etiqueta)
+            .map_err(|_| Codigo::Autenticacion)?;
+        buf.truncate(n);
+    }
+    Ok(())
+}
+
+/// Una capa de `alg` (que no es la cascada) con `clave`.
+fn una_capa(
+    alg: Alg,
+    cifrar: bool,
+    clave: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    buf: &mut Vec<u8>,
+) -> Result<(), Codigo> {
+    match alg {
+        Alg::Aes256Gcm => capa(&gcm::<Aes256>(clave)?, cifrar, nonce, aad, buf),
+        Alg::ChaCha20Poly1305 => {
+            let cifrado = ChaCha20Poly1305::new_from_slice(clave).map_err(|_| Codigo::Interno)?;
+            capa(&cifrado, cifrar, nonce, aad, buf)
+        }
+        Alg::Twofish256Gcm => capa(&gcm::<Twofish>(clave)?, cifrar, nonce, aad, buf),
+        Alg::Serpent256Gcm => capa(&gcm::<Serpent>(clave)?, cifrar, nonce, aad, buf),
+        Alg::Camellia256Gcm => capa(&gcm::<Camellia256>(clave)?, cifrar, nonce, aad, buf),
+        Alg::Cascada => Err(Codigo::Interno),
+    }
+}
+
+/// `capas` sobre `buf` en el orden dado, cada una con su clave: la de HKDF si tiene `info`, que se pone a cero al
+/// terminar la capa (también si falla), o `clave` tal cual.
+fn en_orden<'a>(
+    capas: impl Iterator<Item = &'a Capa>,
+    cifrar: bool,
+    clave: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    buf: &mut Vec<u8>,
+) -> Result<(), Codigo> {
+    for &(alg, info) in capas {
+        match info {
+            None => una_capa(alg, cifrar, clave, nonce, aad, buf)?,
+            Some(info) => {
+                let mut de_capa = Zeroizing::new([0u8; 32]);
+                hkdf_sha256(clave, None, info, &mut de_capa[..])?;
+                una_capa(alg, cifrar, &de_capa, nonce, aad, buf)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Sella `buf` en su sitio, capa a capa en el orden de `capas`. `buf` ya tiene la capacidad de todas las etiquetas.
+fn sellar_en(
+    capas: &[Capa],
+    clave: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    buf: &mut Vec<u8>,
+) -> Result<(), Codigo> {
+    en_orden(capas.iter(), true, clave, nonce, aad, buf)
+}
+
+/// Abre `buf` en su sitio, capa a capa en el orden inverso de `capas`. Si una capa no autentica, `buf` se queda con lo
+/// que esa capa recibió: el cifrado de las capas interiores, nunca texto en claro.
+fn abrir_en(
+    capas: &[Capa],
+    clave: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    buf: &mut Vec<u8>,
+) -> Result<(), Codigo> {
+    en_orden(capas.iter().rev(), false, clave, nonce, aad, buf)
+}
+
+/// Cifra `datos` con `alg`: da el cifrado seguido de la etiqueta (en la cascada, de las tres, la de Serpent al final).
+/// Una sola reserva con [`reservar`] (los datos y todas las etiquetas; [`Codigo::SinMemoria`] si no cabe); cada capa
+/// cifra en ese búfer, así que no hay resultados intermedios sueltos. Si algo falla, el búfer (con los datos) se pone a
+/// cero al soltarse.
+pub(crate) fn sellar(
+    alg: Alg,
+    clave: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    datos: &[u8],
+) -> Result<Vec<u8>, Codigo> {
+    let capas = alg.capas();
+    let total = datos
+        .len()
+        .checked_add(capas.len() * ETIQUETA)
+        .ok_or(Codigo::SinMemoria)?;
+    let mut buf = Zeroizing::new(Vec::new());
+    reservar(&mut buf, total)?;
+    buf.extend_from_slice(datos);
+    sellar_en(capas, clave, nonce, aad, &mut buf)?;
+    Ok(core::mem::take(&mut *buf))
+}
+
+/// Descifra `sellado` (el cifrado seguido de la etiqueta) con `alg`. Una sola reserva, del tamaño de `sellado`; cada
+/// capa descifra en ese búfer. Una etiqueta que no autentica, o un `sellado` más corto que sus etiquetas, es
+/// [`Codigo::Autenticacion`], y el búfer, que no tiene texto en claro, se pone a cero al soltarse.
+pub(crate) fn abrir(
+    alg: Alg,
+    clave: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    sellado: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+    let capas = alg.capas();
+    if sellado.len() < capas.len() * ETIQUETA {
+        return Err(Codigo::Autenticacion);
+    }
+    let mut buf = Zeroizing::new(Vec::new());
+    reservar(&mut buf, sellado.len())?;
+    buf.extend_from_slice(sellado);
+    abrir_en(capas, clave, nonce, aad, &mut buf)?;
+    Ok(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Alg, CASCADA, Capa, abrir, abrir_en, sellar, sellar_en};
+    use crate::error::Codigo;
+    use crate::prim::fallos;
+    use crate::prim::hex as h;
+
+    const TODOS: [Alg; 6] = [
+        Alg::Aes256Gcm,
+        Alg::ChaCha20Poly1305,
+        Alg::Twofish256Gcm,
+        Alg::Serpent256Gcm,
+        Alg::Camellia256Gcm,
+        Alg::Cascada,
+    ];
+
+    fn clave(texto: &str) -> [u8; 32] {
+        h(texto).try_into().unwrap_or([0; 32])
+    }
+
+    fn nonce(texto: &str) -> [u8; 12] {
+        h(texto).try_into().unwrap_or([0; 12])
+    }
+
+    fn abierto(r: Result<zeroize::Zeroizing<Vec<u8>>, Codigo>) -> Result<Vec<u8>, Codigo> {
+        r.map(|v| v.to_vec())
+    }
+
+    /// `(i·a + b) mod 256` para `i` en `0..n`: las entradas de `SerpentVectoresTest` (Kotlin).
+    fn patron(n: usize, a: usize, b: usize) -> Vec<u8> {
+        (0..n)
+            .map(|i| u8::try_from((i * a + b) % 256).unwrap_or(0))
+            .collect()
+    }
+
+    /// Clave, *nonce*, AAD, datos y el cifrado seguido de la etiqueta, en hex.
+    type Vector = (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, &'static str);
+
+    /// Paso 1, la puerta: Serpent-256-GCM da lo mismo que `GCMBlockCipher` con `SerpentEngine` de Bouncy Castle 1.86
+    /// (`blockGcm` del oráculo). Las entradas y los resultados son los de `SerpentVectoresTest`, que los fija en Kotlin
+    /// contra Bouncy Castle; aquí se copian. Vacío, solo AAD, un bloque, un bloque y un byte, y varios bloques con AAD.
+    #[test]
+    fn serpent_como_bouncy_castle() {
+        let casos: [Vector; 5] = [
+            (
+                patron(32, 1, 0),
+                patron(12, 1, 0x40),
+                vec![],
+                vec![],
+                "4c3fa218d85582d0309618a2ce2ccc0a",
+            ),
+            (
+                patron(32, 3, 7),
+                patron(12, 5, 1),
+                patron(20, 7, 2),
+                vec![],
+                "e94530c2378c7575a1d8f38f8069b229",
+            ),
+            (
+                patron(32, 11, 13),
+                patron(12, 3, 9),
+                vec![],
+                patron(16, 17, 5),
+                "273019549c9059ff79d0b71bb3f649ead9fdd6f133e21464e4f77f05967fc5aa",
+            ),
+            (
+                patron(32, 29, 31),
+                patron(12, 7, 3),
+                patron(13, 19, 1),
+                patron(17, 23, 11),
+                "4021568d15129cea872954a60911786d777e8a588b6c9c2101038d7dfccb52abb5",
+            ),
+            (
+                patron(32, 37, 41),
+                patron(12, 9, 2),
+                patron(33, 43, 47),
+                patron(100, 53, 59),
+                "1da50a88fde85a0e29cd315d054243b6482317d341b0f089b0fcbe4ce01501a04669bc49869c549d847fd5f53860a0451629a3342cc1\
+                 ead484596bd0e896af2f016709e649e11403b0cb62fd31e63acba9b24cb7823c82fd1973077bc2549e4b66d4f207c374ac28daf420c6f2\
+                 0c13365c75359a",
+            ),
+        ];
+        for (i, (cl, nc, aad, datos, esperado)) in casos.iter().enumerate() {
+            let cl: [u8; 32] = cl.clone().try_into().unwrap_or([0; 32]);
+            let nc: [u8; 12] = nc.clone().try_into().unwrap_or([0; 12]);
+            let sellado = sellar(Alg::Serpent256Gcm, &cl, &nc, aad, datos);
+            assert_eq!(sellado, Ok(h(esperado)), "Serpent, caso {i}");
+            assert_eq!(
+                abierto(abrir(Alg::Serpent256Gcm, &cl, &nc, aad, &h(esperado))),
+                Ok(datos.clone()),
+                "Serpent, caso {i}, al abrir"
+            );
+        }
+    }
+
+    /// NIST CAVP, `gcmEncryptExtIV256.rsp` (`Keylen` 256, `IVlen` 96, `PTlen` 256, `AADlen` 128, `Taglen` 128): los tres
+    /// primeros casos con AAD y texto. Copiados de `tests/aes256gcm.rs` de `aes-gcm` 0.11.1, que los toma de ese
+    /// archivo, y comprobados aparte con `AESGCM` de `cryptography` (Python).
+    #[test]
+    fn aes_256_gcm_nist() {
+        for (cl, nc, aad, datos, cifrado, etiqueta) in [
+            (
+                "37ccdba1d929d6436c16bba5b5ff34deec88ed7df3d15d0f4ddf80c0c731ee1f",
+                "5c1b21c8998ed6299006d3f9",
+                "22ed235946235a85a45bc5fad7140bfa",
+                "ad4260e3cdc76bcc10c7b2c06b80b3be948258e5ef20c508a81f51e96a518388",
+                "3b335f8b08d33ccdcad228a74700f1007542a4d1e7fc1ebe3f447fe71af29816",
+                "1fbf49cc46f458bf6e88f6370975e6d4",
+            ),
+            (
+                "2c11470e6f136bec73351619288f819fb2bbba451857aadfb78384074612778a",
+                "4e6cc2bcc15a46d51e88958d",
+                "05d29369922fdac1a7b37f07953fe175",
+                "3b3186a02475f536d80d8bd326ecc8b33dd04f66f8ba1d20917952410b05c2ed",
+                "6380945a08977e87b294b9e412a26aebeeb8960c512439bac36636763cd91c0c",
+                "1029a3c4be1d90123c1b404513efde53",
+            ),
+            (
+                "df25ea377c784d743846555a10cfaa044936535649e94da21811bad9cea957b5",
+                "35f5f8e950c1f57ad3dfb1fa",
+                "28eb4677110ccb6edc8d2013dc8f46ec",
+                "98941a807ac8f16eef0b3d3c7bbdfd55d01736c5b3360d92b4358a5a8919380b",
+                "24a07532e981aaf3106eab8dfbb2d2078342e2eaee027e148f06aca68f6a1c50",
+                "131373ed4a0e3f584ae978d42daa6f3a",
+            ),
+        ] {
+            let mut esperado = h(cifrado);
+            esperado.extend(h(etiqueta));
+            let (cl, nc, aad, datos) = (clave(cl), nonce(nc), h(aad), h(datos));
+            assert_eq!(
+                sellar(Alg::Aes256Gcm, &cl, &nc, &aad, &datos),
+                Ok(esperado.clone())
+            );
+            assert_eq!(
+                abierto(abrir(Alg::Aes256Gcm, &cl, &nc, &aad, &esperado)),
+                Ok(datos)
+            );
+        }
+    }
+
+    /// RFC 8439, §2.8.2 (también en `tests/lib.rs` de `chacha20poly1305` 0.11.0; comprobado aparte con
+    /// `ChaCha20Poly1305` de `cryptography`).
+    #[test]
+    fn chacha20_poly1305_rfc_8439() {
+        let cl: [u8; 32] = core::array::from_fn(|i| 0x80 + u8::try_from(i).unwrap_or(0));
+        let nc = nonce("070000004041424344454647");
+        let aad = h("50515253c0c1c2c3c4c5c6c7");
+        let datos = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
+        let esperado = h(
+            "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b\
+             1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc\
+             3ff4def08e4b7a9de576d26586cec64b6116\
+             1ae10b594f09e26a7e902ecbd0600691",
+        );
+        assert_eq!(
+            sellar(Alg::ChaCha20Poly1305, &cl, &nc, &aad, datos),
+            Ok(esperado.clone())
+        );
+        assert_eq!(
+            abierto(abrir(Alg::ChaCha20Poly1305, &cl, &nc, &aad, &esperado)),
+            Ok(datos.to_vec())
+        );
+    }
+
+    #[test]
+    fn los_valores_del_puente() {
+        for (valor, alg) in (1..=6).zip(TODOS) {
+            assert_eq!(Alg::de(valor), Ok(alg));
+            assert_eq!(alg as i32, valor);
+        }
+        for valor in [0, 7, -1, i32::MAX, i32::MIN] {
+            assert_eq!(Alg::de(valor), Err(Codigo::ArgumentoInvalido));
+        }
+    }
+
+    /// Un bit cambiado en el cifrado, en la AAD o en la etiqueta: `Autenticacion`, en las seis variantes (en la
+    /// cascada, en cada capa: el primer byte cae en el cifrado y los últimos 48, en las tres etiquetas).
+    #[test]
+    fn etiqueta_mala_no_da_texto() {
+        let cl = [7u8; 32];
+        let nc = [9u8; 12];
+        let aad = b"cabecera".to_vec();
+        let datos = patron(70, 5, 3);
+        for alg in TODOS {
+            let sellado = sellar(alg, &cl, &nc, &aad, &datos).unwrap_or_default();
+            assert_eq!(
+                abierto(abrir(alg, &cl, &nc, &aad, &sellado)),
+                Ok(datos.clone()),
+                "{alg:?}"
+            );
+            for i in 0..sellado.len() {
+                let mut malo = sellado.clone();
+                malo[i] ^= 1 << (i % 8);
+                assert_eq!(
+                    abierto(abrir(alg, &cl, &nc, &aad, &malo)),
+                    Err(Codigo::Autenticacion),
+                    "{alg:?}, byte {i}"
+                );
+            }
+            for i in 0..aad.len() {
+                let mut mala = aad.clone();
+                mala[i] ^= 0x80;
+                assert_eq!(
+                    abierto(abrir(alg, &cl, &nc, &mala, &sellado)),
+                    Err(Codigo::Autenticacion),
+                    "{alg:?}, AAD {i}"
+                );
+            }
+            let mut clave_mala = cl;
+            clave_mala[31] ^= 1;
+            assert_eq!(
+                abierto(abrir(alg, &clave_mala, &nc, &aad, &sellado)),
+                Err(Codigo::Autenticacion),
+                "{alg:?}, otra clave"
+            );
+            let mut nonce_malo = nc;
+            nonce_malo[0] ^= 1;
+            assert_eq!(
+                abierto(abrir(alg, &cl, &nonce_malo, &aad, &sellado)),
+                Err(Codigo::Autenticacion),
+                "{alg:?}, otro nonce"
+            );
+        }
+    }
+
+    /// Cifrados de 0 a 15 bytes (en la cascada, de 0 a 47): `Autenticacion`, nunca `ArgumentoInvalido` ni un *panic*.
+    #[test]
+    fn cifrado_truncado() {
+        let cl = [1u8; 32];
+        let nc = [2u8; 12];
+        for alg in TODOS {
+            let minimo = if alg == Alg::Cascada { 48 } else { 16 };
+            let sellado = sellar(alg, &cl, &nc, b"", b"").unwrap_or_default();
+            assert_eq!(sellado.len(), minimo, "{alg:?}");
+            for largo in 0..minimo {
+                assert_eq!(
+                    abierto(abrir(alg, &cl, &nc, b"", &sellado[..largo])),
+                    Err(Codigo::Autenticacion),
+                    "{alg:?}, {largo} bytes"
+                );
+                assert_eq!(
+                    abierto(abrir(alg, &cl, &nc, b"", &vec![0u8; largo])),
+                    Err(Codigo::Autenticacion),
+                    "{alg:?}, {largo} ceros"
+                );
+            }
+        }
+    }
+
+    /// Cada reserva de `sellar` y de `abrir` (una: la salida) da `SinMemoria` si no cabe.
+    #[test]
+    fn sin_memoria() {
+        let cl = [3u8; 32];
+        let nc = [4u8; 12];
+        for alg in TODOS {
+            let sellado = sellar(alg, &cl, &nc, b"a", b"datos").unwrap_or_default();
+            fallos::fallar_la(1);
+            assert_eq!(
+                sellar(alg, &cl, &nc, b"a", b"datos"),
+                Err(Codigo::SinMemoria),
+                "{alg:?}"
+            );
+            fallos::fallar_la(1);
+            assert_eq!(
+                abierto(abrir(alg, &cl, &nc, b"a", &sellado)),
+                Err(Codigo::SinMemoria),
+                "{alg:?}"
+            );
+            fallos::fallar_la(2);
+            assert_eq!(
+                abierto(abrir(alg, &cl, &nc, b"a", &sellado)),
+                Ok(b"datos".to_vec()),
+                "{alg:?}: una sola reserva"
+            );
+            fallos::fallar_la(0);
+        }
+    }
+
+    /// Las capas de la cascada son independientes: abrirla con las capas en otro orden (o sellarla en otro orden y
+    /// abrirla bien) falla. Y la cascada es exactamente las tres capas, cada una con su clave de HKDF.
+    #[test]
+    fn cascada_capas_independientes() {
+        let cl = [5u8; 32];
+        let nc = [6u8; 12];
+        let datos = patron(40, 3, 1);
+        let sellado = sellar(Alg::Cascada, &cl, &nc, b"x", &datos).unwrap_or_default();
+        let [aes, tw, se] = CASCADA;
+        for orden in [
+            [aes, se, tw],
+            [tw, aes, se],
+            [tw, se, aes],
+            [se, aes, tw],
+            [se, tw, aes],
+        ] {
+            let mut buf = sellado.clone();
+            assert_eq!(
+                abrir_en(&orden, &cl, &nc, b"x", &mut buf),
+                Err(Codigo::Autenticacion),
+                "{orden:?}"
+            );
+            let mut otro = datos.clone();
+            otro.reserve(48);
+            assert_eq!(sellar_en(&orden, &cl, &nc, b"x", &mut otro), Ok(()));
+            assert_eq!(
+                abierto(abrir(Alg::Cascada, &cl, &nc, b"x", &otro)),
+                Err(Codigo::Autenticacion),
+                "{orden:?}"
+            );
+        }
+        // A mano: AES, Twofish y Serpent, cada uno con su clave HKDF-SHA256(clave, sin sal, info).
+        let mut buf = datos.clone();
+        for (alg, info) in CASCADA {
+            let mut capa = [0u8; 32];
+            let r =
+                crate::prim::resumen::hkdf_sha256(&cl, None, info.unwrap_or_default(), &mut capa);
+            assert_eq!(r, Ok(()));
+            buf = sellar(alg, &capa, &nc, b"x", &buf).unwrap_or_default();
+        }
+        assert_eq!(buf, sellado);
+    }
+
+    /// Tras una etiqueta que no autentica, el búfer no tiene texto en claro: si falla la primera capa que se abre,
+    /// queda igual; si falla una interior de la cascada, queda el cifrado de esa capa.
+    #[test]
+    fn tras_un_fallo_no_queda_texto_en_claro() {
+        let cl = [8u8; 32];
+        let nc = [9u8; 12];
+        let datos = patron(50, 7, 2);
+        for alg in TODOS {
+            let capas: &[Capa] = if alg == Alg::Cascada {
+                &CASCADA
+            } else {
+                &[(alg, None)]
+            };
+            let mut malo = sellar(alg, &cl, &nc, b"", &datos).unwrap_or_default();
+            malo[0] ^= 1;
+            let mut buf = malo.clone();
+            assert_eq!(
+                abrir_en(capas, &cl, &nc, b"", &mut buf),
+                Err(Codigo::Autenticacion),
+                "{alg:?}"
+            );
+            assert_eq!(buf, malo, "{alg:?}: el búfer no cambia");
+        }
+        // Twofish (interior) mal y Serpent (exterior) bien: tras abrir Serpent queda el cifrado de Twofish, no datos.
+        let mut buf = datos.clone();
+        buf.reserve(48);
+        assert_eq!(sellar_en(&CASCADA[..2], &cl, &nc, b"", &mut buf), Ok(()));
+        buf[0] ^= 1;
+        let interior = buf.clone();
+        assert_eq!(sellar_en(&CASCADA[2..], &cl, &nc, b"", &mut buf), Ok(()));
+        assert_eq!(
+            abrir_en(&CASCADA, &cl, &nc, b"", &mut buf),
+            Err(Codigo::Autenticacion)
+        );
+        assert_eq!(buf, interior);
+    }
+}

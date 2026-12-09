@@ -16,11 +16,12 @@ use std::sync::OnceLock;
 
 use jni::objects::{JByteArray, JCharArray, JClass, JString, JThrowable};
 use jni::refs::{Global, Reference};
-use jni::sys::{JNI_ERR, JNI_VERSION_1_6, jint, jsize};
+use jni::sys::{JNI_ERR, JNI_VERSION_1_6, jboolean, jint, jsize};
 use jni::{Env, EnvUnowned, JValue, JavaVM, NativeMethod, Outcome, jni_sig, jni_str};
 use zeroize::Zeroizing;
 
 use crate::error::Codigo;
+use crate::prim::aead::{Alg, abrir, sellar};
 use crate::prim::reservar;
 use crate::prim::resumen::{Resumen, hkdf_sha256, resumir, sha1_hex_contrasena};
 use crate::secreto::Secreto;
@@ -181,13 +182,63 @@ extern "system" fn hkdf_sha256_entrada<'local>(
     })
 }
 
+/// Copia un `byte[]` de Kotlin de exactamente `N` bytes a un array fijo que se pone a cero al soltarse (una clave o un
+/// *nonce*), sin reservar. Otro largo es [`Codigo::ArgumentoInvalido`] (en `aead`, Kotlin lo da como `CryptoFailure()`).
+fn copiar_fijo<const N: usize>(
+    env: &Env<'_>,
+    array: &JByteArray<'_>,
+) -> Result<Zeroizing<[u8; N]>, Codigo> {
+    if array.len(env)? != N {
+        return Err(Codigo::ArgumentoInvalido);
+    }
+    let mut leido = Zeroizing::new([0i8; N]);
+    array.get_region(env, 0, &mut leido[..])?;
+    let mut copia = Zeroizing::new([0u8; N]);
+    for (d, s) in copia.iter_mut().zip(leido.iter()) {
+        *d = s.cast_unsigned();
+    }
+    Ok(copia)
+}
+
+/// `NucleoNativo.aead(alg, cifrar, clave, nonce, aad, datos)`: el cifrado `alg` ([`Alg`]) de `datos` (el cifrado
+/// seguido de la etiqueta) o lo que abre. La clave (32 bytes) y el *nonce* (12) se leen a arrays fijos, sin reservar;
+/// las reservas, en este orden, son la AAD, los datos y la salida. Una etiqueta que no autentica es `AUTENTICACION`, y
+/// ningún texto en claro sale de Rust, ni a medias.
+extern "system" fn aead<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    alg: jint,
+    cifrar: jboolean,
+    clave: JByteArray<'local>,
+    nonce: JByteArray<'local>,
+    aad: JByteArray<'local>,
+    datos: JByteArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let alg = Alg::de(alg)?;
+        let clave = copiar_fijo::<32>(env, &clave)?;
+        let nonce = copiar_fijo::<12>(env, &nonce)?;
+        let aad = copiar_bytes(env, &aad)?;
+        let datos = copiar_bytes(env, &datos)?;
+        if cifrar {
+            let sellado = Zeroizing::new(sellar(alg, &clave, &nonce, &aad, &datos)?);
+            Ok(env.byte_array_from_slice(&sellado)?)
+        } else {
+            let abierto = abrir(alg, &clave, &nonce, &aad, &datos)?;
+            Ok(env.byte_array_from_slice(&abierto)?)
+        }
+    })
+}
+
 #[cfg(feature = "test-rng")]
 mod prueba {
     //! Entradas que solo existen con `test-rng`: las usan los tests de Kotlin
     //! (`NucleoPuenteTest`) y nunca están en la `.so` de *release*.
+    use core::ffi::c_void;
     use jni::objects::{JByteArray, JCharArray, JClass};
     use jni::sys::jint;
-    use jni::{Env, EnvUnowned, jni_str};
+
+    use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 
     use super::entrada;
     use crate::error::Codigo;
@@ -318,6 +369,60 @@ mod prueba {
             Ok(env.byte_array_from_slice(&utf8)?)
         })
     }
+
+    /// Las entradas de prueba, que `registrar` añade solo con `test-rng`.
+    pub(super) fn metodos() -> [NativeMethod<'static>; 6] {
+        [
+            // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarPanico"),
+                    jni_str!("()V"),
+                    probar_panico as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass, JByteArray) -> jint, estático `([B)I`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarSecreto"),
+                    jni_str!("([B)I"),
+                    probar_secreto as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass, jint) -> (), estático `(I)V`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarError"),
+                    jni_str!("(I)V"),
+                    probar_error as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass, JCharArray) -> jint, estático `([C)I`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarCopiaUtf16"),
+                    jni_str!("([C)I"),
+                    probar_copia_utf16 as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass, JCharArray, jint) -> JByteArray, estático `([CI)[B`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarCodificarContrasena"),
+                    jni_str!("([CI)[B"),
+                    probar_codificar_contrasena as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass, jint) -> (), estático `(I)V`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarReservaFalla"),
+                    jni_str!("(I)V"),
+                    probar_reserva_falla as *mut c_void,
+                )
+            },
+        ]
+    }
 }
 
 fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
@@ -358,6 +463,14 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
                 sha1_hex_contrasena_entrada as *mut c_void,
             )
         },
+        // SAFETY: (EnvUnowned, JClass, jint, jboolean, JByteArray ×4) -> JByteArray, estático `(IZ[B[B[B[B)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("aead"),
+                jni_str!("(IZ[B[B[B[B)[B"),
+                aead as *mut c_void,
+            )
+        },
         // SAFETY: (EnvUnowned, JClass, JByteArray, JByteArray, JByteArray, jint) -> JByteArray, estático `([B[B[BI)[B`.
         unsafe {
             NativeMethod::from_raw_parts(
@@ -368,56 +481,7 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
         },
     ];
     #[cfg(feature = "test-rng")]
-    metodos.extend([
-        // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
-        unsafe {
-            NativeMethod::from_raw_parts(
-                jni_str!("probarPanico"),
-                jni_str!("()V"),
-                prueba::probar_panico as *mut c_void,
-            )
-        },
-        // SAFETY: (EnvUnowned, JClass, JByteArray) -> jint, estático `([B)I`.
-        unsafe {
-            NativeMethod::from_raw_parts(
-                jni_str!("probarSecreto"),
-                jni_str!("([B)I"),
-                prueba::probar_secreto as *mut c_void,
-            )
-        },
-        // SAFETY: (EnvUnowned, JClass, jint) -> (), estático `(I)V`.
-        unsafe {
-            NativeMethod::from_raw_parts(
-                jni_str!("probarError"),
-                jni_str!("(I)V"),
-                prueba::probar_error as *mut c_void,
-            )
-        },
-        // SAFETY: (EnvUnowned, JClass, JCharArray) -> jint, estático `([C)I`.
-        unsafe {
-            NativeMethod::from_raw_parts(
-                jni_str!("probarCopiaUtf16"),
-                jni_str!("([C)I"),
-                prueba::probar_copia_utf16 as *mut c_void,
-            )
-        },
-        // SAFETY: (EnvUnowned, JClass, JCharArray, jint) -> JByteArray, estático `([CI)[B`.
-        unsafe {
-            NativeMethod::from_raw_parts(
-                jni_str!("probarCodificarContrasena"),
-                jni_str!("([CI)[B"),
-                prueba::probar_codificar_contrasena as *mut c_void,
-            )
-        },
-        // SAFETY: (EnvUnowned, JClass, jint) -> (), estático `(I)V`.
-        unsafe {
-            NativeMethod::from_raw_parts(
-                jni_str!("probarReservaFalla"),
-                jni_str!("(I)V"),
-                prueba::probar_reserva_falla as *mut c_void,
-            )
-        },
-    ]);
+    metodos.extend(prueba::metodos());
     // Tarea 1.6 (FA0-10): solo en la `.so` de la variante pruebaAbort.
     #[cfg(feature = "prueba-abort")]
     metodos.push(

@@ -62,6 +62,14 @@ object Nucleo {
     internal fun hkdfSha256(ikm: ByteArray, sal: ByteArray?, info: ByteArray, largo: Int): ByteArray =
         llamar(Contexto.OTRA) { NucleoNativo.hkdfSha256(ikm, sal, info, largo) }
 
+    /**
+     * The AEAD [alg] (the `id` of `Aead`) over [datos]: ciphertext ‖ tag when [cifrar], the plaintext otherwise. A tag
+     * that does not authenticate, a truncated ciphertext and a key or nonce of the wrong length are `CryptoFailure()`;
+     * out of memory is an [OutOfMemoryError]. The caller wipes its [clave] and, when it opens, the result.
+     */
+    internal fun aead(alg: Int, cifrar: Boolean, clave: ByteArray, nonce: ByteArray, aad: ByteArray, datos: ByteArray): ByteArray =
+        llamar(Contexto.AEAD) { NucleoNativo.aead(alg, cifrar, clave, nonce, aad, datos) }
+
     /** Where a [NucleoException] happens, which decides what Kotlin throws for it ([traducir]). */
     internal sealed interface Contexto {
         /** `aead`: a key of the wrong length (ARGUMENTO_INVALIDO) is `CryptoFailure()`, as before. */

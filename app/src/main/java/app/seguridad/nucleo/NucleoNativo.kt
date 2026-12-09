@@ -25,6 +25,15 @@ internal object NucleoNativo {
     /** HKDF-SHA256 (RFC 5869) of [largo] bytes, 0 to 8160; a null [sal] is «no salt», like `HKDFParameters(key, null, …)`. */
     @JvmStatic external fun hkdfSha256(ikm: ByteArray, sal: ByteArray?, info: ByteArray, largo: Int): ByteArray
 
+    /**
+     * The AEAD [alg] (task 1.4 of part 1; the `id` of `Aead` in `crypto/Crypto.kt`: 1 AES-256-GCM, 2 ChaCha20-Poly1305,
+     * 3 Twofish-256-GCM, 4 Serpent-256-GCM, 5 Camellia-256-GCM, 6 the cascade) over [datos]: ciphertext ‖ tag when
+     * [cifrar], the plaintext otherwise. [clave] is 32 bytes and [nonce] 12; another length, or another [alg], is
+     * `ARGUMENTO_INVALIDO`. A tag that does not authenticate (or a ciphertext shorter than its tags) is `AUTENTICACION`,
+     * and no plaintext leaves Rust, not even part of it. The cascade is this one call, with its three layers inside Rust.
+     */
+    @JvmStatic external fun aead(alg: Int, cifrar: Boolean, clave: ByteArray, nonce: ByteArray, aad: ByteArray, datos: ByteArray): ByteArray
+
     @JvmStatic external fun probarPanico()
 
     @JvmStatic external fun probarSecreto(bytes: ByteArray): Int

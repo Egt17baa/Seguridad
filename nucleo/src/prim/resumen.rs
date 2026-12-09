@@ -196,23 +196,7 @@ mod tests {
     };
     use crate::error::Codigo;
     use crate::prim::fallos;
-
-    /// Hex (sin espacios) a bytes; solo para los vectores de los tests.
-    fn h(texto: &str) -> Vec<u8> {
-        fn nibble(c: u8) -> u8 {
-            match c {
-                b'0'..=b'9' => c - b'0',
-                b'a'..=b'f' => c - b'a' + 10,
-                b'A'..=b'F' => c - b'A' + 10,
-                _ => unreachable!("no es hex"),
-            }
-        }
-        let b: Vec<u8> = texto.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
-        assert_eq!(b.len() % 2, 0);
-        b.chunks(2)
-            .map(|p| (nibble(p[0]) << 4) | nibble(p[1]))
-            .collect()
-    }
+    use crate::prim::hex as h;
 
     fn r(alg: Resumen, datos: &[u8]) -> Vec<u8> {
         resumir(alg, datos).map_or_else(|_| Vec::new(), |v| v.to_vec())

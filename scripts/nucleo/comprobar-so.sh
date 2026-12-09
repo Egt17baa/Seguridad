@@ -10,23 +10,29 @@
 #   - it needs liblog or imports __android_log*, or exports any dynamic symbol other than JNI_OnLoad;
 #   - it carries a path of the machine that built it (/home/, /root/ or /Users/: FA0-09);
 #   - with a target, `cargo tree -e features` (the build without --features, that is, the default features) shows
-#     test-rng, canario or prueba-abort enabled for it: it catches a test feature added to `default`, not one passed by hand.
-# llvm-readelf: from $ANDROID_NDK_HOME, or on the PATH.
+#     test-rng, canario or prueba-abort enabled for it: it catches a test feature added to `default`, not one passed by hand;
+#   - (3.0, part 1, task 1.4) an arm64 .so (ELF machine AArch64, whatever the target argument) lacks the ARMv8 Crypto
+#     Extension instructions of AES and GHASH: `aese`, `aesmc` and `pmull`/`pmull2`. The crates `aes` 0.9 and `polyval`
+#     0.7 build them on aarch64 by default and pick them at run time (`cpufeatures`), with a software fallback; this
+#     catches a `--cfg aes_backend="soft"` / `polyval_backend="soft"` or a crate change that drops them.
+# llvm-readelf and llvm-objdump: from $ANDROID_NDK_HOME, or on the PATH.
 set -euo pipefail
 
 so="${1:?usage: comprobar-so.sh <so> [target]}"
 target="${2:-}"
 [ -f "$so" ] || { echo "comprobar-so: $so does not exist" >&2; exit 1; }
 
-readelf=""
-if [ -n "${ANDROID_NDK_HOME:-}" ] && [ -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" ]; then
-    readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-elif command -v llvm-readelf > /dev/null; then
-    readelf="$(command -v llvm-readelf)"
-else
-    echo "comprobar-so: llvm-readelf not found (set ANDROID_NDK_HOME)" >&2
-    exit 1
-fi
+herramienta() {
+    if [ -n "${ANDROID_NDK_HOME:-}" ] && [ -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/$1" ]; then
+        echo "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/$1"
+    elif command -v "$1" > /dev/null; then
+        command -v "$1"
+    fi
+    return 0
+}
+
+readelf="$(herramienta llvm-readelf)"
+[ -n "$readelf" ] || { echo "comprobar-so: llvm-readelf not found (set ANDROID_NDK_HOME)" >&2; exit 1; }
 
 fallo=0
 
@@ -80,7 +86,30 @@ if [ -n "$target" ]; then
     fi
 fi
 
+# 6. arm64: AES and GHASH with the processor's instructions (aese, aesmc, pmull). Fails closed: no llvm-objdump, or
+# a disassembly without instructions, is a failure. Only the mnemonic column is read, word for word.
+arm64=""
+if "$readelf" -hW "$so" | grep -E -q 'Machine:[[:space:]]+AArch64'; then
+    arm64=", AES y GHASH con aese, aesmc y pmull"
+    objdump="$(herramienta llvm-objdump)"
+    if [ -z "$objdump" ]; then
+        echo "comprobar-so: llvm-objdump not found (set ANDROID_NDK_HOME): cannot check the AES and GHASH instructions" >&2
+        exit 1
+    fi
+    mnemonicos="$("$objdump" -d --no-show-raw-insn "$so" | awk -F '\t' 'NF >= 2 { gsub(/[[:space:]]/, "", $2); print $2 }')"
+    if [ "$(wc -l <<< "$mnemonicos")" -lt 1000 ]; then
+        echo "comprobar-so: the disassembly of $so has almost no instructions: cannot check AES and GHASH" >&2
+        exit 1
+    fi
+    for par in 'aese:^aese$' 'aesmc:^aesmc$' 'pmull:^pmull2?$'; do
+        if ! grep -E -q "${par#*:}" <<< "$mnemonicos"; then
+            echo "comprobar-so: $so has no ${par%%:*} instruction: AES-GCM would run without the ARMv8 Crypto Extensions" >&2
+            fallo=1
+        fi
+    done
+fi
+
 if [ "$fallo" -ne 0 ]; then
     exit 1
 fi
-echo "comprobar-so: OK $so ($(wc -l <<< "$loads") LOAD, 16 KB, sin marcadores de prueba, sin logcat, solo JNI_OnLoad)"
+echo "comprobar-so: OK $so ($(wc -l <<< "$loads") LOAD, 16 KB, sin marcadores de prueba, sin logcat, solo JNI_OnLoad$arm64)"

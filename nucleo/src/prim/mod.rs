@@ -2,6 +2,7 @@
 
 use crate::error::Codigo;
 
+pub(crate) mod aead;
 pub(crate) mod contrasena;
 pub(crate) mod resumen;
 
@@ -50,6 +51,24 @@ pub(crate) mod fallos {
             }
         }
     }
+}
+
+/// Hex (los espacios se saltan) a bytes; solo para los vectores de los tests.
+#[cfg(test)]
+pub(crate) fn hex(texto: &str) -> Vec<u8> {
+    fn nibble(c: u8) -> u8 {
+        match c {
+            b'0'..=b'9' => c - b'0',
+            b'a'..=b'f' => c - b'a' + 10,
+            b'A'..=b'F' => c - b'A' + 10,
+            _ => unreachable!("no es hex"),
+        }
+    }
+    let b: Vec<u8> = texto.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
+    assert_eq!(b.len() % 2, 0);
+    b.chunks(2)
+        .map(|p| (nibble(p[0]) << 4) | nibble(p[1]))
+        .collect()
 }
 
 #[cfg(test)]
