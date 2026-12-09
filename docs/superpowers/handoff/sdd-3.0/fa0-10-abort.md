@@ -53,7 +53,7 @@ Todas acaban en el mismo informe del §0. Cambia la señal, y con ella lo que cu
 | 3 | Falta de memoria fuera de `try_reserve` (R-12): `AsignadorQueBorra::alloc` o `realloc` (`asignador.rs:45`, `:72`) devuelven nulo, y `handle_alloc_error` de la `std` escribe «memory allocation of N bytes failed» en el descriptor 2 y aborta | `SIGABRT` | Con reserva que no falla: `jni.rs:199` (el `vec!` de `registrar`), `jni.rs:269` (`Box::new` del *hook*) y lo de dentro de `jni` (`new_string`, `find_class`, `new_object`). Ninguna con un secreto vivo. Con secreto, siempre `try_reserve_exact`: `secreto.rs:74` y las entradas de `test-rng` (`jni.rs:125`, `:176`). | Sin secreto vivo | Tareas 1.2 a 1.5: `aead`, los resúmenes y Argon2 (M-6, `hash_password_into_with_memory`) con `try_reserve` |
 | 4 | `std::process::abort` y `rtabort!` de la `std` (las cadenas de arriba) | `SIGABRT` | En el crate, solo `prueba_abort.rs:110` (*feature* `prueba-abort`, nunca en *release*). En las dependencias: `bytes` (`bytes-1.12.2/src/lib.rs:95-98`, llamado desde `bytes.rs:1123`, `:1466` y `bytes_mut.rs:1601`), si se desborda el contador de referencias. Llega por `combine` desde `jni`; **por comprobar** si sigue en la `.so` después de LTO. | Inalcanzable en la práctica | — |
 | 5 | Los *intrinsics* de `abort` de `core` (`core::intrinsics::abort`, la trampa de `llvm.trap`) | `SIGTRAP` (arm64, `brk`) y `SIGILL` (x86_64, `ud2`); en armv7, **por comprobar** | Las 104 o 107 trampas de arriba. La mayoría van detrás de una llamada que no vuelve. | — | — |
-| 6 | Desbordamiento de pila | `SIGSEGV` | Rust no pone su manejador de la página de guarda en una `cdylib`; según lo que se sabe de la `std`, solo lo hace en un ejecutable y en los hilos que crea (**por comprobar** en la fuente de la `std` fijada). En un hilo de la JVM, la página de guarda da `SIGSEGV`, que llega a `debuggerd` con la causa «stack pointer is close to top of stack; likely stack overflow» (`tombstone_proto.cpp:104-134`). En el crate no hay recursión; el array más grande en la pila es el de `prueba_abort.rs:62` (1 KiB, solo con la *feature*). | Sin camino conocido | Ningún array grande en la pila; los bloques de Argon2, en el montón |
+| 6 | Desbordamiento de pila | `SIGSEGV` | Rust no pone su manejador de la página de guarda en una `cdylib`; según lo que se sabe de la `std`, solo lo hace en un ejecutable y en los hilos que crea (**por comprobar** en la fuente de la `std` fijada). Incluso en esos hilos, el manejador depende de lo que prepara `rt::init`, que en una `cdylib` no corre: no se cuenta con él en ningún hilo. En un hilo de la JVM, la página de guarda da `SIGSEGV`, que llega a `debuggerd` con la causa «stack pointer is close to top of stack; likely stack overflow» (`tombstone_proto.cpp:104-134`). En el crate no hay recursión; el array más grande en la pila es el de `prueba_abort.rs:62` (1 KiB, solo con la *feature*). | Sin camino conocido | Ningún array grande en la pila; los bloques de Argon2, en el montón |
 | 7 | Lo que el NDK o el sistema convierten en `SIGABRT` (u otra señal) | `SIGABRT` (salvo GWP-ASan y MTE: `SIGSEGV`) | **Scudo** (doble `free`, montón dañado), que deja un `abort_message` con direcciones. **FORTIFY**: la `.so` no lo usa (importa `memcpy`, no `__memcpy_chk`). **`pthread_*` mal usados**: la `std` usa `pthread_rwlock_*` y `pthread_key_*` («out of TLS keys»). **ART**: `FatalError` (`jni-0.22.4/src/env.rs:1271`; nadie lo llama en `nucleo/src`) y CheckJNI (activo, según lo que se sabe, solo con `debuggable` o `-Xcheck:jni`; **por comprobar**). **GWP-ASan y MTE**: solo con un fallo de memoria. | Solo con un fallo de memoria | — |
 
 ## 2. Candidatos
@@ -122,9 +122,10 @@ En armeabi-v7a solo van la pila y el montón; el control positivo se hace en arm
 - **`FLAG_SECURE`:** con `secureWindow()` (`:47`).
 - **«Provocar el cierre»:** llama a `probarAbort()` fuera del hilo principal (`:66-79`).
 - **«Leer el informe»:**
-  - toma el `REASON_CRASH_NATIVE` más reciente de la propia app (`:93-110`);
-  - lo lee con un tope de 64 MiB;
-  - cuenta las copias de cada patrón: la pila y el montón en crudo, y el registro como *varint*, que es como lo guarda el protobuf (`InformeDeCierre.kt:75-80`);
+  - toma el `REASON_CRASH_NATIVE` más reciente de la propia app (`:92-117`); cualquier error de la lectura, también el de `getHistoricalProcessExitReasons` y un `OutOfMemoryError`, da una línea en vez de cerrar la app con un fallo de Java (`:111-115`);
+  - lo lee con un tope de 8 MiB, contado sobre lo descomprimido (`InformeDeCierre.kt:22-28`): un informe de fallo ocupa bastante menos de 1 MiB, y un `ByteArrayOutputStream` puede llegar a casi tres veces lo que guarda (unos 24 MiB), dentro de la memoria de cualquier móvil con Android 12; con 64 MiB habría podido pasar de 190 MiB;
+  - si el informe empieza por `1f 8b` (gzip), lo lee con `GZIPInputStream` y la línea dice «(venía comprimido)» (`InformeDeCierre.kt:102-119`): así no da un «no encontrado» falso si algún Android lo guarda comprimido;
+  - cuenta las copias de cada patrón: la pila y el montón en crudo, y el registro como *varint*, que es como lo guarda el protobuf (`InformeDeCierre.kt:83-88`);
   - dice si el informe nombra el paquete de la app (`command_line`, el nombre del proceso), señal de que es el de esta prueba. No busca `libclavero_nucleo.so`: la `.so` no tiene `DT_SONAME` (comprobado con `llvm-readelf -d`) y va sin comprimir en el APK, así que Android la mapea desde `base.apk` y el informe puede no nombrarla nunca.
 - **El resultado** es una sola línea que el dueño copia a mano, porque `FLAG_SECURE` impide la captura: «Informe del <fecha>, de N bytes, de esta app. Patrón: encontrado N veces (pila: a, montón: b, registro: c).» o «Patrón: no encontrado.». Con Android 11 o anterior dice que necesita Android 12; si Android no da el informe, lo dice.
 
@@ -158,11 +159,13 @@ Queda una sola cosa en el dex: la declaración `external fun probarAbort()` de `
 
 Clavero no se toca: la app de prueba es otra app, con otro nombre y otro identificador.
 
+0. **Antes de empezar:** la rama tiene que estar subida a GitHub; si no, no sale en la lista del paso 1. Lo confirma el controlador.
 1. **Lanzar la compilación.** En GitHub, el repositorio → *Actions* → *Build APK* → *Run workflow*.
+   - Si el botón *Run workflow* no sale en la web del móvil, activa «Versión para ordenador» (o «Sitio de escritorio») en el menú del navegador y vuelve a cargar la página.
    - En *Use workflow from*, elige la rama de la 3.0 que te diga el controlador (hoy, `ccr-ad702c64-hbv0n0`), **no `main`**: desde `main` arranca también la compilación firmada, que pide tu aprobación y aquí no hace falta.
    - Pulsa *Run workflow*.
 2. **Esperar.** El trabajo `prueba-abort` empieza cuando acaba `nucleo` (unos minutos).
-3. **Descargar.** Abre la ejecución y, en *Artifacts*, descarga `Clavero-prueba-abort`. Es un `.zip`: ábrelo con *Archivos* y extrae `Clavero-prueba-abort.apk`.
+3. **Descargar.** Abre la ejecución y, en *Artifacts*, descarga `Clavero-prueba-abort`. Es un `.zip` (GitHub siempre entrega los artefactos así): ábrelo con *Archivos* y extrae `Clavero-prueba-abort.apk`. Si la app de archivos del móvil no abre `.zip`, usa la de Google, «Files» (gratuita en Play).
 4. **Instalar.** Abre el `.apk`.
    - Si Android pide permitir «instalar apps desconocidas» a *Archivos* o al navegador, permítelo solo para esto.
    - Play Protect puede avisar de que la app es desconocida; está firmada con una clave pública de pruebas. Elige instalar de todas formas.
@@ -184,6 +187,9 @@ Cuando haya un mecanismo, se repite igual con el APK nuevo («después»).
 | «… de esta app. Patrón: encontrado N veces (pila: a, montón: b, registro: c).» | El control positivo funciona: el informe guarda memoria del núcleo. Los números dicen de qué sitios. Es lo que se espera **antes** del mecanismo. |
 | «… de esta app. Patrón: no encontrado.» | **Antes del mecanismo, el control positivo falla:** la tarea no se cierra y se vuelve al director con la línea. **Después**, con el control positivo ya visto, es lo que se busca. |
 | «… sin el nombre de esta app: puede que no sea el de esta prueba …» | Puede que el último cierre no sea el de la prueba. Repite los pasos 5 y 6; si sale tres veces seguidas, manda las líneas igualmente (los recuentos valen). |
+| «… (venía comprimido) …» | Android guardó el informe comprimido; la app lo descomprime y el recuento vale igual. |
+| «No se ha podido leer el informe del cierre del …» o «Android no deja leer los cierres de esta app.» | Algo falló al leer. Repite el paso 6; si sigue, manda la línea. |
+| «El informe del cierre del … es demasiado grande para leerlo …» | No se esperaba: manda la línea. |
 | «Android no da el informe del cierre del …» | Este móvil no da el informe a la app. Se apunta y hace falta otro móvil. |
 | «Esta prueba necesita Android 12 o más …» | Hace falta otro móvil. |
 | «Esta app no tiene la función de la prueba …» | El APK no es el de la CI. Vuelve al paso 1. |

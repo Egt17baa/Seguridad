@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import app.seguridad.SeguridadApp
 import app.seguridad.android.secureWindow
 import app.seguridad.nucleo.NucleoNativo
-import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -90,20 +89,28 @@ class PruebaAbortActivity : ComponentActivity() {
         }.start()
     }
 
-    /** The newest REASON_CRASH_NATIVE of this app, read with a limit and counted. */
+    /**
+     * The newest REASON_CRASH_NATIVE of this app, read with a limit and counted. Any error of the reading, the call to
+     * getHistoricalProcessExitReasons included, gives a line instead of closing this app with a Java crash (review m-1);
+     * OutOfMemoryError too, as the last defence (the limit already keeps it far, m-3).
+     */
     @RequiresApi(Build.VERSION_CODES.S)
     private fun leerElInforme(): String {
-        val am = getSystemService(ActivityManager::class.java)
-        val cierre = am.getHistoricalProcessExitReasons(packageName, 0, 0)
-            .filter { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }
-            .maxByOrNull { it.timestamp } ?: return SIN_INFORME
-        val fecha = DateTimeFormatter.ofPattern("d-M-yyyy HH:mm:ss").withZone(ZoneId.systemDefault())
-            .format(Instant.ofEpochMilli(cierre.timestamp))
+        var fecha: String? = null
         return try {
-            val traza = cierre.traceInputStream ?: return sinTraza(fecha)
-            val informe = traza.use { leerConTope(it, TOPE_DEL_INFORME) } ?: return demasiadoGrande(fecha)
-            textoDelRecuento(fecha, informe.size, recontar(informe, packageName))
-        } catch (_: IOException) {
+            val am = getSystemService(ActivityManager::class.java)
+            val cierre = am.getHistoricalProcessExitReasons(packageName, 0, 0)
+                .filter { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }
+                .maxByOrNull { it.timestamp } ?: return SIN_INFORME
+            val cuando = DateTimeFormatter.ofPattern("d-M-yyyy HH:mm:ss").withZone(ZoneId.systemDefault())
+                .format(Instant.ofEpochMilli(cierre.timestamp))
+            fecha = cuando
+            val traza = cierre.traceInputStream ?: return sinTraza(cuando)
+            val informe = traza.use { leerInforme(it, TOPE_DEL_INFORME) } ?: return demasiadoGrande(cuando)
+            textoDelRecuento(cuando, informe.bytes.size, recontar(informe.bytes, packageName), informe.comprimido)
+        } catch (_: Exception) {
+            noSeLee(fecha)
+        } catch (_: OutOfMemoryError) {
             noSeLee(fecha)
         }
     }

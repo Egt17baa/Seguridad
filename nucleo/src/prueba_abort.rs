@@ -71,9 +71,17 @@ pub(crate) extern "system" fn probar_abort<'local>(
     let monton = black_box(&monton);
     let registro = black_box(registro);
     #[cfg(target_arch = "aarch64")]
-    // SAFETY: solo copia tres valores en x26, x27 y x28, que se declaran como
-    // escritos (`out`), así que el compilador no espera nada de ellos después;
-    // no desreferencia los punteros ni toca la pila ni las banderas.
+    // SAFETY: solo copia tres valores en x26, x27 y x28 y no desreferencia los
+    // punteros ni toca la pila ni las banderas. Es sólido porque: x26-x28 son
+    // registros que el llamado conserva (AAPCS64) y no están reservados en
+    // Android (x18 sí, y no se toca); al declararlos `out`, el compilador sabe
+    // que el bloque los machaca, no guarda nada vivo en ellos a través de él y,
+    // como son del llamado, los guarda en el prólogo y los restaura en el
+    // epílogo de esta función, así que quien llama no ve el cambio (aquí, además,
+    // `abort` no vuelve). Van como `out` y no como `lateout` para que el
+    // compilador no pueda poner ninguna entrada (`{m}`, `{p}`, `{r}`) en ellos:
+    // con `lateout` podría asignar, por ejemplo, `{p}` a x26, y el primer `mov`
+    // la pisaría antes de leerla.
     unsafe {
         core::arch::asm!(
             "mov x26, {m}",
@@ -89,8 +97,11 @@ pub(crate) extern "system" fn probar_abort<'local>(
         );
     }
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: solo copia tres valores en r13, r14 y r15, que se declaran como
-    // escritos (`out`); no desreferencia los punteros ni toca la pila ni las banderas.
+    // SAFETY: lo mismo que en aarch64: r13-r15 son registros que el llamado
+    // conserva (System V AMD64), así que con `out` el compilador los guarda y
+    // restaura en esta función y no deja nada vivo en ellos; `out` y no
+    // `lateout`, para que ninguna entrada caiga en ellos y se pise. No
+    // desreferencia los punteros ni toca la pila ni las banderas.
     unsafe {
         core::arch::asm!(
             "mov r13, {m}",

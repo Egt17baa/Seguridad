@@ -1,7 +1,9 @@
 package app.seguridad.pruebaabort
 
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.zip.GZIPInputStream
 
 // 3.0, part 1, task 1.6 (the FA0-10 gate): only in the test variant pruebaAbort, which is never published. What its
 // screen looks for in the crash report of its own process (ApplicationExitInfo, REASON_CRASH_NATIVE: Android's
@@ -16,8 +18,14 @@ internal const val PILA = 1
 internal const val MONTON = 2
 internal const val REGISTRO = 3
 
-/** The largest report this screen reads (a tombstone is usually well under 1 MiB). */
-internal const val TOPE_DEL_INFORME = 64 * 1024 * 1024
+/**
+ * The largest report this screen reads, counted after inflating it if it comes compressed (review m-3). A tombstone is
+ * usually well under 1 MiB (256-byte windows around the registers, the threads' stacks and the last 500 log lines), so
+ * 8 MiB leaves room; and a ByteArrayOutputStream can peak near three times what it holds (doubling plus toByteArray),
+ * which at 8 MiB is about 24 MiB, inside the heap of any phone with Android 12, where 64 MiB could have reached ~192 MiB
+ * and an OutOfMemoryError. The screen also catches any error of the reading as a last defence (m-1).
+ */
+internal const val TOPE_DEL_INFORME = 8 * 1024 * 1024
 
 /** The invented pattern of [sitio]: `((i·59 + 17 + sitio·31) mod 256) xor 0xA5`, as in the core. */
 internal fun patron(sitio: Int): ByteArray = ByteArray(LARGO) { i -> (((i * 59 + 17 + sitio * 31) and 0xFF) xor 0xA5).toByte() }
@@ -91,6 +99,25 @@ internal fun leerConTope(entrada: InputStream, tope: Int): ByteArray? {
     }
 }
 
+/** A report read whole: its bytes (inflated, if it came compressed) and whether it came compressed. */
+internal class Informe(val bytes: ByteArray, val comprimido: Boolean)
+
+/**
+ * Review m-2: Android keeps the tombstone as it wrote it, which may be gzip on some versions or vendors; if the report
+ * starts with gzip's magic (1f 8b) it is read through GZIPInputStream, with [tope] on the inflated bytes, so a small
+ * compressed report cannot inflate past it. Null if it holds more than [tope] bytes.
+ */
+internal fun leerInforme(entrada: InputStream, tope: Int): Informe? {
+    val buffered = BufferedInputStream(entrada)
+    buffered.mark(2)
+    val b0 = buffered.read()
+    val b1 = if (b0 < 0) -1 else buffered.read()
+    buffered.reset()
+    val comprimido = b0 == 0x1F && b1 == 0x8B
+    val bytes = if (comprimido) leerConTope(GZIPInputStream(buffered), tope) else leerConTope(buffered, tope)
+    return bytes?.let { Informe(it, comprimido) }
+}
+
 // The texts of the screen (only in this variant; SourceTextsTest checks them too).
 internal const val TITULO = "Prueba de cierre del núcleo"
 internal const val EXPLICACION = "Esta app solo sirve para una prueba de Clavero y no se publica. «Provocar el cierre» cierra " +
@@ -107,19 +134,22 @@ internal const val LEYENDO = "Leyendo el informe…"
 
 internal fun sinTraza(fecha: String) = "Android no da el informe del cierre del $fecha."
 
-internal fun demasiadoGrande(fecha: String) = "El informe del cierre del $fecha es demasiado grande para leerlo (más de 64 MiB)."
+internal fun demasiadoGrande(fecha: String) = "El informe del cierre del $fecha es demasiado grande para leerlo (más de ${TOPE_DEL_INFORME / (1024 * 1024)} MiB)."
 
-internal fun noSeLee(fecha: String) = "No se ha podido leer el informe del cierre del $fecha."
+/** [fecha] is null when the error came before finding the crash (getHistoricalProcessExitReasons, m-1). */
+internal fun noSeLee(fecha: String?) =
+    if (fecha == null) "Android no deja leer los cierres de esta app." else "No se ha podido leer el informe del cierre del $fecha."
 
 private fun veces(n: Int) = if (n == 1) "1 vez" else "$n veces"
 
 /** The one line the owner copies by hand (FLAG_SECURE: no screenshots). */
-internal fun textoDelRecuento(fecha: String, bytes: Int, r: Recuento): String {
+internal fun textoDelRecuento(fecha: String, bytes: Int, r: Recuento, comprimido: Boolean = false): String {
     val app = if (r.deEstaApp) "de esta app" else "sin el nombre de esta app: puede que no sea el de esta prueba"
     val patron = if (r.total == 0) {
         "no encontrado"
     } else {
         "encontrado ${veces(r.total)} (pila: ${r.pila}, montón: ${r.monton}, registro: ${r.registro})"
     }
-    return "Informe del $fecha, de $bytes bytes, $app. Patrón: $patron."
+    val como = if (comprimido) " (venía comprimido)" else ""
+    return "Informe del $fecha, de $bytes bytes$como, $app. Patrón: $patron."
 }

@@ -7,6 +7,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 
 /**
  * Task 1.6 of part 1 (the FA0-10 gate): what the test variant's screen looks for in the crash report. Only in the
@@ -68,6 +70,52 @@ class InformeDeCierreTest {
         assertArrayEquals(ByteArray(0), leerConTope(ByteArrayInputStream(ByteArray(0)), 3))
         val grande = ByteArray(200_000) { (it % 251).toByte() }
         assertArrayEquals(grande, leerConTope(ByteArrayInputStream(grande), 200_000))
+    }
+
+    private fun gzip(datos: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(datos) }
+        return out.toByteArray()
+    }
+
+    /** Review m-2: a report that starts with 1f 8b is read through GZIPInputStream, with the limit on what it inflates to. */
+    @Test
+    fun unInformeComprimidoSeLeeDescomprimido() {
+        val claro = patron(PILA) + patron(MONTON) + ByteArray(1000)
+        val plano = leerInforme(ByteArrayInputStream(claro), 2000)!!
+        assertArrayEquals(claro, plano.bytes)
+        assertFalse(plano.comprimido)
+        val comprimido = leerInforme(ByteArrayInputStream(gzip(claro)), 2000)!!
+        assertArrayEquals(claro, comprimido.bytes)
+        assertTrue(comprimido.comprimido)
+        // The limit counts the inflated bytes: a small gzip that inflates past it is refused.
+        assertNull(leerInforme(ByteArrayInputStream(gzip(ByteArray(10_000))), 2000))
+        // One byte, or 1f alone, is not gzip.
+        assertArrayEquals(bytes(0x1F), leerInforme(ByteArrayInputStream(bytes(0x1F)), 10)!!.bytes)
+        assertArrayEquals(ByteArray(0), leerInforme(ByteArrayInputStream(ByteArray(0)), 10)!!.bytes)
+    }
+
+    /** Review m-3: the limit is 8 MiB (a ByteArrayOutputStream can peak near three times it), and the text says so. */
+    @Test
+    fun elTopeEsDe8MiB() {
+        assertEquals(8 * 1024 * 1024, TOPE_DEL_INFORME)
+        assertTrue(demasiadoGrande("1-1-2027"), "más de 8 MiB" in demasiadoGrande("1-1-2027"))
+    }
+
+    /** Review m-1: an error before finding the crash has its own line, without a date. */
+    @Test
+    fun unErrorAntesDeEncontrarElCierreTieneSuTexto() {
+        assertEquals("Android no deja leer los cierres de esta app.", noSeLee(null))
+        assertEquals("No se ha podido leer el informe del cierre del 1-1-2027.", noSeLee("1-1-2027"))
+    }
+
+    @Test
+    fun elTextoDiceSiVeniaComprimido() {
+        val r = Recuento(pila = 1, monton = 0, registro = 0, deEstaApp = true)
+        assertEquals(
+            "Informe del 9-12-2026 10:31, de 50 bytes (venía comprimido), de esta app. Patrón: encontrado 1 vez (pila: 1, montón: 0, registro: 0).",
+            textoDelRecuento("9-12-2026 10:31", 50, r, comprimido = true),
+        )
     }
 
     @Test
