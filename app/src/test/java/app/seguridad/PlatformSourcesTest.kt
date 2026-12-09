@@ -84,6 +84,11 @@ class PlatformSourcesTest {
         for (u in usesLibrary) assertTrue("$u inside <application>", u.substringBefore(" tools:") in application.replace(Regex("""\s+"""), " "))
         val script = File(dir, "scripts/check-manifest.sh").readText()
         assertTrue("check-manifest.sh refuses any uses-library", "E: uses-library" in script && "uses-library en el manifiesto final" in script)
+        // Task 1.1 bis, review M-5 (the director's ruling of 9-12-2026): <uses-native-library> too, in both places the
+        // script reads the tree, and the message says so.
+        assertEquals("both greps match uses-native-library", 2, Regex.escape("'^ *E: uses-(native-)?library( |\$)'").let { Regex(it).findAll(script).count() })
+        assertTrue("the message names uses-native-library", "cuenta también uses-native-library" in script)
+        assertFalse("the source manifest has no <uses-native-library>", "<uses-native-library" in manifest)
     }
 
     /**

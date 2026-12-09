@@ -376,7 +376,8 @@ jobs:
       # 3.0, part 1 (task 1.1; hardened in task 1.1 bis, the director's ruling of 9-12-2026): blake3 is pure Rust in the
       # three ABIs (its build script runs, but with `pure` it links nothing and turns on no cfg that builds C), and the
       # check fails when it is not, for that reason (as the marker step below): a fake output per rule and per layout of
-      # cargo's build directory, a pure output that passes, and an empty directory that fails, also next to a good one.
+      # cargo's build directory, a pure output that passes, a find that fails (review M-6), and an empty directory that
+      # fails, also next to a good one.
       - name: blake3 has no C code in the three ABIs
         working-directory: nucleo
         run: |
@@ -388,6 +389,7 @@ jobs:
             for caso in \
               "cargo::rustc-link-lib=static=blake3_sse2|links something" \
               "cargo:rustc-link-arg=-lblake3|links something" \
+              "cargo:rustc-cdylib-link-arg=-lblake3|links something" \
               "cargo::rustc-flags=-l blake3|passes rustc-flags" \
               "  cargo::rustc-cfg=blake3_sse2_ffi|turns on a blake3_*_ffi cfg" \
               "cargo::rustc-cfg=blake3_neon|turns on blake3_neon"; do
@@ -409,6 +411,19 @@ jobs:
             printf 'cargo::rustc-check-cfg=cfg(blake3_sse2_ffi, values(none()))\ncargo::rustc-check-cfg=cfg(blake3_neon, values(none()))\ncargo::rerun-if-env-changed=CARGO_FEATURE_PURE\n' > "$puro/x/$disposicion"
             bash ../scripts/nucleo/comprobar-blake3.sh "$puro"
           done
+          # Review M-6: a find that fails (here, after listing everything) fails the check, closed, for that reason.
+          buscar="$(command -v find)"
+          falso="$(mktemp -d "$RUNNER_TEMP/blake3-find.XXXXXX")"
+          printf '#!/usr/bin/env bash\n"%s" "$@"\nexit 1\n' "$buscar" > "$falso/find"
+          chmod +x "$falso/find"
+          if salida="$(PATH="$falso:$PATH" bash ../scripts/nucleo/comprobar-blake3.sh "$puro" 2>&1)"; then
+            echo "::error::comprobar-blake3.sh ha aceptado una lista de salidas de un find que ha fallado."
+            exit 1
+          fi
+          if ! grep -qF "find failed" <<< "$salida"; then
+            echo "::error::comprobar-blake3.sh ha rechazado el find que falla, pero no por «find failed»: $salida"
+            exit 1
+          fi
           vacio="$(mktemp -d "$RUNNER_TEMP/blake3-vacio.XXXXXX")"
           if salida="$(bash ../scripts/nucleo/comprobar-blake3.sh target "$vacio" 2>&1)"; then
             echo "::error::comprobar-blake3.sh ha aceptado un directorio sin salidas de blake3."

@@ -8,6 +8,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
 import android.view.KeyEvent
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.nativeKeyCode
 import app.seguridad.ui.theme.NoCopyToolbar
 import app.seguridad.ui.theme.isCopyOrCutKey
 import app.seguridad.ui.theme.keptInNoCopyMenu
@@ -88,7 +90,7 @@ class NoCopyMenuTest {
     }
 
     @Test fun `F4 review M1, copy and cut by keyboard or by the keyboard's editing panel are caught`() {
-        // Compose 1.9.0 (KeyMappingKt.commonKeyMapping): Ctrl+C, Ctrl+Insert and KEYCODE_COPY copy; Ctrl+X and KEYCODE_CUT cut.
+        // Compose 1.9.0 (KeyMappingKt.commonKeyMapping; 1.12.1, in the test above): Ctrl+C, Ctrl+Insert and KEYCODE_COPY copy; Ctrl+X and KEYCODE_CUT cut.
         // The IME panel's «Copiar»/«Cortar» (performContextMenuAction) arrive as KEYCODE_COPY/KEYCODE_CUT.
         assertTrue(isCopyOrCutKey(KeyEvent.KEYCODE_C, ctrl = true, shift = false))
         assertTrue(isCopyOrCutKey(KeyEvent.KEYCODE_C, ctrl = true, shift = true))
@@ -101,6 +103,30 @@ class NoCopyMenuTest {
         assertEquals(277, KeyEvent.KEYCODE_CUT)
         assertEquals(112, KeyEvent.KEYCODE_FORWARD_DEL)
         assertEquals(124, KeyEvent.KEYCODE_INSERT)
+    }
+
+    /**
+     * 3.0, part 1, task 1.1 bis (review I-1, the director's ruling of 9-12-2026): the key map of Compose foundation
+     * 1.12.1 (`KeyMapping.kt`): copy on Ctrl+C, Ctrl+Insert, Ctrl+NumPadInsert or `Key.Copy`; cut on Ctrl+X or `Key.Cut`;
+     * the keyboard's editing panel still sends KEYCODE_COPY and KEYCODE_CUT (`RecordingInputConnection`,
+     * `StatelessInputConnection`). NumPadInsert has no Android key code (a key event's key is its native code), so no
+     * event can reach it. Pasting is not caught.
+     */
+    @Test fun `the key map of Compose 1_12_1 is caught and pasting is not`() {
+        for (shift in listOf(false, true)) {
+            assertTrue("Ctrl+C", isCopyOrCutKey(KeyEvent.KEYCODE_C, ctrl = true, shift = shift))
+            assertTrue("Ctrl+Insert", isCopyOrCutKey(KeyEvent.KEYCODE_INSERT, ctrl = true, shift = shift))
+            assertTrue("Ctrl+X", isCopyOrCutKey(KeyEvent.KEYCODE_X, ctrl = true, shift = shift))
+        }
+        assertTrue("Key.Copy", isCopyOrCutKey(KeyEvent.KEYCODE_COPY, ctrl = false, shift = false))
+        assertTrue("Key.Cut", isCopyOrCutKey(KeyEvent.KEYCODE_CUT, ctrl = false, shift = false))
+        assertEquals(Key.Copy, Key(KeyEvent.KEYCODE_COPY))
+        assertEquals(Key.Cut, Key(KeyEvent.KEYCODE_CUT))
+        assertEquals(Key.Insert, Key(KeyEvent.KEYCODE_INSERT))
+        assertTrue("NumPadInsert has no Android key code", Key.NumPadInsert.nativeKeyCode < 0)
+        assertFalse("Ctrl+V", isCopyOrCutKey(KeyEvent.KEYCODE_V, ctrl = true, shift = false))
+        assertFalse("Shift+Insert", isCopyOrCutKey(KeyEvent.KEYCODE_INSERT, ctrl = false, shift = true))
+        assertFalse("KEYCODE_PASTE", isCopyOrCutKey(KeyEvent.KEYCODE_PASTE, ctrl = false, shift = false))
     }
 
     @Test fun `F4 review M1, pasting, typing and deleting still work`() {

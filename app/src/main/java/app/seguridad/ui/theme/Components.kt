@@ -341,10 +341,10 @@ internal class NoCopyToolbar(private val base: TextToolbar) : TextToolbar {
 }
 
 /**
- * TECLADO-1 (audit 1.3.0): what stays in the new text menu of Compose foundation 1.9+ (on by default, and it never
- * asks [LocalTextToolbar]): «Pegar», «Seleccionar todo» and the separators. An allow-list, so Copy, Cut, Autofill, the
- * other apps' PROCESS_TEXT actions («Traducir»…) and the text classification items go, and so does anything a later
- * Compose adds.
+ * TECLADO-1 (audit 1.3.0): what stays in the new text menu of Compose foundation 1.9+ (on by default; read again in
+ * 1.12.1: `isNewContextMenuInitiallyEnabled` is true on Android; and it never asks [LocalTextToolbar]): «Pegar»,
+ * «Seleccionar todo» and the separators. An allow-list, so Copy, Cut, Autofill, the other apps' PROCESS_TEXT actions
+ * («Traducir»…) and the text classification items go, and so does anything a later Compose adds.
  */
 internal fun keptInNoCopyMenu(component: TextContextMenuComponent): Boolean =
     component is TextContextMenuSeparator ||
@@ -354,12 +354,16 @@ internal fun keptInNoCopyMenu(component: TextContextMenuComponent): Boolean =
 private val NoCopyMenuFilter: (TextContextMenuComponent) -> Boolean = ::keptInNoCopyMenu
 
 /**
- * F4 review M1: Copy and Cut that do not go through a menu. Compose 1.9.0 (`KeyMappingKt.commonKeyMapping`) copies on
- * Ctrl+C, Ctrl+Insert and KEYCODE_COPY, and cuts on Ctrl+X and KEYCODE_CUT, also in a hidden password field (that path
- * has no password check). A keyboard's editing panel («Copiar»/«Cortar» in Gboard's toolbar) calls
- * `InputConnection.performContextMenuAction`, which Compose's `RecordingInputConnection` turns into KEYCODE_COPY or
- * KEYCODE_CUT sent to the view. Shift+Delete (KEYCODE_FORWARD_DEL) is not Cut in 1.9.0, but is in other toolkits:
- * caught too. Pasting (Ctrl+V, Shift+Insert, KEYCODE_PASTE) is not.
+ * F4 review M1: Copy and Cut that do not go through a menu. Compose's key map (`commonKeyMapping`, read in foundation
+ * 1.9.0 and in 1.12.1) copies on Ctrl+C, Ctrl+Insert and KEYCODE_COPY, and cuts on Ctrl+X and KEYCODE_CUT. In 1.9.0
+ * that path had no password check and copied from a hidden password field too. In 1.12.1 Compose refuses it while the
+ * field is hidden (`TextFieldSelectionManager.copyWithResult`, `isCopyAllowed`), but not after «Ver» nor in a field
+ * that is not a password one, and this filter does not rely on that check. A keyboard's editing panel («Copiar»/
+ * «Cortar» in Gboard's toolbar) calls `InputConnection.performContextMenuAction`, which Compose's
+ * `RecordingInputConnection` and `StatelessInputConnection` turn into KEYCODE_COPY or KEYCODE_CUT sent to the view.
+ * 1.12.1 adds Ctrl+`Key.NumPadInsert`, which has no key code on Android (`Key(-1000000009)`; a key event's key is its
+ * native code), so no event reaches it. Shift+Delete (KEYCODE_FORWARD_DEL) is not Cut in 1.9.0 nor in 1.12.1, but is
+ * in other toolkits: caught too. Pasting (Ctrl+V, Shift+Insert, KEYCODE_PASTE) is not.
  */
 internal fun isCopyOrCutKey(keyCode: Int, ctrl: Boolean, shift: Boolean): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_COPY, KeyEvent.KEYCODE_CUT -> true
@@ -371,8 +375,9 @@ internal fun isCopyOrCutKey(keyCode: Int, ctrl: Boolean, shift: Boolean): Boolea
 /**
  * Secrets typed or shown in [content] do not leave through the system's Copy or Cut, so they only go out with the
  * sensitive flag and the timed clearing of the app's own «Copiar» (pasting still works):
- * - the new text menu of Compose 1.9+ is filtered by a modifier on a box around [content] ([keptInNoCopyMenu]); it
- *   applies to the text fields and SelectionContainers inside, in this window only: a dialog needs its own NoCopy;
+ * - the new text menu of Compose foundation 1.9+ (1.12.1 is the last one read) is filtered by a modifier on a box
+ *   around [content] ([keptInNoCopyMenu]); it applies to the text fields and SelectionContainers inside, in this window
+ *   only: a dialog needs its own NoCopy;
  * - the old menu, by [NoCopyToolbar];
  * - the keyboard shortcuts and the keyboard's editing panel, by a preview key handler on the same box
  *   ([isCopyOrCutKey]): an ancestor's preview runs before the focused field (Compose `FocusOwnerImpl`), and the
@@ -409,8 +414,9 @@ val SECRET_TEXT_KEYBOARD = KeyboardOptions(autoCorrectEnabled = false, keyboardT
 
 /**
  * Password field with a show/hide switch; never put in saved state. Hidden, Compose's menus offer no Copy, but after
- * «Ver» they would, and a keyboard shortcut copies it even hidden: so the field is always inside [NoCopy] (TECLADO-2,
- * F4 review M1), the master password and every other one.
+ * «Ver» they would, and in Compose 1.9.0 a keyboard shortcut copied it even hidden (1.12.1 refuses that itself; NoCopy
+ * does not rely on it): so the field is always inside [NoCopy] (TECLADO-2, F4 review M1), the master password and
+ * every other one.
  */
 @Composable
 fun PasswordField(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, label: String = "Contraseña") {

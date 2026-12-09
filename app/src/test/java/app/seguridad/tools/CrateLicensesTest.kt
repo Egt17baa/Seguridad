@@ -140,7 +140,12 @@ class CrateLicensesTest {
         // directory fails; and the build job checks the blake3 of the .so its APK carries (gradle/nucleo.gradle.kts).
         val step = ci.substringAfter("- name: blake3 has no C code in the three ABIs").substringBefore("\n      - name:")
         assertTrue("the step checks the reason", "grep -qF \"\$motivo\"" in step)
-        for (rule in listOf("rustc-link-lib", "rustc-link-arg", "rustc-flags", "_ffi", "blake3_neon")) assertTrue("a fake output for $rule", rule in step)
+        for (rule in listOf("rustc-link-lib", "rustc-link-arg", "rustc-cdylib-link-arg", "rustc-flags", "_ffi", "blake3_neon")) assertTrue("a fake output for $rule", rule in step)
+        // Review M-6 (the director's ruling of 9-12-2026): the cdylib alias of rustc-link-arg is refused, and a failing
+        // find fails the check (closed), with a fake find in the step that shows it.
+        assertTrue("the cdylib alias is a rule", "cargo::?rustc-(link-|cdylib-link-arg)" in script)
+        assertTrue("a failing find fails closed", "find failed" in script && "find failed" in step)
+        assertTrue("an output that cannot be read fails", "cannot be read" in script)
         assertTrue("both layouts", "build/blake3/0/run/stdout" in step && "build/blake3-0/output" in step)
         assertTrue("a pure output passes", "CARGO_FEATURE_PURE" in step)
         assertTrue("an empty directory fails for that reason", "no build/blake3" in step)

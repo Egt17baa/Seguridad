@@ -20,9 +20,10 @@
 #     versionName and versionCode (the CI sets it, the run's number);
 #   - the permissions (aapt2 dump permissions) are not exactly those of Seguridad 1.2.2 (EXPECTED_PERMISSIONS);
 #   - with --release, the APK is debuggable;
-#   - the final manifest has any <uses-library> (E: uses-library in aapt2 dump xmltree), also with required="false" and
-#     also in a debug APK (3.0, part 1, task 1.1 bis, the director's ruling of 9-12-2026: the two of androidx.window are
-#     removed in app/src/main/AndroidManifest.xml, and no other library may load into Clavero's process).
+#   - the final manifest has any <uses-library> or <uses-native-library> (E: uses-library or E: uses-native-library in
+#     aapt2 dump xmltree), also with required="false" and also in a debug APK (3.0, part 1, task 1.1 bis, the director's
+#     ruling of 9-12-2026, and review M-5: the two of androidx.window are removed in app/src/main/AndroidManifest.xml,
+#     and no other library, Java or native, may load into Clavero's process).
 # A debuggable APK (android:debuggable="true", the local debug APK) also may export
 # androidx.compose.ui.tooling.PreviewActivity, which Compose's ui-tooling (debugImplementation only) adds; a
 # non-debuggable APK never may. CI runs this with --release on the release APK, so a release that were made
@@ -206,10 +207,11 @@ while IFS=$'\t' read -r kind name exported perm filter grant affinity; do
   fi
 done <<< "$components"
 
-# Task 1.1 bis (the director's ruling of 9-12-2026): no <uses-library> at all, whatever its required.
-uses_library="$(printf '%s\n' "$tree" | grep -E '^ *E: uses-library( |$)' -A3 | grep -oE 'name\(0x01010003\)="[^"]*"' | sed 's/^name(0x01010003)=//; s/"//g' || true)"
-if printf '%s\n' "$tree" | grep -qE '^ *E: uses-library( |$)'; then
-  fail "uses-library en el manifiesto final: $(printf '%s\n' "$uses_library" | paste -sd ',' - | sed 's/,/, /g') (ninguna biblioteca más puede cargarse en el proceso de Clavero)"
+# Task 1.1 bis (the director's ruling of 9-12-2026, and review M-5): no <uses-library> nor <uses-native-library> at
+# all, whatever its required.
+uses_library="$(printf '%s\n' "$tree" | grep -E '^ *E: uses-(native-)?library( |$)' -A3 | grep -oE 'name\(0x01010003\)="[^"]*"' | sed 's/^name(0x01010003)=//; s/"//g' || true)"
+if printf '%s\n' "$tree" | grep -qE '^ *E: uses-(native-)?library( |$)'; then
+  fail "uses-library en el manifiesto final: $(printf '%s\n' "$uses_library" | paste -sd ',' - | sed 's/,/, /g') (cuenta también uses-native-library; ninguna biblioteca más puede cargarse en el proceso de Clavero)"
 fi
 
 [ "$main_activity" -eq 1 ] || fail "$MAIN_ACTIVITY aparece $main_activity veces en el manifiesto (debe estar una vez)"
