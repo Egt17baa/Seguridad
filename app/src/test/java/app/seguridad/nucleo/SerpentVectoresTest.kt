@@ -12,8 +12,6 @@ import org.junit.Test
  * Castle wrote. Each vector is key ‖ nonce ‖ AAD ‖ data, and the ciphertext ‖ tag.
  */
 class SerpentVectoresTest {
-    internal data class Vector(val clave: String, val nonce: String, val aad: String, val datos: String, val sellado: String)
-
     companion object {
         private fun patron(n: Int, a: Int, b: Int): ByteArray = ByteArray(n) { (it * a + b).toByte() }
 

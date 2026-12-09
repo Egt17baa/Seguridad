@@ -251,6 +251,10 @@ mod tests {
     use crate::error::Codigo;
     use crate::prim::fallos;
     use crate::prim::hex as h;
+    use aes_gcm::aes::cipher::{Block, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
+    use camellia::Camellia256;
+    use serpent::Serpent;
+    use twofish::Twofish;
 
     const TODOS: [Alg; 6] = [
         Alg::Aes256Gcm,
@@ -338,6 +342,56 @@ mod tests {
                 "Serpent, caso {i}, al abrir"
             );
         }
+    }
+
+    /// m-3 de la revisión de la 1.4: un vector ECB oficial por cifrado de bloque, sobre el crate tal cual, para no
+    /// depender solo del oráculo al subir de versión. Los tres se comprobaron aparte: Twofish y Serpent con
+    /// `TwofishEngine` y `SerpentEngine` de Bouncy Castle 1.86, y Camellia con `cryptography` (Python).
+    /// - Twofish-256: `ecb_tbl.txt` del envío de Twofish a AES (Schneier et al.), I=1: clave y texto a cero.
+    /// - Serpent-256: NESSIE, Set 1, vector 0: clave 80 00…00, texto a cero.
+    /// - Camellia-256: RFC 3713, apéndice A (el ejemplo de 256 bits).
+    #[test]
+    fn ecb_vectores_oficiales() {
+        fn ida_y_vuelta<C: BlockCipherEncrypt + BlockCipherDecrypt + KeyInit>(
+            clave: &str,
+            texto: &str,
+            esperado: &str,
+        ) -> (Vec<u8>, Vec<u8>) {
+            let c =
+                C::new_from_slice(&h(clave)).unwrap_or_else(|_| unreachable!("clave de 32 bytes"));
+            let mut bloque = Block::<C>::try_from(&h(texto)[..]).unwrap_or_default();
+            c.encrypt_block(&mut bloque);
+            let cifrado = bloque.to_vec();
+            let mut vuelta = Block::<C>::try_from(&h(esperado)[..]).unwrap_or_default();
+            c.decrypt_block(&mut vuelta);
+            (cifrado, vuelta.to_vec())
+        }
+        let ceros = "00000000000000000000000000000000";
+        let (c, d) =
+            ida_y_vuelta::<Twofish>(&ceros.repeat(2), ceros, "57ff739d4dc92c1bd7fc01700cc8216f");
+        assert_eq!(
+            (c, d),
+            (h("57ff739d4dc92c1bd7fc01700cc8216f"), h(ceros)),
+            "Twofish"
+        );
+        let clave = format!("80{}", "00".repeat(31));
+        let (c, d) = ida_y_vuelta::<Serpent>(&clave, ceros, "a223aa1288463c0e2be38ebd825616c0");
+        assert_eq!(
+            (c, d),
+            (h("a223aa1288463c0e2be38ebd825616c0"), h(ceros)),
+            "Serpent"
+        );
+        let texto = "0123456789abcdeffedcba9876543210";
+        let (c, d) = ida_y_vuelta::<Camellia256>(
+            "0123456789abcdeffedcba987654321000112233445566778899aabbccddeeff",
+            texto,
+            "9acc237dff16d76c20ef7c919e3a7509",
+        );
+        assert_eq!(
+            (c, d),
+            (h("9acc237dff16d76c20ef7c919e3a7509"), h(texto)),
+            "Camellia"
+        );
     }
 
     /// NIST CAVP, `gcmEncryptExtIV256.rsp` (`Keylen` 256, `IVlen` 96, `PTlen` 256, `AADlen` 128, `Taglen` 128): los tres

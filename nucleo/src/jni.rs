@@ -220,14 +220,32 @@ extern "system" fn aead<'local>(
         let nonce = copiar_fijo::<12>(env, &nonce)?;
         let aad = copiar_bytes(env, &aad)?;
         let datos = copiar_bytes(env, &datos)?;
-        if cifrar {
-            let sellado = Zeroizing::new(sellar(alg, &clave, &nonce, &aad, &datos)?);
-            Ok(env.byte_array_from_slice(&sellado)?)
-        } else {
-            let abierto = abrir(alg, &clave, &nonce, &aad, &datos)?;
-            Ok(env.byte_array_from_slice(&abierto)?)
-        }
+        aead_y_entregar(alg, cifrar, &clave, &nonce, aad, datos, |salida| {
+            Ok(env.byte_array_from_slice(salida)?)
+        })
     })
+}
+
+/// Sella o abre `datos` y entrega la salida a `entregar` (en el puente, el array de Kotlin). Las copias de la AAD y de
+/// los datos se sueltan **antes** de entregar (m-1 de la revisión de la 1.4): mientras se crea el array de Kotlin solo
+/// vive la salida nativa, y el pico es de unos 3n (los dos arrays de Kotlin y la salida), no 4n.
+fn aead_y_entregar<R>(
+    alg: Alg,
+    cifrar: bool,
+    clave: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: Zeroizing<Vec<u8>>,
+    datos: Zeroizing<Vec<u8>>,
+    entregar: impl FnOnce(&[u8]) -> Result<R, Codigo>,
+) -> Result<R, Codigo> {
+    let salida = if cifrar {
+        Zeroizing::new(sellar(alg, clave, nonce, &aad, &datos)?)
+    } else {
+        abrir(alg, clave, nonce, &aad, &datos)?
+    };
+    drop(aad);
+    drop(datos);
+    entregar(&salida)
 }
 
 #[cfg(feature = "test-rng")]
@@ -521,5 +539,60 @@ pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut c_void) -> 
             soltar(carga);
             JNI_ERR
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zeroize::Zeroizing;
+
+    use super::aead_y_entregar;
+    use crate::asignador::pruebas::borrados;
+    use crate::error::Codigo;
+    use crate::prim::aead::{Alg, sellar};
+
+    /// m-1 de la revisión de la 1.4: cuando se entrega la salida (se crea el array de Kotlin), las copias de la AAD y de
+    /// los datos ya se han soltado (el asignador de los tests cuenta los bytes que pone a cero al soltar, por hilo).
+    #[test]
+    fn las_copias_se_sueltan_antes_de_entregar() {
+        const N: usize = 100_000;
+        let clave = [1u8; 32];
+        let nonce = [2u8; 12];
+        let sellado =
+            sellar(Alg::Aes256Gcm, &clave, &nonce, b"aad", &vec![7u8; N]).unwrap_or_default();
+        for (cifrar, entrada) in [(true, vec![7u8; N]), (false, sellado)] {
+            let largo = entrada.len();
+            let antes = borrados();
+            let r = aead_y_entregar(
+                Alg::Aes256Gcm,
+                cifrar,
+                &clave,
+                &nonce,
+                Zeroizing::new(b"aad".to_vec()),
+                Zeroizing::new(entrada),
+                |salida| Ok((salida.len(), borrados() - antes)),
+            );
+            let (salida, soltados) = r.unwrap_or_default();
+            assert_eq!(salida, if cifrar { N + 16 } else { N });
+            assert!(
+                soltados >= largo + 3,
+                "cifrar={cifrar}: al entregar, {soltados} bytes soltados (la entrada mide {largo})"
+            );
+        }
+    }
+
+    /// Un fallo de `entregar` llega tal cual.
+    #[test]
+    fn un_fallo_al_entregar_llega() {
+        let r: Result<(), Codigo> = aead_y_entregar(
+            Alg::Aes256Gcm,
+            true,
+            &[0; 32],
+            &[0; 12],
+            Zeroizing::new(Vec::new()),
+            Zeroizing::new(vec![1]),
+            |_| Err(Codigo::SinMemoria),
+        );
+        assert_eq!(r, Err(Codigo::SinMemoria));
     }
 }

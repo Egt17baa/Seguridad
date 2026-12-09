@@ -45,8 +45,10 @@ class AeadDiferencialTest {
                 val clave = r.nextBytes(32)
                 val nonce = r.nextBytes(12)
                 val aad = r.nextBytes(r.nextInt(65))
-                // 0 to 70 000 bytes (up to more than four JNI copy chunks of 16 KiB).
-                val datos = r.nextBytes(r.nextInt(70_001))
+                // The director's ruling on m-2 of the review of task 1.4 (a deviation from the brief, which asked for 300
+                // cases of 0 to 70 000 bytes): 270 cases of 0 to 4 096 bytes and 30 of 0 to 70 000 (more than four JNI
+                // copy chunks of 16 KiB), with the fixed seed; the edges below cover the sizes in between.
+                val datos = r.nextBytes(if (caso < 270) r.nextInt(4_097) else r.nextInt(70_001))
                 val donde = "$alg, case $caso, ${datos.size} bytes, AAD ${aad.size}"
                 val esperado = sellarOraculo(alg, clave, nonce, aad, datos)
                 val sellado = Nucleo.aead(alg.id.toInt(), true, clave.copyOf(), nonce, aad, datos)
@@ -55,8 +57,9 @@ class AeadDiferencialTest {
                 assertArrayEquals("$donde: Rust opens the oracle's", datos, Nucleo.aead(alg.id.toInt(), false, clave.copyOf(), nonce, aad, esperado))
                 assertArrayEquals("$donde: the oracle opens Rust's", datos, abrirOraculo(alg, clave, nonce, aad, sellado))
             }
-            // The edges: empty, one byte, around a block (16) and a JNI chunk (16 KiB), and exactly 70 000.
-            for (n in listOf(0, 1, 15, 16, 17, 47, 48, 49, 16_383, 16_384, 16_385, 70_000)) {
+            // The edges: empty, one byte, around a block (16), a JNI chunk (16 KiB) and two (32 KiB), 64 KiB (a record
+            // of «Cifrar archivo») and exactly 70 000.
+            for (n in listOf(0, 1, 15, 16, 17, 47, 48, 49, 16_383, 16_384, 16_385, 32_767, 32_768, 32_769, 65_536, 70_000)) {
                 val clave = ByteArray(32) { (it * 7 + n).toByte() }
                 val nonce = ByteArray(12) { (it * 3 + 1).toByte() }
                 val datos = ByteArray(n) { (it * 31 + 7).toByte() }

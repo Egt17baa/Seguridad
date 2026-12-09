@@ -59,6 +59,12 @@ codegen-units = 1
 strip = "symbols"
 opt-level = 3
 
+# Ruling del director sobre m-2 de la revisión de la tarea 1.4 (9-12-2026), desvío de I-1 de la §18 del diseño: solo
+# `twofish` se optimiza en el perfil de los tests. Sin esto, su código sin optimizar hace que los diferenciales de la JVM
+# (que cargan la .so de `cargo build`, perfil dev) tarden minutos. No toca la .so de release ni ningún otro crate.
+[profile.dev.package.twofish]
+opt-level = 3
+
 [[bench]]
 name = "asignador"
 harness = false

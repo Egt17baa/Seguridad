@@ -138,7 +138,7 @@ mod canario {
 }
 
 #[cfg(test)]
-mod pruebas {
+pub(crate) mod pruebas {
     use std::cell::Cell;
 
     std::thread_local! {
@@ -155,7 +155,8 @@ mod pruebas {
         BORRADOS.with(|c| c.set(c.get() + size));
     }
 
-    fn borrados() -> usize {
+    /// Los bytes que este hilo ha puesto a cero al soltarlos (también los usan los tests de `jni.rs`).
+    pub(crate) fn borrados() -> usize {
         BORRADOS.with(Cell::get)
     }
 
