@@ -10,12 +10,18 @@
 # («crate-version path», the version included, so a new version of a crate is reviewed again). A file that is not there
 # fails: the Abogado Digital reviews the notice and the file is added with its attribution, if it needs one (avisos-revisados.txt
 # says where each one is attributed). checkCrateLicenses runs it. It looks at line comments (`//`, `///`, `//!`) and at
-# block comments (lines that start with `/*` or ` *`). AVISOS_REVISADOS=<file> replaces the allow-list (for the tests).
+# block comments (lines that start with `/*` or ` *`). AVISOS_REVISADOS=<file> with BARRIDO_PRUEBA=1 replaces the allow-list (for the tests only).
 # It fails if licencias-crates.sh fails or lists no crate, and if it finds no file with a notice at all (polyval is
 # always there: a sweep that finds nothing is broken, not clean).
 set -euo pipefail
 raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-lista="${AVISOS_REVISADOS:-$raiz/scripts/nucleo/avisos-revisados.txt}"
+# The override is only for the tests of the sweep itself: it needs BARRIDO_PRUEBA=1 too, so a stray AVISOS_REVISADOS in the
+# environment never weakens the gate (and checkCrateLicenses clears both).
+if [ "${BARRIDO_PRUEBA:-}" = "1" ] && [ -n "${AVISOS_REVISADOS:-}" ]; then
+    lista="$AVISOS_REVISADOS"
+else
+    lista="$raiz/scripts/nucleo/avisos-revisados.txt"
+fi
 registro="$(cargo metadata --locked --format-version 1 --manifest-path "$raiz/nucleo/Cargo.toml" |
     python3 -I -c '
 import json, sys

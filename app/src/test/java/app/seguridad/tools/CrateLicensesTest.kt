@@ -158,13 +158,29 @@ class CrateLicensesTest {
         // It really runs: with the real list it passes, and with an empty list it fails naming the files (a gate that opens).
         fun sweep(list: String?): Pair<Int, String> {
             val pb = ProcessBuilder("bash", File(repo, "scripts/nucleo/barrido-cabeceras.sh").path).directory(repo).redirectErrorStream(true)
-            if (list != null) pb.environment()["AVISOS_REVISADOS"] = list
+            if (list != null) {
+                pb.environment()["AVISOS_REVISADOS"] = list
+                pb.environment()["BARRIDO_PRUEBA"] = "1"
+            }
             val p = pb.start()
             val out = p.inputStream.bufferedReader().readText()
             return p.waitFor() to out
         }
         val ok = sweep(null)
         assertEquals(ok.second, 0, ok.first)
+        // The override is for tests only: without BARRIDO_PRUEBA=1 the script ignores it, and the gradle task clears both.
+        val emptyList = File.createTempFile("avisos", ".txt")
+        try {
+            val pb = ProcessBuilder("bash", File(repo, "scripts/nucleo/barrido-cabeceras.sh").path).directory(repo).redirectErrorStream(true)
+            pb.environment()["AVISOS_REVISADOS"] = emptyList.path
+            val p = pb.start()
+            val out = p.inputStream.bufferedReader().readText()
+            assertEquals("AVISOS_REVISADOS alone must not weaken the gate: $out", 0, p.waitFor())
+        } finally {
+            emptyList.delete()
+        }
+        assertTrue("the gradle task removes AVISOS_REVISADOS and BARRIDO_PRUEBA from the sweep's environment",
+            gradle.contains("environment().remove(\"AVISOS_REVISADOS\")") && gradle.contains("environment().remove(\"BARRIDO_PRUEBA\")"))
         val empty = File.createTempFile("avisos", ".txt")
         try {
             val bad = sweep(empty.path)

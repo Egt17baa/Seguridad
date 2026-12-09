@@ -115,8 +115,12 @@ val checkCrateLicenses = tasks.register("checkCrateLicenses") {
         // R-3 of the licence gate of part 1: a notice in the header of a source file that nobody reviewed fails too.
         val barrido = File(raizNucleo, "scripts/nucleo/barrido-cabeceras.sh")
         val salidaBarrido = File(temporaryDir, "barrido-cabeceras.out")
-        val procesoBarrido = ProcessBuilder("bash", barrido.path).directory(raizNucleo)
-            .redirectErrorStream(true).redirectOutput(salidaBarrido).start()
+        val pbBarrido = ProcessBuilder("bash", barrido.path).directory(raizNucleo)
+            .redirectErrorStream(true).redirectOutput(salidaBarrido)
+        // The override of the allow-list is for the sweep's own tests: the gate never takes it from the environment.
+        pbBarrido.environment().remove("AVISOS_REVISADOS")
+        pbBarrido.environment().remove("BARRIDO_PRUEBA")
+        val procesoBarrido = pbBarrido.start()
         if (procesoBarrido.waitFor() != 0) throw GradleException("barrido-cabeceras.sh failed:\n${salidaBarrido.readText()}")
         stamp.get().asFile.apply { parentFile.mkdirs() }.writeText("ok\n")
         logger.lifecycle("checkCrateLicenses: ${deCargo.size} crates, the same as NOTICE")
