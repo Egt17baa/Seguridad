@@ -1,0 +1,232 @@
+//! La codificación de una contraseña en UTF-8 (copiada de `crypto/Crypto.kt:127-210` de `v2.1.2`).
+//!
+//! El texto válido da los bytes UTF-8 de siempre en los tres usos, byte a byte como cada versión de la app (y
+//! `PasswordConverter.UTF8` de Bouncy Castle). Solo cambia lo que no es UTF-16 válido, según el [`Uso`]. La
+//! codificación nunca sale de Rust en el APK: la usan las derivaciones dentro de la misma llamada nativa.
+
+use zeroize::Zeroizing;
+
+use crate::error::Codigo;
+
+/// Para qué es una contraseña, que decide qué se hace con un sustituto suelto (`PasswordUse` de Kotlin).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Uso {
+    /// Protege algo nuevo: un sustituto suelto se rechaza (`PasswordUse.NEW`, como Bouncy Castle 1.82 y siguientes).
+    Nueva,
+    /// Abre algo hecho antes: la regla de Bouncy Castle 1.80 (`PasswordUse.EXISTING`). Un sustituto alto toma
+    /// **la unidad que siga** como pareja; un bajo suelto o un alto al final se rechazan.
+    Existente,
+    /// Cada sustituto suelto es «?», como `String(chars).toByteArray(UTF_8)` (`utf8Replacing`).
+    Reemplazando,
+}
+
+/// Lo que da una posición de la entrada: un carácter o el «?» de un sustituto suelto.
+enum Pieza {
+    Caracter(char),
+    Interrogacion,
+}
+
+const fn es_alta(u: u16) -> bool {
+    matches!(u, 0xD800..=0xDBFF)
+}
+
+const fn es_baja(u: u16) -> bool {
+    matches!(u, 0xDC00..=0xDFFF)
+}
+
+/// La pieza que empieza en `i` y cuántas unidades ocupa (1 o 2). `i` es menor que `unidades.len()`.
+fn pieza(unidades: &[u16], i: usize, uso: Uso) -> Result<(Pieza, usize), Codigo> {
+    let u = unidades[i];
+    if !es_alta(u) && !es_baja(u) {
+        // Fuera de los sustitutos, toda unidad es un carácter del plano básico.
+        let c = char::from_u32(u32::from(u)).ok_or(Codigo::Interno)?;
+        return Ok((Pieza::Caracter(c), 1));
+    }
+    if es_alta(u)
+        && let Some(&sig) = unidades.get(i + 1)
+        && (es_baja(sig) || uso == Uso::Existente)
+    {
+        // Para una pareja de verdad es `Character.toCodePoint`; en EXISTENTE, la aritmética de Bouncy Castle 1.80.
+        // Siempre da de U+10000 a U+10FFFF, que nunca es un sustituto.
+        let cp = (((u32::from(u) & 0x3FF) << 10) | (u32::from(sig) & 0x3FF)) + 0x1_0000;
+        let c = char::from_u32(cp).ok_or(Codigo::Interno)?;
+        return Ok((Pieza::Caracter(c), 2));
+    }
+    match uso {
+        Uso::Reemplazando => Ok((Pieza::Interrogacion, 1)),
+        Uso::Nueva | Uso::Existente => Err(Codigo::ContrasenaNoEsTexto),
+    }
+}
+
+/// `unidades` (UTF-16) en UTF-8 para `uso`, en un `Vec` del tamaño exacto que se pone a cero al soltarse.
+///
+/// Una primera pasada mide (y rechaza con [`Codigo::ContrasenaNoEsTexto`] antes de reservar nada); la salida se
+/// reserva una vez con `try_reserve_exact` ([`Codigo::SinMemoria`] si no cabe) y no crece.
+pub(crate) fn codificar(unidades: &[u16], uso: Uso) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+    let mut tamano = 0usize;
+    let mut i = 0;
+    while i < unidades.len() {
+        let (p, ocupa) = pieza(unidades, i, uso)?;
+        let n = match p {
+            Pieza::Caracter(c) => c.len_utf8(),
+            Pieza::Interrogacion => 1,
+        };
+        tamano = tamano.checked_add(n).ok_or(Codigo::SinMemoria)?;
+        i += ocupa;
+    }
+    let mut salida = Zeroizing::new(Vec::new());
+    salida
+        .try_reserve_exact(tamano)
+        .map_err(|_| Codigo::SinMemoria)?;
+    salida.resize(tamano, 0);
+    let mut o = 0;
+    i = 0;
+    while i < unidades.len() {
+        let (p, ocupa) = pieza(unidades, i, uso)?;
+        let resto = salida.get_mut(o..).ok_or(Codigo::Interno)?;
+        o += match p {
+            // Escribe directamente en la salida, sin búfer intermedio (el `char` vive en un local, como en el oráculo).
+            Pieza::Caracter(c) if c.len_utf8() <= resto.len() => c.encode_utf8(resto).len(),
+            Pieza::Interrogacion if !resto.is_empty() => {
+                resto[0] = b'?';
+                1
+            }
+            _ => return Err(Codigo::Interno),
+        };
+        i += ocupa;
+    }
+    if o == tamano {
+        Ok(salida)
+    } else {
+        Err(Codigo::Interno)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::{Uso, codificar};
+    use crate::error::Codigo;
+
+    const USOS: [Uso; 3] = [Uso::Nueva, Uso::Existente, Uso::Reemplazando];
+
+    fn bytes(unidades: &[u16], uso: Uso) -> Result<Vec<u8>, Codigo> {
+        codificar(unidades, uso).map(|b| b.to_vec())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(2000))]
+        #[test]
+        fn valido_es_utf8_de_siempre(texto in prop::collection::vec(any::<char>(), 0..64).prop_map(String::from_iter)) {
+            let unidades: Vec<u16> = texto.encode_utf16().collect();
+            for uso in USOS {
+                prop_assert_eq!(bytes(&unidades, uso), Ok(texto.as_bytes().to_vec()));
+            }
+        }
+    }
+
+    #[test]
+    fn vacio_es_vacio() {
+        for uso in USOS {
+            assert_eq!(bytes(&[], uso), Ok(Vec::new()));
+        }
+    }
+
+    #[test]
+    fn alto_seguido_de_cualquier_unidad_en_existente() {
+        // ((0xD800 & 0x3FF) << 10 | (0x0041 & 0x3FF)) + 0x10000 = U+10041.
+        assert_eq!(
+            bytes(&[0xD800, 0x0041], Uso::Existente),
+            Ok(vec![0xF0, 0x90, 0x81, 0x81])
+        );
+        // Two high ones: the second is taken as the pair of the first (U+10000).
+        assert_eq!(
+            bytes(&[0x0061, 0xD800, 0xD800], Uso::Existente),
+            Ok(vec![0x61, 0xF0, 0x90, 0x80, 0x80])
+        );
+        // A real pair is still a real pair: U+1F600.
+        assert_eq!(
+            bytes(&[0xD83D, 0xDE00], Uso::Existente),
+            Ok(vec![0xF0, 0x9F, 0x98, 0x80])
+        );
+    }
+
+    #[test]
+    fn bajo_suelto_rechazado() {
+        for uso in [Uso::Nueva, Uso::Existente] {
+            assert_eq!(bytes(&[0xDC00], uso), Err(Codigo::ContrasenaNoEsTexto));
+            assert_eq!(
+                bytes(&[0x0061, 0xDFFF, 0x0062], uso),
+                Err(Codigo::ContrasenaNoEsTexto)
+            );
+        }
+        // In EXISTING, the low one left after a high one took a high one as its pair.
+        assert_eq!(
+            bytes(&[0xD800, 0xD800, 0xDC00], Uso::Existente),
+            Err(Codigo::ContrasenaNoEsTexto)
+        );
+    }
+
+    #[test]
+    fn alto_al_final_rechazado() {
+        for uso in [Uso::Nueva, Uso::Existente] {
+            assert_eq!(bytes(&[0xD800], uso), Err(Codigo::ContrasenaNoEsTexto));
+            assert_eq!(
+                bytes(&[0x0061, 0xDBFF], uso),
+                Err(Codigo::ContrasenaNoEsTexto)
+            );
+        }
+    }
+
+    #[test]
+    fn nueva_rechaza_lo_que_existente_acepta() {
+        for unidades in [
+            &[0xD800u16, 0x0041][..],
+            &[0xD800, 0xD800],
+            &[0xDBFF, 0xFFFF],
+        ] {
+            assert!(bytes(unidades, Uso::Existente).is_ok());
+            assert_eq!(
+                bytes(unidades, Uso::Nueva),
+                Err(Codigo::ContrasenaNoEsTexto)
+            );
+        }
+    }
+
+    #[test]
+    fn reemplazando_pone_interrogacion() {
+        assert_eq!(
+            bytes(&[0x0061, 0xDC00], Uso::Reemplazando),
+            Ok(vec![0x61, 0x3F])
+        );
+        // A high one before a unit that is not a low one, and one at the end: «?» and the unit as it is.
+        assert_eq!(
+            bytes(&[0xD800, 0x0041, 0xDBFF], Uso::Reemplazando),
+            Ok(vec![0x3F, 0x41, 0x3F])
+        );
+        assert_eq!(
+            bytes(&[0xD800, 0xD800, 0xDC00], Uso::Reemplazando),
+            Ok(vec![0x3F, 0xF0, 0x90, 0x80, 0x80])
+        );
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(2000))]
+        /// Any units: what is accepted has exactly the size measured in the first pass (no growth), and
+        /// REPLACING never fails and equals `String::from_utf16_lossy` with each U+FFFD as «?».
+        #[test]
+        fn cualquier_unidad(unidades in prop::collection::vec(prop_oneof![any::<u16>(), 0xD800u16..0xE000], 0..40)) {
+            let lossy = String::from_utf16_lossy(&unidades).replace('\u{FFFD}', "?");
+            // Only when the input had no U+FFFD of its own.
+            if !unidades.contains(&0xFFFD) {
+                prop_assert_eq!(bytes(&unidades, Uso::Reemplazando), Ok(lossy.into_bytes()));
+            }
+            for uso in USOS {
+                if let Ok(b) = codificar(&unidades, uso) {
+                    prop_assert_eq!(b.len(), b.capacity());
+                }
+            }
+        }
+    }
+}

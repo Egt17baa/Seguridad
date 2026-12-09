@@ -13,6 +13,7 @@ pub mod asignador;
 pub mod error;
 mod jni;
 mod marcadores;
+pub mod prim;
 #[cfg(feature = "prueba-abort")]
 mod prueba_abort;
 pub mod secreto;

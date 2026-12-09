@@ -18,6 +18,12 @@ internal object NucleoNativo {
 
     @JvmStatic external fun probarCopiaUtf16(chars: CharArray): Int
 
+    /**
+     * [chars] in UTF-8 as the core encodes a password for [uso] (0 new, 1 existing, 2 replacing; task 1.2 of part 1),
+     * only for the differential test with the oracle. In the APK the encoding never leaves Rust.
+     */
+    @JvmStatic external fun probarCodificarContrasena(chars: CharArray, uso: Int): ByteArray
+
     /** Writes invented patterns in the core's memory and aborts the process (nucleo/src/prueba_abort.rs). Never returns. */
     @JvmStatic external fun probarAbort()
 }

@@ -16,6 +16,18 @@ pub enum Codigo {
     Bloqueada = 3,
     /// Un argumento que llega de Kotlin no es válido.
     ArgumentoInvalido = 4,
+    /// Una etiqueta AEAD que no autentica: la clave o los datos no son los
+    /// buenos (Kotlin: `CryptoFailure()`).
+    Autenticacion = 5,
+    /// Una contraseña que no es texto válido para su uso (Kotlin:
+    /// `CryptoFailure(PASSWORD_NOT_TEXT)`).
+    ContrasenaNoEsTexto = 6,
+    /// Unos parámetros de derivación que `checkSane` no acepta (Kotlin:
+    /// `CryptoFailure(KDF_PARAMS_INVALID)`).
+    KdfParametrosInvalidos = 7,
+    /// La memoria de la derivación no cabe en la de la app (Kotlin:
+    /// `CryptoFailure(KDF_OUT_OF_MEMORY)`).
+    KdfNoCabe = 8,
 }
 
 impl Codigo {
@@ -36,5 +48,9 @@ mod tests {
         assert_eq!(Codigo::SinMemoria as i32, 2);
         assert_eq!(Codigo::Bloqueada as i32, 3);
         assert_eq!(Codigo::ArgumentoInvalido as i32, 4);
+        assert_eq!(Codigo::Autenticacion as i32, 5);
+        assert_eq!(Codigo::ContrasenaNoEsTexto as i32, 6);
+        assert_eq!(Codigo::KdfParametrosInvalidos as i32, 7);
+        assert_eq!(Codigo::KdfNoCabe as i32, 8);
     }
 }

@@ -99,6 +99,7 @@ mod prueba {
 
     use super::entrada;
     use crate::error::Codigo;
+    use crate::prim::contrasena::{Uso, codificar};
     use crate::secreto::{BufferUtf16, Secreto};
 
     #[allow(clippy::panic)]
@@ -182,6 +183,35 @@ mod prueba {
             jint::try_from(buffer.len()).map_err(|_| Codigo::ArgumentoInvalido)
         })
     }
+
+    /// Tarea 1.2: la contraseña de `chars` en UTF-8 para `uso` (0, nueva; 1, existente; 2, reemplazando), para
+    /// el test diferencial con el oráculo (`ContrasenaDiferencialTest`). En el APK la codificación nunca sale de
+    /// Rust: solo esta entrada de prueba la devuelve.
+    pub(super) extern "system" fn probar_codificar_contrasena<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+        chars: JCharArray<'local>,
+        uso: jint,
+    ) -> JByteArray<'local> {
+        entrada(&mut env, |env| {
+            let uso = match uso {
+                0 => Uso::Nueva,
+                1 => Uso::Existente,
+                2 => Uso::Reemplazando,
+                _ => return Err(Codigo::ArgumentoInvalido),
+            };
+            let n = chars.len(env)?;
+            let mut copia = Secreto::new(Vec::new());
+            copia
+                .exponer_mut()
+                .try_reserve_exact(n)
+                .map_err(|_| Codigo::SinMemoria)?;
+            copia.exponer_mut().resize(n, 0u16);
+            chars.get_region(env, 0, copia.exponer_mut())?;
+            let utf8 = codificar(copia.exponer(), uso)?;
+            Ok(env.byte_array_from_slice(&utf8)?)
+        })
+    }
 }
 
 fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
@@ -239,6 +269,14 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
                 jni_str!("probarCopiaUtf16"),
                 jni_str!("([C)I"),
                 prueba::probar_copia_utf16 as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, JCharArray, jint) -> JByteArray, estático `([CI)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("probarCodificarContrasena"),
+                jni_str!("([CI)[B"),
+                prueba::probar_codificar_contrasena as *mut c_void,
             )
         },
     ]);
