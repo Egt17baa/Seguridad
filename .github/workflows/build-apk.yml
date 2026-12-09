@@ -374,15 +374,17 @@ jobs:
         run: |
           bash ../scripts/nucleo/comprobar-blake3.sh target
           for abi in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
-            test -n "$(find "target/$abi/release/build" -path '*/blake3-*/output' -type f)"
+            test -n "$(find "target/$abi/release/build" -path '*/blake3/*/run/stdout' -type f)"
           done
-          falso="$RUNNER_TEMP/blake3-falso/x/build/blake3-0"
-          mkdir -p "$falso"
-          printf 'cargo::rustc-link-lib=static=blake3_sse2\ncargo::rustc-cfg=blake3_sse2_ffi\n' > "$falso/output"
-          if bash ../scripts/nucleo/comprobar-blake3.sh "$RUNNER_TEMP/blake3-falso" 2> /dev/null; then
-            echo "::error::comprobar-blake3.sh ha aceptado una salida de blake3 que enlaza código en C."
-            exit 1
-          fi
+          # A fake output that links C code, in each of the two layouts the script reads (cargo 1.100 and before).
+          for falso in "$RUNNER_TEMP/blake3-falso/x/build/blake3/0/run/stdout" "$RUNNER_TEMP/blake3-falso-viejo/x/build/blake3-0/output"; do
+            mkdir -p "$(dirname "$falso")"
+            printf 'cargo::rustc-link-lib=static=blake3_sse2\ncargo::rustc-cfg=blake3_sse2_ffi\n' > "$falso"
+            if bash ../scripts/nucleo/comprobar-blake3.sh "${falso%%/x/*}" 2> /dev/null; then
+              echo "::error::comprobar-blake3.sh ha aceptado una salida de blake3 que enlaza código en C ($falso)."
+              exit 1
+            fi
+          done
 
       # Review focus 3: a release .so built with a test feature must fail the check, and for that reason (its marker),
       # with each of the two test features (Minor 2 of the branch review, FA0-04 of the audit).

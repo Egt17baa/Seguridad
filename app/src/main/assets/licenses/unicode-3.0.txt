@@ -1,4 +1,4 @@
-Unicode License v3: the Unicode data tables of the Rust 1.97.0 standard library (library/core/src/unicode/unicode_data.rs) in the Clavero core (libclavero_nucleo.so). From share/doc/rust/licenses/Unicode-3.0.txt of Rust 1.97.0, without changes.
+Unicode License v3: the Unicode data tables of the Rust 1.100.1 standard library (library/core/src/unicode/unicode_data.rs) in the Clavero core (libclavero_nucleo.so). From share/doc/rust/licenses/Unicode-3.0.txt of Rust 1.100.1, without changes.
 
 UNICODE LICENSE V3
 

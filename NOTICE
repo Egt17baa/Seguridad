@@ -19,13 +19,13 @@ It includes third-party components under their own licenses, listed in the app
   Jeremias Märki, Copyright 2005-2006 Dietmar Bürkle. Portions of this software
   were contributed under section 5 of the Apache License."
 - The Rust core (libclavero_nucleo.so, 3.0) includes:
-  - the Rust standard library of Rust 1.97.0 (core, alloc, std and their
+  - the Rust standard library of Rust 1.100.1 (core, alloc, std and their
     in-tree parts, by The Rust Project Developers; Apache-2.0, also offered
     under MIT) and the crates it is built from for Android, as shipped with
-    Rust 1.97.0: addr2line 0.25.1, adler2 2.0.1, cfg-if 1.0.4, gimli 0.32.3,
-    hashbrown 0.17.1, libc 0.2.185, miniz_oxide 0.8.9, object 0.37.3,
-    rustc-demangle 0.1.27 and std_detect 0.1.5 (Apache-2.0, each also offered
-    under other licences), memchr 2.7.6 (MIT; also offered under the
+    Rust 1.100.1: addr2line 0.27.1, adler2 2.0.1, cfg-if 1.0.4, gimli 0.34.0,
+    hashbrown 0.17.1, libc 0.2.189, miniz_oxide 0.9.1, object 0.39.1,
+    rustc-demangle 0.1.28 and std_detect 0.1.5 (Apache-2.0, each also offered
+    under other licences), memchr 2.8.3 (MIT; also offered under the
     Unlicense) and compiler_builtins 0.1.160 with its libm (MIT AND
     Apache-2.0 WITH LLVM-exception; libm, MIT);
   - the Unicode data tables of the Rust standard library

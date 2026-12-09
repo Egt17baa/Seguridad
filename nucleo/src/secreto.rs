@@ -168,7 +168,7 @@ mod tests {
         let mut nuevo: Vec<u16> = Vec::with_capacity(32);
         super::mover_y_borrar(&mut viejo, &mut nuevo);
         assert_eq!(nuevo, [0xAAAA; 5]);
-        assert!(viejo.is_empty());
+        assert_eq!(viejo, [0u16; 0]);
         // SAFETY: `zeroize` escribió ceros en toda la capacidad, así que está
         // inicializada; el puntero y la capacidad son los del propio `Vec`.
         let bloque = unsafe { core::slice::from_raw_parts(viejo.as_ptr(), cap) };
