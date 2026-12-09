@@ -44,16 +44,21 @@ class InformeDeCierreTest {
         assertEquals(0, contar(bytes(1), a))
     }
 
+    /**
+     * The core's .so has no DT_SONAME and is mapped from base.apk (stored uncompressed), so the report may never name
+     * libclavero_nucleo.so; the sign that the report is this test's is the app's own package (its process name).
+     */
     @Test
-    fun recuentaCadaSitioYSiElInformeEsDelNucleo() {
+    fun recuentaCadaSitioYSiElInformeEsDeEstaApp() {
+        val paquete = "io.github.egt17baa.seguridad.pruebaabort"
         val informe = patron(PILA) + byteArrayOf(9) + patron(PILA) + patron(MONTON) + byteArrayOf(0x10) + varint(valorRegistro()) +
-            "/data/app/x/lib/arm64/libclavero_nucleo.so".toByteArray()
-        assertEquals(Recuento(pila = 2, monton = 1, registro = 1, conNucleo = true), recontar(informe))
-        assertEquals(4, recontar(informe).total)
-        val nada = recontar(ByteArray(300) { it.toByte() })
-        assertEquals(Recuento(pila = 0, monton = 0, registro = 0, conNucleo = false), nada)
+            paquete.toByteArray()
+        assertEquals(Recuento(pila = 2, monton = 1, registro = 1, deEstaApp = true), recontar(informe, paquete))
+        assertEquals(4, recontar(informe, paquete).total)
+        val nada = recontar(ByteArray(300) { it.toByte() }, paquete)
+        assertEquals(Recuento(pila = 0, monton = 0, registro = 0, deEstaApp = false), nada)
         // A copy cut at either end is not counted: the report's windows can start in the middle of one.
-        assertEquals(0, recontar(patron(PILA).copyOfRange(1, LARGO) + patron(PILA).copyOfRange(0, LARGO - 1)).pila)
+        assertEquals(0, recontar(patron(PILA).copyOfRange(1, LARGO) + patron(PILA).copyOfRange(0, LARGO - 1), paquete).pila)
     }
 
     @Test
@@ -67,16 +72,16 @@ class InformeDeCierreTest {
 
     @Test
     fun elTextoDiceEncontradoONoEncontrado() {
-        val encontrado = textoDelRecuento("9-12-2026 10:31", 123_456, Recuento(pila = 3, monton = 1, registro = 0, conNucleo = true))
+        val encontrado = textoDelRecuento("9-12-2026 10:31", 123_456, Recuento(pila = 3, monton = 1, registro = 0, deEstaApp = true))
         assertEquals(
-            "Informe del 9-12-2026 10:31, de 123456 bytes, con el núcleo. Patrón: encontrado 4 veces (pila: 3, montón: 1, registro: 0).",
+            "Informe del 9-12-2026 10:31, de 123456 bytes, de esta app. Patrón: encontrado 4 veces (pila: 3, montón: 1, registro: 0).",
             encontrado,
         )
-        val una = textoDelRecuento("9-12-2026 10:31", 10, Recuento(pila = 0, monton = 0, registro = 1, conNucleo = true))
+        val una = textoDelRecuento("9-12-2026 10:31", 10, Recuento(pila = 0, monton = 0, registro = 1, deEstaApp = true))
         assertTrue(una, "encontrado 1 vez (" in una)
-        val no = textoDelRecuento("9-12-2026 10:31", 10, Recuento(pila = 0, monton = 0, registro = 0, conNucleo = false))
+        val no = textoDelRecuento("9-12-2026 10:31", 10, Recuento(pila = 0, monton = 0, registro = 0, deEstaApp = false))
         assertEquals(
-            "Informe del 9-12-2026 10:31, de 10 bytes, sin el núcleo: puede que no sea el de esta prueba. Patrón: no encontrado.",
+            "Informe del 9-12-2026 10:31, de 10 bytes, sin el nombre de esta app: puede que no sea el de esta prueba. Patrón: no encontrado.",
             no,
         )
         assertFalse(no, "encontrado " in no.replace("no encontrado", ""))

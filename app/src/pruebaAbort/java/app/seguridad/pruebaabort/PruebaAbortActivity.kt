@@ -102,7 +102,7 @@ class PruebaAbortActivity : ComponentActivity() {
         return try {
             val traza = cierre.traceInputStream ?: return sinTraza(fecha)
             val informe = traza.use { leerConTope(it, TOPE_DEL_INFORME) } ?: return demasiadoGrande(fecha)
-            textoDelRecuento(fecha, informe.size, recontar(informe))
+            textoDelRecuento(fecha, informe.size, recontar(informe, packageName))
         } catch (_: IOException) {
             noSeLee(fecha)
         }

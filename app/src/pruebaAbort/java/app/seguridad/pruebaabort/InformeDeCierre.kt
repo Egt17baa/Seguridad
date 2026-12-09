@@ -63,16 +63,20 @@ internal fun contar(datos: ByteArray, aguja: ByteArray): Int {
     return n
 }
 
-/** How many copies of each pattern the report holds, and whether it names the core's .so (a sign it is this test's). */
-internal data class Recuento(val pila: Int, val monton: Int, val registro: Int, val conNucleo: Boolean) {
+/**
+ * How many copies of each pattern the report holds, and whether it names this app's package (its process name), a sign
+ * that it is this test's. Not the core's .so: it has no DT_SONAME and is mapped from base.apk (stored uncompressed), so
+ * the report may never name libclavero_nucleo.so.
+ */
+internal data class Recuento(val pila: Int, val monton: Int, val registro: Int, val deEstaApp: Boolean) {
     val total get() = pila + monton + registro
 }
 
-internal fun recontar(informe: ByteArray) = Recuento(
+internal fun recontar(informe: ByteArray, paquete: String) = Recuento(
     pila = contar(informe, patron(PILA)),
     monton = contar(informe, patron(MONTON)),
     registro = contar(informe, varint(valorRegistro())),
-    conNucleo = contar(informe, "libclavero_nucleo.so".toByteArray(Charsets.US_ASCII)) > 0,
+    deEstaApp = contar(informe, paquete.toByteArray(Charsets.US_ASCII)) > 0,
 )
 
 /** All of [entrada], or null if it holds more than [tope] bytes (decision (a): never read without a limit). */
@@ -111,11 +115,11 @@ private fun veces(n: Int) = if (n == 1) "1 vez" else "$n veces"
 
 /** The one line the owner copies by hand (FLAG_SECURE: no screenshots). */
 internal fun textoDelRecuento(fecha: String, bytes: Int, r: Recuento): String {
-    val nucleo = if (r.conNucleo) "con el núcleo" else "sin el núcleo: puede que no sea el de esta prueba"
+    val app = if (r.deEstaApp) "de esta app" else "sin el nombre de esta app: puede que no sea el de esta prueba"
     val patron = if (r.total == 0) {
         "no encontrado"
     } else {
         "encontrado ${veces(r.total)} (pila: ${r.pila}, montón: ${r.monton}, registro: ${r.registro})"
     }
-    return "Informe del $fecha, de $bytes bytes, $nucleo. Patrón: $patron."
+    return "Informe del $fecha, de $bytes bytes, $app. Patrón: $patron."
 }
