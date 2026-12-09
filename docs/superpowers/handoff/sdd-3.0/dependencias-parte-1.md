@@ -311,11 +311,11 @@ Un commit por grupo, en el orden del dictamen del director, cada uno con su troz
 | Grupo | Estado |
 |---|---|
 | T1 Gradle 9.9.3 | Aplicado. |
-| C1 AGP 9.5.3 y licenseReport 3.1.6 | Aplicados; R-6 vuelto a medir (§8). |
-| C2, C8, C9 Kotlin 2.5.0, serialization 1.13.0 y coroutines 1.11.0 | Aplicados, sin la salida a 2.4.21. |
+| C1 y C16 AGP 9.5.3 y licenseReport 3.1.6 | Aplicados; R-6 vuelto a medir (§8). |
+| C2, C9 y C10 Kotlin 2.5.0, serialization 1.13.0 y coroutines 1.11.0 | Aplicados, sin la salida a 2.4.21. |
 | C12 Bouncy Castle 1.87 | Aplicado. |
 | R-1 `compileSdk` 37 (`targetSdk` 36) | Aplicado. |
-| C3 a C6 y C10 core 1.19.1, activity 1.13.0, lifecycle 2.11.1, navigation 2.10.2 y okhttp 5.5.1 | Aplicados. Arrastran Compose UI 1.11.2 antes de su commit, y con él `androidx.window` 1.5.0, que añade dos `uses-library` opcionales al manifiesto (pendiente del director, `progress.md`). |
+| C3 a C6 y C8 core 1.19.1, activity 1.13.0, lifecycle 2.11.1, navigation 2.10.2 y okhttp 5.5.1 | Aplicados. Arrastran Compose UI 1.11.2 antes de su commit, y con él `androidx.window` 1.5.0, que añade dos `uses-library` opcionales al manifiesto (pendiente del director, `progress.md`). |
 | C7 BOM de Compose | **2026.09.00, provisional**, en lugar de la 2026.12.00, que pide `compileSdk` 37.1 (fila C7; pendiente del director). |
 | T5 Rust 1.100.1 | Aplicado. `comprobar-blake3.sh` lee también la carpeta de compilación nueva de cargo 1.100 (`build/blake3/<hash>/run/stdout`). |
 | T3 NDK 30.0.16248370 | Aplicado. |
