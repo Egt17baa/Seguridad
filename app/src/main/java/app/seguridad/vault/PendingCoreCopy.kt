@@ -22,6 +22,26 @@ import kotlinx.coroutines.withTimeoutOrNull
  * between [VaultStore.lock] and the last step of an opening.
  */
 internal class PendingCoreCopy(private val opening: Any) {
+    private val _notice = MutableStateFlow<CoreCopyNotice?>(null)
+
+    /**
+     * [VaultStore.coreCopyNotice] (RP-9, owner's decision): the copy made, told once: the automatic one with its name, or
+     * the one exported from the dialog. Kept in memory only (lost if Android closes the app first: the copy is in its
+     * place all the same), across a lock as the 2.0 keeps its own, until [noticeShown]. Never set by «Seguir sin copia»
+     * nor by a copy made late (after [UPGRADE_COPY_WAIT_MS], when the user was already asked).
+     */
+    val notice: StateFlow<CoreCopyNotice?> = _notice.asStateFlow()
+
+    /** The copy was made and the choice applied ([VaultStore.completeCoreCopy] or the automatic way): tell it once. */
+    fun told(what: CoreCopyNotice) {
+        _notice.value = what
+    }
+
+    /** The notice was shown, or the vault is gone. */
+    fun noticeShown() {
+        _notice.value = null
+    }
+
     /** The attachments the copy takes; not null exactly while the copy waits ([pending]). */
     @Volatile var refs: List<AttachmentRef>? = null
         private set
@@ -39,7 +59,8 @@ internal class PendingCoreCopy(private val opening: Any) {
      * [VaultStore.coreCopyBlocking]: true for as long as [pending], the copy in the folder running or the user being asked.
      * The automatic copies and their rotation wait for it to be false (AutoBackup): none of them goes out, nor deletes a
      * copy of the 2.1.x, before the copy before 3.0 or «Seguir sin copia» (unlike the upgrade to v4, whose copies only
-     * wait while its copy runs). A lock makes it false; the next opening sets it again.
+     * wait while its copy runs: accepted difference D-3.0-1, RP-6 of the director). A lock makes it false; the next
+     * opening sets it again.
      */
     val blocking: StateFlow<Boolean> = _blocking.asStateFlow()
 
@@ -94,7 +115,10 @@ internal class PendingCoreCopy(private val opening: Any) {
                 waited = false
                 CopyResult.Failed(AUTO_BACKUP_FAILED) // No copy: the user chooses.
             } ?: if (waited) CopyResult.Failed(AUTO_BACKUP_FAILED) else made
-            if (copy is CopyResult.Saved && complete()) return@withContext true
+            if (copy is CopyResult.Saved && complete()) {
+                told(CoreCopyNotice.Automatic(copy.where)) // RP-9: told once.
+                return@withContext true
+            }
             synchronized(opening) {
                 if (pending && stillOpen()) {
                     autoCopyFailed = copy != null && copy !is CopyResult.Saved
@@ -104,4 +128,13 @@ internal class PendingCoreCopy(private val opening: Any) {
             }
             false
         }
+}
+
+/** 3.0, task 1.7, RP-9: what [VaultStore.coreCopyNotice] tells once: where the copy before 3.0 went. */
+sealed interface CoreCopyNotice {
+    /** Made in the automatic copies' folder, named [name] (a file name, never a path nor a URI). */
+    data class Automatic(val name: String) : CoreCopyNotice
+
+    /** Exported from the dialog («Exportar una copia antes») to the place the user chose. */
+    data object Manual : CoreCopyNotice
 }

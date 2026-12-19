@@ -4,7 +4,8 @@ package app.seguridad.settings
  * 2.0, task 10 (phase B): what the app shows by itself, one at a time ([openingItem]). Everything that can come up
  * without being asked for, from the code:
  * - «Antes de empezar» (NoticeScreen, until accepted; the guide's «Saltar» never skips it, O-7);
- * - 3.0, task 1.7: the choice before the new core saves anything of a vault of the 2.1.x (VaultUpgrade.kt, I-6);
+ * - 3.0, task 1.7: the choice before the new core saves anything of a vault of the 2.1.x (VaultUpgrade.kt, I-6), and the
+ *   line of the copy made (RP-9, owner's decision);
  * - the choice before passing to format v4 and, after it, the line about the copy made (VaultUpgrade.kt, O-3);
  * - the dialog after a change of master password (MasterChangedDialog, A6);
  * - what an action of «Bóvedas» said (it switched vaults, so it waits in AppContainer);
@@ -20,7 +21,7 @@ package app.seguridad.settings
 enum class VaultPhase { LOADING, NONE, LOCKED, OPEN }
 
 /** What can be shown by itself, in the order it is shown. */
-enum class OpeningItem { NOTICE, CORE_COPY, UPGRADE, UPGRADE_DONE, MASTER_CHANGED, VAULTS_NOTICE, A6_OUTCOME, RENAME, APPEARANCE, GUIDE }
+enum class OpeningItem { NOTICE, CORE_COPY, CORE_COPY_DONE, UPGRADE, UPGRADE_DONE, MASTER_CHANGED, VAULTS_NOTICE, A6_OUTCOME, RENAME, APPEARANCE, GUIDE }
 
 /**
  * What is due now: [noticeAccepted] («Antes de empezar»), the [vault] shown, the upgrade's choice and its line
@@ -44,6 +45,8 @@ data class OpeningState(
     val deliveryPending: Boolean,
     /** 3.0, task 1.7: the choice before the new core saves anything ([app.seguridad.vault.VaultStore.coreCopyPending]). */
     val coreCopyPending: Boolean = false,
+    /** 3.0, task 1.7, RP-9: the line of the copy before 3.0 made ([app.seguridad.vault.VaultStore.coreCopyNotice]). */
+    val coreCopyDone: Boolean = false,
 )
 
 /**
@@ -66,6 +69,8 @@ fun openingItem(s: OpeningState): OpeningItem? {
     val calm = open || s.vault == VaultPhase.NONE
     return when {
         s.coreCopyPending && open -> OpeningItem.CORE_COPY
+        // RP-10: before the upgrade's choice, so no dialog of a choice comes up under the finger that closes this line.
+        s.coreCopyDone && open -> OpeningItem.CORE_COPY_DONE
         s.upgradePending && open -> OpeningItem.UPGRADE
         s.upgradeDone && open -> OpeningItem.UPGRADE_DONE
         s.masterChangedOpen -> OpeningItem.MASTER_CHANGED

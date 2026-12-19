@@ -103,6 +103,7 @@ import app.seguridad.imports.IMPORT_TITLE
 import app.seguridad.imports.IMPORT_TRADEMARKS
 import app.seguridad.imports.IMPORT_WIPE_NOTE
 import app.seguridad.imports.ImportFlow
+import app.seguridad.imports.ImportOutcome
 import app.seguridad.imports.ImportSession
 import app.seguridad.imports.ImportStep
 import app.seguridad.imports.MergePlan
@@ -345,6 +346,8 @@ private class ImportViewModel(
         val since = store.lockEpoch
         viewModelScope.launch {
             val outcome = withContext(NonCancellable) {
+                // 3.0, task 1.7, RP-2 (m-6): while the copy before 3.0 waits, its text and no copy (the save would be refused).
+                store.coreCopyRefusal()?.let { return@withContext ImportOutcome.CopyFailed(it) }
                 val auto = try {
                     copyBeforeImport()
                 } catch (e: Exception) {
@@ -370,7 +373,11 @@ private class ImportViewModel(
         val since = store.lockEpoch
         viewModelScope.launch {
             val outcome = withContext(NonCancellable) {
-                ImportFlow(copy = { copyToDocument(uri) }, apply = { store.applyImport(plan, default, overrides, sinceLock = since) }).confirm()
+                ImportFlow(
+                    copy = { copyToDocument(uri) },
+                    apply = { store.applyImport(plan, default, overrides, sinceLock = since) },
+                    refusal = store::coreCopyRefusal,
+                ).confirm()
             }
             session.onOutcome(run, outcome, inAutoFolder = false)
         }

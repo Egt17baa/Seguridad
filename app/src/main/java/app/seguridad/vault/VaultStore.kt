@@ -434,6 +434,23 @@ class VaultStore(
     /** What a save refused because the copy before 3.0 waits says: the choice when it is asked, else that the copy runs. */
     private fun coreRefusal(): String = if (coreCopies.asking.value) CORE_COPY_PENDING else CORE_COPY_COPYING
 
+    /**
+     * 3.0, task 1.7, RP-2 (m-6): what a save would be refused with now because the copy before 3.0 waits, or null when it
+     * does not wait. «Importar de otra app» asks it before its copy, so no import copy is made for an import that would be
+     * refused; only a courtesy (the save is still refused by the gate, under the mutex).
+     */
+    fun coreCopyRefusal(): String? = if (coreCopies.pending) coreRefusal() else null
+
+    /**
+     * 3.0, task 1.7, RP-9 (owner's decision): the copy before 3.0 made, told once ([CoreCopyNotice]): the automatic one
+     * with its name, or the one exported from the dialog. Never after «Seguir sin copia» nor for a copy made late. Kept
+     * in memory only, across a lock (as [upgradeDone]), until [coreCopyNoticeShown] or the vault is deleted.
+     */
+    val coreCopyNotice: StateFlow<CoreCopyNotice?> get() = coreCopies.notice
+
+    /** The notice of [coreCopyNotice] was shown (closed in any way). */
+    fun coreCopyNoticeShown() = coreCopies.noticeShown()
+
     /** [coreCopyDone], read once per opening; a mark that cannot be read counts as not set (one copy more, never one less). */
     private fun coreCopyDoneNow(): Boolean = try {
         coreCopyDone()
@@ -1716,10 +1733,10 @@ class VaultStore(
             version = v.version
             refs.firstOrNull { !isAttachmentId(it.id) }?.let { throw CryptoFailure(attachmentUnusable(it.name)) }
             // No save runs while the copy waits (every one is refused under this mutex), so the file is the one opened.
-            val v4 = version == VaultFile.VERSION
-            val max = if (v4) BACKUP_V3_MAX_ENTRY_BYTES else BACKUP_MAX_ENTRY_BYTES
+            // m-4: the same limit as every copy of this version ([backupMaxEntryBytes]), from one source.
+            val max = backupMaxEntryBytes(version)
             bytes = withContext(io) { file.inputStream().use { it.readAtMost(max.toInt() + 1) } }
-            if (bytes.size > max) throw CryptoFailure(if (v4) BACKUP_DOES_NOT_FIT_V3 else BACKUP_DOES_NOT_FIT)
+            if (bytes.size > max) throw CryptoFailure(if (version == VaultFile.VERSION) BACKUP_DOES_NOT_FIT_V3 else BACKUP_DOES_NOT_FIT)
         }
         // The vault file is ASCII JSON: its text gives back the same bytes, which is checked, not assumed.
         val json = bytes.decodeToString()
@@ -1744,11 +1761,14 @@ class VaultStore(
      * mark, saves what the opening held back (a bookkeeping save) and deletes the attachments' files no entry uses; then,
      * for a vault of version 2 or 3, the upgrade to v4 goes on (its copy, and its own choice if it is not made). True when
      * it was done; false when nothing waited, or a lock came since [since] (the [lockEpoch] read when the dialog was shown,
-     * also if the vault was opened again meanwhile): nothing saved, and the choice of that new opening stays. Not
-     * cancelled with the caller.
+     * also if the vault was opened again meanwhile): nothing saved, and the choice of that new opening stays. A lock that
+     * comes after the choice was applied (RP-8): true, the mark set, and nothing saved after the lock. [exported]:
+     * the dialog's «Exportar una copia antes» worked, so the copy is told once ([coreCopyNotice], RP-9); «Seguir sin copia»
+     * tells nothing. Not cancelled with the caller.
      */
-    suspend fun completeCoreCopy(since: Int): Boolean = withContext(NonCancellable) {
+    suspend fun completeCoreCopy(since: Int, exported: Boolean = false): Boolean = withContext(NonCancellable) {
         if (!completeCoreLocked(since)) return@withContext false
+        if (exported) coreCopies.told(CoreCopyNotice.Manual)
         afterCoreCopy(since)
         true
     }
@@ -1757,15 +1777,20 @@ class VaultStore(
     private suspend fun completeCoreLocked(since: Int): Boolean = mutex.withLock {
         withContext(NonCancellable) {
             if (!coreCopies.pending || epoch != since) return@withContext false
-            try {
-                onCoreCopyDone()
-            } catch (e: Exception) {
-                // Not kept: the next opening asks again (one copy more, never one less).
-            }
+            // RP-8 (m-3): the epoch is checked and the gate let go first, then the mark is set (out of the monitor: it
+            // writes the settings): a choice made before a lock never leaves the mark set with nothing applied (2.1.2, R-2).
             val held = synchronized(opening) {
                 if (epoch != since) return@withContext false
                 coreCopies.held.also { coreCopies.drop() }
             }
+            try {
+                onCoreCopyDone()
+            } catch (e: Exception) {
+                // Not kept (or the process dies first): the next opening asks again (one copy more, never one less).
+            }
+            // A lock since the choice: nothing is saved after it; what was held back is done again at the next opening
+            // (the file on disk is the one of before, which opens with the master password).
+            if (epoch != since) return@withContext true
             if (held != null) {
                 // As [commit] with mustSave false: a failed bookkeeping save leaves it in memory, and the next save writes it.
                 try {
@@ -1781,6 +1806,13 @@ class VaultStore(
         }
     }
 
+    /**
+     * The copy of [exportBackup] and [exportBeforeUpgrade]: the vault file and the files of its attachments, read together
+     * under the mutex. 3.0, task 1.7, I-1 (RP-1): while the copy before 3.0 waits, the file is the one on disk and the
+     * attachments are those of the gate ([PendingCoreCopy.refs]); otherwise, those of the open vault. The pair always
+     * matches, so the copy restores (in the 2.1.x too) whichever way asked for it: «Exportar una copia» of Ajustes, the copy
+     * before importing (to the folder or to a document), or any other.
+     */
     private suspend fun export(out: OutputStream, beforeUpgradeOnly: Boolean): Boolean {
         val refs: List<AttachmentRef>
         val json: String
@@ -1789,8 +1821,11 @@ class VaultStore(
             if (beforeUpgradeOnly && upgrade == null) return false
             val v = vault ?: return false
             version = v.version
-            // The trash's attachments too: a copy brings the trash back (2.0).
-            refs = (_state.value as? VaultState.Unlocked)?.data?.entries?.flatMap { it.attachments } ?: return false
+            // The trash's attachments too: a copy brings the trash back (2.0). 3.0, task 1.7, I-1 (RP-1): while the copy before
+            // 3.0 waits, [vault] is the file on disk, as it was before the opening emptied the trash, and the state is
+            // already emptied; the attachments are then those of the gate ([PendingCoreCopy.refs], read from the data on
+            // disk), whose files stay until [collectGarbage], after the copy. Under this mutex the two always match.
+            refs = coreCopies.refs ?: (_state.value as? VaultState.Unlocked)?.data?.entries?.flatMap { it.attachments } ?: return false
             json = VaultCrypto.encodeFile(v)
             refs.firstOrNull { !isAttachmentId(it.id) }?.let { throw CryptoFailure(attachmentUnusable(it.name)) }
         }
@@ -2055,6 +2090,7 @@ class VaultStore(
         nextGeneration()
         lock()
         upgrades.doneShown() // Nothing to tell of a vault that is gone.
+        coreCopies.noticeShown() // 3.0, task 1.7 (RP-9): nor of its copy before 3.0.
         withContext(io) {
             file.delete()
             // What keepAside() left (vault.bin.bad-<time>, att.bad-<time>) goes too: «He olvidado la contraseña» says so.

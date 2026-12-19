@@ -97,6 +97,7 @@ import app.seguridad.settings.openingItem
 import app.seguridad.settings.guideRequestKept
 import app.seguridad.ui.screens.LocalOpeningBusy
 import app.seguridad.ui.screens.CoreCopyDialog
+import app.seguridad.ui.screens.CoreCopyDoneNotice
 import app.seguridad.ui.screens.VaultUpgradeDialog
 import app.seguridad.ui.screens.VaultUpgradeDoneNotice
 import app.seguridad.tools.qr.QrHandoff
@@ -260,7 +261,9 @@ private fun VaultNav(container: AppContainer, vault: VaultStore) {
     // the notice of the name, only with the vault open or with none; never over that notice nor over the one of the
     // upgrade of the vault (O-3): it waits until they are closed.
     val upgradeDone by vault.upgradeDone.collectAsStateWithLifecycle()
-    val appearanceReady = renameReady && !renameVisible && upgradeDone == null
+    // 3.0, task 1.7 (RP-9): nor over the line of the copy before 3.0 made.
+    val coreCopyNotice by vault.coreCopyNotice.collectAsStateWithLifecycle()
+    val appearanceReady = renameReady && !renameVisible && upgradeDone == null && coreCopyNotice == null
     LaunchedEffect(appearanceReady) { if (appearanceReady) container.appearanceNotice.showIfDue() }
     val appearanceVisible by container.appearanceNotice.visible.collectAsStateWithLifecycle()
     // Review I-2: what the last action of «Bóvedas» said, also after the switch it made (it rebuilt every screen).
@@ -301,12 +304,14 @@ private fun VaultNav(container: AppContainer, vault: VaultStore) {
             onTabRoot = onTab != null,
             deliveryPending = qrPending || pickerOpen,
             coreCopyPending = coreCopyPending,
+            coreCopyDone = coreCopyNotice != null,
         ),
     )
     // Ronda 1 of phase B (I-1): the upgrade's choice and its line, drawn here (over every screen with the vault open,
     // «Salud» from Herramientas included), never over the gate: a lock takes the vault out of OPEN and the dialog away.
     // «Exportar una copia antes» opens its picker from here, with keepOpenOnce, as before.
     if (showing == OpeningItem.CORE_COPY) CoreCopyDialog(vault)
+    if (showing == OpeningItem.CORE_COPY_DONE) coreCopyNotice?.let { notice -> CoreCopyDoneNotice(vault, notice) }
     if (showing == OpeningItem.UPGRADE) VaultUpgradeDialog(vault)
     if (showing == OpeningItem.UPGRADE_DONE) upgradeDone?.let { name -> VaultUpgradeDoneNotice(vault, name) }
     if (showing == OpeningItem.A6_OUTCOME) replaceOutcome?.let { shown ->

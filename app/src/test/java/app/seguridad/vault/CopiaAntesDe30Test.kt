@@ -1,6 +1,12 @@
 package app.seguridad.vault
 
 import app.seguridad.crypto.CryptoFailure
+import app.seguridad.imports.DuplicateChoice
+import app.seguridad.imports.ImportFormat
+import app.seguridad.imports.ImportRead
+import app.seguridad.imports.ImportedItem
+import app.seguridad.imports.importedEntry
+import app.seguridad.imports.planMerge
 import app.seguridad.crypto.KdfParams
 import app.seguridad.settings.SettingsStore
 import app.seguridad.settings.autoBackupReplacePending
@@ -18,7 +24,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -35,6 +43,7 @@ import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -140,6 +149,12 @@ class CopiaAntesDe30Test {
     /** The mark of the vault ([app.seguridad.settings.VaultSettings.copiaAntesDe30]), kept here as the settings keep it. */
     private var marked = false
 
+    /** Runs while the mark is set ([VaultStore] `onCoreCopyDone`), after it. */
+    private var markHook: () -> Unit = {}
+
+    /** Runs inside an unlock, while it reads the trash's clock rule (inside the store's mutex and its NonCancellable block). */
+    private var unlockHook: () -> Unit = {}
+
     /** What happened, in order: «copia:<prefix>» for each copy started in the folder, «bóveda» for each write of the file. */
     private val events = mutableListOf<String>()
 
@@ -184,11 +199,11 @@ class CopiaAntesDe30Test {
         val s = VaultStore(
             vaultFile, Dispatchers.Unconfined, Dispatchers.Unconfined, now = { clock }, kdf = { KdfParams(1024, 1, 1) },
             // The trash's clock rule sees the vault in use yesterday, so an expired entry goes at this unlock.
-            trashClockMark = { clock - DAY_MS },
+            trashClockMark = { unlockHook(); clock - DAY_MS },
             beforeUpgrade = { auto!!.copyBeforeUpgrade() },
             writeFile = { f, t -> events += "bóveda"; f.writeText(t) },
             coreCopyDone = { marked },
-            onCoreCopyDone = { marked = true },
+            onCoreCopyDone = { marked = true; markHook() },
             beforeCore = { auto!!.copyBeforeCore() },
         )
         auto = oneTargetBackup(
@@ -229,11 +244,11 @@ class CopiaAntesDe30Test {
     }
 
     /** The oracle (v2.1.2) imports [copy] into a new vault, with the master password: its state once open. */
-    private fun oracleImports(copy: ByteArray): OVaultState.Unlocked = runBlocking {
+    private fun oracleImports(copy: ByteArray, password: String = master): OVaultState.Unlocked = runBlocking {
         val dir = tmp.newFolder()
         val o = OVaultStore(File(dir, "vault.bin"), Dispatchers.Unconfined, Dispatchers.Unconfined, now = { clock }, kdf = { OKdfParams(1024, 1, 1) })
         o.load()
-        o.importReplace(copy.inputStream(), master.toCharArray())
+        o.importReplace(copy.inputStream(), password.toCharArray())
         o.state.value as OVaultState.Unlocked
     }
 
@@ -649,5 +664,338 @@ class CopiaAntesDe30Test {
         for (w in waits) assertEquals(code[w + 1], "store.upgradeCopying.first { !it }", code[w + 1])
         val core = code.single { it.startsWith("suspend fun copyBeforeCore()") }
         assertFalse(core, "coreCopyBlocking" in core)
+    }
+
+    // ---- Ronda de arreglos de la 1.7 (revisión y dictamen del director, RP-1 a RP-11) ----
+
+    private val v143 = "maestra-de-prueba-143"
+
+    private fun oldV3() = vaultFile.writeBytes(javaClass.getResourceAsStream("/seguridad/vault-1.4.3.json")!!.use { it.readBytes() })
+
+    /** What a file to import brings: one note, invented. */
+    private fun importRead() = ImportRead(ImportFormat.AEGIS, listOf(ImportedItem(0, importedEntry(EntryType.NOTE, "Importada", notes = "inventada"), emptyList())), emptyList(), 0)
+
+    /**
+     * I-1 (RP-1): «Exportar una copia» of Ajustes while the automatic copy before 3.0 runs (the dialog not up yet) pairs the
+     * file on disk with the attachments on disk: the copy brings the attachment of the expired entry of the trash, and the
+     * oracle (v2.1.2) imports it whole.
+     */
+    @Test fun laExportacionDeAjustesDuranteLaCopiaSeRestaura() = runTest {
+        oldVault(attachment = true, trashed = true)
+        clock += 31 * DAY_MS
+        val t = CopiesFolder(events)
+        val s = open(t)
+        val gate = CompletableDeferred<Unit>().also { t.gate = it }
+        val unlocking = async { s.unlock(master.toCharArray()) }
+        runCurrent()
+        val out = ByteArrayOutputStream()
+        try {
+            assertTrue(s.coreCopyBlocking.value)
+            assertFalse("no dialog yet", s.coreCopyPending.value)
+            assertEquals(CORE_COPY_COPYING, s.coreCopyRefusal())
+            assertTrue(s.exportBackup(out))
+        } finally {
+            gate.complete(Unit)
+        }
+        runCurrent()
+        withTimeout(5_000) { unlocking.await() }
+        assertNull(s.coreCopyRefusal())
+        val copy = out.toByteArray()
+        assertEquals("the attachment of the trash: ${entriesOf(copy)}", 1, entriesOf(copy).count { it.startsWith("att/") })
+        val opened = oracleImports(copy)
+        assertEquals(listOf("Nota de prueba"), opened.trash.map { it.title })
+        assertEquals("adjunto.txt", opened.trash.single().attachments.single().name)
+    }
+
+    /** I-1 (RP-1) with a vault of version 3, where the gate of 3.0 and the upgrade to v4 wait together. */
+    @Test fun laExportacionDeAjustesDuranteLaCopiaSeRestauraConUnaV3() = runTest {
+        oldV3()
+        val t = CopiesFolder(events)
+        val s = open(t)
+        val gate = CompletableDeferred<Unit>().also { t.gate = it }
+        val unlocking = async { s.unlock(v143.toCharArray()) }
+        runCurrent()
+        val out = ByteArrayOutputStream()
+        try {
+            assertTrue(s.coreCopyBlocking.value)
+            assertTrue(s.exportBackup(out))
+        } finally {
+            gate.complete(Unit)
+        }
+        runCurrent()
+        withTimeout(5_000) { unlocking.await() }
+        val shown = (s.state.value as VaultState.Unlocked).entries.map { it.title }.sorted()
+        assertEquals(shown, oracleImports(out.toByteArray(), v143).entries.map { it.title }.sorted())
+    }
+
+    /**
+     * I-1 (RP-1), the way of «Importar de otra app»: the copy before importing made while the copy before 3.0 waits (here,
+     * the dialog asks) opens with the oracle with the trash's attachment, and the import saves nothing.
+     */
+    @Test fun laCopiaDeAntesDeImportarDuranteLaEsperaSeRestauraYNoSeImporta() = runTest {
+        oldVault(attachment = true, trashed = true)
+        clock += 31 * DAY_MS
+        val t = CopiesFolder(events).apply { failWrites = 1 }
+        val s = open(t)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertTrue("the copy before 3.0 failed: the dialog asks", s.coreCopyPending.value)
+        assertEquals(CORE_COPY_PENDING, s.coreCopyRefusal())
+        assertTrue(auto!!.copyBeforeImport() is CopyResult.Saved)
+        val copy = t.copy(IMPORT_COPY_PREFIX)
+        assertEquals(1, entriesOf(copy).count { it.startsWith("att/") })
+        assertEquals(listOf("Nota de prueba"), oracleImports(copy).trash.map { it.title })
+        val plan = planMerge(importRead(), (s.state.value as VaultState.Unlocked).entries, s.revision.value)
+        assertEquals(CORE_COPY_PENDING, refusal { s.applyImport(plan, DuplicateChoice.KEEP_BOTH, emptyMap()) })
+        assertTrue("nothing saved: $events", "bóveda" !in events)
+    }
+
+    /** The same with a vault of version 3. */
+    @Test fun laCopiaDeAntesDeImportarDuranteLaEsperaSeRestauraConUnaV3() = runTest {
+        oldV3()
+        val t = CopiesFolder(events).apply { failWrites = 1 }
+        val s = open(t)
+        s.unlock(v143.toCharArray())
+        runCurrent()
+        assertTrue(s.coreCopyPending.value)
+        assertTrue(auto!!.copyBeforeImport() is CopyResult.Saved)
+        val shown = (s.state.value as VaultState.Unlocked).entries.map { it.title }.sorted()
+        assertEquals(shown, oracleImports(t.copy(IMPORT_COPY_PREFIX), v143).entries.map { it.title }.sorted())
+        val plan = planMerge(importRead(), (s.state.value as VaultState.Unlocked).entries, s.revision.value)
+        assertEquals(CORE_COPY_PENDING, refusal { s.applyImport(plan, DuplicateChoice.KEEP_BOTH, emptyMap()) })
+        assertTrue("nothing saved: $events", "bóveda" !in events)
+    }
+
+    /**
+     * RP-2 (m-6): «Confirmar» of «Importar de otra app» asks the vault before its copy (no import copy without an import),
+     * and the save dialog's way gives ImportFlow the same question.
+     */
+    @Test fun importarPreguntaALaPuertaAntesDeSuCopia() {
+        val src = generateSequence(File(".").absoluteFile) { it.parentFile }
+            .map { File(it, "app/src/main/java/app/seguridad/ui/screens/ImportScreen.kt") }.first { it.isFile }.readText()
+        val confirm = src.substringAfter("fun confirm() {").substringBefore("fun copyTo(")
+        assertTrue(confirm, confirm.indexOf("store.coreCopyRefusal()") in 0 until confirm.indexOf("copyBeforeImport()"))
+        val copyTo = src.substringAfter("fun copyTo(uri: Uri) {").substringBefore("fun copyPlaceCancelled(")
+        assertTrue(copyTo, "refusal = store::coreCopyRefusal" in copyTo)
+    }
+
+    /** m-1: «Comprobar una copia» finds the copy before 3.0 of a v4 sound, the attachment of the expired trash included. */
+    @Test fun comprobarUnaCopiaDaPorBuenaLaCopia() = runTest {
+        oldVault(attachment = true, trashed = true)
+        clock += 31 * DAY_MS
+        val t = CopiesFolder(events)
+        val s = open(t)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        val report = checkBackup(ByteArrayInputStream(t.copy(CORE_COPY_PREFIX)), master.toCharArray(), tmp.newFolder(), Dispatchers.Unconfined, Dispatchers.Unconfined)
+        assertEquals(emptyList<String>(), report.problems)
+        assertEquals(1, report.attachmentsOk)
+    }
+
+    /** m-1: and that of a vault of version 3, which the oracle imports too. */
+    @Test fun comprobarUnaCopiaYElOraculoConUnaV3() = runTest {
+        oldV3()
+        val t = CopiesFolder(events)
+        val s = open(t)
+        s.unlock(v143.toCharArray())
+        runCurrent()
+        val copy = t.copy(CORE_COPY_PREFIX)
+        val report = checkBackup(ByteArrayInputStream(copy), v143.toCharArray(), tmp.newFolder(), Dispatchers.Unconfined, Dispatchers.Unconfined)
+        assertEquals(emptyList<String>(), report.problems)
+        assertTrue(oracleImports(copy, v143).entries.isNotEmpty())
+    }
+
+    /**
+     * m-2 (R-1.7-b): a caller cancelled inside the unlock (its screen left) still gets the copy before 3.0, and the gate
+     * does not stay shut.
+     */
+    @Test fun unLlamanteCanceladoNoDejaLaPuertaCerrada() = runTest {
+        oldVault()
+        val t = CopiesFolder(events)
+        val s = open(t)
+        lateinit var unlocking: Job
+        unlockHook = { unlocking.cancel() }
+        unlocking = launch { s.unlock(master.toCharArray()) }
+        runCurrent()
+        assertTrue(unlocking.isCancelled)
+        assertTrue(s.state.value is VaultState.Unlocked)
+        assertTrue("the copy was made: ${t.created}", t.created.any { it.startsWith(CORE_COPY_PREFIX) })
+        assertTrue(marked)
+        assertFalse(s.coreCopyBlocking.value)
+        assertTrue(s.upsert(note("n1")))
+    }
+
+    /** m-2 (R-1.7-b), with no folder: the cancelled caller still leaves the choice. */
+    @Test fun unLlamanteCanceladoSinCarpetaDejaLaEleccion() = runTest {
+        oldVault()
+        val s = open(null)
+        lateinit var unlocking: Job
+        unlockHook = { unlocking.cancel() }
+        unlocking = launch { s.unlock(master.toCharArray()) }
+        runCurrent()
+        assertTrue(unlocking.isCancelled)
+        assertTrue("asked", s.coreCopyPending.value)
+        assertEquals(CORE_COPY_PENDING, refusal { s.upsert(note("x")) })
+    }
+
+    /**
+     * m-2 (D-1): a folder that does not answer in [UPGRADE_COPY_WAIT_MS]: the user is asked, saying the copy has not
+     * ended; the copy made late is listed with the import copies, does not set the mark, and is not told.
+     */
+    @Test fun unaCarpetaQueNoContestaDejaLaEleccion() = runTest {
+        oldVault()
+        val t = CopiesFolder(events)
+        val s = open(t)
+        val gate = CompletableDeferred<Unit>().also { t.gate = it }
+        try {
+            val unlocking = async { s.unlock(master.toCharArray()) }
+            runCurrent()
+            advanceTimeBy(UPGRADE_COPY_WAIT_MS - 1)
+            runCurrent()
+            assertFalse("still waiting just before the time", s.coreCopyPending.value)
+            advanceTimeBy(2)
+            runCurrent()
+            assertTrue(s.coreCopyPending.value)
+            assertTrue(s.coreAutoCopyNotDone)
+            assertTrue(s.coreCopyBlocking.value)
+            assertEquals(CORE_COPY_PENDING, refusal { s.upsert(note("x")) })
+            withTimeout(5_000) { unlocking.await() }
+        } finally {
+            gate.complete(Unit)
+        }
+        runCurrent()
+        val late = t.files.keys.single { it.startsWith(CORE_COPY_PREFIX) }
+        assertFalse(late, late.endsWith(".tmp"))
+        assertTrue("listed with the import copies", t.idOfName(late) in settings.settings.value.principal.currentImportCopies)
+        assertFalse("a late copy does not set the mark", marked)
+        assertTrue("the choice stays", s.coreCopyPending.value)
+        assertNull("a late copy is not told", s.coreCopyNotice.value)
+        assertTrue(s.completeCoreCopy(s.lockEpoch))
+        assertTrue(marked)
+        assertNull(s.coreCopyNotice.value)
+    }
+
+    /**
+     * m-2, the guard of AutoBackup.attempt (as RC-2 of the 2.0): a pass that got past the wait with the vault locked and
+     * queued on the lock behind a slow copy gets it after a new opening started the copy before 3.0: it is deferred, and
+     * the next copy made is the one before 3.0.
+     */
+    @Test fun unaPasadaQueEsperoAlCerrojoSeAplaza() = runTest {
+        oldVault()
+        val t = CopiesFolder(events)
+        val old = t.put("seguridad-auto-20261001-100000.sgbak")
+        val s = open(t, lastCopyAt = null, a6 = listOf(old))
+        val gate = CompletableDeferred<Unit>().also { t.gate = it }
+        val first = async { s.unlock(master.toCharArray()) }
+        runCurrent()
+        val held = t.created.size
+        assertEquals(1, held)
+        var second: kotlinx.coroutines.Deferred<Unit>? = null
+        try {
+            s.lock()
+            assertFalse(s.coreCopyBlocking.value)
+            auto!!.launchDue(clock)
+            runCurrent()
+            second = async { s.unlock(master.toCharArray()) }
+            runCurrent()
+            assertTrue(s.coreCopyBlocking.value)
+            assertEquals("nothing else while the copy is held: ${t.created}", held, t.created.size)
+        } finally {
+            gate.complete(Unit)
+        }
+        runCurrent()
+        withTimeout(5_000) { first.await() }
+        withTimeout(5_000) { second!!.await() }
+        assertTrue("the next one is the copy before 3.0: ${t.created}", t.created[held].startsWith(CORE_COPY_PREFIX))
+    }
+
+    /**
+     * m-3 (RP-8): a lock while the mark is being set, after the choice, leaves the choice made and the mark set, and
+     * nothing is saved after the lock (the bookkeeping held back waits for the next opening).
+     */
+    @Test fun unBloqueoAlPonerLaMarcaNoGuardaDespues() = runTest {
+        oldVault()
+        val s = open(null)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertTrue(s.coreCopyPending.value)
+        markHook = { s.lock() }
+        val done = s.completeCoreCopy(s.lockEpoch)
+        assertTrue("the choice was made before the lock", done)
+        assertTrue(marked)
+        assertTrue(s.state.value is VaultState.Locked)
+        assertEquals("nothing saved after the lock: $events", emptyList<String>(), events)
+        markHook = {}
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertFalse("not asked again", s.coreCopyPending.value)
+    }
+
+    /** RP-9: the automatic copy is told once, with its name. */
+    @Test fun elAvisoDeLaCopiaAutomaticaSaleUnaVez() = runTest {
+        oldVault()
+        val t = CopiesFolder(events)
+        val s = open(t)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        val name = t.files.keys.single { it.startsWith(CORE_COPY_PREFIX) }
+        assertEquals(CoreCopyNotice.Automatic(name), s.coreCopyNotice.value)
+        s.coreCopyNoticeShown()
+        assertNull(s.coreCopyNotice.value)
+        s.lock()
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertNull("once", s.coreCopyNotice.value)
+    }
+
+    /** RP-9: «Exportar una copia antes» that worked is told once too. */
+    @Test fun elAvisoDeLaExportacionSaleUnaVez() = runTest {
+        oldVault()
+        val s = open(null)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertNull(s.coreCopyNotice.value)
+        assertTrue(s.exportBeforeCore(ByteArrayOutputStream()))
+        assertTrue(s.completeCoreCopy(s.lockEpoch, exported = true))
+        assertEquals(CoreCopyNotice.Manual, s.coreCopyNotice.value)
+        s.coreCopyNoticeShown()
+        assertNull(s.coreCopyNotice.value)
+    }
+
+    /** RP-9: nothing told with «Seguir sin copia», nor after an export that failed (then «Seguir sin copia»). */
+    @Test fun sinAvisoConSeguirSinCopia() = runTest {
+        oldVault()
+        val s = open(null)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertTrue(s.completeCoreCopy(s.lockEpoch))
+        assertNull(s.coreCopyNotice.value)
+        // A choice made before a lock tells nothing either.
+        s.lock()
+        marked = false
+        s.unlock(master.toCharArray())
+        runCurrent()
+        val shown = s.lockEpoch
+        s.lock()
+        assertFalse(s.completeCoreCopy(shown, exported = true))
+        assertNull(s.coreCopyNotice.value)
+    }
+
+    /** RP-9, as the 2.0 does with its own: a lock before it is shown keeps it for the next opening; deleting the vault drops it. */
+    @Test fun unBloqueoAntesDeVerloLoDejaParaLaProximaApertura() = runTest {
+        oldVault()
+        val t = CopiesFolder(events)
+        val s = open(t)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        val notice = s.coreCopyNotice.value
+        assertNotNull(notice)
+        s.lock()
+        assertEquals(notice, s.coreCopyNotice.value)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertEquals(notice, s.coreCopyNotice.value)
+        assertTrue(s.destroy())
+        assertNull("nothing to tell of a vault that is gone", s.coreCopyNotice.value)
     }
 }

@@ -29,6 +29,7 @@ import app.seguridad.crypto.CryptoFailure
 import app.seguridad.imports.plainReportText
 import app.seguridad.ui.theme.NegativeColor
 import app.seguridad.vault.VaultLock
+import app.seguridad.vault.CoreCopyNotice
 import app.seguridad.vault.VaultStore
 import app.seguridad.vault.backupFileName
 import java.time.LocalDate
@@ -173,8 +174,9 @@ internal fun VaultUpgradeDialog(store: VaultStore) {
 // Abogado Digital (plan of part 1, «Textos para el Abogado Digital»).
 internal const val CORE_COPY_TITLE = "Copia antes de seguir"
 internal const val CORE_COPY_BODY =
-    "Esta versión cambia por dentro cómo se cifra la bóveda, sin cambiar su formato. Antes de guardar nada, exporta una " +
-        "copia de la bóveda tal como está."
+    // m-5 of the review: the code that encrypts changes, not the encryption (the same AES-256-GCM and Argon2id).
+    "Esta versión cambia por dentro el código que cifra la bóveda, sin cambiar el cifrado ni su formato. Antes de guardar " +
+        "nada, exporta una copia de la bóveda tal como está."
 internal const val CORE_COPY_MORE =
     "La copia guarda la bóveda tal como está ahora, cifrada con tu contraseña maestra. " +
         "Hasta que elijas, la bóveda se puede ver pero no se guarda ningún cambio."
@@ -218,8 +220,8 @@ internal fun CoreCopyDialog(store: VaultStore) {
     // As 2.1.2, R-2: the epoch of the moment the dialog was shown; a choice made before a lock is never saved after it.
     val shownAt = remember(store) { store.lockEpoch }
 
-    suspend fun complete() {
-        if (!store.completeCoreCopy(shownAt) && store.coreCopyPending.value) error = CORE_COPY_SAVE_FAILED
+    suspend fun complete(exported: Boolean) {
+        if (!store.completeCoreCopy(shownAt, exported) && store.coreCopyPending.value) error = CORE_COPY_SAVE_FAILED
     }
 
     val exporter = rememberDocumentPicker(ActivityResultContracts.CreateDocument("application/octet-stream"), place = PickerPlace.EXPORT_COPY) { uri ->
@@ -233,7 +235,7 @@ internal fun CoreCopyDialog(store: VaultStore) {
                     withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { store.exportBeforeCore(it) } }
                 }
                 if (result.getOrNull() == true) {
-                    complete()
+                    complete(exported = true) // RP-9: told once.
                 } else {
                     // Never leave an empty or cut copy that looks like a backup.
                     discardDocumentNow(context, uri)
@@ -276,11 +278,59 @@ internal fun CoreCopyDialog(store: VaultStore) {
                 error = null
                 busy = true
                 scope.launch {
-                    complete()
+                    complete(exported = false)
                     busy = false
                 }
             }) { Text(CORE_COPY_SKIP) }
         },
+    )
+}
+
+// 3.0, part 1, task 1.7, RP-9 (owner's decision) and A.5 of the director: the line once the copy before 3.0 is made.
+// Provisional: for the final review of the Abogado Digital. «se ha escrito», not more: the app knows it wrote and closed the
+// file, not what a documents provider does after. A6 deletes the automatic one (it is listed with the import copies) and
+// not the one saved with the dialog (R15 of 1.4.0: not on any list).
+internal const val CORE_COPY_DONE_TITLE = "Copia hecha"
+internal const val CORE_COPY_DONE_MANUAL = "La copia de la bóveda tal como estaba se ha escrito en el sitio que elegiste."
+internal const val CORE_COPY_DONE_MORE_AUTOMATIC =
+    "La copia está cifrada con tu contraseña maestra de ahora. Si cambias la contraseña maestra y eliges borrar las copias " +
+        "anteriores, esta también se borra. Puedes revisarla con «Comprobar una copia»."
+internal const val CORE_COPY_DONE_MORE_MANUAL =
+    "La copia está cifrada con tu contraseña maestra de ahora. Clavero no la apunta, así que no la borra si cambias la " +
+        "contraseña maestra. Puedes revisarla con «Comprobar una copia»."
+
+/** What the line of [notice] says; the name of an automatic copy only as plain text ([plainReportText]). */
+internal fun coreCopyDoneBody(notice: CoreCopyNotice): String = when (notice) {
+    is CoreCopyNotice.Automatic ->
+        "Antes de guardar nada con esta versión, Clavero ha hecho una copia de la bóveda tal como estaba. Está en la carpeta " +
+            "de la copia automática: «${plainReportText(notice.name)}»."
+    CoreCopyNotice.Manual -> CORE_COPY_DONE_MANUAL
+}
+
+/** What «Más información» of the line of [notice] says. */
+internal fun coreCopyDoneMore(notice: CoreCopyNotice): String = when (notice) {
+    is CoreCopyNotice.Automatic -> CORE_COPY_DONE_MORE_AUTOMATIC
+    CoreCopyNotice.Manual -> CORE_COPY_DONE_MORE_MANUAL
+}
+
+/**
+ * 3.0, task 1.7, RP-9: shown once after the copy before 3.0 was made ([VaultStore.coreCopyNotice]), in the automatic
+ * copies' folder or with «Exportar una copia antes»; drawn by the navigation, before the upgrade's choice (RP-10), only
+ * with the vault open. Informational, as [VaultUpgradeDoneNotice]: closing it any way counts as shown.
+ */
+@Composable
+internal fun CoreCopyDoneNotice(store: VaultStore, notice: CoreCopyNotice) {
+    AlertDialog(
+        onDismissRequest = { store.coreCopyNoticeShown() },
+        title = { Text(CORE_COPY_DONE_TITLE) },
+        text = {
+            FilterObscuredTouches()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(coreCopyDoneBody(notice))
+                MoreInfo { Text(coreCopyDoneMore(notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { store.coreCopyNoticeShown() }) { Text(UPGRADE_DONE_OK) } },
     )
 }
 
