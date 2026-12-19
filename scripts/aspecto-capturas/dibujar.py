@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 """Dibuja una aproximación de cada estilo del Aspecto de Clavero 2.1 desde los colores exactos que escribe
 AspectoCapturesTest (aspecto-colores.json). Barra, dos tarjetas y un diálogo, con datos inventados.
 En «Transparente», sobre dos fondos de pantalla inventados: uno liso y otro de rayas.

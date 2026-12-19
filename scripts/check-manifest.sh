@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # A17: checks the final merged manifest of a built APK or, since 2.1.2 (R-29), of an Android App Bundle (AAB).
 #
 #   bash scripts/check-manifest.sh [--release] ruta/al.apk

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 3.0, part 1 (task 1.1): checks that blake3 enters the core as pure Rust, with no C code in the .so.
 #
 #   bash scripts/nucleo/comprobar-blake3.sh <directory> [<directory>...]

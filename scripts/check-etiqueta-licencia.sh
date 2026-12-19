@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 3.0, part 1 (task 1.7 bis, RB-3 of the director's brief): the tag apache-2.0-final is in origin, annotated, on the
 # commit that NOTICE names as the last one published under Apache-2.0 («including commit <hash> (tag
 # apache-2.0-final)»). The Abogado's addendum (O-10) asks for the tag in origin before the PR of the licence change is

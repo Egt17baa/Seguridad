@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 3.0, part 0 (task 0.8, O-4); part 1 (task 1.1): the crates that the core's .so links, one per line: «name version licence».
 #
 #   bash scripts/nucleo/licencias-crates.sh

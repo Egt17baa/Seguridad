@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 3.0, part 0 (task 0.7): checks a release .so of the Rust core before it goes in the APK.
 #
 #   bash scripts/nucleo/comprobar-so.sh <libclavero_nucleo.so> [<rust target>]

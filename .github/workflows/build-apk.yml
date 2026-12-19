@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 name: Build APK
 
 on:
@@ -311,6 +313,25 @@ jobs:
       # The wrapper (Gradle 9.9.3) runs the separate jvm-check build; the JDK 21 toolchain is the one setup-java installed.
       - name: JVM tests
         run: ./gradlew -p jvm-check test --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 -Porg.gradle.java.installations.auto-download=false
+
+      # 3.0, part 1 (task 1.7 bis, L-2, RB-9): every own file of code or configuration starts with the GPL-3.0-only
+      # header, the same as EgtKorin's; the exceptions are named in the script. Then a file without it must make the
+      # check fail, and for that file (LicenciaGplTest tests the rest on a temporary repository).
+      - name: Every own file carries the licence header
+        run: bash scripts/check-cabeceras.sh
+
+      - name: The header check catches a file without the header
+        run: |
+          printf 'package app.seguridad\n' > app/src/main/java/app/seguridad/SinCabecera.kt
+          git add -N app/src/main/java/app/seguridad/SinCabecera.kt
+          if salida="$(bash scripts/check-cabeceras.sh 2>&1)"; then
+            echo "::error::check-cabeceras.sh ha aceptado un archivo sin cabecera."
+            exit 1
+          fi
+          grep -q "app/src/main/java/app/seguridad/SinCabecera.kt" <<< "$salida" || { echo "::error::check-cabeceras.sh ha fallado, pero no por ese archivo: $salida"; exit 1; }
+          git rm -q --cached app/src/main/java/app/seguridad/SinCabecera.kt
+          rm app/src/main/java/app/seguridad/SinCabecera.kt
+          echo "check-cabeceras.sh rechaza el archivo sin cabecera, como debe."
 
       # 3.0, part 1 (task 1.7 bis, RB-3): the annotated tag apache-2.0-final is in origin, on the commit NOTICE names as
       # the last one published under Apache-2.0. Red until the owner pushes it, so the PR of the licence change cannot

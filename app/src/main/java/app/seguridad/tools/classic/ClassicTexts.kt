@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.tools.classic
 
 /** The texts of the «Laboratorio clásico» (1.4.0), apart from the screen so a JVM test can read them. */

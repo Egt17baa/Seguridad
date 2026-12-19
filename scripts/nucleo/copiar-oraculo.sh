@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 3.0, part 0 (task 0.9, M-11): the oracle. Copies the Kotlin core of v2.1.2 into the tests, under the package
 # app.seguridad.oraculo, so every part of 3.0 can compare the Rust core with what 2.1.2 did (differential tests).
 #

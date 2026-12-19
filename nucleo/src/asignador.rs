@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! El asignador que pone a cero (M-7).
 //!
 //! Envuelve otro asignador (en la `.so`, `System`): antes de liberar un bloque

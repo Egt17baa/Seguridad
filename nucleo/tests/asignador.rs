@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! El asignador que pone a cero (tarea 0.3, M-7).
 //!
 //! Se prueba una instancia propia de `AsignadorQueBorra` sobre un espía que

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 """Test-fixture generator for Clavero 1.4.0 (Task 10): encrypted exports of Bitwarden, Aegis and 2FAS.
 
 This is NOT part of the app. It was run once to write the files under app/src/test/resources/import/ (each encrypted

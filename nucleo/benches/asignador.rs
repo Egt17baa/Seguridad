@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! El coste del asignador que pone a cero (R-6): 1 000 000 de reservas y
 //! liberaciones de 64 B y de 64 KiB, con y sin él. Sin `criterion`.
 #![allow(missing_docs, clippy::print_stdout)]

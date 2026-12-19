@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! Secretos que se ponen a cero al soltarse.
 //!
 //! [`Secreto`] envuelve cualquier valor que se pueda poner a cero y no

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 3.0, part 1 (R-3 of the licence gate): the sweep of the headers of the sources of the crates that the .so links.
 #
 #   bash scripts/nucleo/barrido-cabeceras.sh

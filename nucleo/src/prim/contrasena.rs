@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! La codificación de una contraseña en UTF-8 (copiada de `crypto/Crypto.kt:127-210` de `v2.1.2`).
 //!
 //! El texto válido da los bytes UTF-8 de siempre en los tres usos, byte a byte como cada versión de la app (y

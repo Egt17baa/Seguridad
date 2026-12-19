@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 2.1.2, R-30 (and its fix round 1: I-1, m-1, m-2, m-3): the CI signs a v* tag only if it is a version that can go up.
 #
 #   GITHUB_REF_NAME=v2.1.2 GITHUB_SHA=<commit> bash scripts/check-tag-order.sh

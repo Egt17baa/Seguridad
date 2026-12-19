@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! AEAD y la cascada (3.0, parte 1, tarea 1.4), sobre `aes-gcm`, `chacha20poly1305`, `twofish`, `serpent` y
 //! `camellia`. Los mismos bytes que `aead` de `crypto/Crypto.kt` de `v2.1.2` (el oráculo).
 

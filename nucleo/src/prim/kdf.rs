@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! Argon2id, scrypt y PBKDF2 (3.0, parte 1, tarea 1.5), sobre `argon2`, `scrypt` y `pbkdf2`.
 //!
 //! - [`comprobar`] repite `KdfParams.checkSane` de `crypto/Crypto.kt:62-79` de `v2.1.2`, que Kotlin sigue aplicando a

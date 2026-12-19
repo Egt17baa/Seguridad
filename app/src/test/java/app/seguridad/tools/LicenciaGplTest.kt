@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.tools
 
 import org.junit.Assert.assertArrayEquals
@@ -297,7 +299,106 @@ class LicenciaGplTest {
         assertEquals(1, hashes.size)
     }
 
+    // --- The licence header of every own file (L-2, RB-9; §3 of the brief) ---
+
+    private fun runHeaders(root: File): Pair<Int, String> {
+        val p = ProcessBuilder("bash", file("scripts/check-cabeceras.sh").path, root.path).directory(repo).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        assertTrue("the check ends", p.waitFor(120, TimeUnit.SECONDS))
+        return p.exitValue() to out
+    }
+
+    @Test
+    fun laCiCompruebaLasCabeceras() {
+        val ci = read(".github/workflows/build-apk.yml")
+        val jvm = ci.substringAfter("\n  jvm-check:\n").substringBefore("\n  nucleo:")
+        assertTrue("a required job runs the check", "run: bash scripts/check-cabeceras.sh\n" in jvm)
+        assertTrue("and checks that it catches a file without the header", "bash scripts/check-cabeceras.sh 2>&1" in jvm && "SinCabecera.kt" in jvm)
+        assertTrue("the tag stays the last step", jvm.substringAfterLast("      - name: ").startsWith("The tag apache-2.0-final is on the commit NOTICE names\n"))
+    }
+
+    @Test
+    fun laComprobacionDeCabecerasFallaConUnArchivoSinCabecera() {
+        val dir = Files.createTempDirectory("cabeceras").toFile()
+        try {
+            fun git(vararg args: String) {
+                val p = ProcessBuilder(listOf("git") + args).directory(dir).redirectErrorStream(true).start()
+                val out = p.inputStream.bufferedReader().readText()
+                assertTrue("git ${args.joinToString(" ")}: $out", p.waitFor(60, TimeUnit.SECONDS) && p.exitValue() == 0)
+            }
+            fun put(path: String, text: String) {
+                File(dir, path).apply { parentFile.mkdirs() }.writeText(text)
+                git("add", path)
+            }
+            git("init", "-q", "-b", "trabajo")
+            put("app/src/main/java/A.kt", "$KT_HEADER\npackage a\n")
+            put("scripts/a.sh", "#!/usr/bin/env bash\n$HASH_HEADER\necho a\n")
+            put("a.yml", "$HASH_HEADER\nname: a\n")
+            put("app/src/main/res/a.xml", "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n$XML_HEADER\n<a/>\n")
+            put("app/src/test/java/app/seguridad/oraculo/crypto/B.kt", "// Oráculo\npackage b\n")
+            put("docs/x/Probe.java", "class Probe {}\n")
+            put(".claude/skills/x/a.py", "print(1)\n")
+            put("gradlew", "#!/bin/sh\n")
+            put("README.md", "# Sin cabecera, y no hace falta\n")
+            val ok = runHeaders(dir)
+            assertEquals(ok.second, 0, ok.first)
+
+            put("app/src/main/java/SinCabecera.kt", "package a\n")
+            val none = runHeaders(dir)
+            assertTrue("a file without the header fails and is named: ${none.second}", none.first != 0 && "app/src/main/java/SinCabecera.kt" in none.second)
+            git("rm", "-q", "-f", "app/src/main/java/SinCabecera.kt")
+
+            put("b.toml", "# SPDX-License-Identifier: GPL-3.0-only\n# Copyright (C) 2026 Egt17baa.\n")
+            val half = runHeaders(dir)
+            assertTrue("the copyright line must be EgtKorin's, whole: ${half.second}", half.first != 0 && "b.toml" in half.second)
+            git("rm", "-q", "-f", "b.toml")
+
+            put("c.rs", "$HASH_HEADER\nfn main() {}\n")
+            val style = runHeaders(dir)
+            assertTrue("the comment of its language: ${style.second}", style.first != 0 && "c.rs" in style.second)
+            git("rm", "-q", "-f", "c.rs")
+
+            put("d.kt", "package d\n$KT_HEADER\n")
+            val late = runHeaders(dir)
+            assertTrue("in lines 1 and 2: ${late.second}", late.first != 0 && "d.kt" in late.second)
+            git("rm", "-q", "-f", "d.kt")
+
+            put("e.md", "<!-- SPDX-License-Identifier: Apache-2.0 -->\n")
+            val other = runHeaders(dir)
+            assertTrue("another licence fails in any own file: ${other.second}", other.first != 0 && "e.md" in other.second)
+            git("rm", "-q", "-f", "e.md")
+
+            put("docs/f.kt", "// SPDX-License-Identifier: Apache-2.0\n")
+            assertEquals("an excepted file is left as it is", 0, runHeaders(dir).first)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cadaArchivoPropioLlevaLaCabeceraYElOraculoNo() {
+        val all = runHeaders(repo)
+        assertEquals(all.second, 0, all.first)
+        // The header is EgtKorin's, byte for byte (RB-1), and the exceptions are the ones the brief names (§3).
+        val script = read("scripts/check-cabeceras.sh")
+        assertTrue("spdx=\"SPDX-License-Identifier: GPL-3.0-only\"" in script)
+        assertTrue("copia=\"Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.\"" in script)
+        for (exception in listOf(
+            "app/src/test/java/app/seguridad/oraculo/*)", "gradlew | gradlew.bat | gradle/wrapper/gradle-wrapper.properties)",
+            "gradle/verification-metadata.xml | jvm-check/gradle/verification-metadata.xml)", "docs/*)", ".claude/*)",
+        )) assertTrue("the exception $exception", exception in script)
+        // RP-17: the oracle keeps no header; OraculoTest checks its sums.
+        val oracle = file("app/src/test/java/app/seguridad/oraculo").walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.toList()
+        assertEquals(149, oracle.size)
+        assertTrue(oracle.none { "SPDX-License-Identifier" in it.readText() })
+    }
+
     companion object {
+        const val SPDX = "SPDX-License-Identifier: GPL-3.0-only"
+        const val COPYRIGHT = "Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE."
+        const val KT_HEADER = "// $SPDX\n// $COPYRIGHT"
+        const val HASH_HEADER = "# $SPDX\n# $COPYRIGHT"
+        const val XML_HEADER = "<!-- $SPDX -->\n<!-- $COPYRIGHT -->"
         val LICENSE_ASSETS = listOf("licenses/gpl-3.0.txt", "licenses/notice.txt")
         const val NOTICE_HEADER = """Clavero (formerly Seguridad)
 Copyright (C) 2026 Egt17baa

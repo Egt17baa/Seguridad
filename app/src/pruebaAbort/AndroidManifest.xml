@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE. -->
 <!-- 3.0, part 1, task 1.6 (the FA0-10 gate): only in the test variant pruebaAbort, which is never published
      (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). Its only screen is the test's; MainActivity is removed, so no vault
      can be made in this app, which is signed with the public debug key. -->

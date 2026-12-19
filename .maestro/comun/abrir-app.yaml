@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # Subflujo: abre Clavero SIN borrar sus datos.
 # Acepta el aviso «Antes de empezar» y el de «Nuevo nombre» si salen, cierra el diálogo de la huella o de
 # la cara si se abre solo (con la bóveda bloqueada y la huella activada) y espera a la barra de pestañas.

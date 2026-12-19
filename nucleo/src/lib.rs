@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! El núcleo de Clavero (3.0).
 #![forbid(unsafe_op_in_unsafe_fn)]
 #![deny(

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! La prueba de la puerta FA0-10 (tarea 1.6 de la parte 1): solo con la *feature*
 //! `prueba-abort`, que nunca va en la `.so` de *release* (la CI lo comprueba con
 //! su marcador, `scripts/nucleo/comprobar-so.sh`). La usa solo la variante

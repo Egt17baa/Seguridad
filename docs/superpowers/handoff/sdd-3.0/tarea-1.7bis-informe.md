@@ -189,3 +189,93 @@ Todos nuevos y provisionales:
 7. **La nota de corrección del diseño** (`docs/superpowers/specs/2026-12-08-clavero-3.0-nucleo-rust-design.md:417`).
 8. **Para la revisión final, del brief:** el mensaje de la etiqueta `apache-2.0-final` («Clavero: último commit publicado con Apache-2.0»); RB-2 (si la fecha de `NOTICE` pasa al día de la fusión o se queda la de L-1); qué licencia se declara para el oráculo, que es una copia modificada de código Apache-2.0 (RB-15), y si `.claude/**` lleva cabecera (L-2).
 9. **Nuevos de L-1'**: el mensaje de error de `checkAssets` («Al APK le faltarían textos de licencia: […]. Clavero es GPL-3.0-only y tiene que llevar la GPL y su NOTICE: no los quites ni los excluyas en androidResources.», `app/build.gradle.kts:253-254`; solo sale al compilar) y el punto 6 de `.maestro/README.md:139`. Para la parte 7: R-20, R-21, RB-6 y el brief de 7.W.
+
+## 7. L-2: «3.0, parte 1: las cabeceras de licencia y su comprobación»
+
+Este commit va encima de L-1' (`d018b54`). Sigue §3 del brief y RB-9. Es un commit nuevo, no una enmienda, y no se ha subido nada. `NOTICE`, `notice.txt`, `LICENSE`, el oráculo, `oraculo.sha256` y `Cargo.lock` no cambian.
+
+### 7.1 Qué hace
+
+- **La cabecera de EgtKorin, byte a byte, en 542 archivos propios.** Por tipo: 462 `.kt`, 26 `.yaml`, 15 `.rs`, 14 `.xml`, 8 `.sh`, 6 `.kts`, 4 `.toml`, 3 `.py`, 2 `.properties`, 1 `.yml` y 1 `.pro`.
+  - De esos 542, 540 cambian en dos inserciones y nada más (`2 0` en `git diff --numstat`). Los otros dos, `build-apk.yml` y `LicenciaGplTest.kt`, llevan además los pasos nuevos de la CI y los tests.
+  - Las cabeceras se pusieron con un script de un solo uso, fuera del repositorio. El script inserta dos líneas en la 1, o en la 2 si la primera es `#!` (10 archivos) o `<?xml …?>` (los 14 `.xml`).
+  - Antes comprobé que ningún archivo tenía CRLF, BOM ni estaba vacío. Repasé el resultado con una muestra de cada tipo: `AndroidManifest.xml`, `check-manifest.sh`, `nucleo/src/lib.rs` (las dos líneas `//` antes del `//!` y del `#![forbid(…)]`), `MainActivity.kt`, un flujo de Maestro, `gradle.properties`, `proguard-rules.pro`, `nucleo/Cargo.toml` y los dos `.py`, con y sin `#!`.
+- **`scripts/check-cabeceras.sh`** (nuevo, 100755, con su propia cabecera) recorre `git ls-files -z` (`:81`).
+  - En los archivos `.kt/.kts/.rs/.java` exige las dos líneas exactas con `// `. En `.py/.sh/.yml/.yaml/.toml/.properties/.pro`, con `# `, después de `#!` si lo hay. En `.xml`, dentro de `<!-- … -->`, después de `<?xml`.
+  - En cualquier otro archivo propio falla si una de las tres primeras líneas trae un `SPDX-License-Identifier:` que no es GPL-3.0-only.
+  - También falla si no encuentra ningún archivo con cabecera, porque entonces la comprobación está rota, no limpia.
+  - El texto de la cabecera está en `:21-22`.
+- **Las excepciones, por nombre y con su motivo** (`exceptuado`, `:24-38`):
+  - el oráculo, `app/src/test/java/app/seguridad/oraculo/*`, por ruta (149 archivos sin cabecera);
+  - los archivos de Gradle: `gradlew`, `gradlew.bat` y `gradle/wrapper/gradle-wrapper.properties`;
+  - los dos `verification-metadata.xml`, que genera Gradle;
+  - `docs/*`, el registro, con los cinco `.java` de `f3-evidence`;
+  - `.claude/*`, como dice el brief, que lo deja como pregunta para el Abogado;
+  - lo de terceros con esas extensiones: hoy no hay nada; cada archivo así se añade por nombre.
+- **En la CI** hay dos pasos nuevos en `jvm-check`, antes del de la etiqueta, que sigue siendo el último (`build-apk.yml:320-338`):
+  - «Every own file carries the licence header» ejecuta `bash scripts/check-cabeceras.sh`.
+  - «The header check catches a file without the header» crea `app/src/main/java/app/seguridad/SinCabecera.kt`, lo marca con `git add -N` y exige que el script falle nombrando ese archivo. Después lo quita. Lo ejecuté aquí tal cual: «check-cabeceras.sh rechaza el archivo sin cabecera, como debe», sin dejar nada.
+- Al pasar el script por el repositorio sale: «check-cabeceras: 542 files with the GPL-3.0-only header; 564 tracked files left out by name (the oracle, Gradle's files, docs/ and .claude/)».
+
+### 7.2 Tests (TDD)
+
+`LicenciaGplTest` pasa a 22 tests, con tres nuevos:
+- `laCiCompruebaLasCabeceras` (`:312`) comprueba los dos pasos en `jvm-check` y que el de la etiqueta sigue siendo el último.
+- `laComprobacionDeCabecerasFallaConUnArchivoSinCabecera` (`:321`) usa un repositorio temporal.
+  - Pasa con un `.kt`, un `.sh` con `#!`, un `.yml`, un `.xml` con prólogo, un archivo del oráculo, uno de `docs/` y otro de `.claude/` sin cabecera, `gradlew` y un `.md` sin SPDX.
+  - Falla nombrando el archivo en cada uno de estos casos: un `.kt` sin cabecera, una línea de copyright incompleta, el comentario de otro lenguaje (`#` en un `.rs`), la cabecera fuera de las líneas 1 y 2, y un `.md` con `SPDX-License-Identifier: Apache-2.0`.
+  - Un archivo exceptuado con otra licencia se deja como está.
+- `cadaArchivoPropioLlevaLaCabeceraYElOraculoNo` (`:379`) pasa el script por el repositorio. Comprueba el texto de la cabecera y las cinco excepciones del brief, y que los 149 archivos del oráculo no llevan SPDX.
+
+En rojo, sin el script: 3 fallos de 22 («No such file or directory» y «a required job runs the check»). Un fallo del propio test, que buscaba el último paso con `endsWith` y chocaba con el comentario del trabajo `nucleo`, se corrigió en el test.
+
+### 7.3 Suites
+
+Una detrás de otra, nunca a la vez, con `ANDROID_HOME=/home/user/android-sdk` y `--no-daemon --max-workers=1`:
+
+| Orden | Resultado |
+|---|---|
+| Suite completa de la app (la orden de `CLAUDE.md`) | `BUILD SUCCESSFUL in 9m 36s`, con 3 004 tests en 227 clases y 0 fallos, errores o saltados. `checkAssets` OK, con la GPL y el NOTICE. `checkCrateLicenses`: «53 crates, the same as NOTICE» |
+| `./gradlew -p jvm-check test` | `BUILD SUCCESSFUL in 3m 26s`, con 2 870 tests en 200 clases y 0 fallos |
+| `cargo fmt --check` | OK |
+| `cargo clippy --all-targets --all-features -- -D warnings` | OK, recompilando el crate. Sigue el aviso de cargo `unused dependency subtle` (AD-08, RB-17) |
+| `cargo test --locked` | 62 + 7 + 0 (`canario`, sin su *feature*) + 0 *doc-tests*, sin fallos |
+| `cargo deny --locked check` | `advisories ok, bans ok, licenses ok, sources ok` |
+| `bash scripts/check-manifest.sh app/build/outputs/apk/debug/app-debug.apk` | `OK (… debug)` |
+| Sintaxis | Los 27 YAML (Maestro y la CI) con `yaml.safe_load_all`, los 16 XML con `minidom`, los `.py` con `py_compile` y los `.sh` con `bash -n`: todo bien |
+
+Los flujos de Maestro no se han ejecutado, porque no hay emulador en el contenedor. Solo cambian en sus dos primeras líneas, que son comentarios.
+
+### 7.4 Inquietudes
+
+1. **`CLAUDE.md:224` no menciona `.claude/`** entre las excepciones («los archivos de Gradle, lo de terceros, el registro de `docs/` y el oráculo»), y el script sí la excluye, como pide el brief. No lo he tocado: L-2 es cabeceras y la comprobación. Si el Abogado decide que `.claude/**` no lleva cabecera, conviene nombrarla en esa frase. Si decide que sí, se quita la excepción y se pone la cabecera a su único archivo afectado, `analisis_clasico.py`.
+2. **Las líneas citadas en las secciones 1 a 6** son las de L-1'. Desde L-2, todo archivo con cabecera se desplaza dos líneas; por ejemplo, `nucleo/Cargo.toml:5` pasa a ser la `:7`.
+3. **El paso de la etiqueta seguirá en rojo en la CI** hasta que el dueño suba `apache-2.0-final` (RB-3). El de las cabeceras no depende de la red.
+
+### Revisión experto-seguridad-cripto (L-2)
+
+- No cambia nada que cifre, ningún formato, secreto, permiso ni la red: solo se añaden dos líneas de comentario por archivo (`git diff --numstat`: `2 0`), más el script, sus dos pasos y sus tests.
+- El oráculo no se toca (`oraculo.sha256` igual, `8b8f2769…c8dd`). La excepción del script es por ruta (`check-cabeceras.sh:28`).
+- El script solo lee, usa `git ls-files -z` (nombres con espacios incluidos) y no sigue enlaces simbólicos. En la CI corre en un trabajo sin secretos (`persist-credentials: false`). El paso de prueba solo escribe un archivo temporal en el *checkout* y lo quita.
+- Privacidad: la cabecera solo nombra «Egt17baa». No aparece el nombre de ningún modelo.
+
+### Revisión Ingeniero Móvil Senior (L-2)
+
+- **XML:** la cabecera va después de `<?xml …?>` en `AndroidManifest.xml`, en los once de `res/` y en los dos de `pruebaAbort`. `lintDebug` y `assembleDebug` pasan, y `check-manifest.sh` da OK con el APK; `aapt2` quita los comentarios.
+- **Kotlin y Gradle:** el comentario va antes de `package`, de `@file:` y de `plugins {}`, que es válido; la compilación, R8 y las suites lo confirman. `gradle.properties`, `libs.versions.toml` y `proguard-rules.pro` con `#`.
+- **Maestro:** dos comentarios al principio de cada flujo; los YAML se siguen leyendo. Sin ejecutar.
+- **CI:** dos pasos más en `jvm-check` (`build-apk.yml:320-338`), que es obligatorio; el de la etiqueta sigue el último.
+
+### Revisión Doctor Rust PhD (L-2)
+
+- Las dos líneas `//` van antes de los `//!` y de los `#![…]` (`nucleo/src/lib.rs:1-4`), lo que rustc admite. Los `.toml` (`Cargo.toml`, `deny.toml`, `rust-toolchain.toml`) usan `#`. `Cargo.lock` no lleva cabecera ni cambia.
+- `cargo fmt --check`, `clippy -D warnings` (con el crate recompilado), `cargo test --locked` y `cargo deny --locked check` pasan. No hay `unsafe` nuevo ni dependencias nuevas.
+- `barrido-cabeceras.sh` mira las fuentes de los crates de terceros que enlaza la `.so`, no las del crate propio, así que el «Copyright (C) 2026 Egt17baa» no lo activa. `checkCrateLicenses` pasa.
+
+### Textos para el Abogado Digital (revisión final, L-2)
+
+1. **La cabecera** de cada archivo propio (`check-cabeceras.sh:21-22`), idéntica a la de EgtKorin.
+2. **La lista de excepciones** y sus motivos (`check-cabeceras.sh:24-38`). Dos preguntas:
+   - qué licencia se declara para el oráculo, que es una copia modificada de código Apache-2.0 (RB-15) y que hoy no lleva cabecera;
+   - si `.claude/**` lleva cabecera. Hoy está exceptuado, como dice el brief; ver la inquietud 1 de §7.4.
+3. **Los mensajes del script y de la CI**, que solo salen en la CI y en inglés o en español técnico, como los demás: «check-cabeceras: … file(s) without the licence header (CLAUDE.md, «Licencia de la app y de sus dependencias»)» y «check-cabeceras.sh rechaza el archivo sin cabecera, como debe.».
