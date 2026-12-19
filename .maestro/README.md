@@ -136,6 +136,7 @@ Sin Maestro en la nube, los flujos se ensayaron con un intérprete propio de est
 3. `borra-datos/p05-ayuda-codigos-qr` pulsa «Crear la primera» de la bóveda vacía (2.0) y, en «¿Qué quieres guardar?» (tarea 7 de la 2.0), «Código 2FA»: comprobar que Maestro encuentra los dos por su texto. Cambiado sin ejecutar.
 4. Con TalkBack, que el botón «Añadir» de la bóveda se lea como «Añadir».
 5. Si la bóveda se bloquea sola antes de tiempo con una herramienta abierta, y si «Repartir un secreto» conserva entonces sus partes (en el emulador pasó una vez; puede ser por su lentitud).
+6. `p20-version-y-licencias` (3.0, tarea 1.7 bis): que «Acerca de» se encuentra con la versión por expresión regular (`Clavero [0-9]+\.[0-9]+\.[0-9]+`), que la línea de la GPL-3.0-only se ve arriba de «Licencias», que «Ver el aviso legal» abre el NOTICE con los términos de la sección 7 y que la entrada «Clavero» abre la GPL. Cambiado sin ejecutar.
 
 ### Lo que cambió con la 1.4.2 (texto mínimo, M-3)
 

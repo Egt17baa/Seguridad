@@ -1,6 +1,6 @@
 # 3.0, part 0 (task 0.8): what may enter the core (cargo-deny, `cargo deny --locked check`, in the CI job «nucleo»).
-# RA-1 and O-1 to O-3 of the Abogado: permissive licences only (Unicode-3.0 for data), no MPL and no copyleft, no
-# network crate, no logging, and only crates.io.
+# RA-1 and O-1 to O-3 of the Abogado; permissive by default (dictamen GPLv3, O-8): the dependencies with permissive
+# licences only (Unicode-3.0 for data), no MPL and no copyleft, no network crate, no logging, and only crates.io.
 
 [graph]
 # The .so of the APK (the linux one only runs the tests).
@@ -22,6 +22,10 @@ allow = [
     "Unicode-3.0",
 ]
 confidence-threshold = 0.93
+# 3.0, part 1 (task 1.7 bis): the core's own crate is GPL-3.0-only, like the app (owner decision 19-12-2026; dictamen
+# docs/superpowers/handoff/sdd-3.0/abogado-3.0-gplv3.md, O-9). GPL-3.0-only is allowed for that crate by name only: it
+# is never added to the allow list above, which is the list of the dependencies, so a third-party GPL crate still fails.
+exceptions = [{ crate = "clavero_nucleo", allow = ["GPL-3.0-only"] }]
 
 [bans]
 multiple-versions = "warn"

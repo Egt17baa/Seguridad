@@ -312,6 +312,13 @@ jobs:
       - name: JVM tests
         run: ./gradlew -p jvm-check test --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 -Porg.gradle.java.installations.auto-download=false
 
+      # 3.0, part 1 (task 1.7 bis, RB-3): the annotated tag apache-2.0-final is in origin, on the commit NOTICE names as
+      # the last one published under Apache-2.0. Red until the owner pushes it, so the PR of the licence change cannot
+      # be merged without it (O-10 of the Abogado's addendum); on every later PR it shows a tag deleted or moved.
+      # LicenciaGplTest checks that it fails with another hash, a lightweight tag or no tag. Last, so the tests still run.
+      - name: The tag apache-2.0-final is on the commit NOTICE names
+        run: bash scripts/check-etiqueta-licencia.sh
+
   # 3.0, part 0: the Rust core on its own. Format and clippy, the tests (also with canario), licences, bans and sources
   # (cargo-deny, nucleo/deny.toml), advisories (cargo-audit), Miri on the allocator and the secrets (M-8), the release
   # .so of the three ABIs checked by scripts/nucleo/comprobar-so.sh, a check that the check catches a test feature

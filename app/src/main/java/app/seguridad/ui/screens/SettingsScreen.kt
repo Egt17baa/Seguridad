@@ -826,7 +826,8 @@ fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit) {
                 OpenLinkButton(ABOUT_PRIVACY_OPEN, PRIVACY_POLICY_URL)
             }
             Section(SettingItem.LICENSES.title) {
-                Hint("Solo componentes de código abierto con licencia libre y gratuita. La app es gratuita, sin anuncios ni compras, y su código es abierto: © 2026 Egt17baa, licencia Apache-2.0.")
+                // 3.0, task 1.7 bis (O-6 of the GPLv3 opinion): provisional for the Abogado Digital.
+                Hint("La app es gratuita, sin anuncios ni compras, y es software libre: © 2026 Egt17baa, licencia GNU GPL v3 (GPL-3.0-only), sin ninguna garantía. Usa componentes de código abierto con sus propias licencias.")
                 OutlinedButton(onClick = onLicenses, modifier = Modifier.fillMaxWidth()) { Text(ABOUT_LICENSES_OPEN) }
                 OpenLinkButton("Ver el código fuente", SOURCE_CODE_URL)
             }

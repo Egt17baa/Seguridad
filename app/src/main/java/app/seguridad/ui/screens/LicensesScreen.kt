@@ -21,10 +21,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.seguridad.ui.theme.BackScaffold
 import app.seguridad.ui.theme.SectionCard
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 
 private class Component(val name: String, val license: String, val url: String, val asset: String, val note: String = "")
 
+// 3.0, task 1.7 bis (O-6 of the GPLv3 opinion and O-2 of its addendum): Clavero first, with its licence and section 7.
 private val components = listOf(
+    Component("Clavero", "GPL-3.0-only", "https://github.com/Egt17baa/Seguridad", "gpl-3.0.txt", "© 2026 Egt17baa. Términos adicionales de la sección 7 en NOTICE. Las versiones hasta la 2.1.3 se publicaron con la licencia Apache-2.0."),
     Component("Kotlin, kotlinx.serialization y kotlinx.coroutines", "Apache-2.0", "https://kotlinlang.org", "apache-2.0.txt"),
     Component("AndroidX (Core, Activity, Fragment, Lifecycle, Navigation, Biometric y otras bibliotecas de AndroidX)", "Apache-2.0", "https://developer.android.com/jetpack/androidx", "apache-2.0.txt"),
     // R-8 (final review of the Abogado Digital): in the release runtime classpath, through AndroidX and Kotlin.
@@ -49,18 +55,64 @@ private val components = listOf(
     Component("Lista de palabras larga de la EFF", "CC BY 3.0 US", "https://www.eff.org/dice", "cc-by-3.0.txt", "De la Electronic Frontier Foundation, con las mismas palabras y en el mismo orden; solo se ha quitado la columna de los números de dado. El Generador la usa para las frases y, al crear la bóveda o cambiar la contraseña maestra, la app no acepta como maestra una sola de sus palabras. Licencia: https://creativecommons.org/licenses/by/3.0/us/"),
 )
 
-/** One entry per component, each with its license text that can be unfolded. */
+/** The most a text of `assets/licenses/` may have; the longest, the GPL, has 35 149 bytes. */
+internal const val LICENSE_TEXT_MAX_BYTES = 256 * 1024
+
+/**
+ * [input] as UTF-8 text, read up to [LICENSE_TEXT_MAX_BYTES] and decoded strictly; "" if it is longer or is not valid
+ * UTF-8, so a text that does not fit is never shown cut (the director's plan of 1.7, B.3 point 9). It is always shown as
+ * plain text: nothing in it becomes a link or is interpreted.
+ */
+internal fun readLicenseText(input: InputStream): String = input.use { stream ->
+    val bytes = ByteArray(LICENSE_TEXT_MAX_BYTES + 1)
+    var size = 0
+    while (size < bytes.size) {
+        val n = stream.read(bytes, size, bytes.size - size)
+        if (n < 0) break
+        size += n
+    }
+    if (size > LICENSE_TEXT_MAX_BYTES) return@use ""
+    try {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes, 0, size)).toString()
+    } catch (_: CharacterCodingException) {
+        ""
+    }
+}
+
+/**
+ * One entry per component, each with its license text that can be unfolded. Above them, the app's licence, the link to
+ * its code and its NOTICE (3.0, task 1.7 bis; the texts are provisional for the Abogado Digital).
+ */
 @Composable
 fun LicensesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    fun asset(name: String) =
-        runCatching { context.assets.open("licenses/$name").bufferedReader().use { it.readText() } }.getOrDefault("")
+    fun asset(name: String) = runCatching { readLicenseText(context.assets.open("licenses/$name")) }.getOrDefault("")
     BackScaffold("Licencias", onBack) { padding ->
         Column(
             Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Clavero solo usa componentes de código abierto con licencia libre y gratuita.", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "Clavero es software libre con la Licencia Pública General de GNU, versión 3 (GPL-3.0-only), y se ofrece sin " +
+                    "ninguna garantía, en la medida en que lo permita la ley aplicable (secciones 15 y 16 de la licencia). Aquí " +
+                    "están su aviso legal (NOTICE), el texto completo de la licencia y las licencias y avisos del código y de " +
+                    "los datos de terceros que usa.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            // RP-18: the repository; the link to the tag of the installed version comes in part 7, with versionName 3.0.0.
+            Text("Código fuente: https://github.com/Egt17baa/Seguridad", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            var noticeOpen by rememberSaveable { mutableStateOf(false) }
+            val notice = remember { asset("notice.txt") }
+            SectionCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Aviso legal de Clavero (NOTICE)", style = MaterialTheme.typography.titleSmall)
+                    TextButton(onClick = { noticeOpen = !noticeOpen }, enabled = notice.isNotBlank()) { Text(if (noticeOpen) "Ocultar el aviso legal" else "Ver el aviso legal") }
+                    if (noticeOpen) Text(notice.trim(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                }
+            }
             components.forEach { c ->
                 var open by rememberSaveable(c.name) { mutableStateOf(false) }
                 val text = remember(c.asset) { asset(c.asset) }

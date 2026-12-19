@@ -59,8 +59,10 @@ class NucleoFuenteTest {
     /**
      * R-2 of the licence gate of part 1: blake3's `Hash::to_hex`, `Hash::from_hex`, `FromStr` and `Display` come from
      * wireguard-tools' encoding.c (GPL-2.0-OR-MIT, Copyright (C) 2015-2026 Jason A. Donenfeld). The core works with the
-     * bytes (`as_bytes`) and never turns a blake3 hash into text or back with them; if it ever does, that notice goes in
-     * mit-rust.txt. Practical rule, in every file that mentions blake3: no `to_hex`, `from_hex`, `from_str` or
+     * bytes (`as_bytes`) and never turns a blake3 hash into text or back with them. The reason (task 1.7 bis, RP-20 of the
+     * director): GPL-2.0 without «or later» is not compatible with the app's GPL-3.0-only, so of that pair the MIT would
+     * have to be chosen and attributed; if the core ever uses them, that notice goes in mit-rust.txt. Practical rule, in
+     * every file that mentions blake3: no `to_hex`, `from_hex`, `from_str` or
      * `ArrayString` (the type `to_hex` returns), no `parse::<…Hash>` and no `blake3::Hash` inside a `format!`-like macro or
      * a `Display` impl; no `finalize(` inside a format-like macro; and a file that names the type `Hash` of blake3 or calls `blake3::hash(` (so it
      * can hold one in a binding) has no format-like macro with a `{…}` placeholder and no `to_string(`. An ordinary `format!` in a file that

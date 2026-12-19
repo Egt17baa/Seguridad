@@ -192,11 +192,14 @@ class FinalLegalReviewTest {
         assertTrue(
             // 2.0, O-C7 and R-C4 of the Abogado (abogado-2.0-cristal.md): the current icon and the earlier ones.
             // 2.1, R-5 of the Abogado's final review (abogado-2.1-final.md): the icon's letters and their font.
-            ("**Nombre.** La licencia Apache-2.0 no da permiso para usar el nombre «Clavero» ni sus iconos, el actual y los " +
-                "anteriores (§6). Los archivos del icono se publican con la Apache-2.0, pero su dibujo identifica a Clavero. " +
+            // 3.0, task 1.7 bis (O-10 of the GPLv3 opinion and R-2 of its addendum): the GPL and the term (e) of NOTICE.
+            ("**Nombre.** La GPL no da derechos sobre el nombre «Clavero» ni sobre sus logos (término (e) de `NOTICE`), que " +
+                "incluyen el icono de la app, el actual y los anteriores. Los archivos del icono se publican con la " +
+                "GPL-3.0-only, pero su dibujo identifica a Clavero. " +
                 "Las letras «C» y «L» del icono son contornos de Liberation Serif Bold (SIL Open Font License 1.1); la app " +
                 "no incluye la fuente. " +
-                "Si publicas una versión modificada, usa otro nombre y otro icono, para que nadie la confunda con esta.") in readme,
+                "Si publicas una versión modificada, márcala como distinta y usa otro nombre y otro icono, y mejor también " +
+                "otro identificador de paquete, para que nadie la confunda con esta.") in readme,
         )
         assertFalse("®" in readme)
     }

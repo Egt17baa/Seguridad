@@ -142,8 +142,9 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
 }
 
-// Licence gate: checkLicense fails if any library shipped in the release APK has a licence
-// outside config/allowed-licenses.json (Apache-2.0, MIT, BSD-2/3-Clause, ISC, CC BY). Copyleft and proprietary fail.
+// Licence gate: the app is GPL-3.0-only (task 1.7 bis), and checkLicense still asks for permissive licences in what goes
+// into the APK: it fails if any library shipped in the release APK has a licence outside config/allowed-licenses.json
+// (Apache-2.0, MIT, BSD-2/3-Clause, ISC, CC BY). Copyleft and proprietary fail (CLAUDE.md, O-8 of the GPLv3 opinion).
 licenseReport {
     configurations = arrayOf("releaseRuntimeClasspath")
     filters = arrayOf(LicenseBundleNormalizer())
@@ -214,7 +215,9 @@ tasks.named("check") { dependsOn(checkFragmentVersion) }
 // from app/src/main/assets, so an asset a new library adds fails the build until its licence has been reviewed.
 // Only assets/: Java resources of library jars are not checked (OkHttp's Android artifact ships the list as an asset).
 // It also fails if a word list of the rule of a new master is missing from the APK (final review 1.3.1, M2): the app
-// would then turn the word check off without a sign (loadMasterWords gives an empty set).
+// would then turn the word check off without a sign (loadMasterWords gives an empty set). And, since 3.0 (task 1.7 bis,
+// RB-14), if the GPL or the NOTICE is missing: Licencias reads them strictly and would only leave their button off,
+// while the GPL and term (b) of section 7 ask for them with the binary (LicenciaGplTest).
 val releaseAssets = objects.listProperty<Directory>()
 androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
     releaseAssets.add(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.ASSETS))
@@ -222,11 +225,12 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("release
 val checkAssets = tasks.register("checkAssets") {
     group = "verification"
     description = "Falla si el APK llevaría un archivo en assets/ que no sea de app/src/main/assets, " +
-        "o si le faltaría una lista de palabras de la contraseña maestra o de «Repartir un secreto»."
+        "o si le faltaría una lista de palabras de la contraseña maestra o de «Repartir un secreto», la GPL o el NOTICE."
     val merged = releaseAssets
     // MASTER_WORD_LISTS in vault/MasterPolicy.kt (MasterPolicyTest checks that this list names them all), and the list of
     // «Repartir un secreto» (1.4.0, task 4), without which that tool cannot work.
     val wordLists = listOf("eff_large_wordlist.txt", "bip39_english.txt", "bip39_spanish.txt", "slip39_english.txt")
+    val licenseTexts = listOf("licenses/gpl-3.0.txt", "licenses/notice.txt")
     val own = layout.projectDirectory.dir("src/main/assets").asFile
     val stamp = layout.buildDirectory.file("checkAssets/ok")
     // The merged assets already hold the app's own, so they are the only input.
@@ -243,6 +247,13 @@ val checkAssets = tasks.register("checkAssets") {
                     "ni las excluyas en androidResources.",
             )
         }
+        val missingLicenses = licenseTexts - packed
+        if (missingLicenses.isNotEmpty()) {
+            throw GradleException(
+                "Al APK le faltarían textos de licencia: ${missingLicenses.joinToString()}. Clavero es GPL-3.0-only y " +
+                    "tiene que llevar la GPL y su NOTICE: no los quites ni los excluyas en androidResources.",
+            )
+        }
         val foreign = packed - relative(own)
         if (foreign.isNotEmpty()) {
             throw GradleException(
@@ -251,7 +262,7 @@ val checkAssets = tasks.register("checkAssets") {
             )
         }
         stamp.get().asFile.writeText("ok\n")
-        logger.lifecycle("assets/: solo archivos de app/src/main/assets, con las cuatro listas de palabras")
+        logger.lifecycle("assets/: solo archivos de app/src/main/assets, con las cuatro listas de palabras, la GPL y el NOTICE")
     }
 }
 tasks.named("check") { dependsOn(checkAssets) }
@@ -273,6 +284,8 @@ tasks.withType<Test>().configureEach {
         "../docs/superpowers/specs/2026-10-27-seguridad-1.3.0-textos.md",
         "../.github/workflows/build-apk.yml",
         "build.gradle.kts", "src/main/AndroidManifest.xml",
+        // 3.0, task 1.7 bis (C-5): the licence texts and the core's licence and cargo-deny rules (LicenciaGplTest).
+        "../LICENSE", "../LICENSES/Apache-2.0.txt", "../nucleo/Cargo.toml", "../nucleo/deny.toml",
     ).withPropertyName("textsReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(fileTree("../docs/superpowers/handoff") { include("*-traspaso.md", "*-notas.md") })
         .withPropertyName("handoffsReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)

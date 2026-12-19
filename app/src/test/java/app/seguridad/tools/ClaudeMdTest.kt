@@ -4,7 +4,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 3.0, part 0 (task 0.1): CLAUDE.md carries Doctor Rust PhD and the primitives and licences rules (O-2, O-3). */
+/** 3.0, part 0 (task 0.1): CLAUDE.md carries Doctor Rust PhD and the primitives and licences rules (O-2, O-3; O-2 replaced by O-8 of the GPLv3 opinion in task 1.7 bis). */
 class ClaudeMdTest {
     private fun claudeMd(): File {
         var dir: File? = File(".").absoluteFile
@@ -24,7 +24,9 @@ class ClaudeMdTest {
             "«Revisión Doctor Rust PhD»",
             "Nada de criptografía propia: ningún algoritmo, modo ni construcción inventados.",
             "Unicode-3.0",
-            "GPL, AGPL, LGPL ni MPL",
+            // 3.0, task 1.7 bis (O-8 of the GPLv3 opinion): the rule of the app's licence and its dependencies.
+            "**Licencia de la app y de sus dependencias**",
+            "GPL-2.0-only, AGPL, SSPL, CDDL, EPL o EUPL",
         )) {
             assertTrue("CLAUDE.md must contain: $needle", needle in text)
         }

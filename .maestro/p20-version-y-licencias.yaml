@@ -1,5 +1,7 @@
-# P-20, versión y licencias: Ajustes → Acerca de dice «Clavero 1.4.3», y en «Ver licencias» se abren las
+# P-20, versión y licencias: Ajustes → Acerca de dice «Clavero» y su versión, y en «Ver licencias» se abren las
 # de la lista de SLIP-0039 y de Bouncy Castle, con scrypt, SHA-3, BLAKE2b y BLAKE3 en su nota.
+# 3.0, tarea 1.7 bis: el texto de arriba dice que Clavero es GPL-3.0-only, se abre el aviso legal (NOTICE)
+# con los términos de la sección 7, y la entrada «Clavero» abre la GPL.
 # No borra datos: se puede usar en tu móvil.
 appId: io.github.egt17baa.seguridad
 name: "P-20 Versión y licencias"
@@ -18,7 +20,8 @@ tags:
     visibilityPercentage: 50
 - tapOn: 'Acerca de, licencias y avisos'
 - extendedWaitUntil:
-    visible: "Clavero 1.4.3"
+    # La versión, por su forma (3.0, tarea 1.7 bis, RB-16): con un número fijo el flujo se paraba aquí en cada versión.
+    visible: 'Clavero [0-9]+\.[0-9]+\.[0-9]+'
     timeout: 15000
 - assertVisible: "Acerca de"
 - scrollUntilVisible:
@@ -29,7 +32,42 @@ tags:
 - extendedWaitUntil:
     visible: "Licencias"
     timeout: 15000
-- assertVisible: "Clavero solo usa componentes de código abierto con licencia libre y gratuita."
+- assertVisible: 'Clavero es software libre con la Licencia Pública General de GNU, versión 3 \(GPL-3\.0-only\).*'
+- assertVisible: 'Código fuente: https://github\.com/Egt17baa/Seguridad'
+
+# El aviso legal (NOTICE): se abre, lleva los términos de la sección 7 y se cierra.
+- tapOn: "Ver el aviso legal"
+- scrollUntilVisible:
+    element:
+      text: '.*Additional terms \(GNU GPL version 3, section 7\).*'
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      text: "Ocultar el aviso legal"
+    direction: UP
+- tapOn: "Ocultar el aviso legal"
+
+# La entrada «Clavero», la primera de la lista: su licencia (GPL-3.0-only) se abre.
+- scrollUntilVisible:
+    element:
+      text: "Clavero"
+    direction: DOWN
+    centerElement: true
+- assertVisible: "Licencia: GPL-3.0-only"
+- tapOn:
+    text: "Ver el texto de la licencia"
+    below:
+      text: "Clavero"
+- scrollUntilVisible:
+    element:
+      text: '.*GNU GENERAL PUBLIC LICENSE.*'
+    direction: DOWN
+# La GPL es larga: se cierra para que no tape las demás tarjetas.
+- scrollUntilVisible:
+    element:
+      text: "Ocultar el texto de la licencia"
+    direction: UP
+- tapOn: "Ocultar el texto de la licencia"
 
 # Bouncy Castle: su nota nombra scrypt, SHA-3, BLAKE2b y BLAKE3, y su licencia se abre.
 - scrollUntilVisible:

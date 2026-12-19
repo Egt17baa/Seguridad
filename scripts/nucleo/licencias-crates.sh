@@ -9,7 +9,8 @@
 # that are on, like rustc does; `cargo metadata` lists optional dependencies that are off (password-hash and phc, through
 # argon2), so it is used only for the licences. The normal dependencies of clavero_nucleo, transitively, without the
 # procedural macros and what only they use (they run at compile time and are not in the .so). When a crate offers several
-# licences, the one Clavero uses is chosen: Apache-2.0 if it is one of them (the app's own), otherwise MIT.
+# licences, the one Clavero uses is chosen: Apache-2.0 if it is one of them, otherwise MIT. Both are compatible with the
+# app's GPL-3.0-only; the choice is the one the licence gate of part 1 approved (task 1.7 bis, RP-19 of the director).
 # checkCrateLicenses compares this list with the «--- crates ---» block of NOTICE.
 set -euo pipefail
 raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
