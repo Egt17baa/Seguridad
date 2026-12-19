@@ -91,7 +91,7 @@ Todas en este contenedor, con el SDK instalado en `/home/user/android-sdk`: cmdl
 2. La misma orden con `--continue`, sin `_JAVA_OPTIONS` en el entorno (AD-05): **BUILD SUCCESSFUL**, 2960 tests y 0 fallos, con `assembleDebug`, `lintDebug`, `checkLicense`, `checkFragmentVersion`, `checkAssets` y `checkCrateLicenses`.
 3. `./gradlew -p jvm-check test --no-daemon --max-workers=1`, aparte, con el entorno tal cual y ya con el arreglo de AD-05: **BUILD SUCCESSFUL**, 2831 tests y 0 fallos.
 4. El núcleo, tras la ronda de menores: `cargo fmt --check` limpio; `cargo clippy --all-targets --all-features -- -D warnings` limpio (solo queda el aviso de manifiesto sobre `subtle`, que ya estaba y es AD-08); `cargo test --locked` con 62 + 7 en verde, incluido el test nuevo. Miri (`nightly-2026-11-15`) en `prim::kdf::tests::la_sonda*`: `la_sonda_no_aborta` pasa y el test nuevo queda ignorado, como debe.
-5. La orden completa de la app, otra vez con el entorno tal cual y ya con la ronda de menores: resultado en el informe de vuelta al coordinador.
+5. La orden completa de la app, otra vez con el entorno tal cual (con `_JAVA_OPTIONS`) y ya con la ronda de menores: **BUILD SUCCESSFUL**, 2960 tests y 0 fallos, con todas las tareas de la orden. AD-05 queda arreglado.
 
 ## 5. La ronda de menores (commit aparte)
 

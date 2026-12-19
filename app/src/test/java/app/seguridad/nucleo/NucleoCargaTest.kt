@@ -35,6 +35,8 @@ class NucleoCargaTest {
         )
         pb.environment().remove("JAVA_TOOL_OPTIONS")
         pb.environment().remove("JDK_JAVA_OPTIONS")
+        // AD-05 of the director's audit: the JVM also says «Picked up _JAVA_OPTIONS…» on stderr, which the child inherits.
+        pb.environment().remove("_JAVA_OPTIONS")
         // m-4 of the review: one stream (stderr into stdout) to a file, so a full pipe never blocks the child, and the
         // time limit is waited for before reading anything.
         val salida = File.createTempFile("carga-en-otro-proceso", ".txt")

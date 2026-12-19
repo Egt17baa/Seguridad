@@ -76,6 +76,8 @@ class NucleoPuenteTest {
         )
         pb.environment().remove("JAVA_TOOL_OPTIONS") // the JVM writes «Picked up…» to stderr otherwise
         pb.environment().remove("JDK_JAVA_OPTIONS")
+        // AD-05 of the director's audit: the JVM also says «Picked up _JAVA_OPTIONS…» on stderr, which the child inherits.
+        pb.environment().remove("_JAVA_OPTIONS")
         val p = pb.start()
         val out = p.inputStream.readBytes().decodeToString()
         val stderr = p.errorStream.readBytes().decodeToString()

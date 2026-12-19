@@ -220,9 +220,10 @@ fn derivar(
 ///   `p` a 0, o `n ≥ 2^(16·r)` (RFC 7914 §2; Bouncy Castle lo rechaza y el crate no, a propósito).
 /// - [`Codigo::KdfParametrosInvalidos`]: 128·N·r o 128·r·p por encima de 128 MiB, el tope de `checkScrypt`.
 /// - **Límite con nombre:** el crate reserva su memoria con `vec!` (`scrypt` 0.12.0, `src/lib.rs:119,133-134`) y no
-///   deja dársela (`romix` es privado). Para no abortar, se sondea antes con [`reservar`] lo que va a pedir, y se
-///   suelta ([`Codigo::SinMemoria`] si no cabe); entre la sonda y su reserva otro hilo podría agotar la memoria. Lo
-///   que reserva lo pone a cero al soltarlo el asignador del núcleo (`src/asignador.rs`).
+///   deja dársela (`romix` es privado). Para no abortar, se sondea antes con [`sondear`] lo que va a pedir: lo pide
+///   directamente al sistema y lo suelta sin escribirlo ([`Codigo::SinMemoria`] si no cabe); entre la sonda y su
+///   reserva otro hilo podría agotar la memoria. Lo que reserva después el crate lo pone a cero al soltarlo el
+///   asignador del núcleo (`src/asignador.rs`).
 pub(crate) fn scrypt(
     contrasena: &[u8],
     sal: &[u8],
@@ -335,6 +336,7 @@ mod dentro {
 
 #[cfg(test)]
 mod tests {
+    use std::alloc::Layout;
     use std::sync::mpsc;
     use std::thread;
     use std::time::Duration;
@@ -658,8 +660,10 @@ mod tests {
         }
     }
 
-    /// m-1 de la revisión de la 1.5: la sonda pide la memoria al sistema y la devuelve sin escribirla. Un tamaño que el
-    /// sistema no puede dar (por encima de `isize::MAX`) es `SIN_MEMORIA`; 0 no reserva nada. Corre en Miri.
+    /// m-1 de la revisión de la 1.5: la sonda pide la memoria al sistema y la devuelve sin escribirla. Un tamaño que no
+    /// cabe en un [`Layout`] (por encima de `isize::MAX`) es `SIN_MEMORIA` sin llegar al sistema; 0 no reserva nada.
+    /// Corre en Miri. Lo que el sistema no da (un nulo de `System.alloc`) lo recorre
+    /// `la_sonda_dice_sin_memoria_si_el_sistema_no_la_da`, fuera de Miri.
     #[test]
     fn la_sonda_no_aborta() {
         assert_eq!(sondear(0), Ok(()));
@@ -673,6 +677,16 @@ mod tests {
         fallos::fallar_la(1);
         assert_eq!(sondear(16), Err(Codigo::SinMemoria));
         assert_eq!(sondear(16), Ok(()));
+    }
+
+    /// m-5 del repaso de la 1.5 (AD-12): `isize::MAX` bytes caben en un [`Layout`] con alineación 1, así que la sonda
+    /// llega a `System.alloc`, y ningún sistema da tanto: el nulo es `SIN_MEMORIA`, no un aborto. Fuera de Miri, que
+    /// trata una reserva así como agotamiento de recursos y para en lugar de devolver el nulo.
+    #[test]
+    #[cfg_attr(miri, ignore = "Miri para en vez de devolver un nulo")]
+    fn la_sonda_dice_sin_memoria_si_el_sistema_no_la_da() {
+        assert!(Layout::from_size_align(isize::MAX.cast_unsigned(), 1).is_ok());
+        assert_eq!(sondear(isize::MAX.cast_unsigned()), Err(Codigo::SinMemoria));
     }
 
     /// PBKDF2-HMAC-SHA256: RFC 7914 §11.
