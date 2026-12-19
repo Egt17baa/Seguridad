@@ -2,29 +2,19 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.crypto
 
-import org.bouncycastle.crypto.BlockCipher
-import org.bouncycastle.crypto.CipherParameters
-import org.bouncycastle.crypto.engines.CamelliaEngine
-import org.bouncycastle.crypto.engines.Salsa20Engine
-import org.bouncycastle.crypto.engines.SerpentEngine
-import org.bouncycastle.crypto.engines.TwofishEngine
-import org.bouncycastle.crypto.modes.ChaCha20Poly1305
-import org.bouncycastle.crypto.modes.GCMBlockCipher
-import org.bouncycastle.crypto.params.AEADParameters
-import org.bouncycastle.crypto.params.KeyParameter
+import app.seguridad.nucleo.Codigo
+import app.seguridad.nucleo.Nucleo
+import app.seguridad.nucleo.NucleoException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.lang.reflect.Modifier
 import java.util.Base64
 
 private fun hexBytes(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
@@ -69,56 +59,6 @@ private object Kat {
     )
 }
 
-/**
- * CRY-A03: wraps a block cipher and remembers the [KeyParameter] that [GCMBlockCipher] hands to it. That is the object
- * [blockGcm] built from the caller's key, so the test sees the very copy the function used and not one of its own.
- */
-private class KeySpy(private val inner: BlockCipher) : BlockCipher by inner {
-    val seen = mutableListOf<KeyParameter>()
-
-    override fun init(forEncryption: Boolean, params: CipherParameters) {
-        seen += params as KeyParameter
-        inner.init(forEncryption, params)
-    }
-}
-
-private fun assertWiped(what: String, bytes: ByteArray, size: Int = KEY_BYTES) {
-    assertEquals("$what: size", size, bytes.size)
-    assertTrue("$what is not all zeros: ${hex(bytes)}", bytes.all { it == 0.toByte() })
-}
-
-private fun flipLastBit(bytes: ByteArray) = bytes.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
-
-/** A private field of Bouncy Castle, for the tests that pin what the key wipe relies on; says what to re-check if it is gone. */
-private fun bcField(target: Any, owner: Class<*>, name: String): Any {
-    val field = try {
-        owner.getDeclaredField(name)
-    } catch (e: NoSuchFieldException) {
-        throw AssertionError("bcprov no longer has ${owner.simpleName}.$name: check again that the key wipe still reaches every copy it keeps")
-    }
-    field.isAccessible = true
-    return requireNotNull(field.get(target)) { "${owner.simpleName}.$name is null" }
-}
-
-/** The key as ChaCha keeps it in a [ChaCha20Poly1305]: its own copy, and the 8 little-endian key words of the engine. */
-private fun chaChaOwnKey(c: ChaCha20Poly1305) = bcField(c, ChaCha20Poly1305::class.java, "key") as ByteArray
-
-private fun chaChaEngineKeyWords(c: ChaCha20Poly1305): List<Int> {
-    val engine = bcField(c, ChaCha20Poly1305::class.java, "chacha20")
-    return (bcField(engine, Salsa20Engine::class.java, "engineState") as IntArray).slice(4..11)
-}
-
-/** The int fields of the Poly1305 inside a [ChaCha20Poly1305] (r and s): derived from the key and the nonce at every init. */
-private fun chaChaPolyState(c: ChaCha20Poly1305): List<Int> {
-    val mac = bcField(c, ChaCha20Poly1305::class.java, "poly1305")
-    return mac.javaClass.declaredFields.filter { !Modifier.isStatic(it.modifiers) && it.type == Int::class.javaPrimitiveType }
-        .sortedBy { it.name }.map { it.isAccessible = true; it.getInt(mac) }
-}
-
-private fun littleEndianWords(key: ByteArray) = (0 until 8).map { i ->
-    (0 until 4).fold(0) { acc, j -> acc or ((key[i * 4 + j].toInt() and 0xff) shl (8 * j)) }
-}
-
 class CryptoTest {
     private fun oomText(p: KdfParams): String? = try {
         outOfMemoryAsFailure(p) { throw OutOfMemoryError("Failed to allocate") }
@@ -141,6 +81,11 @@ class CryptoTest {
         assertEquals(KDF_NO_MEMORY_NOW, oomText(KdfParams(1024, 1, 1)))
         assertEquals(KDF_OUT_OF_MEMORY, oomText(KdfParams(DEFAULT_KDF_MEMORY_KIB + 1, 1, 1)))
         assertEquals(KDF_OUT_OF_MEMORY, oomText(KdfParams(MAX_KDF_MEMORY_KIB, 1, 1)))
+        // 3.0, task 1.8: the core's SIN_MEMORIA in a derivation gives the same text as the helper the tests fake it with.
+        for (m in listOf(1024, DEFAULT_KDF_MEMORY_KIB, DEFAULT_KDF_MEMORY_KIB + 1, MAX_KDF_MEMORY_KIB)) {
+            val p = KdfParams(m, 1, 1)
+            assertEquals("$m KiB", oomText(p), Nucleo.traducir(NucleoException(Codigo.SIN_MEMORIA), Nucleo.Contexto.Derivacion(p)).message)
+        }
         for (m in listOf(KDF_OUT_OF_MEMORY, KDF_NO_MEMORY_NOW)) {
             assertEquals(m, app.seguridad.vault.masterUnlockErrorText(CryptoFailure(m)))
             assertEquals(m, newPasswordFailureMessage(CryptoFailure(m), "x"))
@@ -508,32 +453,13 @@ class CryptoTest {
         }
     }
 
-    // --- CRY-A03: the key copies that Bouncy Castle's KeyParameter keeps ---
-
-    @Test fun `bouncy castle KeyParameter keeps its own copy of the key and getKey returns that same array`() {
-        val key = ByteArray(KEY_BYTES) { (it + 1).toByte() }
-        val kp = KeyParameter(key)
-        assertNotSame("the copy must not be the caller's array, or wiping it would wipe the caller's key", key, kp.key)
-        assertSame("getKey() must not hand out a clone each time, or wiping it would wipe nothing", kp.key, kp.key)
-        assertArrayEquals(key, kp.key)
-        // Wiping what getKey() returns leaves the caller's array alone.
-        kp.key.fill(0)
-        assertWiped("KeyParameter.key", kp.key)
-        assertArrayEquals(ByteArray(KEY_BYTES) { (it + 1).toByte() }, key)
-    }
-
-    @Test fun `GCMBlockCipher keeps the same array as the KeyParameter as its last key`() {
-        val kp = KeyParameter(ByteArray(KEY_BYTES) { (it + 1).toByte() })
-        val gcm = GCMBlockCipher.newInstance(TwofishEngine())
-        gcm.init(true, AEADParameters(kp, TAG_BYTES * 8, ByteArray(NONCE_BYTES), ByteArray(0)))
-        val lastKey = try {
-            GCMBlockCipher::class.java.getDeclaredField("lastKey").apply { isAccessible = true }.get(gcm) as ByteArray
-        } catch (e: NoSuchFieldException) {
-            fail("bcprov no longer has GCMBlockCipher.lastKey: check again that wiping KeyParameter.key still reaches every copy GCM keeps")
-            return
-        }
-        assertSame("lastKey must be the array of the KeyParameter, so that one fill(0) wipes both", kp.key, lastKey)
-    }
+    // --- CRY-A03 ---
+    //
+    // 3.0, task 1.8: `aead` runs in the Rust core, so the tests that pinned how Bouncy Castle's KeyParameter, GCMBlockCipher
+    // and ChaCha20Poly1305 kept and wiped their copies of the key, and its output buffer after a bad tag, moved to the
+    // core's tests with the same property (the list, in docs/superpowers/handoff/sdd-3.0/tarea-1.8-informe.md). Those of
+    // Bouncy Castle's GCM that «Importar de otra app» still uses until part 5 are in imports/ImportGcmTest. What stays here
+    // is what any implementation must give: the known answers, and the caller's key left alone.
 
     @Test fun `fixed known answers for every algorithm, written with the Seguridad dialect`() {
         assertEquals(Aead.entries.toSet(), Kat.answers.keys)
@@ -544,149 +470,17 @@ class CryptoTest {
         }
     }
 
-    @Test fun `GCM over Twofish, Serpent and Camellia wipes the KeyParameter it built, on encrypting and on decrypting`() {
-        val keyBefore = Kat.key.copyOf()
-        for ((alg, engine) in listOf<Pair<Aead, () -> BlockCipher>>(
-            Aead.TWOFISH_256_GCM to { TwofishEngine() },
-            Aead.SERPENT_256_GCM to { SerpentEngine() },
-            Aead.CAMELLIA_256_GCM to { CamelliaEngine() },
-        )) {
-            val encSpy = KeySpy(engine())
-            val ct = blockGcm(encSpy, true, Kat.key, Kat.nonce, Kat.aad, Kat.pt)
-            assertEquals("$alg: the bytes", Kat.answers.getValue(alg), hex(ct).lowercase())
-            assertTrue("$alg: the engine saw no KeyParameter", encSpy.seen.isNotEmpty())
-            for (kp in encSpy.seen) {
-                assertNotSame("$alg: the KeyParameter must hold a copy", Kat.key, kp.key)
-                assertWiped("$alg encrypt", kp.key)
-            }
-            assertArrayEquals("$alg: the caller's key is the caller's to wipe", keyBefore, Kat.key)
-
-            val decSpy = KeySpy(engine())
-            assertArrayEquals(Kat.pt, blockGcm(decSpy, false, Kat.key, Kat.nonce, Kat.aad, ct))
-            assertTrue("$alg: the engine saw no KeyParameter", decSpy.seen.isNotEmpty())
-            for (kp in decSpy.seen) assertWiped("$alg decrypt", kp.key)
-            assertArrayEquals(keyBefore, Kat.key)
-        }
-    }
-
-    @Test fun `GCM over Twofish, Serpent and Camellia wipes the KeyParameter also when the tag fails`() {
-        val keyBefore = Kat.key.copyOf()
-        for (make in listOf<() -> BlockCipher>({ TwofishEngine() }, { SerpentEngine() }, { CamelliaEngine() })) {
-            val ct = blockGcm(make(), true, Kat.key, Kat.nonce, Kat.aad, Kat.pt)
-            val name = make().algorithmName
-
-            // A flipped bit in the ciphertext, in the tag, a wrong AAD and a wrong key: all end in CryptoFailure.
-            class Attempt(val what: String, val key: ByteArray, val aad: ByteArray, val data: ByteArray)
-            val attempts = listOf(
-                Attempt("body", Kat.key, Kat.aad, ct.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }),
-                Attempt("tag", Kat.key, Kat.aad, flipLastBit(ct)),
-                Attempt("aad", Kat.key, "otra".toByteArray(), ct),
-                Attempt("key", ByteArray(KEY_BYTES) { 9 }, Kat.aad, ct),
-            )
-            for (t in attempts) {
-                val spy = KeySpy(make())
-                assertFails { blockGcm(spy, false, t.key, Kat.nonce, t.aad, t.data) }
-                assertTrue("$name/${t.what}: the engine saw no KeyParameter", spy.seen.isNotEmpty())
-                for (kp in spy.seen) assertWiped("$name/${t.what}", kp.key)
-            }
-            assertArrayEquals(keyBefore, Kat.key)
-        }
-    }
-
-    @Test fun `ChaCha20-Poly1305 wipes the KeyParameter it is given, on encrypting, on decrypting and when the tag fails`() {
-        val keyBefore = Kat.key.copyOf()
-
-        val encKp = KeyParameter(Kat.key)
-        val ct = chaChaPoly(encKp, true, Kat.nonce, Kat.aad, Kat.pt)
-        assertWiped("encrypt", encKp.key)
-        assertEquals(Kat.answers.getValue(Aead.CHACHA20_POLY1305), hex(ct).lowercase())
-
-        val decKp = KeyParameter(Kat.key)
-        assertArrayEquals(Kat.pt, chaChaPoly(decKp, false, Kat.nonce, Kat.aad, ct))
-        assertWiped("decrypt", decKp.key)
-
-        val badTagKp = KeyParameter(Kat.key)
-        assertFails { chaChaPoly(badTagKp, false, Kat.nonce, Kat.aad, flipLastBit(ct)) }
-        assertWiped("bad tag", badTagKp.key)
-
-        val badKeyKp = KeyParameter(ByteArray(KEY_BYTES) { 9 })
-        assertFails { chaChaPoly(badKeyKp, false, Kat.nonce, Kat.aad, ct) }
-        assertWiped("wrong key", badKeyKp.key)
-
-        assertArrayEquals("the caller's key is the caller's to wipe", keyBefore, Kat.key)
-    }
-
-    @Test fun `ChaCha20-Poly1305 keeps its own copy of the key, the engine its key words and Poly1305 a key of its own, and chaChaPoly overwrites all three`() {
-        // The control: after init they do hold the key (or what derives from it), so the reads below mean something.
-        val control = ChaCha20Poly1305().apply { init(true, AEADParameters(KeyParameter(Kat.key), TAG_BYTES * 8, Kat.nonce, Kat.aad)) }
-        assertArrayEquals("ChaCha20Poly1305.key is its own copy of the key", Kat.key, chaChaOwnKey(control))
-        assertEquals("the key words of the engine", littleEndianWords(Kat.key), chaChaEngineKeyWords(control))
-        // What init leaves in Poly1305 for an all-zero key is the state to expect once the real one is overwritten.
-        val zeroKeyPoly = chaChaPolyState(
-            ChaCha20Poly1305().apply { init(false, AEADParameters(KeyParameter(ByteArray(KEY_BYTES)), TAG_BYTES * 8, Kat.nonce, ByteArray(0))) },
-        )
-        assertNotEquals("Poly1305 holds a key derived from the real one", zeroKeyPoly, chaChaPolyState(control))
-
-        val ct = chaChaPoly(KeyParameter(Kat.key), true, Kat.nonce, Kat.aad, Kat.pt)
-        class Run(val what: String, val encrypt: Boolean, val key: ByteArray, val data: ByteArray, val fails: Boolean)
-        val runs = listOf(
-            Run("encrypt", true, Kat.key, Kat.pt, false),
-            Run("decrypt", false, Kat.key, ct, false),
-            Run("bad tag", false, Kat.key, flipLastBit(ct), true),
-            Run("wrong key", false, ByteArray(KEY_BYTES) { 9 }, ct, true),
-        )
-        for (r in runs) {
-            val cipher = ChaCha20Poly1305()
-            val call = { val _ = chaChaPoly(KeyParameter(r.key), r.encrypt, Kat.nonce, Kat.aad, r.data, cipher) }
-            if (r.fails) assertFails { call() } else call()
-            assertWiped("${r.what}: ChaCha20Poly1305.key", chaChaOwnKey(cipher))
-            assertEquals("${r.what}: the engine key words", List(8) { 0 }, chaChaEngineKeyWords(cipher))
-            assertEquals("${r.what}: the Poly1305 key", zeroKeyPoly, chaChaPolyState(cipher))
-        }
-    }
-
-    @Test fun `a bad tag leaves no plaintext in the buffer Bouncy Castle decrypted into, and success returns that buffer whole`() {
-        class Path(val name: String, val encrypt: (ByteArray) -> ByteArray, val decrypt: (ByteArray, (Int) -> ByteArray) -> ByteArray)
-        val paths = listOf<Path>(
-            Path("Twofish", { blockGcm(TwofishEngine(), true, Kat.key, Kat.nonce, Kat.aad, it) }, { data, alloc -> blockGcm(TwofishEngine(), false, Kat.key, Kat.nonce, Kat.aad, data, alloc) }),
-            Path("Serpent", { blockGcm(SerpentEngine(), true, Kat.key, Kat.nonce, Kat.aad, it) }, { data, alloc -> blockGcm(SerpentEngine(), false, Kat.key, Kat.nonce, Kat.aad, data, alloc) }),
-            Path("Camellia", { blockGcm(CamelliaEngine(), true, Kat.key, Kat.nonce, Kat.aad, it) }, { data, alloc -> blockGcm(CamelliaEngine(), false, Kat.key, Kat.nonce, Kat.aad, data, alloc) }),
-            Path(
-                "ChaCha20-Poly1305",
-                { chaChaPoly(KeyParameter(Kat.key), true, Kat.nonce, Kat.aad, it) },
-                { data, alloc -> chaChaPoly(KeyParameter(Kat.key), false, Kat.nonce, Kat.aad, data, alloc = alloc) },
-            ),
-        )
-        for (p in paths) {
-            val ct = p.encrypt(Kat.pt)
-
-            // Success: the buffer is what comes back, with the plaintext in it, so what the failure case finds empty was wiped.
-            val ok = mutableListOf<ByteArray>()
-            val back = p.decrypt(ct) { ByteArray(it).also(ok::add) }
-            assertEquals("${p.name}: one output buffer", 1, ok.size)
-            assertSame("${p.name}: the result is the buffer", ok[0], back)
-            assertArrayEquals("${p.name}: success returns the plaintext whole", Kat.pt, back)
-
-            // A bad tag: Bouncy Castle has already decrypted everything into the buffer; it must not be left there.
-            val bad = mutableListOf<ByteArray>()
-            assertFails { val _ = p.decrypt(flipLastBit(ct)) { ByteArray(it).also(bad::add) } }
-            assertEquals("${p.name}: one output buffer", 1, bad.size)
-            assertWiped("${p.name}: the buffer after a bad tag", bad[0], Kat.pt.size)
-        }
-    }
-
-    @Test fun `aead reaches the Bouncy Castle paths only through the functions that wipe the key`() {
-        // The wipe tests call blockGcm and chaChaPoly; this pins that aead itself goes through them and builds nothing of its own.
+    @Test fun `aead is the core's, and builds nothing of its own`() {
+        // Every algorithm and the cascade go to one native call; no cipher, key copy or layer is made in Kotlin.
         val file = listOf("src/main/java/app/seguridad/crypto/Crypto.kt", "../app/src/main/java/app/seguridad/crypto/Crypto.kt")
             .map(::File).first { it.exists() }
         val code = file.readLines().filterNot { it.trim().let { l -> l.startsWith("*") || l.startsWith("/*") || l.startsWith("//") } }.joinToString("\n")
-        for ((alg, engine) in listOf("TWOFISH_256_GCM" to "TwofishEngine", "SERPENT_256_GCM" to "SerpentEngine", "CAMELLIA_256_GCM" to "CamelliaEngine")) {
-            assertTrue("$alg", "Aead.$alg -> blockGcm($engine(), encrypt, key, nonce, aad, input)" in code)
+        assertTrue("): ByteArray = Nucleo.aead(alg.id.toInt(), encrypt, key, nonce, aad, input)" in code)
+        for (gone in listOf("KeyParameter", "GCMBlockCipher", "ChaCha20Poly1305", "Cipher.getInstance", "SecretKeySpec", "fun blockGcm", "fun chaChaPoly", "fun runAead")) {
+            assertFalse("$gone is gone from crypto/Crypto.kt", gone in code)
         }
-        assertTrue("ChaCha", "Aead.CHACHA20_POLY1305 -> chaChaPoly(KeyParameter(key), encrypt, nonce, aad, input)" in code)
-        assertEquals("one GCMBlockCipher, the one in blockGcm", 1, Regex("GCMBlockCipher\\.newInstance\\(").findAll(code).count())
-        assertEquals("one ChaCha20Poly1305(), the default of chaChaPoly", 1, Regex("ChaCha20Poly1305\\(\\)").findAll(code).count())
-        assertEquals("KeyParameter(key) in blockGcm and in the ChaCha branch only", 2, Regex("KeyParameter\\(key\\)").findAll(code).count())
+        // The ids that cross the bridge are the header's, the core's table (nucleo/src/prim/aead.rs, Algoritmo::de_id).
+        assertEquals(listOf<Byte>(1, 2, 3, 4, 5, 6), Aead.entries.map { it.id })
     }
 
     @Test fun `aead never touches the key array it is given, with any algorithm`() {

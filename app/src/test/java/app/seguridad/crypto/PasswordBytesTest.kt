@@ -221,12 +221,14 @@ class PasswordBytesTest {
     }
 
     @Test fun theReplacingEncoderIsStringToByteArrayForEveryCharacter() {
-        // Every UTF-16 unit alone (surrogates included), and random texts with loose surrogates.
+        // Every UTF-16 unit alone (surrogates included), and random texts with loose surrogates. 3.0, task 1.8: the «?»
+        // encoder is the core's now (inside sha1HexChars), so the bytes are compared through their SHA-1.
+        fun old(s: String) = hex(MessageDigest.getInstance("SHA-1").digest(s.toByteArray(Charsets.UTF_8)))
         for (c in 0..0xFFFF) {
             val s = c.toChar().toString()
-            assertArrayEquals("c=${c.toString(16)}", s.toByteArray(Charsets.UTF_8), utf8Replacing(s.toCharArray()))
+            assertEquals("c=${c.toString(16)}", old(s), String(sha1HexChars(s.toCharArray())))
         }
-        for (s in randomTexts(200, withLooseSurrogates = true)) assertArrayEquals(s.toByteArray(Charsets.UTF_8), utf8Replacing(s.toCharArray()))
+        for (s in randomTexts(200, withLooseSurrogates = true)) assertEquals(old(s), String(sha1HexChars(s.toCharArray())))
     }
 
     @Test fun theEncodedArrayIsExactlyTheBytes() {

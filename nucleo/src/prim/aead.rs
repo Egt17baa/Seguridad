@@ -658,4 +658,21 @@ mod tests {
         );
         assert_eq!(buf, interior);
     }
+
+    /// CRY-A03 (tarea 1.8): lo que sustituye a los tests de Kotlin que fijaban cómo Bouncy Castle guardaba y borraba su
+    /// copia de la clave (`KeyParameter`, `GCMBlockCipher.lastKey`, la copia, las palabras de clave y la de Poly1305 de
+    /// `ChaCha20Poly1305`). Cada cifrado que construye [`una_capa`] borra al soltarse su clave expandida (y GCM su
+    /// subclave H), y lo dice su tipo: si una versión nueva de un crate dejara de hacerlo, esto no compilaría. La copia
+    /// de la clave que llega por el puente es `Zeroizing` (`copiar_fijo` de `jni.rs`), y las claves de capa de la
+    /// cascada también ([`en_orden`]).
+    #[test]
+    fn los_cifrados_borran_su_clave_al_soltarse() {
+        // Con rutas enteras: la macro hace un `const` que no ve los `use` de esta función.
+        static_assertions::assert_impl_all!(aes_gcm::AesGcm<aes_gcm::aes::Aes256, aes_gcm::aead::consts::U12>: zeroize::ZeroizeOnDrop);
+        static_assertions::assert_impl_all!(aes_gcm::AesGcm<twofish::Twofish, aes_gcm::aead::consts::U12>: zeroize::ZeroizeOnDrop);
+        static_assertions::assert_impl_all!(aes_gcm::AesGcm<serpent::Serpent, aes_gcm::aead::consts::U12>: zeroize::ZeroizeOnDrop);
+        static_assertions::assert_impl_all!(aes_gcm::AesGcm<camellia::Camellia256, aes_gcm::aead::consts::U12>: zeroize::ZeroizeOnDrop);
+        static_assertions::assert_impl_all!(chacha20poly1305::ChaCha20Poly1305: zeroize::ZeroizeOnDrop);
+        static_assertions::assert_impl_all!(zeroize::Zeroizing<[u8; 32]>: zeroize::ZeroizeOnDrop);
+    }
 }

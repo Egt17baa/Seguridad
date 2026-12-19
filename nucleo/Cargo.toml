@@ -64,20 +64,18 @@ codegen-units = 1
 strip = "symbols"
 opt-level = 3
 
-# Ruling del director sobre m-2 de la revisión de la tarea 1.4 (9-12-2026), desvío de I-1 de la §18 del diseño: solo
-# `twofish` se optimiza en el perfil de los tests. Sin esto, su código sin optimizar hace que los diferenciales de la JVM
-# (que cargan la .so de `cargo build`, perfil dev) tarden minutos. No toca la .so de release ni ningún otro crate.
-[profile.dev.package.twofish]
+# Perfil de los tests (la .so de `cargo build` que cargan los tests de la JVM, y `cargo test`): todo optimizado, con
+# `debug-assertions` y `overflow-checks` del perfil *dev* (no cambian con `opt-level`). Antes, solo `twofish` (Ruling
+# del director sobre m-2 de la revisión de la tarea 1.4) y `argon2` y `blake2` (Ruling de la tarea 1.5,
+# director-1.5.md §3). Tarea 1.8, paso 6 (regla del 25 % del plan): con `crypto/` en el núcleo, la suite de la app pasó
+# de 6,5-9,5 min (tareas 1.7 bis y 1.7 ter) a 20 min; con las dependencias optimizadas («*», lo que dice la regla),
+# a 13 min, porque lo lento era el crate propio sin optimizar (el asignador que pone a cero y las copias del puente):
+# `StreamingMemoryTest`, 227 s con «*» y 6 s con el crate propio también (Ruling propuesto de la tarea 1.8). Desvío de
+# I-1 de la §18 del diseño, que solo fijaba el perfil; las *features* no cambian, y el APK sigue con `--release`.
+[profile.dev.package."*"]
 opt-level = 3
 
-# Ruling del director sobre la tarea 1.5 (director-1.5.md §3, 9-12-2026): lo mismo para Argon2id. Sin optimizar, un
-# Argon2id de 64 MiB y 3 pasadas tardaba unos 1,87 s con la .so de los tests de la JVM (Bouncy Castle, unos 0,14 s).
-# `argon2` hace las pasadas y `blake2` su compresión (H' y los bloques iniciales). Solo el perfil de los tests: el APK,
-# de depuración y de release, ya se compila con `--release` (opt-level 3 y LTO).
-[profile.dev.package.argon2]
-opt-level = 3
-
-[profile.dev.package.blake2]
+[profile.dev.package.clavero_nucleo]
 opt-level = 3
 
 [[bench]]

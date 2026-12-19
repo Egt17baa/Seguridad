@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.crypto
 
-import java.security.MessageDigest
+import app.seguridad.nucleo.Nucleo
 
 private val HEX_DIGITS = "0123456789ABCDEF".toCharArray()
 private val HEX_DIGITS_LOWER = "0123456789abcdef".toCharArray()
@@ -25,26 +25,18 @@ fun hexLower(bytes: ByteArray): String = hexWith(bytes, HEX_DIGITS_LOWER)
 
 /**
  * The SHA-1 of [password] in UTF-8, as uppercase hex in a new [CharArray] the caller wipes (what Have I Been Pwned
- * expects). CIFRADO-1 (audit 1.3.0): no `String` of the password or of its hash is made, and the UTF-8 copy and the
- * digest are wiped here. A lone surrogate is «?», as `String(password).toByteArray(UTF_8)` did, so the lookup gives the
- * same answer as before ([utf8Replacing]).
+ * expects). CIFRADO-1 (audit 1.3.0): no `String` of the password or of its hash is made. A lone surrogate is «?», as
+ * `String(password).toByteArray(UTF_8)` did, so the lookup gives the same answer as before.
+ *
+ * 3.0, task 1.8: the core encodes and digests it in one call (`nucleo/src/prim/resumen.rs`, `sha1_hex_contrasena`): the
+ * UTF-8 copy and the digest are wiped there. What crosses back is the hex in ASCII bytes, copied here into chars and
+ * wiped at once.
  */
 fun sha1HexChars(password: CharArray): CharArray {
-    val bytes = utf8Replacing(password)
-    val digest = try {
-        MessageDigest.getInstance("SHA-1").digest(bytes)
-    } finally {
-        bytes.fill(0)
-    }
+    val ascii = Nucleo.sha1HexContrasena(password)
     try {
-        val out = CharArray(digest.size * 2)
-        for (i in digest.indices) {
-            val b = digest[i].toInt() and 0xFF
-            out[2 * i] = HEX_DIGITS[b shr 4]
-            out[2 * i + 1] = HEX_DIGITS[b and 0x0F]
-        }
-        return out
+        return CharArray(ascii.size) { (ascii[it].toInt() and 0xFF).toChar() }
     } finally {
-        digest.fill(0)
+        ascii.fill(0)
     }
 }

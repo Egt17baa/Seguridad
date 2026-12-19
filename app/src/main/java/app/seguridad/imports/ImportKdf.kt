@@ -4,20 +4,25 @@ package app.seguridad.imports
 
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KdfParams
+import app.seguridad.crypto.TAG_BYTES
 import app.seguridad.crypto.MAX_KDF_MEMORY_KIB
 import app.seguridad.crypto.PasswordUse
 import app.seguridad.crypto.appHeapKiB
-import app.seguridad.crypto.blockGcm
 import app.seguridad.crypto.passwordUtf8
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import org.bouncycastle.crypto.BlockCipher
+import org.bouncycastle.crypto.InvalidCipherTextException
 import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.engines.AESEngine
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator
 import org.bouncycastle.crypto.generators.PKCS5S2ParametersGenerator
 import org.bouncycastle.crypto.generators.SCrypt
+import org.bouncycastle.crypto.modes.AEADCipher
+import org.bouncycastle.crypto.modes.GCMBlockCipher
+import org.bouncycastle.crypto.params.AEADParameters
 import org.bouncycastle.crypto.params.Argon2Parameters
 import org.bouncycastle.crypto.params.HKDFParameters
 import org.bouncycastle.crypto.params.KeyParameter
@@ -32,7 +37,7 @@ import java.util.Base64
  * - what is decrypted is parsed only as a JSON tree, through the same estimate as a plain file ([decryptedJson]);
  * - every array that holds a secret (the password's bytes, every derived key, every decrypted buffer) is made through
  *   a [Secrets] and wiped in a `finally`.
- * Only standard primitives from Bouncy Castle (PBKDF2, scrypt, Argon2id, HKDF, AES-GCM through the app's [blockGcm]),
+ * Only standard primitives from Bouncy Castle (PBKDF2, scrypt, Argon2id, HKDF, AES-GCM through [blockGcm]),
  * on byte arrays Clavero owns, so the phone and the JVM tests derive the same keys and every copy can be wiped.
  * The derivations run where [readImport] runs: off the main thread, under [IMPORT_KDF_RUN] and the process-wide
  * [app.seguridad.crypto.KdfLock] (ruling R38: the import screen takes both for a read with a password).
@@ -214,13 +219,68 @@ internal fun hkdfExpandSha256(prk: ByteArray, info: ByteArray, length: Int, s: S
 
 /**
  * AES-256-GCM decryption of [sealed] (ciphertext ‖ 16-byte tag) with [key] and [nonce], no associated data, through
- * the app's [blockGcm]: its output buffer is wiped when the tag fails, so nothing a wrong key decrypted is left. A tag
+ * [blockGcm]: its output buffer is wiped when the tag fails, so nothing a wrong key decrypted is left. A tag
  * that fails is [IMPORT_WRONG_PASSWORD] (GCM cannot tell a wrong key from a changed file).
  */
 internal fun aesGcmOpen(key: ByteArray, nonce: ByteArray, sealed: ByteArray, s: Secrets): ByteArray = try {
     blockGcm(AESEngine.newInstance(), false, key, nonce, ByteArray(0), sealed) { s.bytes(it) }
 } catch (e: CryptoFailure) {
     throw ImportFailure(IMPORT_WRONG_PASSWORD)
+}
+
+/**
+ * Runs an initialised Bouncy Castle AEAD over [input]: ciphertext ‖ tag when encrypting, the plaintext when decrypting.
+ *
+ * Bouncy Castle decrypts into the output buffer and only then checks the tag, so after a bad tag (or any other failure) the
+ * buffer holds the whole plaintext, or what a damaged copy decrypts to. It is wiped on every failure. On success the array
+ * that is returned is never wiped; the only buffer wiped then is an unused longer one, when the result is a shorter copy of it.
+ * [alloc] gives the buffer ([Secrets.bytes], so the caller wipes it too).
+ *
+ * 3.0, task 1.8: moved here from `crypto/Crypto.kt`, private, with [blockGcm]: «Importar de otra app» is the last user of
+ * Bouncy Castle's GCM until part 5; `crypto/` encrypts with the core.
+ */
+private fun runAead(cipher: AEADCipher, input: ByteArray, alloc: (Int) -> ByteArray): ByteArray {
+    val out = alloc(cipher.getOutputSize(input.size))
+    var done = false
+    try {
+        val n = cipher.processBytes(input, 0, input.size, out, 0)
+        val total = n + cipher.doFinal(out, n)
+        val result = if (total == out.size) out else out.copyOf(total).also { out.fill(0) }
+        done = true
+        return result
+    } catch (e: InvalidCipherTextException) {
+        throw CryptoFailure()
+    } finally {
+        if (!done) out.fill(0)
+    }
+}
+
+/**
+ * GCM over a 128-bit block cipher from Bouncy Castle (only AES, for the imports).
+ *
+ * CRY-A03: [KeyParameter] copies the key, `getKey()` returns that copy and `GCMBlockCipher.lastKey` is the same array
+ * (bcprov 1.87, pinned by ImportGcmTest), so one `fill(0)` wipes both, also when the tag fails. The caller's [key] is not
+ * touched: it is the caller's to wipe. What stays until the garbage collector, because the API has no way to wipe it: the
+ * round keys the engine expands from the key, and the hash subkey and tables GCM derives from it (accepted risk, until
+ * part 5 moves the imports to the core).
+ */
+private fun blockGcm(
+    engine: BlockCipher,
+    encrypt: Boolean,
+    key: ByteArray,
+    nonce: ByteArray,
+    aad: ByteArray,
+    input: ByteArray,
+    alloc: (Int) -> ByteArray,
+): ByteArray {
+    val kp = KeyParameter(key)
+    try {
+        val gcm = GCMBlockCipher.newInstance(engine)
+        gcm.init(encrypt, AEADParameters(kp, TAG_BYTES * 8, nonce, aad))
+        return runAead(gcm, input, alloc)
+    } finally {
+        kp.key.fill(0)
+    }
 }
 
 /**

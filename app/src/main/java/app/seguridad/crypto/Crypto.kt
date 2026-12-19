@@ -2,28 +2,10 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.crypto
 
-import org.bouncycastle.crypto.BlockCipher
-import org.bouncycastle.crypto.InvalidCipherTextException
-import org.bouncycastle.crypto.digests.SHA256Digest
-import org.bouncycastle.crypto.engines.CamelliaEngine
-import org.bouncycastle.crypto.engines.SerpentEngine
-import org.bouncycastle.crypto.engines.TwofishEngine
-import org.bouncycastle.crypto.generators.HKDFBytesGenerator
-import org.bouncycastle.crypto.modes.AEADCipher
-import org.bouncycastle.crypto.modes.GCMBlockCipher
-import org.bouncycastle.crypto.params.HKDFParameters
-import org.bouncycastle.crypto.generators.Argon2BytesGenerator
-import org.bouncycastle.crypto.modes.ChaCha20Poly1305
-import org.bouncycastle.crypto.params.AEADParameters
-import org.bouncycastle.crypto.params.Argon2Parameters
-import org.bouncycastle.crypto.params.KeyParameter
+import app.seguridad.nucleo.Nucleo
 import java.nio.ByteBuffer
-import java.security.GeneralSecurityException
 import java.security.SecureRandom
 import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * What the header of the texts and files this app writes and reads says of their format: the header magic and the HKDF
@@ -79,7 +61,11 @@ data class KdfParams(val memoryKiB: Int = DEFAULT_KDF_MEMORY_KIB, val iterations
     }
 }
 
-/** What this phone lets the app use on the Java heap, in KiB (Bouncy Castle's Argon2 allocates its memory there). */
+/**
+ * What this phone lets the app use on the Java heap, in KiB. Bouncy Castle's Argon2 allocated its memory there until
+ * 3.0; the core's takes native memory, but [KdfParams.checkSane] and the core (task 1.5) still bound the cost by it, so
+ * what opens and what is refused stays the same.
+ */
 fun appHeapKiB(): Long = Runtime.getRuntime().maxMemory() / 1024
 
 /**
@@ -96,18 +82,6 @@ const val KDF_PARAMS_INVALID = "Parámetros de cifrado no válidos"
 const val KDF_OUT_OF_MEMORY =
     "No hay memoria suficiente para este coste de Argon2id, más alto que «Estándar». Cierra Clavero del todo, vuelve a " +
         "abrirlo e inténtalo otra vez; si sigue igual, este móvil no puede con ese coste."
-
-/**
- * Runs an Argon2id derivation of cost [p] and turns running out of heap into a [CryptoFailure] the screens show
- * ([kdfOutOfMemoryText]), instead of a
- * crash. Only for that: Argon2's memory is allocated by Bouncy Castle when the generator is set up (before the
- * password is touched) and is local to [block], so it is all garbage once this returns or throws.
- */
-internal inline fun <T> outOfMemoryAsFailure(p: KdfParams, block: () -> T): T = try {
-    block()
-} catch (e: OutOfMemoryError) {
-    throw CryptoFailure(kdfOutOfMemoryText(p))
-}
 
 /** Branch review, row 38: what running out of memory for the cost [p] says: a higher cost only when [p] is above the default. */
 fun kdfOutOfMemoryText(p: KdfParams): String = if (p.memoryKiB > DEFAULT_KDF_MEMORY_KIB) KDF_OUT_OF_MEMORY else KDF_NO_MEMORY_NOW
@@ -144,8 +118,11 @@ enum class PasswordUse {
     EXISTING,
 }
 
-/** How [utf8Of] treats a password that is not valid UTF-16. */
-private enum class LoneSurrogates { REFUSE, BC_1_80, QUESTION_MARK }
+/**
+ * How [utf8Of] treats a password that is not valid UTF-16. Task 1.8 of 3.0: the «?» of Have I Been Pwned is now encoded
+ * by the core (`sha1HexChars`, `Uso::Reemplazo` in `nucleo/src/prim/contrasena.rs`), so only these two are left here.
+ */
+private enum class LoneSurrogates { REFUSE, BC_1_80 }
 
 /**
  * CIFRADO-1 (audit 1.3.0): [chars] in UTF-8, in a new array of exactly that size that the caller wipes. For valid text it
@@ -167,7 +144,7 @@ private fun utf8Of(chars: CharArray, malformed: LoneSurrogates): ByteArray {
             c < 0x80 -> 1
             c < 0x800 -> 2
             pairAt(i) -> 4.also { i++ }
-            chars[i].isSurrogate() -> if (malformed == LoneSurrogates.QUESTION_MARK) 1 else throw CryptoFailure(PASSWORD_NOT_TEXT)
+            chars[i].isSurrogate() -> throw CryptoFailure(PASSWORD_NOT_TEXT)
             else -> 3
         }
         i++
@@ -192,7 +169,6 @@ private fun utf8Of(chars: CharArray, malformed: LoneSurrogates): ByteArray {
                 out[o++] = (0x80 or (cp and 0x3F)).toByte()
                 i++
             }
-            chars[i].isSurrogate() -> out[o++] = '?'.code.toByte() // Only QUESTION_MARK gets here.
             else -> {
                 out[o++] = (0xE0 or (c shr 12)).toByte()
                 out[o++] = (0x80 or ((c shr 6) and 0x3F)).toByte()
@@ -204,12 +180,13 @@ private fun utf8Of(chars: CharArray, malformed: LoneSurrogates): ByteArray {
     return out
 }
 
-/** [chars] in UTF-8 as Argon2id hashes it for [use] ([utf8Of], [PasswordUse]); [CryptoFailure] if it is refused. The caller wipes it. */
+/**
+ * [chars] in UTF-8 as Argon2id hashes it for [use] ([utf8Of], [PasswordUse]); [CryptoFailure] if it is refused. The caller
+ * wipes it. Task 1.8 of 3.0: [argon2id] no longer uses it (the core encodes the password itself, byte for byte the same,
+ * ContrasenaDiferencialTest); only «Importar de otra app» does (`imports/ImportKdf.kt`), until part 5.
+ */
 internal fun passwordUtf8(chars: CharArray, use: PasswordUse): ByteArray =
     utf8Of(chars, if (use == PasswordUse.NEW) LoneSurrogates.REFUSE else LoneSurrogates.BC_1_80)
-
-/** [chars] in UTF-8 with each lone surrogate as «?», exactly as `String(chars).toByteArray(UTF_8)` ([utf8Of]). The caller wipes it. */
-internal fun utf8Replacing(chars: CharArray): ByteArray = utf8Of(chars, LoneSurrogates.QUESTION_MARK)
 
 /**
  * What to say when protecting something with a new password failed: the [CryptoFailure] texts meant for that
@@ -225,7 +202,7 @@ class CryptoFailure(message: String = "Contraseña incorrecta o datos dañados")
 const val KEY_BYTES = 32
 /** Argon2id memory used for new ciphertexts and vaults: 64 MiB. */
 const val DEFAULT_KDF_MEMORY_KIB = 64 * 1024
-/** Highest Argon2id memory a header may ask for: 2× the default (Bouncy Castle allocates it on the Java heap). */
+/** Highest Argon2id memory a header may ask for: 2× the default (checked against the heap as when Bouncy Castle took it from there). */
 const val MAX_KDF_MEMORY_KIB = 128 * 1024
 const val SALT_BYTES = 16
 const val NONCE_BYTES = 12
@@ -238,104 +215,35 @@ fun randomBytes(n: Int, random: SecureRandom = secureRandom): ByteArray = ByteAr
 /**
  * Argon2id (RFC 9106, version 0x13) of [password] in UTF-8, encoded for [use] ([PasswordUse]: what protects something new
  * and what opens something made earlier differ only for a password that is not valid text); the caller wipes the result
- * when done. Throws [CryptoFailure] ([kdfOutOfMemoryText]) when the phone has no heap for [p]'s memory, so opening «Alto»
+ * when done. Throws [CryptoFailure] ([kdfOutOfMemoryText]) when the phone has no memory for [p]'s cost, so opening «Alto»
  * data on a small phone fails with a clear message rather than crashing the app, and ([PASSWORD_NOT_TEXT]) for a
  * password [use] refuses. [use] has no default on purpose (review F5, m1): a new path that opens data must say
  * [PasswordUse.EXISTING], or 1.0.x/1.1.x data would stop opening without any test noticing.
+ *
+ * 3.0, task 1.8: the Rust core derives it (`nucleo/src/prim/kdf.rs`), in one native call: the password's UTF-8 is made,
+ * used and wiped there (`Zeroizing`), and its memory is the core's, not the Java heap. The checks stay here first, with
+ * the same texts in the same order; the core checks the cost against the heap once more (task 1.5). The caller still
+ * takes [KdfLock] first (AD-07); the core's own guard only waits.
  */
 fun argon2id(password: CharArray, salt: ByteArray, p: KdfParams, length: Int = KEY_BYTES, use: PasswordUse): ByteArray {
     // Keep this public entry point safe too: callers must not be able to bypass header validation.
     require(salt.size == SALT_BYTES) { "Argon2id salt must be 16 bytes" }
     require(length in 4..1024) { "Argon2id output length is out of bounds" }
     p.checkSane()
-    val params = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
-        .withVersion(Argon2Parameters.ARGON2_VERSION_13)
-        .withSalt(salt)
-        .withMemoryAsKB(p.memoryKiB)
-        .withIterations(p.iterations)
-        .withParallelism(p.parallelism)
-        .build()
-    // CIFRADO-1: our own UTF-8 copy (the same bytes Bouncy Castle's char[] overload hashed), wiped when done.
-    val pw = passwordUtf8(password, use)
-    try {
-        val out = ByteArray(length)
-        outOfMemoryAsFailure(p) { Argon2BytesGenerator().apply { init(params) }.generateBytes(pw, out) }
-        return out
-    } finally {
-        pw.fill(0)
-    }
+    return Nucleo.argon2id(password, use, salt, p, appHeapKiB(), length)
 }
 
-/** Raw Argon2id with secret and associated data, only for the RFC 9106 test vector. */
-internal fun argon2idRaw(password: ByteArray, salt: ByteArray, secret: ByteArray, ad: ByteArray, p: KdfParams, length: Int): ByteArray {
-    val params = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
-        .withVersion(Argon2Parameters.ARGON2_VERSION_13)
-        .withSalt(salt).withSecret(secret).withAdditional(ad)
-        .withMemoryAsKB(p.memoryKiB).withIterations(p.iterations).withParallelism(p.parallelism)
-        .build()
-    val out = ByteArray(length)
-    Argon2BytesGenerator().apply { init(params) }.generateBytes(password, out)
-    return out
-}
+/** Raw Argon2id with secret and associated data, only for the RFC 9106 test vector (the core's, task 1.8). */
+internal fun argon2idRaw(password: ByteArray, salt: ByteArray, secret: ByteArray, ad: ByteArray, p: KdfParams, length: Int): ByteArray =
+    Nucleo.argon2idCrudo(password, salt, secret, ad, p, length)
 
 /**
- * Runs an initialised Bouncy Castle AEAD over [input]: ciphertext ‖ tag when encrypting, the plaintext when decrypting.
- *
- * Bouncy Castle decrypts into the output buffer and only then checks the tag, so after a bad tag (or any other failure) the
- * buffer holds the whole plaintext, or what a damaged copy decrypts to. It is wiped on every failure. On success the array
- * that is returned is never wiped; the only buffer wiped then is an unused longer one, when the result is a shorter copy of it.
- * [alloc] gives the buffer and is there so a test can look at it.
+ * Independent 256-bit keys for each cascade layer, from the one key (HKDF-SHA256, no salt, info
+ * «<labelPrefix>-cascade-<layer>»). Task 1.8: [aead] no longer calls it, as the core folds the cascade itself with the
+ * same labels (`nucleo/src/prim/aead.rs`); it stays as the formula's statement, which the tests compare with the oracle's.
  */
-private fun runAead(cipher: AEADCipher, input: ByteArray, alloc: (Int) -> ByteArray): ByteArray {
-    val out = alloc(cipher.getOutputSize(input.size))
-    var done = false
-    try {
-        val n = cipher.processBytes(input, 0, input.size, out, 0)
-        val total = n + cipher.doFinal(out, n)
-        val result = if (total == out.size) out else out.copyOf(total).also { out.fill(0) }
-        done = true
-        return result
-    } catch (e: InvalidCipherTextException) {
-        throw CryptoFailure()
-    } finally {
-        if (!done) out.fill(0)
-    }
-}
-
-/**
- * GCM over any 128-bit block cipher from Bouncy Castle.
- *
- * CRY-A03: [KeyParameter] copies the key, `getKey()` returns that copy and `GCMBlockCipher.lastKey` is the same array
- * (bcprov 1.87, pinned by CryptoTest), so one `fill(0)` wipes both, also when the tag fails. The caller's [key] is not
- * touched: it is the caller's to wipe. Twofish's working key is that same array, so it goes too. What stays until the garbage
- * collector, because the API has no way to wipe it: the round keys the engine expands from the key (re-keying an engine
- * allocates new arrays and leaves the old ones), and the hash subkey and tables GCM derives from it (accepted risk).
- */
-internal fun blockGcm(
-    engine: BlockCipher,
-    encrypt: Boolean,
-    key: ByteArray,
-    nonce: ByteArray,
-    aad: ByteArray,
-    input: ByteArray,
-    alloc: (Int) -> ByteArray = { ByteArray(it) },
-): ByteArray {
-    val kp = KeyParameter(key)
-    try {
-        val gcm = GCMBlockCipher.newInstance(engine)
-        gcm.init(encrypt, AEADParameters(kp, TAG_BYTES * 8, nonce, aad))
-        return runAead(gcm, input, alloc)
-    } finally {
-        kp.key.fill(0)
-    }
-}
-
-/** Independent 256-bit keys for each cascade layer, from the one key (HKDF-SHA256). */
-internal fun cascadeKey(key: ByteArray, layer: String, dialect: Dialect): ByteArray {
-    val out = ByteArray(KEY_BYTES)
-    HKDFBytesGenerator(SHA256Digest()).apply { init(HKDFParameters(key, null, "${dialect.labelPrefix}-cascade-$layer".toByteArray())) }.generateBytes(out, 0, out.size)
-    return out
-}
+internal fun cascadeKey(key: ByteArray, layer: String, dialect: Dialect): ByteArray =
+    Nucleo.hkdfSha256(key, null, "${dialect.labelPrefix}-cascade-$layer".toByteArray(), KEY_BYTES)
 
 private val CASCADE_LAYERS = listOf(Aead.AES_256_GCM, Aead.TWOFISH_256_GCM, Aead.SERPENT_256_GCM)
 
@@ -345,6 +253,14 @@ val Aead.overhead: Int get() = if (this == Aead.CASCADE) CASCADE_LAYERS.size * T
 /**
  * One-shot AEAD: returns ciphertext ‖ tag, or the plaintext; throws [CryptoFailure] on a bad tag.
  * [dialect] only matters for [Aead.CASCADE], whose layer keys are derived with the dialect's labels.
+ *
+ * 3.0, task 1.8: the Rust core runs every algorithm and the cascade (`nucleo/src/prim/aead.rs`, RustCrypto), byte for
+ * byte what javax and Bouncy Castle gave (AeadDiferencialTest, CryptoDiferencialTest). CRY-A03 holds there: the core's
+ * copy of [key], its ciphers' key schedules and the cascade's layer keys are zeroized when the call ends, and a bad tag
+ * leaves no plaintext (`aead.rs`, `etiqueta_mala_no_da_texto` and `tras_un_fallo_no_queda_texto_en_claro`). [key] is
+ * not touched: it is the caller's to wipe, as it was. A key or a nonce of the wrong length is [CryptoFailure] too: every
+ * caller gives 32 and 12 bytes (AD-16, CryptoInventarioTest). [dialect] has only [Dialect.SEGURIDAD], whose labels
+ * («seguridad-cascade-…») are the core's.
  */
 fun aead(
     alg: Aead,
@@ -353,68 +269,8 @@ fun aead(
     nonce: ByteArray,
     aad: ByteArray,
     input: ByteArray,
-    dialect: Dialect = Dialect.SEGURIDAD,
-): ByteArray = when (alg) {
-    Aead.TWOFISH_256_GCM -> blockGcm(TwofishEngine(), encrypt, key, nonce, aad, input)
-    Aead.SERPENT_256_GCM -> blockGcm(SerpentEngine(), encrypt, key, nonce, aad, input)
-    Aead.CAMELLIA_256_GCM -> blockGcm(CamelliaEngine(), encrypt, key, nonce, aad, input)
-    // Each layer authenticates on its own; the same nonce is safe because every layer has a different key.
-    Aead.CASCADE -> {
-        val layers = if (encrypt) CASCADE_LAYERS else CASCADE_LAYERS.reversed()
-        layers.fold(input) { data, layer ->
-            val k = cascadeKey(key, layer.name, dialect)
-            try {
-                aead(layer, encrypt, k, nonce, aad, data)
-            } finally {
-                k.fill(0)
-                if (data !== input) data.fill(0) // Intermediate layer, no longer needed.
-            }
-        }
-    }
-    Aead.AES_256_GCM -> try {
-        Cipher.getInstance("AES/GCM/NoPadding").run {
-            // 2.1.2 (design §6, discarded): SecretKeySpec keeps its own copy of [key], which javax gives no way to wipe;
-            // the caller wipes its array, and this copy goes with the garbage collector.
-            init(if (encrypt) Cipher.ENCRYPT_MODE else Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BYTES * 8, nonce))
-            updateAAD(aad)
-            doFinal(input)
-        }
-    } catch (e: GeneralSecurityException) {
-        throw CryptoFailure()
-    }
-    Aead.CHACHA20_POLY1305 -> chaChaPoly(KeyParameter(key), encrypt, nonce, aad, input)
-}
-
-/**
- * ChaCha20-Poly1305 (RFC 8439). Takes over [kp] and wipes its copy of the key on the way out (CRY-A03), also when the tag fails.
- *
- * Unlike GCM, [ChaCha20Poly1305] keeps more than the [KeyParameter]: its own copy of the key in a private field, the key words
- * of its engine and the Poly1305 key derived from it. None of them has a wipe method, but `init` overwrites all three, so a
- * last `init` in decrypt mode (there is no nonce-reuse check there) with an all-zero key wipes them with the public API
- * (bcprov 1.87; CryptoTest pins it). That does not work for the GCM engines: re-keying Twofish, Serpent or Camellia allocates
- * new arrays and leaves the old ones. [cipher] and [alloc] are there so a test can look at what is left.
- */
-internal fun chaChaPoly(
-    kp: KeyParameter,
-    encrypt: Boolean,
-    nonce: ByteArray,
-    aad: ByteArray,
-    input: ByteArray,
-    cipher: ChaCha20Poly1305 = ChaCha20Poly1305(),
-    alloc: (Int) -> ByteArray = { ByteArray(it) },
-): ByteArray {
-    try {
-        cipher.init(encrypt, AEADParameters(kp, TAG_BYTES * 8, nonce, aad))
-        return runAead(cipher, input, alloc)
-    } finally {
-        kp.key.fill(0)
-        try {
-            cipher.init(false, AEADParameters(KeyParameter(ByteArray(KEY_BYTES)), TAG_BYTES * 8, nonce, ByteArray(0)))
-        } catch (e: RuntimeException) {
-            // Best effort: an init that never copied the key (a nonce of the wrong size) has nothing to overwrite.
-        }
-    }
-}
+    @Suppress("UNUSED_PARAMETER") dialect: Dialect = Dialect.SEGURIDAD,
+): ByteArray = Nucleo.aead(alg.id.toInt(), encrypt, key, nonce, aad, input)
 
 /** What unlocks a ciphertext: a password (stretched with Argon2id) or a random 256-bit key used as is. */
 sealed interface Secret {
@@ -466,11 +322,9 @@ internal fun keyForHeader(secret: Secret, header: Header, use: PasswordUse): Byt
     }
 }
 
-internal fun rawKeyHkdf(key: ByteArray, salt: ByteArray, dialect: Dialect): ByteArray {
-    val out = ByteArray(KEY_BYTES)
-    HKDFBytesGenerator(SHA256Digest()).apply { init(HKDFParameters(key, salt, "${dialect.labelPrefix}-raw-key".toByteArray())) }.generateBytes(out, 0, out.size)
-    return out
-}
+/** The key of one text or file under a raw key: HKDF-SHA256 with the header's [salt] and «<labelPrefix>-raw-key» (the core's, task 1.8). */
+internal fun rawKeyHkdf(key: ByteArray, salt: ByteArray, dialect: Dialect): ByteArray =
+    Nucleo.hkdfSha256(key, salt, "${dialect.labelPrefix}-raw-key".toByteArray(), KEY_BYTES)
 
 /** Whether [kdfId] means a raw key rather than a password. */
 internal fun isRawKdf(kdfId: Byte) = kdfId == Header.KDF_RAW_KEY_HKDF
