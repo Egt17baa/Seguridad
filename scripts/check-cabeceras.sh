@@ -15,8 +15,12 @@
 # - sin_cabecera_ext and sin_cabecera_nombre: the kinds of file that carry no header (documents, data, assets, test
 #   resources, Cargo.lock, .gitignore…); LICENSE and NOTICE cover them (CLAUDE.md).
 # - Any other kind fails, so a new kind of file is classified before it enters (the review of the 1.7 bis, M-1).
-#   Extensions and names are compared without case.
-# - In every own file, each «SPDX-License-Identifier:» in the first five lines must say exactly GPL-3.0-only (M-3).
+#   Extensions and names are compared without case, each one whole against each word of a list (Info-1 of the round
+#   of the 1.7 bis: «x.md txt» or «license notice» is not two kinds of the lists).
+# - In every own file, each «SPDX-License-Identifier:» in the first five lines, in any case (Info-3), must say exactly
+#   GPL-3.0-only (M-3).
+# - A file that carries the header fails with a NUL in its first five lines (Info-2): the header is compared without the
+#   NULs, so a NUL in the middle of it would not be seen otherwise.
 # - A symbolic link, a gitlink and a path of the index that is not a regular file on disk fail (M-2).
 #
 # The exceptions, by name (`exceptuado` below), are left as they are, with or without a header. The CI runs this in
@@ -26,6 +30,8 @@ set -euo pipefail
 raiz="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 spdx="SPDX-License-Identifier: GPL-3.0-only"
 copia="Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE."
+# The SPDX tag in lower case, to look for it in any case (Info-3).
+etiqueta="spdx-license-identifier:"
 # The kinds, in lower case. LicenciaGplTest checks that CLAUDE.md names exactly the three lists that carry the header.
 con_barras="kt kts rs java aidl gradle c h cpp js"
 con_almohadilla="py sh bash yml yaml toml properties pro"
@@ -51,7 +57,14 @@ exceptuado() {
     esac
 }
 
-en() { [[ " $2 " == *" $1 "* ]]; }
+# Whether $1 is one of the words of the list $2, whole (Info-1): never a substring, so a value with a space never matches.
+en() {
+    local palabra
+    for palabra in $2; do
+        [ "$1" = "$palabra" ] && return 0
+    done
+    return 1
+}
 
 fallos=0
 con=0
@@ -82,15 +95,17 @@ while IFS= read -r -d '' entrada; do
     mapfile -t -n 5 cabeza < <(head -n 5 "$archivo" | tr -d '\000')
     while [ "${#cabeza[@]}" -lt 5 ]; do cabeza+=(""); done
 
-    # M-3: every SPDX line in the first five says exactly GPL-3.0-only.
+    # M-3: every SPDX line in the first five says exactly GPL-3.0-only. The tag is looked for in any case (Info-3).
     otra=""
     for l in "${cabeza[@]}"; do
-        [[ "$l" == *"SPDX-License-Identifier:"* ]] || continue
-        resto="${l#*SPDX-License-Identifier:}"
+        minusculas="${l,,}"
+        [[ "$minusculas" == *"$etiqueta"* ]] || continue
+        antes_de_la_etiqueta="${minusculas%%"$etiqueta"*}"
+        resto="${l:$((${#antes_de_la_etiqueta} + ${#etiqueta}))}"
         valor="${resto#"${resto%%[! ]*}"}"
         valor="${valor%" -->"}"
         valor="${valor%" */"}"
-        if [[ "$resto" == *"SPDX-License-Identifier:"* ]] || [ "$valor" != "GPL-3.0-only" ]; then
+        if [[ "${resto,,}" == *"$etiqueta"* ]] || [ "$valor" != "GPL-3.0-only" ]; then
             otra="$l"
         fi
     done
@@ -117,6 +132,12 @@ while IFS= read -r -d '' entrada; do
         continue
     else
         falla "$ruta" "a kind of file this check does not know: add it to a list that carries the header, or to one that does not"
+        continue
+    fi
+    # Info-2: the header is read without its NULs (above), so a NUL in the first five lines fails here.
+    nul="$(head -n 5 "$archivo" | tr -dc '\000' | wc -c)"
+    if [ "$nul" -ne 0 ]; then
+        falla "$ruta" "a NUL in its first five lines"
         continue
     fi
     a="${cabeza[0]}" b="${cabeza[1]}"

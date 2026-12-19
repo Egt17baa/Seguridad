@@ -180,7 +180,7 @@ class LicenciaGplTest {
             // O-2 of abogado-3.0-cabeceras.md (variant A): what carries the header, what does not, and the exceptions.
             "Los demás archivos propios (los documentos, el JSON, las listas de datos, los *assets*, los recursos de los tests, " +
                 "`.gitignore`, `Cargo.lock`…) no la llevan y quedan cubiertos por `LICENSE` y `NOTICE`, pero ninguno puede declarar " +
-                "otra licencia SPDX.",
+                "otra licencia SPDX, y la CI falla con un tipo de archivo que no conoce, hasta que se clasifica.",
             "Las excepciones tienen nombre en ese script: los archivos de Gradle, lo de terceros, el registro de `docs/` y el oráculo " +
                 "de los tests, que es la copia del código de la `v2.1.2` que hace `scripts/nucleo/copiar-oraculo.sh` y se publica con " +
                 "la GPL-3.0-only como el resto (ese código, tal como está en la etiqueta `v2.1.2`, sigue disponible con Apache-2.0).",
@@ -473,6 +473,38 @@ class LicenciaGplTest {
         put("p.md", "a\nb\nc\nd\ne\nSPDX-License-Identifier: MIT\n")
         put("q.md", "<!-- SPDX-License-Identifier: GPL-3.0-only -->\n")
         passes("line 6 is not looked at, and the exact one passes")
+    }
+
+    @Test
+    fun laComprobacionDeCabecerasComparaExtensionesYNombresEnteros() = withRepo {
+        // Info-1 of the round of the 1.7 bis: an extension or a name with a space is not two kinds of the lists.
+        put("x.md txt", "dato\n"); fails("x.md txt", "an extension «md txt» is not «md» and «txt»"); drop("x.md txt")
+        put("license notice", "dato\n"); fails("license notice", "a name «license notice» is not «license» and «notice»"); drop("license notice")
+        put("y.kt md", "dato\n"); fails("y.kt md", "an extension «kt md» is not «kt»"); drop("y.kt md")
+        put("mi nota.md", "dato\n")
+        passes("a space in the name, before a known extension, is still that kind")
+    }
+
+    @Test
+    fun laComprobacionDeCabecerasFallaConUnNulEnLaCabecera() = withRepo {
+        // Info-2: a NUL in the first five lines of a file that carries the header fails, also in the middle of the header.
+        put("n.kt", "// SPDX-License-Identifier: GPL-3.0\u0000-only\n// $COPYRIGHT\npackage n\n")
+        fails("n.kt", "a NUL in the middle of the header"); drop("n.kt")
+        put("o.kt", "$KT_HEADER\npackage o\n\u0000\n"); fails("o.kt", "a NUL in line 4"); drop("o.kt")
+        put("p.xml", "$XML_HEADER\n<p/>\u0000\n"); fails("p.xml", "a NUL in an XML file"); drop("p.xml")
+        put("q.kt", "$KT_HEADER\npackage q\n\n\n\n// \u0000 in line 7\n")
+        put("r.jar", "\u0000\u0001binario\n")
+        passes("a NUL after line 5, or in a kind without a header, is not looked at")
+    }
+
+    @Test
+    fun laEtiquetaSpdxSeBuscaSinDistinguirMayusculas() = withRepo {
+        // Info-3: the SPDX tag in any case counts as an SPDX line.
+        put("s.md", "<!-- spdx-license-identifier: MIT -->\n"); fails("s.md", "the tag in lower case"); drop("s.md")
+        put("t.kt", "$KT_HEADER\n// Spdx-License-Identifier: Apache-2.0\npackage t\n"); fails("t.kt", "the tag in mixed case"); drop("t.kt")
+        put("v.kt", "// spdx-license-identifier: GPL-3.0-only\n// $COPYRIGHT\npackage v\n"); fails("v.kt", "the header itself is exact"); drop("v.kt")
+        put("w.md", "SPDX-LICENSE-IDENTIFIER: GPL-3.0-only\n")
+        passes("the tag in another case, with GPL-3.0-only, in a kind without a header")
     }
 
     @Test
