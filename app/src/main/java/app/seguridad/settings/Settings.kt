@@ -193,6 +193,13 @@ data class VaultSettings(
     val pastTargets: List<BackupTargetSettings> = emptyList(),
     /** Task 8, round 4: the A6 request of now and what was last told of it; null when none was asked (or for 1.4.3's). */
     val a6: A6State? = null,
+    /**
+     * 3.0, part 1, task 1.7 (design I-6): the copy `seguridad-antes-de-3-0-` of this vault was made, or «Seguir sin copia»
+     * chosen ([app.seguridad.vault.VaultStore.completeCoreCopy]); a vault created or imported by this version is born with
+     * it. False by default, so every vault of the 2.1.x (a settings.json with none) waits for that copy before the new
+     * core writes it. Only set, never cleared: the settings of a vault deleted go with it ([withoutVault]).
+     */
+    val copiaAntesDe30: Boolean = false,
 )
 
 /** How many lists of folders no longer chosen [VaultSettings.pastTargets] keeps. */

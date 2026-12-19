@@ -124,13 +124,32 @@ private val UPGRADE_TEMP_NAME = Regex("seguridad-antes-de-2-0-\\d{8}-\\d{6}\\.sg
 /** [COPY_NAME] for [UPGRADE_COPY_PREFIX]: only counted by the «copias sin apuntar» notice, never deleted by name. */
 private val UPGRADE_COPY_NAME = Regex("seguridad-antes-de-2-0-\\d{8}-\\d{6}\\.sgbak")
 
-/** 2.1.2, R-16: the date in the name of any of the temporary copies above ([TEMP_NAME], [IMPORT_TEMP_NAME], [UPGRADE_TEMP_NAME]). */
-private val TEMP_STAMP = Regex("seguridad-(?:auto-|antes-de-importar-|antes-de-2-0-)(\\d{8}-\\d{6})\\.sgbak\\.tmp")
+/**
+ * 3.0, part 1, task 1.7 (design I-6): the copy made before the new core writes the vault ([AutoBackup.copyBeforeCore]), of
+ * the file the 2.1.x left on disk, byte for byte. Kept as the copy before 2.0 is: listed with the import copies (so A6
+ * deletes it after a change of master password, as it is under the password of before), never rotated.
+ */
+const val CORE_COPY_PREFIX = "seguridad-antes-de-3-0-"
+
+/** [TEMP_NAME] for [CORE_COPY_PREFIX]. */
+private val CORE_TEMP_NAME = Regex("seguridad-antes-de-3-0-\\d{8}-\\d{6}\\.sgbak\\.tmp")
+
+/** [COPY_NAME] for [CORE_COPY_PREFIX]: only counted by the «copias sin apuntar» notice, never deleted by name. */
+private val CORE_COPY_NAME = Regex("seguridad-antes-de-3-0-\\d{8}-\\d{6}\\.sgbak")
+
+/**
+ * 2.1.2, R-16: the date in the name of any of the temporary copies above ([TEMP_NAME], [IMPORT_TEMP_NAME],
+ * [UPGRADE_TEMP_NAME], [CORE_TEMP_NAME]).
+ */
+private val TEMP_STAMP = Regex("seguridad-(?:auto-|antes-de-importar-|antes-de-2-0-|antes-de-3-0-)(\\d{8}-\\d{6})\\.sgbak\\.tmp")
 
 /** 2.1.2, R-16: a temporary copy begun longer ago than this is a leftover; a newer one may be another vault's, being written. */
 private const val STALE_TEMP_MS = 24L * 60 * 60 * 1000
 
-/** What [AUTO_BACKUP_PREFIX], [IMPORT_COPY_PREFIX] and [UPGRADE_COPY_PREFIX] start with: the rotation lists the folder once for all. */
+/**
+ * What [AUTO_BACKUP_PREFIX], [IMPORT_COPY_PREFIX], [UPGRADE_COPY_PREFIX] and [CORE_COPY_PREFIX] start with: the rotation
+ * lists the folder once for all.
+ */
 private const val COPIES_PREFIX = "seguridad-"
 
 private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
@@ -173,7 +192,7 @@ const val AUTO_BACKUP_TEMP_LEFT = "$AUTO_BACKUP_TEMP_LEFT_NO_RETRY Se volverá a
 // review of the Abogado Digital): the colon keeps «que la app tenía apuntadas» from being read as said of «contraseña».
 const val AUTO_BACKUP_REPLACED =
     "Se hizo una copia nueva y se borraron las copias automáticas, las de antes de importar y las de antes de la 2.0 " +
-        "hechas antes del cambio de contraseña: las que la app tenía apuntadas en esta carpeta. " +
+        "y de la 3.0 hechas antes del cambio de contraseña: las que la app tenía apuntadas en esta carpeta. " +
         "Las que se hayan copiado a otro sitio (otra carpeta, la nube o su papelera) no se borran."
 
 /**
@@ -182,7 +201,7 @@ const val AUTO_BACKUP_REPLACED =
  */
 const val AUTO_BACKUP_REPLACED_SEVERAL =
     "Se hizo una copia nueva en cada carpeta y se borraron las copias automáticas, las de antes de importar y las de " +
-        "antes de la 2.0 hechas antes del cambio de contraseña: las que la app tenía apuntadas en cada carpeta. " +
+        "antes de la 2.0 y de la 3.0 hechas antes del cambio de contraseña: las que la app tenía apuntadas en cada carpeta. " +
         "Las que se hayan copiado a otro sitio (otra carpeta, la nube o su papelera) no se borran."
 
 /**
@@ -195,21 +214,21 @@ fun autoBackupUnlistedText(n: Int, severalFolders: Boolean = false): String {
     if (severalFolders) {
         return if (n == 1) {
             "Al borrar las copias anteriores, en las carpetas quedaba 1 copia con nombre de copia de la app (automática, de " +
-                "antes de importar o de antes de la 2.0) que la app no tenía apuntada (por ejemplo, de antes de la versión 1.2.1 o de otra bóveda): " +
+                "antes de importar o de antes de la 2.0 o de la 3.0) que la app no tenía apuntada (por ejemplo, de antes de la versión 1.2.1 o de otra bóveda): " +
                 "no se ha borrado y puede que se abra con una contraseña anterior. Si no la necesitas, bórrala a mano."
         } else {
             "Al borrar las copias anteriores, en las carpetas quedaban $n copias con nombre de copia de la app (automáticas, " +
-                "de antes de importar o de antes de la 2.0) que la app no tenía apuntadas (por ejemplo, de antes de la versión 1.2.1 o de otra " +
+                "de antes de importar o de antes de la 2.0 o de la 3.0) que la app no tenía apuntadas (por ejemplo, de antes de la versión 1.2.1 o de otra " +
                 "bóveda): no se han borrado y puede que se abran con una contraseña anterior. Si no las necesitas, bórralas a mano."
         }
     }
     return if (n == 1) {
-        "En la carpeta queda 1 copia con nombre de copia de la app (automática, de antes de importar o de antes de la 2.0) que la app no tenía " +
+        "En la carpeta queda 1 copia con nombre de copia de la app (automática, de antes de importar o de antes de la 2.0 o de la 3.0) que la app no tenía " +
             "apuntada (por ejemplo, de antes de " +
             "la versión 1.2.1 o de otra bóveda): no se ha borrado y puede que se abra con una contraseña anterior. Si no la " +
             "necesitas, bórrala a mano."
     } else {
-        "En la carpeta quedan $n copias con nombre de copia de la app (automáticas, de antes de importar o de antes de la 2.0) que la app no " +
+        "En la carpeta quedan $n copias con nombre de copia de la app (automáticas, de antes de importar o de antes de la 2.0 o de la 3.0) que la app no " +
             "tenía apuntadas (por ejemplo, de antes " +
             "de la versión 1.2.1 o de otra bóveda): no se han borrado y puede que se abran con una contraseña anterior. Si no " +
             "las necesitas, bórralas a mano."
@@ -519,6 +538,8 @@ class AutoBackup(
      */
     private suspend fun runChanged() {
         val notices = ArrayList<AutoBackupResult>()
+        // 3.0, task 1.7: the copy before 3.0 (or «Seguir sin copia») goes first; this one waits for it (never skipped).
+        store.coreCopyBlocking.first { !it }
         // Review fixes, CR-2: the copy before the upgrade to v4 goes first; this one waits for it (never skipped).
         store.upgradeCopying.first { !it }
         lock.withLock {
@@ -559,6 +580,8 @@ class AutoBackup(
         val notices = ArrayList<AutoBackupResult>()
         var byCalendar = 0
         var epoch = 0
+        // 3.0, task 1.7: the copy before 3.0 (or «Seguir sin copia») goes first; these wait for it (never skipped).
+        store.coreCopyBlocking.first { !it }
         // Review fixes, CR-2: the copy before the upgrade to v4 goes first; these wait for it (never skipped).
         store.upgradeCopying.first { !it }
         lock.withLock {
@@ -791,6 +814,15 @@ class AutoBackup(
      */
     suspend fun copyBeforeUpgrade(): CopyResult? = scope.async { lock.withLock { copyBeforeAny(UPGRADE_COPY_PREFIX, store::exportBeforeUpgrade) } }.await()
 
+    /**
+     * 3.0, part 1, task 1.7 (I-6): the copy before the new core writes the vault ([VaultStore.coreCopyBlocking]), written
+     * as [copyBeforeUpgrade] and listed with the import copies, named `seguridad-antes-de-3-0-AAAAMMDD-HHMMSS.sgbak`. It is
+     * the file the 2.1.x left on disk, byte for byte, with its attachments ([VaultStore.exportBeforeCore]). Once it no
+     * longer waits nothing is written: [CopyResult.Failed], and its temporary document is deleted. Null with no target, so
+     * the store asks the user. Never waits for [VaultStore.coreCopyBlocking], which would wait for itself.
+     */
+    suspend fun copyBeforeCore(): CopyResult? = scope.async { lock.withLock { copyBeforeAny(CORE_COPY_PREFIX, store::exportBeforeCore) } }.await()
+
     /** [copyBeforeNow] in each target in order until one is saved; a lock or a vault replaced ends it at once. */
     private suspend fun copyBeforeAny(prefix: String, export: suspend (OutputStream) -> Boolean): CopyResult? {
         var first: CopyResult? = null
@@ -918,7 +950,8 @@ class AutoBackup(
             val folder = open(uri) ?: return null
             // Audit RC-2 (E-2): a pass that got past the wait for the upgrade's copy and then waited for the lock may get it
             // after a new opening started that copy: deferred to the run after it (the unlock's [runDue]), never before it.
-            if (store.state.value !is VaultState.Unlocked || store.upgradeCopying.value) {
+            // 3.0, task 1.7: the same for the copy before 3.0, while it waits (made, or the user asked).
+            if (store.state.value !is VaultState.Unlocked || store.upgradeCopying.value || store.coreCopyBlocking.value) {
                 defer(uri)
                 return null
             }
@@ -1255,7 +1288,9 @@ class AutoBackup(
         // was never written by the app: never deleted, and never holding a request up (round I-1).
         // Final review, B1-4: with no other vault in this folder, a fresh one is this vault's own (a cut copy): it goes too.
         val at = now()
-        val temps = present.filter { TEMP_NAME.matches(it.name) || IMPORT_TEMP_NAME.matches(it.name) || UPGRADE_TEMP_NAME.matches(it.name) }
+        val temps = present.filter {
+            TEMP_NAME.matches(it.name) || IMPORT_TEMP_NAME.matches(it.name) || UPGRADE_TEMP_NAME.matches(it.name) || CORE_TEMP_NAME.matches(it.name)
+        }
         val shared = try {
             folderShared(uri)
         } catch (e: Exception) {
@@ -1298,7 +1333,7 @@ class AutoBackup(
         val importIds = listedImports.toHashSet()
         val unlisted = present.count {
             it.id != newest.id &&
-                (COPY_NAME.matches(it.name) && it.id !in ownedIds || (IMPORT_COPY_NAME.matches(it.name) || UPGRADE_COPY_NAME.matches(it.name)) && it.id !in importIds)
+                (COPY_NAME.matches(it.name) && it.id !in ownedIds || (IMPORT_COPY_NAME.matches(it.name) || UPGRADE_COPY_NAME.matches(it.name) || CORE_COPY_NAME.matches(it.name)) && it.id !in importIds)
         }
         val targetsLeft = (old + oldImports).filter { it in notDeleted }
         val done = targetsLeft.isEmpty() && !leftoverLeft

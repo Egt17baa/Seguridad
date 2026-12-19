@@ -15,12 +15,13 @@ class OpeningTest {
         val b = listOf(false, true)
         for (notice in b) for (phase in VaultPhase.entries) for (up in b) for (upDone in b) for (master in b) for (vaults in b)
             for (a6 in b) for (rename in b) for (look in b) for (guide in listOf(null) + GuideKind.entries) for (tab in b) for (delivery in b)
-                yield(OpeningState(notice, phase, up, upDone, master, vaults, a6, rename, look, guide, tab, delivery))
+                for (core in b) yield(OpeningState(notice, phase, up, upDone, master, vaults, a6, rename, look, guide, tab, delivery, core))
     }
 
     /** What each item needs to be true to be shown at all. */
     private fun wanted(s: OpeningState, item: OpeningItem): Boolean = when (item) {
         OpeningItem.NOTICE -> !s.noticeAccepted
+        OpeningItem.CORE_COPY -> s.coreCopyPending && s.vault == VaultPhase.OPEN
         OpeningItem.UPGRADE -> s.upgradePending && s.vault == VaultPhase.OPEN
         OpeningItem.UPGRADE_DONE -> s.upgradeDone && s.vault == VaultPhase.OPEN
         OpeningItem.MASTER_CHANGED -> s.masterChangedOpen
@@ -41,7 +42,7 @@ class OpeningTest {
             // The first of the order that is wanted, and only that one.
             assertEquals(s.toString(), OpeningItem.entries.firstOrNull { wanted(s, it) }, shown)
         }
-        assertEquals(2 * 4 * 512 * 3, n)
+        assertEquals(2 * 4 * 1024 * 3, n)
     }
 
     @Test fun theNoticeBeforeAnything() {
@@ -50,7 +51,14 @@ class OpeningTest {
 
     @Test fun theGuideNeverDelaysTheUpgradeNorItsCopy() {
         for (s in all().filter { it.noticeAccepted && it.vault == VaultPhase.OPEN && (it.upgradePending || it.upgradeDone) }) {
-            assertTrue(s.toString(), openingItem(s) in setOf(OpeningItem.UPGRADE, OpeningItem.UPGRADE_DONE))
+            assertTrue(s.toString(), openingItem(s) in setOf(OpeningItem.CORE_COPY, OpeningItem.UPGRADE, OpeningItem.UPGRADE_DONE))
+        }
+    }
+
+    /** 3.0, task 1.7: the choice before the new core saves anything comes before the 2.0 one, and only with the vault open. */
+    @Test fun theCoreCopyFirstAndOnlyWithTheVaultOpen() {
+        for (s in all().filter { it.noticeAccepted && it.coreCopyPending }) {
+            assertEquals(s.toString(), s.vault == VaultPhase.OPEN, openingItem(s) == OpeningItem.CORE_COPY)
         }
     }
 
@@ -95,6 +103,7 @@ class OpeningTest {
         val ui = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
             .map { java.io.File(it, "app/src/main/java/app/seguridad/ui") }.first { it.isDirectory }
         val calls = mapOf(
+            "CoreCopyDialog(" to OpeningItem.CORE_COPY,
             "VaultUpgradeDialog(" to OpeningItem.UPGRADE,
             "VaultUpgradeDoneNotice(" to OpeningItem.UPGRADE_DONE,
             "MasterChangedDialog(" to OpeningItem.MASTER_CHANGED,

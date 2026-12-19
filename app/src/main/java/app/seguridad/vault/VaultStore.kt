@@ -256,6 +256,25 @@ class VaultStore(
      * import) with the cost its file or copy had, because raising it to the one of Ajustes had no memory ([KDF_COST_KEPT]).
      */
     private val onCostKept: () -> Unit = {},
+    /**
+     * 3.0, part 1, task 1.7 (I-6): whether this vault's copy `seguridad-antes-de-3-0-` was made or declined: its mark in
+     * the settings ([app.seguridad.settings.VaultSettings.copiaAntesDe30]), read at each opening. True by default, as a
+     * vault this version created: only the app passes its mark.
+     */
+    private val coreCopyDone: () -> Boolean = { true },
+    /**
+     * Sets that mark, durably: after the copy was made or «Seguir sin copia» was chosen ([completeCoreCopy]), and for a
+     * vault this version writes from nothing ([create], an import). If it throws, the copy is asked for again at the next
+     * opening (one copy more), never skipped.
+     */
+    private val onCoreCopyDone: suspend () -> Unit = {},
+    /**
+     * 3.0, task 1.7: the copy before the new core, in the automatic copies' folder ([AutoBackup.copyBeforeCore], with
+     * [exportBeforeCore]), as [beforeUpgrade]: [CopyResult.Saved] sets the mark and saves what the opening held back; null
+     * (no folder) or [CopyResult.Failed] leaves the choice to the user ([coreCopyPending], [completeCoreCopy]). Not
+     * cancelled with the caller; whatever it throws counts as a failed copy.
+     */
+    private val beforeCore: suspend () -> CopyResult? = { null },
 ) {
     private val _state = MutableStateFlow<VaultState>(VaultState.Loading)
     val state: StateFlow<VaultState> = _state.asStateFlow()
@@ -382,6 +401,54 @@ class VaultStore(
 
     /** The version-4 file waiting to be saved ([upgrades]); null when none waits. */
     private val upgrade: VaultFile? get() = upgrades.file
+
+    /**
+     * 3.0, part 1, task 1.7 (I-6): the copy `seguridad-antes-de-3-0-` while it waits ([PendingCoreCopy]): set and dropped
+     * with [opening] held, read under the mutex.
+     */
+    private val coreCopies = PendingCoreCopy(opening)
+
+    /**
+     * 3.0, task 1.7: true while the open vault waits for the user's choice before anything is saved with this version:
+     * export a copy first ([exportBeforeCore]) or go on without one ([completeCoreCopy] in both cases). Only once there is
+     * a choice to make: with no automatic copies' folder, or when its copy failed; never while that copy runs. Until the
+     * choice, the vault shows its entries and every save throws [IllegalStateException] with [CORE_COPY_PENDING]
+     * ([CORE_COPY_COPYING] while the copy runs). A [lock] makes it false: nothing was written, and the next opening asks
+     * again.
+     */
+    val coreCopyPending: StateFlow<Boolean> get() = coreCopies.asking
+
+    /**
+     * 3.0, task 1.7: true from an opening that left the copy before 3.0 waiting until it is made, declined or the vault
+     * locks: the automatic copies and their rotation wait for it ([AutoBackup]), so none goes out, nor deletes a copy of
+     * the 2.1.x, before that copy or «Seguir sin copia».
+     */
+    val coreCopyBlocking: StateFlow<Boolean> get() = coreCopies.blocking
+
+    /** 3.0, task 1.7: whether, before [coreCopyPending] asked, there was a folder and its copy was not made; the dialog says so. */
+    val coreAutoCopyFailed: Boolean get() = coreCopies.autoCopyFailed
+
+    /** 3.0, task 1.7: whether that copy had not ended after [UPGRADE_COPY_WAIT_MS] (as audit D-1); the dialog says so. */
+    val coreAutoCopyNotDone: Boolean get() = coreCopies.autoCopyNotDone
+
+    /** What a save refused because the copy before 3.0 waits says: the choice when it is asked, else that the copy runs. */
+    private fun coreRefusal(): String = if (coreCopies.asking.value) CORE_COPY_PENDING else CORE_COPY_COPYING
+
+    /** [coreCopyDone], read once per opening; a mark that cannot be read counts as not set (one copy more, never one less). */
+    private fun coreCopyDoneNow(): Boolean = try {
+        coreCopyDone()
+    } catch (e: Exception) {
+        false
+    }
+
+    /** A vault this version writes from nothing ([create], an import): no file of the 2.1.x to keep, so it is born with the mark. */
+    private suspend fun coreCopyNotNeeded() {
+        try {
+            onCoreCopyDone()
+        } catch (e: Exception) {
+            // Asked again at its next opening: one copy more, of a file this version wrote.
+        }
+    }
 
     suspend fun load() = mutex.withLock {
         if (_state.value != VaultState.Loading) return@withLock
@@ -530,7 +597,15 @@ class VaultStore(
      * is what opens (same data key), and it waits for [completeUpgrade]; null for any other opening, which ends a pending
      * upgrade (an import replaced the vault).
      */
-    private fun opened(v: VaultFile, key: ByteArray, since: Int, upgraded: VaultFile? = null, read: VaultData?) {
+    private fun opened(
+        v: VaultFile,
+        key: ByteArray,
+        since: Int,
+        upgraded: VaultFile? = null,
+        read: VaultData?,
+        core: List<AttachmentRef>? = null,
+        held: VaultFile? = null,
+    ) {
         vault = v
         // [read]: what [v] (or [upgraded]) holds, already decrypted and sorted for the screens by the caller on [compute]
         // (review M-5: the fingerprint's unlock reads it once; branch review, A m-3: nothing of it on the caller's thread).
@@ -539,6 +614,7 @@ class VaultStore(
         synchronized(opening) {
             if (data == null || epoch != since || !active()) {
                 upgrades.drop()
+                coreCopies.drop()
                 key.fill(0)
                 // [v] is the vault in memory, and on disk: even an import from «Crea tu bóveda» cut by leaving the app
                 // shows it locked, never «Crea tu bóveda» again (which would refuse a new import and set it aside, BOV-2).
@@ -551,6 +627,9 @@ class VaultStore(
             onClockSeen(now())
             // Shown only once there is a choice to make ([unlock], review I-1); an import that replaced the vault ends it.
             upgrades.openedWith(upgraded)
+            // 3.0, task 1.7: [core] (the attachments of the data on disk) when the copy before 3.0 waits, with what the
+            // opening [held] back; null for any other opening, which never happens while it waits (every save is refused).
+            coreCopies.openedWith(core, held)
             _state.value = VaultState.Unlocked(data)
         }
     }
@@ -581,6 +660,7 @@ class VaultStore(
             key.fill(0)
             throw e // Nothing moved or written: still no vault.
         }
+        coreCopyNotNeeded() // 3.0, task 1.7: a new vault has no file of the 2.1.x to keep.
         withContext(io) { keepAside() } // Only reached with no readable vault: whatever file is there is kept.
         _state.value = VaultState.Locked
         try {
@@ -598,34 +678,81 @@ class VaultStore(
      */
     suspend fun unlock(master: CharArray) {
         val since = epoch
-        val upgrading = mutex.withLock { withContext(NonCancellable) { unlockLocked(master, since) } }
-        if (!upgrading) return
-        // 2.0: a vault of version 2 or 3 is open, its version 4 in memory. The master password is no longer needed (the
-        // key is wrapped again already): wiped now, not after the copy (review M-1). The caller wipes it too.
-        master.fill('\u0000')
-        // With the mutex free, so the copy can export the file still on disk; not cut by the caller leaving (the copy
-        // runs in AutoBackup's scope anyway). Then there is a choice to make (review I-1), unless the vault locked
-        // meanwhile, which dropped the upgrade.
+        // 3.0, task 1.7: kept from inside the block, so a caller cancelled at its end (its result dropped) still gets the
+        // copies that wait their turn, which would otherwise hold every save until a lock.
+        var waiting = NOTHING_WAITS
+        try {
+            mutex.withLock { withContext(NonCancellable) { waiting = unlockLocked(master, since) } }
+        } finally {
+            if (waiting != NOTHING_WAITS) {
+                withContext(NonCancellable) {
+                    // 2.0: the master password is no longer needed (the key is wrapped again already): wiped now, not after
+                    // the copy (review M-1). The caller wipes it too.
+                    master.fill('\u0000')
+                    afterOpening(waiting, since)
+                }
+            }
+        }
+    }
+
+    /**
+     * What an opening left waiting, with nothing of it saved yet: the copy before 3.0 ([core], task 1.7) and the upgrade
+     * to v4 ([upgrade], 2.0).
+     */
+    private data class Waiting(val core: Boolean, val upgrade: Boolean)
+
+    private val NOTHING_WAITS = Waiting(core = false, upgrade = false)
+
+    /**
+     * With the mutex free, so each copy can read the file still on disk; not cut by the caller leaving (the copies run in
+     * AutoBackup's scope anyway). First the copy before 3.0, and only once it is made or declined the upgrade's (Ruling
+     * of the director, plan of part 1: each mechanism as it is, one copy more, once); each asks the user when its copy is
+     * not made, unless the vault locked meanwhile, which dropped them both.
+     */
+    private suspend fun afterOpening(waiting: Waiting, since: Int) {
+        if (waiting.core) {
+            val done = coreCopies.afterUnlock(copyBefore = beforeCore, complete = { completeCoreLocked(since) }, stillOpen = { epoch == since })
+            // Not done: the dialog asks, and its choice goes on with the upgrade ([completeCoreCopy]).
+            if (!done) return
+        }
+        if (waiting.upgrade) afterCoreCopy(since)
+    }
+
+    /** 2.0: the upgrade's copy and the choice after it (review I-1), once the copy before 3.0 no longer waits. */
+    private suspend fun afterCoreCopy(since: Int) {
+        if (upgrade == null || epoch != since) return
         upgrades.afterUnlock(copyBefore = beforeUpgrade, save = { completeUpgradeLocked(since) }, stillOpen = { epoch == since })
     }
 
-    /** True when it opened a vault of version 2 or 3 whose version 4 waits in memory (not saved yet). */
-    private suspend fun unlockLocked(master: CharArray, since: Int): Boolean {
-        val v = vault ?: return false
+    /**
+     * What waits after it opened: the copy before 3.0 (task 1.7) and the version 4 of a vault of version 2 or 3 (not saved
+     * yet). [NOTHING_WAITS] when nothing does, or it did not open.
+     */
+    private suspend fun unlockLocked(master: CharArray, since: Int): Waiting {
+        val v = vault ?: return NOTHING_WAITS
         // 2.0, task 10, ronda 1 (i-6): as [unlockWithKeyLocked]. Checked before Argon2id (nothing to derive for a vault not
         // shown) and again after it, before the first effect: a switch during the derivation (it is slow) leaves nothing
         // of this vault written (the master check, the trash's purge, a key wrapped again) nor its clock mark lowered.
-        if (!active()) return false
+        if (!active()) return NOTHING_WAITS
         // 2.0, task 3: the time and the trash's mark of before this unlock, read before it tells the time to anyone.
         val at = now()
         val mark = trashClockMark()
+        // 3.0, task 1.7: whether this opening waits for the copy before 3.0, and the attachments that copy takes: those of
+        // the data as they are on disk, read in [prepare] before the trash is emptied of what is due, so the copy never
+        // names in its vault file an attachment it does not carry.
+        val core = !coreCopyDoneNow()
+        var onDisk: List<AttachmentRef> = emptyList()
         val key = derive { VaultCrypto.unlock(v, master) }
         var costKept = false
         // RT-21, part a: decoded once; what is written is what opens (decision (b)).
         // RT-21, part c: out of memory (the last defence), the vault stays locked and saved as it was: VAULT_NO_MEMORY.
         val (unlocked, shown) = try {
             val u = derive {
-                VaultCrypto.afterMasterUnlockWithData(v, key, master, at, kdf(), prepare = { it.purgedTrash(at, mark) }, derive = kekDerive, onCostKept = { costKept = true })
+                VaultCrypto.afterMasterUnlockWithData(
+                    v, key, master, at, kdf(),
+                    prepare = { data -> onDisk = data.entries.flatMap { it.attachments }; data.purgedTrash(at, mark) },
+                    derive = kekDerive, onCostKept = { costKept = true },
+                )
             }
             u to withContext(compute) { u.data.withPlainVersions().sortedForShow() }
         } catch (e: OutOfMemoryError) {
@@ -638,24 +765,34 @@ class VaultStore(
         val checked = unlocked.file
         if (!active()) {
             key.fill(0)
-            return false
+            return NOTHING_WAITS
         }
         // The master password was right: a clock set forward no longer blocks this vault's fingerprint. 2.0 (review I-1):
         // only for the active vault, which is the only one this unlock can open (checked just above, with the mutex held).
         onClockReset(now())
         if (v.version == VaultFile.VERSION) {
+            if (core) {
+                // 3.0, task 1.7: nothing is written yet (neither the master check, nor the key wrapped again, nor the trash
+                // emptied, nor its attachments' files): [checked] waits for the copy before 3.0, and a process death
+                // meanwhile leaves the file of the 2.1.x as it was.
+                opened(v, key, since, read = shown, core = onDisk, held = checked)
+                tellCostKept(costKept)
+                return Waiting(core = coreCopies.pending, upgrade = false)
+            }
             // A full disk must not lock the user out of their passwords: open anyway (see [commit]).
             commit(checked, key, since, mustSave = false, read = shown)
             tellCostKept(costKept)
-            return false
+            return NOTHING_WAITS
         }
         // 2.0, the upgrade: nothing is written yet. The file on disk stays the 2 or 3 until the copy before it is made or
         // declined; a process death meanwhile leaves it as it was (focus 1).
         // Review I-2 of task 4 and RT-21 part a: the version 4 waiting is what was prepared, sorted off the caller's thread.
-        opened(v, key, since, upgraded = checked, read = shown)
+        // 3.0, task 1.7: with the copy before 3.0 waiting too, that copy goes first ([afterOpening]).
+        opened(v, key, since, upgraded = checked, read = shown, core = if (core) onDisk else null)
         tellCostKept(costKept)
-        collectGarbage()
-        return upgrade != null
+        // The attachments' files no entry uses go only once the copy before 3.0 no longer waits ([completeCoreLocked]).
+        if (!coreCopies.pending) collectGarbage()
+        return Waiting(core = coreCopies.pending, upgrade = upgrade != null)
     }
 
     /** Whether [onCostKept] was told in this process (once per vault: the store lives as long as the process). */
@@ -683,7 +820,8 @@ class VaultStore(
     private suspend fun completeUpgradeLocked(since: Int): Boolean = mutex.withLock {
         withContext(NonCancellable) {
             val next = upgrade
-            if (next == null || epoch != since) return@withContext false
+            // 3.0, task 1.7: never before the copy before 3.0 ([afterOpening] keeps that order; this is a last defence).
+            if (next == null || epoch != since || coreCopies.pending) return@withContext false
             try {
                 saveBookkeeping(next)
             } catch (e: Exception) {
@@ -720,20 +858,27 @@ class VaultStore(
      */
     suspend fun unlockWithKey(key: ByteArray) {
         val since = epoch
+        // 3.0, task 1.7: as [unlock], kept from inside the block so a cancelled caller still gets the copy before 3.0.
+        var waits = false
         try {
-            mutex.withLock { withContext(NonCancellable) { unlockWithKeyLocked(key, since) } }
-        } catch (e: Throwable) {
-            synchronized(opening) { if (dek !== key) key.fill(0) }
-            throw e
+            try {
+                mutex.withLock { withContext(NonCancellable) { waits = unlockWithKeyLocked(key, since) } }
+            } catch (e: Throwable) {
+                synchronized(opening) { if (dek !== key) key.fill(0) }
+                throw e
+            }
+        } finally {
+            if (waits) withContext(NonCancellable) { afterOpening(Waiting(core = true, upgrade = false), since) }
         }
     }
 
-    private suspend fun unlockWithKeyLocked(key: ByteArray, since: Int) {
-        val v = vault ?: return key.fill(0)
+    /** True when it opened and the copy before 3.0 waits (task 1.7): nothing of this unlock is saved yet. */
+    private suspend fun unlockWithKeyLocked(key: ByteArray, since: Int): Boolean {
+        val v = vault ?: return false.also { key.fill(0) }
         // 2.0, task 10, ronda 1 (i-6): a fingerprint that answers after a switch is of a vault no longer shown. Before any
         // effect (the trash's purge, the bookkeeping save, the clock mark), with the mutex held: nothing of it is written
         // and it stays locked. Shown again, it opens as always.
-        if (!active()) return key.fill(0)
+        if (!active()) return false.also { key.fill(0) }
         // 2.0, task 3: read before this unlock tells the time (see [unlockLocked]).
         val at = now()
         val mark = trashClockMark()
@@ -758,6 +903,9 @@ class VaultStore(
         // a full disk never keeps the vault closed ([commit] with mustSave false). Its attachments go with the collection.
         // Decrypted once (review M-5): what is written is what opens.
         // RT-21, part c: out of memory, locked and saved as it was, and the fingerprint stays on (not a stale key).
+        // 3.0, task 1.7: whether the copy before 3.0 waits, and its attachments, from the data as they are on disk.
+        val core = !coreCopyDoneNow()
+        var onDisk: List<AttachmentRef> = emptyList()
         val (next, shown) = try {
             // R-7: the key authenticated the entries just above, so a CryptoFailure of [VaultCrypto.read] is entries
             // that do not decode: their own text ([FINGERPRINT_DATA_UNREADABLE]), still a CryptoFailure (fingerprint kept).
@@ -767,6 +915,7 @@ class VaultStore(
                 } catch (e: CryptoFailure) {
                     throw CryptoFailure(FINGERPRINT_DATA_UNREADABLE)
                 }
+                onDisk = read.entries.flatMap { it.attachments }
                 read.purgedTrash(at, mark)
             }
             withContext(compute) { VaultCrypto.write(known, key, data) } to withContext(compute) { data.sortedForShow() }
@@ -776,8 +925,14 @@ class VaultStore(
         }
         // Task 10, n-1: decrypting and encrypting the whole vault again takes long (up to hundreds of ms near 24 MiB); a
         // switch meanwhile leaves nothing written either, so the window is as short as the master password's.
-        if (!active()) return key.fill(0)
+        if (!active()) return false.also { key.fill(0) }
+        if (core) {
+            // 3.0, task 1.7: as [unlockLocked], [next] waits for the copy before 3.0; nothing is written yet.
+            opened(v, key, since, read = shown, core = onDisk, held = next)
+            return coreCopies.pending
+        }
         commit(next, key, since, mustSave = false, read = shown)
+        return false
     }
 
     /**
@@ -845,6 +1000,8 @@ class VaultStore(
         dek = null
         // 2.0: an upgrade not saved yet is dropped; the file stays the 2 or 3 it is.
         upgrades.drop()
+        // 3.0, task 1.7: so is the copy before 3.0 that waits; nothing was written, and the next opening asks again.
+        coreCopies.drop()
         if (vault != null && _state.value is VaultState.Unlocked) {
             lastLockReason = reason
             lastLockInForeground = inForeground()
@@ -918,6 +1075,11 @@ class VaultStore(
         sinceLock: Int = epoch,
         change: suspend (VaultData) -> VaultData?,
     ): Boolean = mutex.withLock {
+        // 3.0, task 1.7: nothing is saved while the copy before 3.0 waits; bookkeeping is only skipped, as below.
+        if (coreCopies.pending) {
+            if (bookkeeping) return@withLock false
+            throw IllegalStateException(coreRefusal())
+        }
         // 2.0, task 4: bookkeeping ([markUsed]) is no change the user made: while the upgrade waits it is only skipped.
         if (bookkeeping && upgrade != null) return@withLock false
         check(upgrade == null) { upgradeRefusal() }
@@ -1476,6 +1638,7 @@ class VaultStore(
      * which also proves they remember it. If anything fails, it throws and the vault stays open as it was.
      */
     suspend fun changeMaster(newMaster: CharArray): Boolean = mutex.withLock {
+        check(!coreCopies.pending) { coreRefusal() }
         check(upgrade == null) { upgradeRefusal() }
         val v = vault ?: return@withLock false
         val key = dek?.copyOf() ?: return@withLock false
@@ -1533,6 +1696,91 @@ class VaultStore(
      */
     suspend fun exportBeforeUpgrade(out: OutputStream): Boolean = export(out, beforeUpgradeOnly = true)
 
+    /**
+     * 3.0, part 1, task 1.7 (I-6): the copy before the new core (the automatic one, [AutoBackup.copyBeforeCore], and
+     * «Exportar una copia antes»), only while it waits ([coreCopyBlocking]): a `seguridad-backup` copy ([writeBackup]) of
+     * the vault file **as it is on disk**, byte for byte (read from it, never encoded again from memory), and the files of
+     * the attachments of the data as they are on disk ([PendingCoreCopy.refs]: those of the trash due to go too), each
+     * checked against its SHA-256 while it is written. Nothing is encrypted again: none of it goes through the code that
+     * changes in this part. False, with nothing written, once it no longer waits (made, declined, or the vault locked): the
+     * caller deletes its empty document. Throws as [exportBackup] (an attachment missing or damaged; a vault that does not
+     * fit in a copy, row 104, [BACKUP_DOES_NOT_FIT_V3]). The file is read with the mutex held; [out] is written without it.
+     */
+    suspend fun exportBeforeCore(out: OutputStream): Boolean {
+        val refs: List<AttachmentRef>
+        val bytes: ByteArray
+        val version: Int
+        mutex.withLock {
+            refs = coreCopies.refs ?: return false
+            val v = vault ?: return false
+            version = v.version
+            refs.firstOrNull { !isAttachmentId(it.id) }?.let { throw CryptoFailure(attachmentUnusable(it.name)) }
+            // No save runs while the copy waits (every one is refused under this mutex), so the file is the one opened.
+            val v4 = version == VaultFile.VERSION
+            val max = if (v4) BACKUP_V3_MAX_ENTRY_BYTES else BACKUP_MAX_ENTRY_BYTES
+            bytes = withContext(io) { file.inputStream().use { it.readAtMost(max.toInt() + 1) } }
+            if (bytes.size > max) throw CryptoFailure(if (v4) BACKUP_DOES_NOT_FIT_V3 else BACKUP_DOES_NOT_FIT)
+        }
+        // The vault file is ASCII JSON: its text gives back the same bytes, which is checked, not assumed.
+        val json = bytes.decodeToString()
+        if (!json.toByteArray(Charsets.UTF_8).contentEquals(bytes)) throw CryptoFailure()
+        writeCopy(out, json, refs, version)
+        return true
+    }
+
+    /** Writes [json] and the files of [refs] as a copy ([writeBackup]), each checked against its SHA-256 while it is written. */
+    private suspend fun writeCopy(out: OutputStream, json: String, refs: List<AttachmentRef>, version: Int) {
+        val files = refs.associate { it.id to attachments.fileOf(it.id) }
+        val expected = refs.associate { it.id to it.sha256 }
+        try {
+            withContext(io) { writeBackup(out, json, files, expected, vaultVersion = version) }
+        } catch (e: BackupAttachmentMismatch) {
+            throw CryptoFailure(attachmentUnusable(refs.firstOrNull { it.id == e.id }?.name ?: e.id))
+        }
+    }
+
+    /**
+     * 3.0, task 1.7: the copy before 3.0 was made («Exportar una copia antes») or declined («Seguir sin copia»): sets the
+     * mark, saves what the opening held back (a bookkeeping save) and deletes the attachments' files no entry uses; then,
+     * for a vault of version 2 or 3, the upgrade to v4 goes on (its copy, and its own choice if it is not made). True when
+     * it was done; false when nothing waited, or a lock came since [since] (the [lockEpoch] read when the dialog was shown,
+     * also if the vault was opened again meanwhile): nothing saved, and the choice of that new opening stays. Not
+     * cancelled with the caller.
+     */
+    suspend fun completeCoreCopy(since: Int): Boolean = withContext(NonCancellable) {
+        if (!completeCoreLocked(since)) return@withContext false
+        afterCoreCopy(since)
+        true
+    }
+
+    /** [completeCoreCopy] up to the upgrade (also the automatic path of [afterOpening]); only if no lock happened since [since]. */
+    private suspend fun completeCoreLocked(since: Int): Boolean = mutex.withLock {
+        withContext(NonCancellable) {
+            if (!coreCopies.pending || epoch != since) return@withContext false
+            try {
+                onCoreCopyDone()
+            } catch (e: Exception) {
+                // Not kept: the next opening asks again (one copy more, never one less).
+            }
+            val held = synchronized(opening) {
+                if (epoch != since) return@withContext false
+                coreCopies.held.also { coreCopies.drop() }
+            }
+            if (held != null) {
+                // As [commit] with mustSave false: a failed bookkeeping save leaves it in memory, and the next save writes it.
+                try {
+                    saveBookkeeping(held)
+                } catch (e: Exception) {
+                    // The file on disk is the one of before, which opens with the master password.
+                }
+                synchronized(opening) { vault = held }
+            }
+            // The attachments' files no entry uses (the trash emptied at the opening): only now, after the copy.
+            collectGarbage()
+            true
+        }
+    }
+
     private suspend fun export(out: OutputStream, beforeUpgradeOnly: Boolean): Boolean {
         val refs: List<AttachmentRef>
         val json: String
@@ -1573,6 +1821,8 @@ class VaultStore(
      */
     private fun checkCanReplace() {
         if (vault != null && _state.value !is VaultState.Unlocked) throw CryptoFailure(REPLACE_NEEDS_OPEN)
+        // 3.0, task 1.7: nor while the copy before 3.0 waits.
+        if (coreCopies.pending) throw CryptoFailure(coreRefusal())
         // 2.0: not while the upgrade waits for the user's choice (its dialog is in front of everything anyway).
         if (upgrade != null) throw CryptoFailure(upgradeRefusal())
     }
@@ -1691,6 +1941,9 @@ class VaultStore(
                 key.fill(0)
                 throw CryptoFailure(IMPORT_SETTINGS_FAILED) // Nothing written: the vault and its copies' list are as they were.
             }
+            // 3.0, task 1.7: the imported vault is written by this version (an open vault already passed the copy before
+            // 3.0, [checkCanReplace]); one imported into an empty slot has no file of the 2.1.x to keep.
+            coreCopyNotNeeded()
             // From here a failure before the save puts the settings back; [changed] (the revision) tells whether it saved.
             val before = _revision.value
             try {
@@ -1843,6 +2096,22 @@ const val UPGRADE_COPYING =
         "termine e inténtalo otra vez."
 
 /**
+ * 3.0, part 1, task 1.7 (I-6): what a save says while the vault waits for the choice before anything is saved with this
+ * version ([VaultStore.coreCopyPending]); its dialog is in front of every vault screen, so it is only a last defence.
+ * The words of [UPGRADE_PENDING], true here too. Provisional, for the final review of the Abogado Digital.
+ */
+const val CORE_COPY_PENDING = "Antes de guardar nada, elige en el aviso si exportas una copia de la bóveda."
+
+/**
+ * 3.0, task 1.7: what a save says while the automatic copy before 3.0 runs (the dialog of [CORE_COPY_PENDING] is not on
+ * screen yet). As [UPGRADE_COPYING], «con su copia automática si la hay», true also without a folder, when it may show for
+ * an instant with no copy being made. Provisional, for the final review of the Abogado Digital.
+ */
+const val CORE_COPY_COPYING =
+    "Clavero está preparando la bóveda para esta versión, con su copia automática si la hay. Espera a que termine e " +
+        "inténtalo otra vez."
+
+/**
  * code-review CR-3: [text] (a «La bóveda se bloqueó…» already in use) when a change asked for at the tap ([since], its
  * [VaultStore.lockEpoch]) came back undone ([done] false, or 0 moved) because the vault locked since then (2.1.2, R-4);
  * null when it was done, or had nothing to change with no lock in between. So a screen never closes as if it were done.
@@ -1860,7 +2129,7 @@ fun storeSaveErrorText(e: Throwable, fallback: String = TRASH_SAVE_FAILED): Stri
     return when {
         e is VaultLimitExceeded && text != null -> text
         e is OrganizeRefused && text != null -> text
-        e is IllegalStateException && text in setOf(UPGRADE_PENDING, UPGRADE_COPYING, NEEDS_MASTER_FOR_CONTACTS, ONLY_ONE_IDENTITY) -> text!!
+        e is IllegalStateException && text in setOf(UPGRADE_PENDING, UPGRADE_COPYING, CORE_COPY_PENDING, CORE_COPY_COPYING, NEEDS_MASTER_FOR_CONTACTS, ONLY_ONE_IDENTITY) -> text!!
         else -> fallback
     }
 }

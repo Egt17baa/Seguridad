@@ -402,9 +402,9 @@ private fun AutoBackupSection(
             Hint(
                 "Cada copia va cifrada con la contraseña maestra que tenía la bóveda al hacerla: si la cambias, las copias anteriores " +
                     "se siguen abriendo con la antigua. Solo se borran las copias automáticas más antiguas (seguridad-auto-…) y, si " +
-                    "lo pides tras cambiar la contraseña maestra, las de antes de importar (seguridad-antes-de-importar-…) y la de " +
-                    "antes de la 2.0 (seguridad-antes-de-2-0-…); nunca otros archivos de la carpeta. Cada carpeta solo borra las " +
-                    "copias que la app hizo en ella.",
+                    "lo pides tras cambiar la contraseña maestra, las de antes de importar (seguridad-antes-de-importar-…) y " +
+                    "las de antes de la 2.0 y de la 3.0 (seguridad-antes-de-2-0-… y seguridad-antes-de-3-0-…); nunca otros " +
+                    "archivos de la carpeta. Cada carpeta solo borra las copias que la app hizo en ella.",
             )
         }
         if (settings.autoBackupOffForNewVault && settings.targets.isEmpty()) {

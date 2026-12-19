@@ -466,6 +466,11 @@ class AppContainer(
             // 2.0: the copy before the vault passes to v4, in this vault's automatic copies' folder; none (no folder, or it
             // failed) leaves the choice to the user (the upgrade dialog, Abogado Digital O-3).
             beforeUpgrade = { autoBackup.copyBeforeUpgrade() },
+            // 3.0, part 1, task 1.7 (I-6): the copy before the new core writes this vault, once: its mark, and the copy in
+            // its automatic copies' folder; none (no folder, or it failed) leaves the choice to the user.
+            coreCopyDone = { settings.settings.value.vault(id).copiaAntesDe30 },
+            onCoreCopyDone = { settings.updateVault(id) { it.copy(copiaAntesDe30 = true) } },
+            beforeCore = { autoBackup.copyBeforeCore() },
             id = id,
             active = { activeId == id },
             // Branch review, row 45: the vault opened with the cost it had (no memory to raise it), said once.

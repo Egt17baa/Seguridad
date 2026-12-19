@@ -1519,6 +1519,8 @@ class AutoBackupTargetsTest {
             a6UnlistedInDoneText(1, 1), a6UnlistedInDoneText(2, 2),
         )
         for (t in texts) assertTrue(t, "antes de la 2.0" in t)
+        // 3.0, task 1.7: and the copy made before the new core, listed with them too ([CORE_COPY_PREFIX]).
+        for (t in texts) assertTrue(t, "de la 3.0" in t)
         // Re-review B m-1: several copies in one folder, in plural.
         assertTrue(autoBackupUnlistedText(2), "(automáticas," in autoBackupUnlistedText(2))
     }

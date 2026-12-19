@@ -168,6 +168,122 @@ internal fun VaultUpgradeDialog(store: VaultStore) {
     )
 }
 
+// 3.0, part 1, task 1.7 (design I-6): the choice before the new core saves anything of a vault the 2.1.x left. The format
+// does not change, so the words of the 2.0 about a new format are not used. Provisional: for the final review of the
+// Abogado Digital (plan of part 1, «Textos para el Abogado Digital»).
+internal const val CORE_COPY_TITLE = "Copia antes de seguir"
+internal const val CORE_COPY_BODY =
+    "Esta versión cambia por dentro cómo se cifra la bóveda, sin cambiar su formato. Antes de guardar nada, exporta una " +
+        "copia de la bóveda tal como está."
+internal const val CORE_COPY_MORE =
+    "La copia guarda la bóveda tal como está ahora, cifrada con tu contraseña maestra. " +
+        "Hasta que elijas, la bóveda se puede ver pero no se guarda ningún cambio."
+internal const val CORE_COPY_EXPORT = "Exportar una copia antes"
+internal const val CORE_COPY_SKIP = "Seguir sin copia"
+internal const val CORE_COPY_EXPORT_FAILED = "No se pudo guardar la copia. Vuelve a intentarlo o sigue sin copia."
+internal const val CORE_COPY_SAVE_FAILED = "No se pudo seguir. Vuelve a intentarlo."
+
+/** At sight, when there was an automatic copies' folder and its copy was not made. */
+internal const val CORE_COPY_AUTO_FAILED = "No se pudo hacer la copia automática de antes de seguir."
+
+/** At sight, instead of [CORE_COPY_AUTO_FAILED], when that copy had not ended after 2 minutes (as audit D-1). */
+internal const val CORE_COPY_AUTO_NOT_DONE =
+    "La copia automática de antes de seguir no ha terminado en 2 minutos: la carpeta tarda en contestar. " +
+        "Puedes exportar una copia a otro sitio o seguir sin copia."
+
+/** What to do when the vault does not fit in a copy (row 104), after the reason: it can go on without one. */
+internal const val CORE_COPY_DOES_NOT_FIT_TODO = "Puedes seguir sin copia: la bóveda se guardará con esta versión."
+
+/** What the dialog says when «Exportar una copia antes» failed: the export's own reason, as [upgradeExportFailure]. */
+internal fun coreCopyExportFailure(e: Throwable?): String = when (val m = (e as? CryptoFailure)?.message) {
+    null -> CORE_COPY_EXPORT_FAILED
+    BACKUP_DOES_NOT_FIT, BACKUP_DOES_NOT_FIT_V3 -> "$m. $CORE_COPY_DOES_NOT_FIT_TODO"
+    else -> m
+}
+
+/**
+ * 3.0, part 1, task 1.7: shown over every vault screen while [VaultStore.coreCopyPending]: a vault the 2.1.x left was
+ * opened and its copy before the new core was not made in the automatic copies' folder (none, or it failed). «Exportar una
+ * copia antes» (the highlighted choice) saves the file on disk as it is, with its attachments
+ * ([VaultStore.exportBeforeCore]); «Seguir sin copia» goes on at once. It cannot be dismissed: the vault saves nothing
+ * until one is chosen. A lock takes it away, and the next opening shows it again. Its texts are fixed; nothing secret is
+ * kept here. As [VaultUpgradeDialog], which comes after it for a vault of version 2 or 3.
+ */
+@Composable
+internal fun CoreCopyDialog(store: VaultStore) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    // As 2.1.2, R-2: the epoch of the moment the dialog was shown; a choice made before a lock is never saved after it.
+    val shownAt = remember(store) { store.lockEpoch }
+
+    suspend fun complete() {
+        if (!store.completeCoreCopy(shownAt) && store.coreCopyPending.value) error = CORE_COPY_SAVE_FAILED
+    }
+
+    val exporter = rememberDocumentPicker(ActivityResultContracts.CreateDocument("application/octet-stream"), place = PickerPlace.EXPORT_COPY) { uri ->
+        VaultLock.keepOpenOnce = false // As VaultUpgradeDialog (2.1.2, R-5).
+        if (uri == null) {
+            busy = false
+        } else {
+            scope.launch {
+                // Only while the copy waits: false once it was made, declined or the vault locked.
+                val result = runCatching {
+                    withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { store.exportBeforeCore(it) } }
+                }
+                if (result.getOrNull() == true) {
+                    complete()
+                } else {
+                    // Never leave an empty or cut copy that looks like a backup.
+                    discardDocumentNow(context, uri)
+                    error = coreCopyExportFailure(result.exceptionOrNull())
+                }
+                busy = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(CORE_COPY_TITLE) },
+        text = {
+            FilterObscuredTouches()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (store.coreAutoCopyNotDone) Text(CORE_COPY_AUTO_NOT_DONE, color = NegativeColor)
+                else if (store.coreAutoCopyFailed) Text(CORE_COPY_AUTO_FAILED, color = NegativeColor)
+                Text(CORE_COPY_BODY)
+                MoreInfo { Text(CORE_COPY_MORE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (busy) CircularProgressIndicator()
+                error?.let { Text(it, color = NegativeColor, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy, onClick = {
+                error = null
+                busy = true
+                VaultLock.keepOpenOnce = true
+                store.touch() // The time away is counted from here (AWAY_BACKSTOP_MS with «Al salir»).
+                exporter.launchOrError(backupFileName(LocalDate.now()))?.let { failure ->
+                    VaultLock.keepOpenOnce = false // The app never left: leaving later must lock.
+                    error = failure
+                    busy = false
+                }
+            }) { Text(CORE_COPY_EXPORT) }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = {
+                error = null
+                busy = true
+                scope.launch {
+                    complete()
+                    busy = false
+                }
+            }) { Text(CORE_COPY_SKIP) }
+        },
+    )
+}
+
 /**
  * O-3 with a folder: shown once after the vault passed to v4 with its automatic copy made, no question asked
  * ([VaultStore.upgradeDone]): earlier versions no longer open the vault nor its new copies, and where the copy from before
