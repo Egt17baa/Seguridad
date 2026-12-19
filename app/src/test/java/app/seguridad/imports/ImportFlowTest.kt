@@ -37,20 +37,6 @@ class ImportFlowTest {
         assertEquals(0, applied)
     }
 
-    /**
-     * 3.0, task 1.7, RP-2 (m-6): while the copy before 3.0 waits, «Confirmar» says the gate's text and makes no copy (an
-     * import copy with no import after it), nor tries the save.
-     */
-    @Test fun whileTheCopyBefore30WaitsNoCopyIsMade() = runTest {
-        var copied = 0
-        val r = ImportFlow(copy = { copied++; CopyResult.Saved("c") }, apply = apply, refusal = { "La puerta" }).confirm()
-        assertEquals(ImportOutcome.CopyFailed("La puerta"), r)
-        assertEquals(0, copied)
-        assertEquals(0, applied)
-        // Once it no longer waits, as always.
-        assertEquals(ImportOutcome.Imported(done, "c"), ImportFlow(copy = { CopyResult.Saved("c") }, apply = apply, refusal = { null }).confirm())
-    }
-
     @Test fun aCopyThatThrowsNeverImports() = runTest {
         val r = ImportFlow(copy = { throw IOException("x") }, apply = apply).confirm()
         assertEquals(ImportOutcome.CopyFailed(IMPORT_COPY_FAILED), r)

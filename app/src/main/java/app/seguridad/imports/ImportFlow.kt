@@ -31,13 +31,11 @@ sealed interface ImportOutcome {
  * [ImportOutcome.SaveFailed]; a cancellation is thrown. That failure is almost always a full disk before
  * [app.seguridad.vault.VaultStore.applyImport]'s atomic rename, with nothing saved. A failure after the rename (the
  * entries saved could not be read back) cannot be ruled out, so [IMPORT_SAVE_FAILED] never says the vault is
- * unchanged. [refusal] is asked first: a text there means nothing is copied nor saved (3.0, RP-2).
+ * unchanged. While the copy before 3.0 waits (3.0, RP-2), the callers' [copy] makes no copy and gives the gate's text as
+ * [CopyResult.Failed], so nothing is saved either.
  */
-class ImportFlow(val copy: suspend () -> CopyResult, val apply: suspend () -> ApplyResult, val refusal: () -> String? = { null }) {
+class ImportFlow(val copy: suspend () -> CopyResult, val apply: suspend () -> ApplyResult) {
     suspend fun confirm(): ImportOutcome {
-        // 3.0, task 1.7, RP-2 (m-6): while the copy before 3.0 waits the save would be refused, so no copy is made either
-        // ([app.seguridad.vault.VaultStore.coreCopyRefusal]); the gate's own text, fixed.
-        refusal()?.let { return ImportOutcome.CopyFailed(it) }
         val copied = try {
             copy()
         } catch (e: CancellationException) {

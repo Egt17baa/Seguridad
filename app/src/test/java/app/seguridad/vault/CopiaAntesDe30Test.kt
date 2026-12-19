@@ -767,8 +767,9 @@ class CopiaAntesDe30Test {
     }
 
     /**
-     * RP-2 (m-6): «Confirmar» of «Importar de otra app» asks the vault before its copy (no import copy without an import),
-     * and the save dialog's way gives ImportFlow the same question.
+     * RP-2 (m-6): «Confirmar» of «Importar de otra app» asks the vault before its copy (no import copy without an import).
+     * The save dialog's way (n-1) asks inside its copy, before writing, and deletes the empty document the dialog made
+     * when the gate refuses: never a document named as a copy that is not one.
      */
     @Test fun importarPreguntaALaPuertaAntesDeSuCopia() {
         val src = generateSequence(File(".").absoluteFile) { it.parentFile }
@@ -776,7 +777,12 @@ class CopiaAntesDe30Test {
         val confirm = src.substringAfter("fun confirm() {").substringBefore("fun copyTo(")
         assertTrue(confirm, confirm.indexOf("store.coreCopyRefusal()") in 0 until confirm.indexOf("copyBeforeImport()"))
         val copyTo = src.substringAfter("fun copyTo(uri: Uri) {").substringBefore("fun copyPlaceCancelled(")
-        assertTrue(copyTo, "refusal = store::coreCopyRefusal" in copyTo)
+        assertFalse("asked inside the copy, not before it", "refusal =" in copyTo)
+        val gated = src.substringAfter("private suspend fun copyToDocumentUnlessShut(uri: Uri): CopyResult {").substringBefore("\n    }\n")
+        assertTrue(copyTo, "copy = { copyToDocumentUnlessShut(uri) }" in copyTo)
+        val asked = gated.indexOf("store.coreCopyRefusal()")
+        assertTrue(gated, asked >= 0)
+        assertTrue(gated, gated.indexOf("discardDocumentNow(appContext, uri)") in asked until gated.indexOf("copyToDocument(uri)"))
     }
 
     /** m-1: «Comprobar una copia» finds the copy before 3.0 of a v4 sound, the attachment of the expired trash included. */
@@ -968,6 +974,18 @@ class CopiaAntesDe30Test {
         val s = open(null)
         s.unlock(master.toCharArray())
         runCurrent()
+        // n-2: an export that fails (a document that cannot be written) tells nothing, and neither does the choice after it.
+        val broken = object : OutputStream() {
+            override fun write(b: Int) = throw IOException("sin sitio")
+            override fun write(b: ByteArray, off: Int, len: Int) = throw IOException("sin sitio")
+        }
+        try {
+            s.exportBeforeCore(broken)
+            fail("the export should fail")
+        } catch (e: Exception) {
+            assertNull(s.coreCopyNotice.value)
+        }
+        assertTrue(s.coreCopyPending.value)
         assertTrue(s.completeCoreCopy(s.lockEpoch))
         assertNull(s.coreCopyNotice.value)
         // A choice made before a lock tells nothing either.

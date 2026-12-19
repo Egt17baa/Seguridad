@@ -374,9 +374,8 @@ private class ImportViewModel(
         viewModelScope.launch {
             val outcome = withContext(NonCancellable) {
                 ImportFlow(
-                    copy = { copyToDocument(uri) },
+                    copy = { copyToDocumentUnlessShut(uri) },
                     apply = { store.applyImport(plan, default, overrides, sinceLock = since) },
-                    refusal = store::coreCopyRefusal,
                 ).confirm()
             }
             session.onOutcome(run, outcome, inAutoFolder = false)
@@ -384,6 +383,19 @@ private class ImportViewModel(
     }
 
     fun copyPlaceCancelled() = session.copyPlaceCancelled()
+
+    /**
+     * 3.0, task 1.7, RP-2 and n-1: while the copy before 3.0 waits the save would be refused, so no copy is made either
+     * ([app.seguridad.vault.VaultStore.coreCopyRefusal], its own fixed text) and the empty document the save dialog made is deleted: never a
+     * document named as a copy that is not one. Asked here, right before writing, not before the dialog only.
+     */
+    private suspend fun copyToDocumentUnlessShut(uri: Uri): CopyResult {
+        store.coreCopyRefusal()?.let { shut ->
+            discardDocumentNow(appContext, uri)
+            return CopyResult.Failed(shut)
+        }
+        return copyToDocument(uri)
+    }
 
     /** The copy before importing into the document [uri] (as «Exportar copia cifrada»); deleted unless complete. */
     private suspend fun copyToDocument(uri: Uri): CopyResult {

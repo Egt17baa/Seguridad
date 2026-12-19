@@ -264,3 +264,21 @@ Todos provisionales:
 2. **`CORE_COPY_BODY`**, nuevo: «Esta versión cambia por dentro el código que cifra la bóveda, sin cambiar el cifrado ni su formato. Antes de guardar nada, exporta una copia de la bóveda tal como está.»
 3. **`PASSWORD_CHANGE_REPLACE_COPIES`**, nuevo: «Hacer una copia nueva y borrar las anteriores (automáticas, de antes de importar y de antes de la 2.0 y de la 3.0)». En el anexo de textos, marcado.
 4. **Lo que dice «Importar de otra app»** mientras espera la copia de antes de la 3.0: los textos ya listados de la puerta (`CORE_COPY_PENDING` y `CORE_COPY_COPYING`), sin texto nuevo.
+
+## Menores del repaso de la ronda (n-1 y n-2)
+
+19-12-2026: arreglados los dos menores del «Repaso de la ronda de arreglos» de `tarea-1.7-revision.md`.
+- **n-1.** En el camino del selector, `copyTo` ya no pasa `refusal` a `ImportFlow`. Su copia es `copyToDocumentUnlessShut(uri)`, que pregunta a la puerta justo antes de escribir y, si la puerta rechaza, borra el documento vacío del selector (`discardDocumentNow`) y devuelve `CopyResult.Failed` con el texto de la puerta (`ui/screens/ImportScreen.kt`).
+  - `ImportFlow` pierde el parámetro `refusal`, que ya no usaba nadie, y su test (`ImportFlowTest.whileTheCopyBefore30WaitsNoCopyIsMade`). Su KDoc dice ahora que la puerta la miran las copias de quien llama.
+  - `importarPreguntaALaPuertaAntesDeSuCopia` exige la pregunta dentro de la copia, con el borrado entre la pregunta y `copyToDocument(uri)`, y que no quede ningún `refusal =`. Lo vi fallar antes del arreglo.
+- **n-2.** `sinAvisoConSeguirSinCopia` hace ahora, en la capa del store, una exportación que falla: `exportBeforeCore` sobre un documento que no se puede escribir lanza la excepción, no hay aviso, la copia sigue pendiente y «Seguir sin copia» después tampoco avisa.
+  - El caso pasaba ya con el código actual. Para comprobar que el test detecta el fallo, hice que `exportBeforeCore` avisara al empezar y el test falló (`expected null, but was:<Manual>`). Después lo dejé como estaba.
+- **Suites:**
+  - app, con la orden completa de CLAUDE.md: BUILD SUCCESSFUL, 2978 tests y 0 fallos (uno menos, porque se quita el test de `ImportFlow`);
+  - `jvm-check`, aparte: BUILD SUCCESSFUL, 2848 tests y 0 fallos;
+  - núcleo: no se toca.
+- **Sin textos nuevos.**
+- **Revisiones:**
+  - experto-seguridad-cripto: ya no queda ningún documento vacío con nombre de copia;
+  - Ingeniero Móvil Senior: el borrado va dentro de `NonCancellable`, igual que el de `copyToDocument`;
+  - Doctor Rust PhD: nada de Rust.
