@@ -42,3 +42,13 @@ En los `.rs`, las líneas `//` van antes de `//!` y `#![...]`. Los TOML del núc
 3. La frase de `CLAUDE.md:224` frente a la configuración sin cabecera (M-4).
 4. Los mensajes del script y de la CI (`:83-88`, `build-apk.yml:328-334`).
 5. La cita de `tarea-1.7bis-informe.md:218` (I-1).
+
+## Repaso de la ronda (`e0832e0`, 19-12-2026)
+
+**Veredicto: se puede aprobar.** M-1, M-2, M-3, I-1, O-1, O-2, O-3 y R-1 bien arreglados y probados (`LicenciaGplTest` 26/26; el script, 544 con cabecera y 561 exceptuados, salida 0; `analisis_clasico.py` sigue funcionando tras el `#!`; la lista de `CLAUDE.md:224` coincide con `check-cabeceras.sh:30-32`, fijado por `claudeMdNombraLasMismasExtensionesQueElScript`). Nada Crítico, Importante ni Menor. Sin datos del dueño, modelos ni *trailers*.
+
+Info, opcionales (sin dejar pasar código sin cabecera ni con otra licencia):
+- **Info-1** (`check-cabeceras.sh:54`, `:116`): `en()` compara por subcadena entre espacios; un archivo `x.md txt` o `license notice` pasa. Arreglo: rechazar extensiones y nombres con espacio, o comparar con `case`.
+- **Info-2** (`:82`): `tr -d '\000'` quita los NUL; una cabecera con un NUL en medio pasa. Arreglo: fallar con un NUL en las cinco primeras líneas de un archivo que lleva cabecera.
+- **Info-3** (M-3): la etiqueta SPDX solo se reconoce con sus mayúsculas exactas. Arreglo: buscarla sin distinguir mayúsculas.
+- **Info-4** (`CLAUDE.md:224`): añadir «y la CI falla con un tipo de archivo que no conoce, hasta que se clasifica» (texto para el Abogado).
