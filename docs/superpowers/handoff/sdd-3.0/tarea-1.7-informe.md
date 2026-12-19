@@ -181,3 +181,86 @@ Todos provisionales:
 
    Están todos en el anexo `docs/superpowers/specs/2026-10-27-seguridad-1.3.0-textos.md`, marcados.
 4. **La política** (`docs/privacidad.html`) no cambia en esta tarea: espera a la parte 7 (I-6, O-9).
+
+## Ronda de arreglos
+
+Fecha: 19-12-2026. Rama `ccr-ad702c64-hbv0n0`, empezada sobre `426f478` (el coordinador subió documentos mientras tanto, hasta `9f27395`). Fuentes: la revisión (`tarea-1.7-revision.md`: I-1 y m-1 a m-5) y la parte A del dictamen del director (`director-1.7-y-plan.md`, RP-1 a RP-11; m-6 nuevo). TDD: cada test nuevo se vio fallar antes del arreglo. Los que cubren código que ya existía se vieron fallar con una mutación, revertida después:
+- `laExportacionDeAjustesDuranteLaCopiaSeRestaura`, `laCopiaDeAntesDeImportarDuranteLaEsperaSeRestauraYNoSeImporta` y `unBloqueoAlPonerLaMarcaNoGuardaDespues` fallaban con el código de antes;
+- los dos tests de cancelación fallan si `afterOpening` deja de ir en el `finally` y hay un punto de suspensión antes;
+- `unaCarpetaQueNoContestaDejaLaEleccion` falla sin `autoCopyNotDone`;
+- `unaPasadaQueEsperoAlCerrojoSeAplaza` falla sin la guarda de `attempt`;
+- los demás no compilaban antes de la API nueva.
+
+### Qué cambia
+
+| Punto | Qué | Dónde |
+|---|---|---|
+| I-1 (RP-1) | `export()` empareja el archivo con sus adjuntos: mientras la copia de antes de la 3.0 espera, `refs = coreCopies.refs ?: las del estado ?: return false`. El KDoc de `export()` explica por qué. Cubre «Exportar una copia» de Ajustes, la copia de antes de importar (en la carpeta y en un documento) y cualquier camino nuevo | `vault/VaultStore.kt:1803-1828` |
+| m-6 (RP-2) | «Importar de otra app» pregunta a la bóveda antes de su copia: mientras la copia de antes de la 3.0 espera, da el texto de la puerta y no hace ninguna copia. Es solo de cortesía: el guardado lo sigue rechazando la puerta | `VaultStore.coreCopyRefusal` (`:442`); `imports/ImportFlow.kt:36-40` (`refusal`); `ui/screens/ImportScreen.kt:350` y `:379` |
+| m-3 (RP-8) | `completeCoreLocked` primero comprueba la época y suelta la puerta, y después pone la marca, fuera del monitor. Un bloqueo después de la elección deja la marca puesta y no guarda nada después; lo retenido se rehace en la siguiente apertura. El KDoc de `completeCoreCopy` dice ahora la verdad | `VaultStore.kt:1760-1793` |
+| m-4 | `exportBeforeCore` usa `backupMaxEntryBytes(version)` | `VaultStore.kt:1736-1738` |
+| m-5 | `CORE_COPY_BODY` y `PASSWORD_CHANGE_REPLACE_COPIES`, con la redacción de la revisión (y en el anexo de textos) | `ui/screens/VaultUpgrade.kt:177-179`; `tools/ToolTexts.kt:510` |
+| D-3.0-1 (RP-6) | Apuntada como diferencia aceptada en el registro y en el KDoc de `PendingCoreCopy.blocking` | `progress.md:166` (entró con `6d446a8`); `vault/PendingCoreCopy.kt` |
+| Aviso (RP-9, RP-10) | «Copia hecha»: un `AlertDialog` con el patrón de la 2.0 y su estado solo en memoria (`PendingCoreCopy.notice`, `VaultStore.coreCopyNotice` y `coreCopyNoticeShown`). Sale tras la copia automática (con su nombre) y tras «Exportar una copia antes» con éxito (`completeCoreCopy(since, exported = true)`). No sale con «Seguir sin copia», con una exportación fallida, con una copia tardía ni con una elección anterior a un bloqueo. Se conserva tras un bloqueo, como el de la 2.0, y borrar la bóveda lo quita. Orden de la cola: `NOTICE, CORE_COPY, CORE_COPY_DONE, UPGRADE, UPGRADE_DONE…`, solo con la bóveda abierta; `appearanceReady` espera también a que se cierre | `vault/PendingCoreCopy.kt:23-45`, `:117-121`, `:131-139`; `VaultStore.kt:444-452`, `:1769-1773`, `:2093`; `settings/Opening.kt:24`, `:49`, `:73`; `ui/AppNavHost.kt:263-266`, `:307`, `:314`; `ui/screens/VaultUpgrade.kt:289-334` |
+
+**Tests nuevos.** En `CopiaAntesDe30Test.kt` (de la línea 680 en adelante), 21:
+- para I-1, la exportación de Ajustes y la copia de antes de importar durante la espera, cada una con una v4 y con una v3, todas abiertas por el oráculo, y en el camino de importar sin que se guarde nada;
+- para RP-2, el código fuente de `ImportScreen`;
+- para m-1, «Comprobar una copia» con una v4 y con una v3, más el oráculo;
+- para m-2, el llamante cancelado (con carpeta y sin ella), el tope D-1 de 120 s (la copia tardía queda apuntada, no pone la marca y no se avisa) y la guarda de `attempt`;
+- para m-3, un bloqueo al poner la marca;
+- cinco del aviso (`elAvisoDeLaCopiaAutomaticaSaleUnaVez`, `elAvisoDeLaExportacionSaleUnaVez`, `sinAvisoConSeguirSinCopia`, `unBloqueoAntesDeVerloLoDejaParaLaProximaApertura` y `unaCarpetaQueNoContestaDejaLaEleccion`).
+
+Fuera de ese archivo:
+- `ui/screens/CopiaAntesDe30TextosTest.losTextosDeLaRonda`: los textos fijados y un nombre con controles que sale como texto plano. Va en `ui/` porque `jvm-check` deja fuera esa carpeta;
+- `ImportFlowTest.whileTheCopyBefore30WaitsNoCopyIsMade`;
+- en `OpeningTest`, `theCoreCopyLineBeforeTheUpgradeAndNeverOverTheGate` (el orden, nunca sobre la puerta y la espera de `appearanceReady`), con el recorrido de todas las combinaciones ampliado (2·4·2048·3) y el diálogo dibujado una sola vez detrás de su condición;
+- en `ToolTextsTest`, el botón de A6 y su anexo.
+
+### Suites
+
+1. **La orden completa de la app** (CLAUDE.md, con el entorno tal cual, `--continue`): **BUILD SUCCESSFUL**, 2979 tests y 0 fallos, con `assembleDebug`, `lintDebug` y los `check*`.
+2. **`./gradlew -p jvm-check test`**, aparte: **BUILD SUCCESSFUL**, 2849 tests y 0 fallos.
+   - La primera vez no compiló, porque `CopiaAntesDe30Test` importaba textos de `ui/`, que `jvm-check` excluye. Se arregló moviendo ese test a `ui/screens/CopiaAntesDe30TextosTest.kt`.
+   - Las dos suites se volvieron a pasar después.
+3. **El núcleo**: no se toca en esta ronda.
+
+### Inquietudes de la ronda
+
+1. **Cambiar de bóveda con el aviso pendiente.** El aviso vive en el `VaultStore` de cada bóveda, como el de la 2.0. Cambiar de bóveda lo quita de la pantalla porque la navegación mira la bóveda activa. Si se vuelve a la primera con el mismo objeto, el aviso sale entonces. Es lo mismo que hace la 2.0; lo apunto por si el director prefiere borrarlo al cambiar.
+2. **RP-2 con la carpeta.** `confirm()` pregunta a la puerta antes de `copyBeforeImport()`, así que con la carpeta no se hace la copia. El texto que ve el usuario es el de la puerta (`CORE_COPY_PENDING` o `CORE_COPY_COPYING`), en el sitio donde hoy sale un fallo de la copia.
+3. **Los términos de la §7.** La decisión del dueño de `f4f3d9d` (los mismos términos que EgtKorin) cambia la parte B del dictamen. No toca esta ronda; es para la 1.7 bis.
+
+### Revisión experto-seguridad-cripto
+
+- **I-1 cerrado en la raíz.** Bajo el mutex, `coreCopies.refs` no es nulo exactamente mientras `vault` es el archivo de disco de antes de purgar (`VaultStore.kt:1828`; `completeCoreLocked` suelta las dos cosas juntas, `:1782-1785`). Los archivos de esos adjuntos siguen en disco hasta `collectGarbage`, que va después (`:1800`). Decisión (b) de la 1.4.0: una sola lectura coherente.
+- **No sale nada cifrado con el código nuevo.** La copia empaqueta lo que ya está cifrado en disco. Comprobado con el oráculo de la 2.1.2 en los dos caminos y con dos versiones (`CopiaAntesDe30Test.kt:691-779`).
+- **RP-8.** Una elección hecha antes de un bloqueo nunca deja la marca sin la elección aplicada (`:1780-1793`). Tras el bloqueo no se escribe nada (`unBloqueoAlPonerLaMarcaNoGuardaDespues`).
+- **El aviso no guarda nada secreto.** Solo el nombre del archivo, nunca una ruta ni un URI, y en memoria. Se muestra con `plainReportText` (`VaultUpgrade.kt:303-308`) y con `FilterObscuredTouches` (`:327`). Lo de A6 que dice es cierto en los dos casos (R15 de la 1.4.0).
+- **«Comprobar una copia»** da por buena la copia de una v4 y la de una v3 (m-1), y el aviso remite a ella con respaldo.
+
+### Revisión Ingeniero Móvil Senior
+
+- **Concurrencia.** `completeCoreCopy` sigue en `NonCancellable`. El aviso se pone después de `complete()` en el camino automático (`PendingCoreCopy.kt:117-121`) y después de `completeCoreLocked` en el manual (`VaultStore.kt:1771`). Un `StateFlow` sin lógica de UI en el `store`.
+- **Interfaz.** El aviso lo dibuja la navegación una sola vez, detrás de `showing == OpeningItem.CORE_COPY_DONE` (`AppNavHost.kt:314`), antes de la elección de la v4 (RP-10: ningún diálogo cambia bajo el dedo). Cerrarlo de cualquier forma cuenta como mostrado. La línea de Aspecto espera a que se cierre (`:266`).
+- **Estado.** Nada en `rememberSaveable` ni en preferencias: si Android cierra la app antes, el aviso se pierde y se acepta (RP-9, punto 2).
+- **Importar.** La comprobación va dentro del `withContext(NonCancellable)` de `confirm()` (`ImportScreen.kt:350`), así que salir de la pantalla no la corta.
+
+### Revisión Doctor Rust PhD
+
+- Esta ronda no toca `nucleo/` ni el puente JNI: todo es Kotlin. No he corrido el núcleo. La ronda de menores anterior (m-5, AD-12) sigue como estaba.
+
+### Textos para el Abogado Digital (revisión final), de la ronda
+
+Todos provisionales:
+
+1. **El aviso «Copia hecha»** (`ui/screens/VaultUpgrade.kt:289-334`):
+   - título: «Copia hecha»;
+   - cuerpo de la copia automática: «Antes de guardar nada con esta versión, Clavero ha hecho una copia de la bóveda tal como estaba. Está en la carpeta de la copia automática: «NOMBRE».»;
+   - cuerpo de la copia a mano: «La copia de la bóveda tal como estaba se ha escrito en el sitio que elegiste.»;
+   - «Más información» de la automática: «La copia está cifrada con tu contraseña maestra de ahora. Si cambias la contraseña maestra y eliges borrar las copias anteriores, esta también se borra. Puedes revisarla con «Comprobar una copia».»;
+   - «Más información» de la copia a mano: «La copia está cifrada con tu contraseña maestra de ahora. Clavero no la apunta, así que no la borra si cambias la contraseña maestra. Puedes revisarla con «Comprobar una copia».»;
+   - botón: «Entendido», el de la 2.0.
+2. **`CORE_COPY_BODY`**, nuevo: «Esta versión cambia por dentro el código que cifra la bóveda, sin cambiar el cifrado ni su formato. Antes de guardar nada, exporta una copia de la bóveda tal como está.»
+3. **`PASSWORD_CHANGE_REPLACE_COPIES`**, nuevo: «Hacer una copia nueva y borrar las anteriores (automáticas, de antes de importar y de antes de la 2.0 y de la 3.0)». En el anexo de textos, marcado.
+4. **Lo que dice «Importar de otra app»** mientras espera la copia de antes de la 3.0: los textos ya listados de la puerta (`CORE_COPY_PENDING` y `CORE_COPY_COPYING`), sin texto nuevo.
