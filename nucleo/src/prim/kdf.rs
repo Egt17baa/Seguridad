@@ -273,7 +273,11 @@ fn sondear(bytes: usize) -> Result<(), Codigo> {
     let layout = Layout::from_size_align(bytes, 1).map_err(|_| Codigo::SinMemoria)?;
     // SAFETY: `layout` tiene un tamaño distinto de cero (comprobado arriba) y una alineación válida (1), que es lo que
     // pide `GlobalAlloc::alloc`. El bloque no se lee ni se escribe: solo se devuelve abajo.
-    let bloque = unsafe { System.alloc(layout) };
+    //
+    // `black_box` (tarea 1.8, R-C): sin él, con el perfil de *release* (el del APK) LLVM quita el par `alloc`/`dealloc`
+    // de un bloque que nadie usa y la sonda siempre dice que sí; lo encontró `cargo test --release`
+    // (`la_sonda_dice_sin_memoria_si_el_sistema_no_la_da`). Con él, el puntero «se usa» y la reserva se hace.
+    let bloque = core::hint::black_box(unsafe { System.alloc(layout) });
     if bloque.is_null() {
         return Err(Codigo::SinMemoria);
     }
@@ -682,13 +686,22 @@ mod tests {
     }
 
     /// m-5 del repaso de la 1.5 (AD-12): `isize::MAX` bytes caben en un [`Layout`] con alineación 1, así que la sonda
-    /// llega a `System.alloc`, y ningún sistema da tanto: el nulo es `SIN_MEMORIA`, no un aborto. Fuera de Miri, que
-    /// trata una reserva así como agotamiento de recursos y para en lugar de devolver el nulo.
+    /// llega a `System.alloc`, y en 64 bits ningún sistema da tanto: el nulo es `SIN_MEMORIA`, no un aborto. Fuera de
+    /// Miri, que trata una reserva así como agotamiento de recursos y para en lugar de devolver el nulo.
+    ///
+    /// Tarea 1.8 (R-C): en 32 bits (armeabi-v7a) `isize::MAX` son 2 GiB − 1, y un proceso de 32 bits sobre un núcleo de
+    /// 64 (o `qemu-arm`, en la CI) puede tenerlos: allí solo se pide que no aborte. El nulo en 32 bits lo recorre el
+    /// reservador de los tests en [`la_sonda_no_aborta`].
     #[test]
     #[cfg_attr(miri, ignore = "Miri para en vez de devolver un nulo")]
     fn la_sonda_dice_sin_memoria_si_el_sistema_no_la_da() {
         assert!(Layout::from_size_align(isize::MAX.cast_unsigned(), 1).is_ok());
-        assert_eq!(sondear(isize::MAX.cast_unsigned()), Err(Codigo::SinMemoria));
+        let respuesta = sondear(isize::MAX.cast_unsigned());
+        if cfg!(target_pointer_width = "64") {
+            assert_eq!(respuesta, Err(Codigo::SinMemoria));
+        } else {
+            assert!(matches!(respuesta, Ok(()) | Err(Codigo::SinMemoria)));
+        }
     }
 
     /// PBKDF2-HMAC-SHA256: RFC 7914 §11.

@@ -375,6 +375,27 @@ jobs:
           cargo test --locked --features canario
           cargo test --locked --features prueba-abort
 
+      # 3.0, task 1.8 (R-C of the director's audit): the tests also on the core as the APK builds it (the release profile:
+      # LTO, opt-level 3, overflow checks), with the software backends of the RustCrypto crates (no AES-NI, CLMUL, SHA-NI
+      # or AVX2), and on the phones' two ARM processors under qemu, from Ubuntu's own packages (qemu-user and the cross
+      # gcc; no third-party action). aarch64 with -cpu max runs the ARMv8 AES, PMULL and SHA paths; armv7 the 32-bit ones.
+      # Each run has its own target directory. Argon2 has no software switch: its portable path is the one under qemu.
+      - name: Tests in release, with software backends and on aarch64 and armv7 (R-C)
+        working-directory: nucleo
+        run: |
+          cargo test --locked --release
+          RUSTFLAGS='--cfg aes_backend="soft" --cfg polyval_backend="soft" --cfg chacha20_backend="soft" --cfg poly1305_backend="soft" --cfg sha1_backend="soft" --cfg sha2_backend="soft" --cfg keccak_backend="soft"' \
+            cargo test --locked --release --target-dir target/soft
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+          rustup target add aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="qemu-aarch64 -cpu max -L /usr/aarch64-linux-gnu"
+          export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc
+          export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER="qemu-arm -cpu max -L /usr/arm-linux-gnueabihf"
+          cargo test --locked --release --target aarch64-unknown-linux-gnu
+          cargo test --locked --release --target armv7-unknown-linux-gnueabihf
+
       - name: Licences, bans, sources and advisories (cargo-deny)
         working-directory: nucleo
         run: cargo deny --locked check

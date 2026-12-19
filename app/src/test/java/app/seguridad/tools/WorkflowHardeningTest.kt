@@ -195,6 +195,46 @@ class WorkflowHardeningTest {
             .filterNot { "el APK o el AAB" in it || "ruta/al.apk" in it }
             .map { it.trim() }
 
+    /**
+     * 3.0, task 1.8 (R-C of the director's audit): the nucleo job tests the core also as the APK builds it (release),
+     * with the software backends of the RustCrypto crates, and on aarch64 and armv7 under Ubuntu's qemu, with no action
+     * of a third party; after the plain tests. The problems found, or none.
+     */
+    private fun releaseSoftAndQemu(y: String): List<String> {
+        val name = "Tests in release, with software backends and on aarch64 and armv7 (R-C)"
+        val paso = step(y, "nucleo", name) ?: return listOf("the nucleo job has no step «$name»")
+        val code = paso.joinToString("\n")
+        val problems = mutableListOf<String>()
+        if (stepIndex(y, "nucleo", name) < stepIndex(y, "nucleo", "Tests")) problems += "the R-C step runs before the plain tests"
+        if (paso.none { it.trim() == "cargo test --locked --release" }) problems += "no plain test in release"
+        for (cfg in listOf("aes", "polyval", "chacha20", "poly1305", "sha1", "sha2", "keccak")) {
+            if ("--cfg ${cfg}_backend=\"soft\"" !in code) problems += "the software run lacks ${cfg}_backend"
+        }
+        if ("cargo test --locked --release --target-dir target/soft" !in code) problems += "the software run is not in release in its own directory"
+        for (t in listOf("aarch64-unknown-linux-gnu", "armv7-unknown-linux-gnueabihf")) {
+            if (paso.none { it.trim() == "cargo test --locked --release --target $t" }) problems += "no release test on $t"
+            if ("CARGO_TARGET_${t.uppercase().replace('-', '_')}_RUNNER=\"qemu-" !in code) problems += "$t does not run under qemu"
+        }
+        if ("qemu-aarch64 -cpu max" !in code) problems += "aarch64 without -cpu max skips the ARMv8 crypto paths"
+        if ("sudo apt-get install -y -q --no-install-recommends qemu-user " !in code) problems += "qemu does not come from Ubuntu's packages"
+        if (paso.any { it.trim().startsWith("uses:") }) problems += "the R-C step uses an action"
+        return problems
+    }
+
+    @Test fun theCoreIsTestedInReleaseWithSoftwareBackendsAndUnderQemu() {
+        assertEquals(emptyList<String>(), releaseSoftAndQemu(yaml))
+        fun altered(from: String, to: String): String {
+            assertTrue(from, from in yaml)
+            return yaml.replaceFirst(from, to).also { assertTrue("the alteration changes the YAML", it != yaml) }
+        }
+        assertTrue(releaseSoftAndQemu(altered("- name: Tests in release, with software backends and on aarch64 and armv7 (R-C)", "- name: Other")).isNotEmpty())
+        assertTrue(releaseSoftAndQemu(altered("          cargo test --locked --release\n", "          cargo test --locked\n")).isNotEmpty())
+        assertTrue(releaseSoftAndQemu(altered("--cfg keccak_backend=\"soft\"", "")).isNotEmpty())
+        assertTrue(releaseSoftAndQemu(altered("cargo test --locked --release --target armv7-unknown-linux-gnueabihf", "true")).isNotEmpty())
+        assertTrue(releaseSoftAndQemu(altered("qemu-aarch64 -cpu max", "qemu-aarch64")).isNotEmpty())
+        assertTrue(releaseSoftAndQemu(altered("CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=\"qemu-arm", "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=\"true")).isNotEmpty())
+    }
+
     @Test fun everyActionIsPinnedToACommit() = assertEquals(emptyList<String>(), pinning(yaml))
 
     @Test fun noPullRequestTargetAndReadOnlyByDefault() = assertEquals(emptyList<String>(), readOnly(yaml))
