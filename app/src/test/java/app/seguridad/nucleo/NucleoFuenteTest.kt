@@ -187,4 +187,50 @@ class NucleoFuenteTest {
         val gradle = repoFile("gradle/nucleo.gradle.kts").readText()
         assertEquals("the ABIs are those cargoAndroid builds", ABIS_DEL_NUCLEO, Regex(""""-t", "([a-z0-9_-]+)"""").findAll(gradle).map { it.groupValues[1] }.toSet())
     }
+
+    // --- 3.0, part 1, task 1.7 ter: the alignment of the core with EgtKorin (director-1.7-y-plan.md, part C, rows 1 to 3) ---
+
+    /** Row 1: with `panic = "abort"` `catch_unwind` catches nothing, so the crate refuses to build (design §7.2). */
+    @Test
+    fun unPanicConAbortNoCompila() {
+        val lib = repoFile("nucleo/src/lib.rs").readText()
+        val guarda = Regex("""(?m)^#\[cfg\(panic = "abort"\)]\ncompile_error!\(""").find(lib)
+        assertTrue("lib.rs has #[cfg(panic = \"abort\")] compile_error!(…)", guarda != null)
+        assertEquals("only one guard, and it is not behind any feature", 1, Regex("""cfg\(panic = "abort"\)""").findAll(lib).count())
+        assertTrue("the guard comes before the first module", guarda!!.range.first < lib.indexOf("\npub mod "))
+        assertTrue("its message names panic = \"unwind\" and §7.2", lib.substring(guarda.range.first).substringBefore(");").let { "panic = \\\"unwind\\\"" in it && "7.2" in it })
+        val cargo = repoFile("nucleo/Cargo.toml").readText()
+        assertTrue("the release profile pins unwind", Regex("""(?m)^\[profile\.release]\npanic = "unwind"$""").containsMatchIn(cargo))
+        assertFalse("no profile asks for abort", Regex("""(?m)^panic = "abort"""").containsMatchIn(cargo))
+    }
+
+    /** Row 2: the minimum Rust is declared, and it is the major and minor of the pinned toolchain (EgtKorin's too). */
+    @Test
+    fun laVersionMinimaDeRustEsLaDelToolchain() {
+        val cargo = repoFile("nucleo/Cargo.toml").readText()
+        val paquete = cargo.substringAfter("[package]\n").substringBefore("\n[")
+        val minima = Regex("""(?m)^rust-version = "([0-9.]+)"$""").find(paquete)?.groupValues?.get(1)
+        assertEquals("rust-version in [package]", "1.100", minima)
+        val canal = Regex("""channel = "([0-9]+\.[0-9]+)\.[0-9]+"""").find(repoFile("nucleo/rust-toolchain.toml").readText())!!.groupValues[1]
+        assertEquals("the toolchain is that minor version", minima, canal)
+    }
+
+    /** Row 3: cargo-deny refuses unmaintained and unsound crates too, and nothing else of deny.toml is loosened. */
+    @Test
+    fun cargoDenyRechazaLoAbandonadoYLoUnsound() {
+        val deny = repoFile("nucleo/deny.toml").readText()
+        fun seccion(nombre: String) = deny.substringAfter("\n[$nombre]\n").substringBefore("\n[").lines().filter { it.isNotBlank() && !it.startsWith("#") }
+        assertEquals(listOf("yanked = \"deny\"", "unmaintained = \"all\"", "unsound = \"all\""), seccion("advisories"))
+        assertEquals("[graph]: the three Android targets, without the dev-dependencies",
+            listOf("targets = [\"aarch64-linux-android\", \"armv7-linux-androideabi\", \"x86_64-linux-android\"]", "exclude-dev = true"), seccion("graph"))
+        val bans = seccion("bans")
+        assertTrue("[bans] as strict as before", "multiple-versions = \"warn\"" in bans && "wildcards = \"deny\"" in bans)
+        for (crate in listOf("log", "tracing", "reqwest", "hyper", "openssl", "rustls", "tokio", "mio", "socket2")) {
+            assertTrue("[bans] still denies $crate", bans.any { it.trim().startsWith("{ crate = \"$crate\"") })
+        }
+        assertEquals("[sources]", listOf("unknown-registry = \"deny\"", "unknown-git = \"deny\"", "allow-registry = [\"https://github.com/rust-lang/crates.io-index\"]"), seccion("sources"))
+        for (licencia in listOf("Zlib", "0BSD", "MPL", "GPL-2.0", "LGPL")) {
+            assertFalse("$licencia is not added to the licences", licencia in deny.substringAfter("\n[licenses]\n").substringBefore("\nconfidence-threshold"))
+        }
+    }
 }

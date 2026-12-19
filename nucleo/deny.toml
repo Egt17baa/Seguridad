@@ -12,6 +12,11 @@ exclude-dev = true
 
 [advisories]
 yanked = "deny"
+# 3.0, part 1 (task 1.7 ter, director-1.7-y-plan.md, part C, row 3; AD-09 of the audit, in its configuration part): an
+# unmaintained or unsound crate fails too, in the whole graph above, like EgtKorin's core. The bans, the graph and the
+# sources stay stricter than EgtKorin's.
+unmaintained = "all"
+unsound = "all"
 
 [licenses]
 allow = [

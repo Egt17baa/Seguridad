@@ -4,6 +4,9 @@
 name = "clavero_nucleo"
 version = "0.1.0"
 edition = "2024"
+# 3.0, part 1 (task 1.7 ter, director-1.7-y-plan.md, part C, row 2): the minimum Rust, the minor version of
+# rust-toolchain.toml (1.100.1), like EgtKorin's core. Cargo.lock does not change.
+rust-version = "1.100"
 license = "GPL-3.0-only"
 publish = false
 description = "El núcleo de Clavero: los secretos en memoria que controla y pone a cero."

@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! El núcleo de Clavero (3.0).
+//!
+//! # Estrategia de *panic*
+//!
+//! Cada entrada del puente atrapa los *panics* con `catch_unwind` y los
+//! traduce a `NucleoException(INTERNO)` (diseño §7.2). Eso solo funciona con
+//! `panic = "unwind"`: con `abort`, `catch_unwind` no atrapa nada, un *panic*
+//! cierra la app y los secretos se quedan en memoria sin borrar, porque no
+//! corre ningún `Drop`. El perfil de *release* lo fija (`Cargo.toml`) y el
+//! `compile_error!` de abajo impide compilar el crate si cualquier
+//! configuración (el perfil, una variable `CARGO_PROFILE_*` o `-C panic=abort`
+//! en los `rustflags`) lo cambia a `abort`, como el crate `korin-jni`. La
+//! variante `pruebaAbort` no choca con él: cierra con `std::process::abort()`,
+//! no con la estrategia de *panic*.
 #![forbid(unsafe_op_in_unsafe_fn)]
 #![deny(
     clippy::print_stdout,
@@ -10,6 +23,13 @@
     missing_docs
 )]
 #![warn(clippy::pedantic)]
+
+#[cfg(panic = "abort")]
+compile_error!(
+    "clavero_nucleo must be built with panic = \"unwind\": every JNI entry point relies on catch_unwind to turn a \
+     panic into NucleoException(INTERNO), and with abort a panic closes the app with the secrets unwiped (design \
+     section 7.2; [profile.release] in nucleo/Cargo.toml)"
+);
 
 pub mod asignador;
 pub mod error;
