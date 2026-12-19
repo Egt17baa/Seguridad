@@ -31,22 +31,38 @@ object Nucleo {
         private set
 
     /**
-     * Loads `libclavero_nucleo.so` once. False if it does not load (no .so for this device's processor, or a .so that
-     * is missing or fails): the app then shows only [textoSinNucleo]. Lazy and idempotent: every call of the facade
-     * calls it first (task 1.3 of part 1), so code without an `Application`, like the JVM tests, loads the core on its
-     * first use; after the first call it is one volatile read.
+     * Loads `libclavero_nucleo.so` once and runs its known-answer self-test (task 1.8, Ruling R-C of the director's
+     * audit: one fixed vector per primitive, `nucleo/src/prim/autoprueba.rs`). False if it does not load (no .so for
+     * this device's processor, or a .so that is missing or fails) or if the self-test fails: the app then shows only
+     * [textoSinNucleo] and creates or touches nothing. Lazy and idempotent: every call of the facade calls it first
+     * (task 1.3 of part 1), so code without an `Application`, like the JVM tests, loads the core on its first use;
+     * after the first call it is one volatile read. The self-test derives (Argon2id, scrypt) with tiny costs: it takes
+     * some milliseconds, and [app.seguridad.SeguridadApp] calls this off the main thread (I-2).
      */
     fun cargar(): Boolean = cargado ?: synchronized(cerrojo) {
-        cargado ?: try {
+        cargado ?: run {
             intentosDeCarga++
-            System.loadLibrary("clavero_nucleo")
-            true
-        } catch (_: LinkageError) {
-            // UnsatisfiedLinkError, and what JNI_OnLoad can leave (NoClassDefFoundError, ExceptionInInitializerError).
-            false
-        } catch (_: SecurityException) {
-            false
+            decidirCarga(cargarSo = { System.loadLibrary("clavero_nucleo") }, autoprueba = { NucleoNativo.autoprueba() })
         }.also { cargado = it }
+    }
+
+    /**
+     * True only if [cargarSo] loads the core and then [autoprueba] passes; the self-test is never called without the
+     * core. Apart from [cargar], only the tests call it, to reach both paths without a broken .so.
+     */
+    @VisibleForTesting
+    internal fun decidirCarga(cargarSo: () -> Unit, autoprueba: () -> Unit): Boolean = try {
+        cargarSo()
+        autoprueba()
+        true
+    } catch (_: NucleoException) {
+        // The self-test failed (INTERNO), or found no memory for its tiny derivations: the core is not used either way.
+        false
+    } catch (_: LinkageError) {
+        // UnsatisfiedLinkError, and what JNI_OnLoad can leave (NoClassDefFoundError, ExceptionInInitializerError).
+        false
+    } catch (_: SecurityException) {
+        false
     }
 
     /** The core's version (the one in `nucleo/Cargo.toml`). */

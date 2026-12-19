@@ -375,6 +375,19 @@ extern "system" fn pbkdf2_entrada<'local>(
     })
 }
 
+/// `NucleoNativo.autoprueba()`: la autoprueba de respuestas conocidas ([`crate::prim::autoprueba`], Ruling R-C). Si
+/// algún caso no da lo esperado, `NucleoException(INTERNO)`: Kotlin (`Nucleo.cargar`) no da el núcleo por cargado y la
+/// app se queda en la pantalla de fallo del núcleo. Con `test-rng`, el caso que haya roto `probarRomperAutoprueba`.
+extern "system" fn autoprueba_entrada<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>) {
+    entrada(&mut env, |_: &mut Env<'local>| {
+        #[cfg(feature = "test-rng")]
+        let romper = crate::prim::autoprueba::romper::caso();
+        #[cfg(not(feature = "test-rng"))]
+        let romper = None;
+        crate::prim::autoprueba::autoprueba(romper)
+    });
+}
+
 /// Las entradas de las derivaciones (tarea 1.5), que `registrar` añade siempre.
 fn metodos_kdf() -> [NativeMethod<'static>; 4] {
     [
@@ -574,8 +587,34 @@ mod prueba {
         })
     }
 
+    /// Tarea 1.8 (R-C): la autoprueba con el caso `romper` comprobado contra un valor cambiado: 0 si pasa (un
+    /// `romper` negativo o fuera de la tabla no rompe nada), o el valor de su código, sin excepción.
+    pub(super) extern "system" fn probar_autoprueba<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+        romper: jint,
+    ) -> jint {
+        entrada(&mut env, |_: &mut Env<'local>| {
+            let r = crate::prim::autoprueba::autoprueba(usize::try_from(romper).ok());
+            Ok(r.err().map_or(0, Codigo::valor))
+        })
+    }
+
+    /// Tarea 1.8 (R-C): rompe el caso `i` de las autopruebas siguientes de `NucleoNativo.autoprueba()` (un negativo no
+    /// rompe ninguno), para probar en un proceso aparte que `Nucleo.cargar` da `false` y nada pasa por el núcleo.
+    pub(super) extern "system" fn probar_romper_autoprueba<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+        i: jint,
+    ) {
+        entrada(&mut env, |_: &mut Env<'local>| {
+            crate::prim::autoprueba::romper::poner(i);
+            Ok(())
+        });
+    }
+
     /// Las entradas de prueba, que `registrar` añade solo con `test-rng`.
-    pub(super) fn metodos() -> [NativeMethod<'static>; 7] {
+    pub(super) fn metodos() -> [NativeMethod<'static>; 9] {
         [
             // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
             unsafe {
@@ -633,6 +672,22 @@ mod prueba {
                     probar_comprobar_kdf as *mut c_void,
                 )
             },
+            // SAFETY: (EnvUnowned, JClass, jint) -> jint, estático `(I)I`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarAutoprueba"),
+                    jni_str!("(I)I"),
+                    probar_autoprueba as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass, jint) -> (), estático `(I)V`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarRomperAutoprueba"),
+                    jni_str!("(I)V"),
+                    probar_romper_autoprueba as *mut c_void,
+                )
+            },
         ]
     }
 }
@@ -685,6 +740,14 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
                 jni_str!("hkdfSha256"),
                 jni_str!("([B[B[BI)[B"),
                 hkdf_sha256_entrada as *mut c_void,
+            )
+        },
+        // SAFETY: `autoprueba_entrada` es (EnvUnowned, JClass) -> (), estático `()V`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("autoprueba"),
+                jni_str!("()V"),
+                autoprueba_entrada as *mut c_void,
             )
         },
     ];

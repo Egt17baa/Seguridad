@@ -5,6 +5,7 @@
 use crate::error::Codigo;
 
 pub(crate) mod aead;
+pub(crate) mod autoprueba;
 pub(crate) mod contrasena;
 pub(crate) mod kdf;
 pub(crate) mod resumen;

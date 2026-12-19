@@ -128,13 +128,6 @@ pub(crate) fn sha1_hex_contrasena(unidades: &[u16]) -> Result<Zeroizing<Vec<u8>>
 ///   reescribe (DC-3). Bouncy Castle tampoco lo borraba en v2.1.2.
 /// - La salida es `[u8; 32]` sin `Zeroizing`: una etiqueta no es una clave. Si un llamante la usa como material
 ///   secreto (un HMAC como derivación), la envuelve él.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "tarea 1.3: el plan pide HMAC aquí, pero ninguna entrada de la parte 1 lo usa todavía; su llamante llega en una parte posterior"
-    )
-)]
 pub(crate) fn hmac_sha256(clave: &[u8], datos: &[u8]) -> Result<[u8; 32], Codigo> {
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(clave).map_err(|_| Codigo::Interno)?;
     mac.update(datos);
@@ -144,13 +137,6 @@ pub(crate) fn hmac_sha256(clave: &[u8], datos: &[u8]) -> Result<[u8; 32], Codigo
 }
 
 /// HMAC-SHA512 (RFC 2104), con las mismas reglas y el mismo límite que [`hmac_sha256`] (la salida, `[u8; 64]`).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "tarea 1.3: el plan pide HMAC aquí, pero ninguna entrada de la parte 1 lo usa todavía; su llamante llega en una parte posterior"
-    )
-)]
 pub(crate) fn hmac_sha512(clave: &[u8], datos: &[u8]) -> Result<[u8; 64], Codigo> {
     let mut mac = <Hmac<Sha512> as KeyInit>::new_from_slice(clave).map_err(|_| Codigo::Interno)?;
     mac.update(datos);

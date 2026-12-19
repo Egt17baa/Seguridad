@@ -110,4 +110,16 @@ internal object NucleoNativo {
 
     /** Writes invented patterns in the core's memory and aborts the process (nucleo/src/prueba_abort.rs). Never returns. */
     @JvmStatic external fun probarAbort()
+
+    /**
+     * The core's known-answer self-test (task 1.8, R-C): returns if every primitive gives its fixed vector, otherwise
+     * throws [NucleoException] with INTERNO. Only [Nucleo.cargar] calls it, right after loading the .so.
+     */
+    @JvmStatic external fun autoprueba()
+
+    /** The self-test with case [romper] (0 to 18; -1 none) expected one bit off: 0 if it passes, else INTERNO's value. */
+    @JvmStatic external fun probarAutoprueba(romper: Int): Int
+
+    /** Makes the next [autoprueba] calls of this process expect case [i] one bit off (-1 undoes it): test-rng only. */
+    @JvmStatic external fun probarRomperAutoprueba(i: Int)
 }
