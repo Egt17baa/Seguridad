@@ -215,7 +215,7 @@ Este commit va encima de L-1' (`d018b54`). Sigue §3 del brief y RB-9. Es un com
 - **En la CI** hay dos pasos nuevos en `jvm-check`, antes del de la etiqueta, que sigue siendo el último (`build-apk.yml:320-338`):
   - «Every own file carries the licence header» ejecuta `bash scripts/check-cabeceras.sh`.
   - «The header check catches a file without the header» crea `app/src/main/java/app/seguridad/SinCabecera.kt`, lo marca con `git add -N` y exige que el script falle nombrando ese archivo. Después lo quita. Lo ejecuté aquí tal cual: «check-cabeceras.sh rechaza el archivo sin cabecera, como debe», sin dejar nada.
-- Al pasar el script por el repositorio sale: «check-cabeceras: 542 files with the GPL-3.0-only header; 564 tracked files left out by name (the oracle, Gradle's files, docs/ and .claude/)».
+- Al pasar el script por el repositorio sale: «check-cabeceras: 543 files with the GPL-3.0-only header; 564 tracked files left out by name (the oracle, Gradle's files, docs/ and .claude/)».
 
 ### 7.2 Tests (TDD)
 
@@ -279,3 +279,78 @@ Los flujos de Maestro no se han ejecutado, porque no hay emulador en el contened
    - qué licencia se declara para el oráculo, que es una copia modificada de código Apache-2.0 (RB-15) y que hoy no lleva cabecera;
    - si `.claude/**` lleva cabecera. Hoy está exceptuado, como dice el brief; ver la inquietud 1 de §7.4.
 3. **Los mensajes del script y de la CI**, que solo salen en la CI y en inglés o en español técnico, como los demás: «check-cabeceras: … file(s) without the licence header (CLAUDE.md, «Licencia de la app y de sus dependencias»)» y «check-cabeceras.sh rechaza el archivo sin cabecera, como debe.».
+
+## 8. Ronda del repaso (M-1 a M-3, I-1) y dictamen del Abogado sobre las cabeceras (O-1 a O-4, R-1)
+
+Base: el repaso `sdd-3.0/tarea-1.7bis-revision.md` (L-2 aprobable, con cuatro menores) y el dictamen `sdd-3.0/abogado-3.0-cabeceras.md`, que responde a M-4 y a RB-15. Este commit incluye ese dictamen, que no tenía seguimiento.
+
+Es un commit nuevo encima de la punta de `origin` (`afe1739`, tras `git pull --ff-only`), sin *trailers* y sin subir. No cambian `NOTICE`, `notice.txt`, `LICENSE`, el oráculo, `oraculo.sha256`, `Cargo.lock` ni la cabecera de los 540 archivos de L-2. La etiqueta `apache-2.0-final` tampoco cambia (O-4).
+
+### 8.1 Qué cambia
+
+| N.º | Qué se ha hecho | Evidencia |
+|---|---|---|
+| M-1 | El script cierra por defecto. Compara extensiones y nombres sin distinguir mayúsculas, y añade `.aidl`, `.gradle`, `.c`, `.h`, `.cpp`, `.js` (con `//`) y `.bash` (con `#`). Todo archivo cuya línea 1 empiece por `#!` lleva la cabecera `#` detrás, aunque su tipo no la lleve. Falla con cualquier tipo que no esté en las listas de los que llevan cabecera (`con_barras`, `con_almohadilla`, `con_xml`) ni en las de los que no (`sin_cabecera_ext`, `sin_cabecera_nombre`) | `check-cabeceras.sh:30-35`, `:107`, `:108-121` |
+| M-2 | Recorre `git ls-files -s -z`. Falla con el modo 120000 (enlace simbólico), con el 160000 (*gitlink*) y con las rutas del índice que no son un archivo normal en disco, salvo las exceptuadas | `:64-81`, `:131` |
+| M-3 | En las cinco primeras líneas, cada `SPDX-License-Identifier:` tiene que decir exactamente `GPL-3.0-only`, en cualquier archivo propio. Falla con un segundo SPDX, con una expresión compuesta y con dos en la misma línea | `:85-100` (`:97-100`, el fallo) |
+| I-1 | `tarea-1.7bis-informe.md:218` dice ahora 543, la salida real sobre L-2 | `:218` |
+| O-1 | Se quita la excepción `.claude/*)`. `analisis_clasico.py` lleva la cabecera `#` en las líneas 2 y 3, detrás del `#!`; el *docstring* sigue siendo el del módulo (`ast.get_docstring`). Los `.md` de `.claude/` no la llevan: son `md`, de la lista sin cabecera. El mensaje final del script usa el texto del dictamen | `check-cabeceras.sh:37-52`, `:138`; `analisis_clasico.py:1-3` |
+| O-2 | `CLAUDE.md:224` lleva la variante A, con la lista de extensiones igual a la del script tras M-1 («`.kt`, `.kts`, `.rs`, `.java`, `.aidl`, `.gradle`, `.c`, `.h`, `.cpp`, `.js`, `.py`, `.sh`, `.bash`, `.yml`, `.yaml`, `.toml`, `.properties`, `.pro` y `.xml`, y los que empiezan por `#!`»). El resto es el texto del dictamen. Un test compara las dos listas | `CLAUDE.md:224`; `LicenciaGplTest.claudeMdNombraLasMismasExtensionesQueElScript` |
+| O-3 | Al final del párrafo del oráculo del README va la frase del dictamen | `README.md:221` |
+| R-1 | El comentario de la excepción del oráculo lleva el texto del dictamen | `check-cabeceras.sh:39-41` |
+
+- **Lo que no lleva cabecera** es lo que tiene hoy el repositorio fuera de las excepciones, comprobado con `git ls-files`: `md txt json csv pem 2fas sha256 sgbak cpenc lock keystore jar` y los nombres `.gitignore`, `LICENSE` y `NOTICE`.
+  - `png`, `svg`, `html`, `bat` y `.nojekyll` solo aparecen en archivos exceptuados (`docs/` y `gradlew.bat`), así que no entran en la lista. Un archivo nuevo con una de esas extensiones fuera de esas rutas fallará hasta que se clasifique (el test lo comprueba con `j.png`).
+  - Por eso no he puesto en la lista `bat`, `gradlew` ni el resto que citabas: ya están exceptuados por nombre.
+- **El script sobre el árbol** dice: «check-cabeceras: 544 files with the GPL-3.0-only header; 561 tracked files left out by name (the oracle, Gradle's files and docs/)». Son 543 más `analisis_clasico.py`; las cuatro rutas de `.claude/` ya no se exceptúan, y el dictamen `abogado-3.0-cabeceras.md` es un archivo más de `docs/`. Tarda 1,4 s.
+- **El paso de la CI** que prueba el script («The header check catches a file without the header») lo ejecuté aquí tal cual: sigue rechazando el archivo sin cabecera, sin dejar nada.
+
+### 8.2 Tests (TDD)
+
+`LicenciaGplTest` pasa de 22 a 26 tests:
+- **Tres tests nuevos** con un repositorio temporal (`Repo` y `withRepo`, `:392-427`). Cada uno se vio fallar antes de tocar el script, los tres en la misma ejecución.
+  - `laComprobacionDeCabecerasCierraPorDefectoConLoQueNoConoce` (M-1, `:430`) fallaba con «an extension in capitals is the same kind». Comprueba:
+    - que los tipos sin cabecera pasan;
+    - que fallan `C.KT`, cada extensión nueva sin cabecera, un `herramienta` con `#!` y un `.txt` con `#!`, ambos sin cabecera, `a.ps1`, `Makefile` y `j.png`;
+    - que las extensiones nuevas con su cabecera pasan.
+  - `laComprobacionDeCabecerasFallaConEnlacesYArchivosQueFaltan` (M-2, `:452`) fallaba con «a symbolic link fails». Comprueba que fallan un enlace, un *gitlink* y una ruta que falta en disco, y que un enlace dentro de `docs/` se deja como está.
+  - `laComprobacionDeCabecerasSoloAdmiteGplEnLasCincoPrimerasLineas` (M-3, `:468`) fallaba con «a second SPDX in line 3». Comprueba que fallan un SPDX Apache en la línea 3, `GPL-3.0-only OR Apache-2.0` y un MIT en la línea 5, y que pasan uno en la línea 6 y uno exacto.
+- **Un test nuevo para O-2:** `claudeMdNombraLasMismasExtensionesQueElScript` (`:479`) lee `con_barras`, `con_almohadilla` y `con_xml` del script y las extensiones de la frase de `CLAUDE.md`, y exige que sean el mismo conjunto, además de «y los que empiezan por `#!`».
+- **Tests ajustados:**
+  - `laComprobacionDeCabecerasFallaConUnArchivoSinCabecera`: `.claude/skills/x/a.py` sin cabecera ahora falla (O-1), y un `.md` de `.claude/` pasa.
+  - `cadaArchivoPropioLlevaLaCabeceraYElOraculoNo`: la lista de excepciones sin `.claude/*)`, la cabecera de `analisis_clasico.py`, el comentario de R-1 y el mensaje final.
+  - `claudeMdLlevaLaReglaNuevaYLaDeEgtKorin`: las dos frases nuevas de la variante A.
+  - `README_TEXTS`: la frase de O-3.
+
+### 8.3 Suites
+
+Una detrás de otra, nunca a la vez, con `ANDROID_HOME=/home/user/android-sdk` y `--no-daemon --max-workers=1`:
+- **Suite completa de la app:** `BUILD SUCCESSFUL in 6m 33s`, con 3 008 tests en 227 clases y 0 fallos, errores o saltados. `checkAssets` y `checkCrateLicenses` salieron `UP-TO-DATE`, porque nada de lo que leen ha cambiado.
+- **`./gradlew -p jvm-check test`:** `BUILD SUCCESSFUL in 3m 23s`, con 2 874 tests en 200 clases y 0 fallos.
+- **El núcleo:** esta ronda no toca `nucleo/`, así que no se repite.
+
+### Revisión experto-seguridad-cripto (ronda del repaso)
+
+- El script ya no deja pasar lo que no conoce (M-1), ni un SPDX de otra licencia escondido en las líneas 3 a 5 o en una expresión compuesta (M-3), ni enlaces, *gitlinks* o rutas que faltan (M-2) (`check-cabeceras.sh:64-121`). Sigue fallando cerrado si no encuentra ningún archivo con cabecera (`:137`).
+- Lee cinco líneas por archivo con `head -n 5 | tr -d '\000'`, así que no hay avisos de bytes nulos en los binarios ni se carga el archivo entero. No sigue enlaces: el modo 120000 falla antes de leer nada.
+- No cambia nada de cifrado, formatos, secretos, permisos ni red. El oráculo y `oraculo.sha256` siguen iguales. La skill solo gana dos líneas de comentario.
+- Del dueño solo aparece «Egt17baa». No aparece el nombre de ningún modelo.
+
+### Revisión Ingeniero Móvil Senior (ronda del repaso)
+
+- `.aidl` y `.gradle` llevan cabecera `//` si algún día aparecen. Hoy no hay ninguno; el *build* es `.kts`.
+- Un `.kts` con `#!` llevaría la cabecera `//` en las líneas 2 y 3, la forma válida en Kotlin, porque la lista de su extensión va antes que la regla de `#!` (`check-cabeceras.sh:108-115`).
+- El paso de la CI no cambia (`build-apk.yml:320-338`), y su ejecución aquí sigue bien.
+- La app no cambia. La suite, `lintDebug` y `assembleDebug` pasan.
+
+### Revisión Doctor Rust PhD (ronda del repaso)
+
+- No hay cambios en `nucleo/` ni en ningún `.rs`. Los `.c`, `.h` y `.cpp`, si algún día entran por el NDK, llevan cabecera `//`; un archivo C de terceros entraría exceptuado por su nombre, con su licencia (R-2 del dictamen).
+- `Cargo.lock` sigue en la lista de los que no llevan cabecera (`lock`) y no cambia.
+
+### Textos para el Abogado Digital (revisión final, ronda del repaso)
+
+1. `CLAUDE.md:224`: la variante A de O-2, con la lista de extensiones ampliada a la del script tras M-1 («`.aidl`, `.gradle`, `.c`, `.h`, `.cpp`, `.js` […] `.bash` […], y los que empiezan por `#!`»). Es la única diferencia con el texto del dictamen y conviene que el Abogado la vea.
+2. `README.md:221`: la frase de O-3.
+3. `check-cabeceras.sh:39-41` (R-1) y el mensaje final (`:138`, O-1), con el texto del dictamen.
+4. Los mensajes nuevos del script, que solo salen en la CI: «it is a symbolic link», «it is a gitlink (a submodule)», «it is in the index but not a regular file on disk», «an SPDX line that is not exactly GPL-3.0-only in its first five lines: «…»» y «a kind of file this check does not know: add it to a list that carries the header, or to one that does not».

@@ -177,8 +177,15 @@ class LicenciaGplTest {
             "La etiqueta `apache-2.0-final` no se borra ni se mueve (`scripts/check-etiqueta-licencia.sh`).",
             "**Traer archivos de EgtKorin** (dueño, 19-12-2026;",
             "EgtKorin no se toca desde este repositorio: lo que haya que cambiar allí se le pregunta al dueño.",
-            "y el oráculo, que es la copia del código de la `v2.1.2` que hace `scripts/nucleo/copiar-oraculo.sh`)",
+            // O-2 of abogado-3.0-cabeceras.md (variant A): what carries the header, what does not, and the exceptions.
+            "Los demás archivos propios (los documentos, el JSON, las listas de datos, los *assets*, los recursos de los tests, " +
+                "`.gitignore`, `Cargo.lock`…) no la llevan y quedan cubiertos por `LICENSE` y `NOTICE`, pero ninguno puede declarar " +
+                "otra licencia SPDX.",
+            "Las excepciones tienen nombre en ese script: los archivos de Gradle, lo de terceros, el registro de `docs/` y el oráculo " +
+                "de los tests, que es la copia del código de la `v2.1.2` que hace `scripts/nucleo/copiar-oraculo.sh` y se publica con " +
+                "la GPL-3.0-only como el resto (ese código, tal como está en la etiqueta `v2.1.2`, sigue disponible con Apache-2.0).",
         )) assertTrue("CLAUDE.md: $needle", needle in text)
+        assertFalse("O-1: .claude/ has no exception of its own", "`.claude/`" in text.substringAfter("**Licencia de la app y de sus dependencias**").substringBefore("\n"))
         assertFalse("RB-15: the oracle is not the code as published", "tal como se publicó" in text)
     }
 
@@ -337,11 +344,17 @@ class LicenciaGplTest {
             put("app/src/main/res/a.xml", "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n$XML_HEADER\n<a/>\n")
             put("app/src/test/java/app/seguridad/oraculo/crypto/B.kt", "// Oráculo\npackage b\n")
             put("docs/x/Probe.java", "class Probe {}\n")
-            put(".claude/skills/x/a.py", "print(1)\n")
+            put(".claude/skills/x/a.md", "Sin cabecera, como todo documento\n")
             put("gradlew", "#!/bin/sh\n")
             put("README.md", "# Sin cabecera, y no hace falta\n")
             val ok = runHeaders(dir)
             assertEquals(ok.second, 0, ok.first)
+
+            // O-1 of abogado-3.0-cabeceras.md: .claude/ has no exception; its code carries the header like the rest.
+            put(".claude/skills/x/a.py", "print(1)\n")
+            val claude = runHeaders(dir)
+            assertTrue("a .py in .claude/ without the header fails: ${claude.second}", claude.first != 0 && ".claude/skills/x/a.py" in claude.second)
+            git("rm", "-q", "-f", ".claude/skills/x/a.py")
 
             put("app/src/main/java/SinCabecera.kt", "package a\n")
             val none = runHeaders(dir)
@@ -375,6 +388,105 @@ class LicenciaGplTest {
         }
     }
 
+    /** A temporary git repository for the header check (the review of the 1.7 bis, M-1 to M-3). */
+    private inner class Repo(val dir: File) {
+        fun git(vararg args: String) {
+            val p = ProcessBuilder(listOf("git", "-c", "core.symlinks=true") + args).directory(dir).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            assertTrue("git ${args.joinToString(" ")}: $out", p.waitFor(60, TimeUnit.SECONDS) && p.exitValue() == 0)
+        }
+        fun put(path: String, text: String) {
+            File(dir, path).apply { parentFile?.mkdirs() }.writeText(text)
+            git("add", path)
+        }
+        fun fails(path: String, why: String) {
+            val r = runHeaders(dir)
+            assertTrue("$why: ${r.second}", r.first != 0 && path in r.second)
+        }
+        fun passes(why: String) {
+            val r = runHeaders(dir)
+            assertEquals("$why: ${r.second}", 0, r.first)
+        }
+        fun drop(path: String) {
+            git("rm", "-q", "-f", "--cached", path)
+            File(dir, path).delete()
+        }
+    }
+
+    private fun withRepo(block: Repo.() -> Unit) {
+        val dir = Files.createTempDirectory("cabeceras-cerrada").toFile()
+        try {
+            Repo(dir).apply {
+                git("init", "-q", "-b", "trabajo")
+                put("app/src/main/java/A.kt", "$KT_HEADER\npackage a\n")
+                block()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun laComprobacionDeCabecerasCierraPorDefectoConLoQueNoConoce() = withRepo {
+        // M-1: the kinds that carry no header, by extension or by name, pass without it.
+        for (path in listOf("a.txt", "b.json", "README.md", "c.csv", "d.pem", "e.2fas", "f.sha256", "g.sgbak", "Cargo.lock",
+            "h.keystore", "i.cpenc", "k.jar", ".gitignore", "x/.gitignore", "LICENSE", "NOTICE")) put(path, "dato\n")
+        passes("the kinds without a header")
+        // The extension in capitals, the new ones, a script with #! and no extension, and an unknown kind.
+        put("C.KT", "package c\n"); fails("C.KT", "an extension in capitals is the same kind"); drop("C.KT")
+        for (ext in listOf("aidl", "gradle", "c", "h", "cpp", "js", "bash")) {
+            put("n.$ext", "x\n"); fails("n.$ext", ".$ext carries the header"); drop("n.$ext")
+        }
+        put("app/src/main/aidl/I.aidl", "$KT_HEADER\ninterface I {}\n")
+        put("b.bash", "$HASH_HEADER\necho b\n")
+        put("herramienta", "#!/bin/sh\necho a\n"); fails("herramienta", "a file with #! carries the # header")
+        put("herramienta", "#!/bin/sh\n$HASH_HEADER\necho a\n")
+        put("notas.txt", "#!/bin/sh\necho a\n"); fails("notas.txt", "#! wins over a kind that carries no header"); drop("notas.txt")
+        put("a.ps1", "x\n"); fails("a.ps1", "an unknown kind fails closed"); drop("a.ps1")
+        put("Makefile", "x\n"); fails("Makefile", "an unknown name fails closed"); drop("Makefile")
+        put("j.png", "x\n"); fails("j.png", "a kind only docs/ has today is not on the list"); drop("j.png")
+        passes("the header in the new kinds")
+    }
+
+    @Test
+    fun laComprobacionDeCabecerasFallaConEnlacesYArchivosQueFaltan() = withRepo {
+        // M-2: a symbolic link, a gitlink and a path of the index that is not on disk fail; an excepted one is left alone.
+        Files.createSymbolicLink(File(dir, "enlace.kt").toPath(), File(dir, "app/src/main/java/A.kt").toPath())
+        git("add", "enlace.kt"); fails("enlace.kt", "a symbolic link fails"); drop("enlace.kt")
+        git("update-index", "--add", "--cacheinfo", "160000,1111111111111111111111111111111111111111,sub")
+        fails("sub", "a gitlink fails"); git("rm", "-q", "--cached", "sub")
+        put("perdido.kt", "$KT_HEADER\n"); File(dir, "perdido.kt").delete()
+        fails("perdido.kt", "a path of the index missing on disk fails"); git("rm", "-q", "--cached", "perdido.kt")
+        put("README.md", "dato\n")
+        File(dir, "docs").mkdirs()
+        Files.createSymbolicLink(File(dir, "docs/enlace.md").toPath(), File(dir, "README.md").toPath())
+        git("add", "docs/enlace.md")
+        passes("an excepted link is left alone")
+    }
+
+    @Test
+    fun laComprobacionDeCabecerasSoloAdmiteGplEnLasCincoPrimerasLineas() = withRepo {
+        // M-3: every SPDX line in the first five says exactly GPL-3.0-only.
+        put("m.kt", "$KT_HEADER\n// SPDX-License-Identifier: Apache-2.0\npackage m\n"); fails("m.kt", "a second SPDX in line 3"); drop("m.kt")
+        put("n.md", "<!-- SPDX-License-Identifier: GPL-3.0-only OR Apache-2.0 -->\n"); fails("n.md", "a compound expression"); drop("n.md")
+        put("o.md", "a\nb\nc\nd\nSPDX-License-Identifier: MIT\n"); fails("o.md", "line 5 counts"); drop("o.md")
+        put("p.md", "a\nb\nc\nd\ne\nSPDX-License-Identifier: MIT\n")
+        put("q.md", "<!-- SPDX-License-Identifier: GPL-3.0-only -->\n")
+        passes("line 6 is not looked at, and the exact one passes")
+    }
+
+    @Test
+    fun claudeMdNombraLasMismasExtensionesQueElScript() {
+        // O-2: the sentence of CLAUDE.md lists exactly the kinds the script requires the header in.
+        val script = read("scripts/check-cabeceras.sh")
+        fun list(name: String) = Regex("^$name=\"([^\"]*)\"$", RegexOption.MULTILINE).find(script)!!.groupValues[1].split(" ").toSet()
+        val inScript = list("con_barras") + list("con_almohadilla") + list("con_xml")
+        val sentence = read("CLAUDE.md").substringAfter("Cada archivo propio de código o de configuración que admite comentarios (").substringBefore(")")
+        val inClaude = Regex("`\\.([a-z]+)`").findAll(sentence).map { it.groupValues[1] }.toSet()
+        assertEquals(inScript, inClaude)
+        assertTrue("and the files that start with #!", "y los que empiezan por `#!`" in sentence)
+    }
+
     @Test
     fun cadaArchivoPropioLlevaLaCabeceraYElOraculoNo() {
         val all = runHeaders(repo)
@@ -385,8 +497,13 @@ class LicenciaGplTest {
         assertTrue("copia=\"Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.\"" in script)
         for (exception in listOf(
             "app/src/test/java/app/seguridad/oraculo/*)", "gradlew | gradlew.bat | gradle/wrapper/gradle-wrapper.properties)",
-            "gradle/verification-metadata.xml | jvm-check/gradle/verification-metadata.xml)", "docs/*)", ".claude/*)",
+            "gradle/verification-metadata.xml | jvm-check/gradle/verification-metadata.xml)", "docs/*)",
         )) assertTrue("the exception $exception", exception in script)
+        assertFalse("O-1: no exception for .claude/", ".claude/*)" in script)
+        assertTrue("O-1: the skill's script carries the header", read(".claude/skills/experto-seguridad-cripto/scripts/analisis_clasico.py").startsWith("#!/usr/bin/env python3\n$HASH_HEADER\n"))
+        assertTrue("the oracle's reason (R-1)", "# (OraculoTest checks its sums; RP-17). GPL-3.0-only like the rest of the repository; the same code at tag v2.1.2\n" +
+            "        # stays available under Apache-2.0 (Abogado, abogado-3.0-cabeceras.md)." in script)
+        assertTrue("the final message (O-1)", "tracked files left out by name (the oracle, Gradle's files and docs/)\"" in script)
         // RP-17: the oracle keeps no header; OraculoTest checks its sums.
         val oracle = file("app/src/test/java/app/seguridad/oraculo").walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.toList()
         assertEquals(149, oracle.size)
@@ -487,7 +604,8 @@ Clavero by its copyright holder, as allowed by section 7 of that License:
             "**El oráculo de los tests (3.0).** Los archivos de `app/src/test/java/app/seguridad/oraculo/` son una copia del código " +
                 "de la `v2.1.2`, hecha con `scripts/nucleo/copiar-oraculo.sh`: solo cambian el nombre del paquete y sus referencias, y " +
                 "llevan una primera línea que dice de qué archivo sale cada uno. Solo se usan en los tests, no se editan y no llevan la " +
-                "cabecera de licencia.",
+                "cabecera de licencia. Es código del mismo titular y se publica con la GPL-3.0-only, como el resto del repositorio. " +
+                "El mismo código, tal como está en la etiqueta `v2.1.2`, sigue disponible con la licencia Apache-2.0.",
         )
     }
 }
