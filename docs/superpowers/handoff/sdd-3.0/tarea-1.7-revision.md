@@ -204,3 +204,116 @@ Todos provisionales; los de A6 están marcados en el anexo `docs/superpowers/spe
    - `a6UnlistedInDoneText`;
    - `PASSWORD_CHANGE_REPLACE_COPIES`, con la propuesta de m-5 («y de antes de la 2.0 y de la 3.0»).
 4. **Pendiente para la parte 7 (O-9) y el README de la parte 1:** decir que la primera apertura con la 3.0 deja un `seguridad-antes-de-3-0-…sgbak` en la carpeta de las copias, con la contraseña de entonces, y que A6 lo borra tras cambiarla.
+
+## Repaso de la ronda de arreglos
+
+Fecha: 19-12-2026. Commits `a9b73d0` (código y tests) y `86dd35a` (informe). Rango revisado: `git diff 9f27395..86dd35a -- ':!docs/superpowers/handoff/sdd-3.0/progress.md'`. Material: la sección «Ronda de arreglos» de `tarea-1.7-informe.md` y la parte A de `director-1.7-y-plan.md` (RP-1 a RP-11). Solo lectura salvo esta sección.
+
+**Tests ejecutados** sobre `86dd35a`, sin la suite entera: `CopiaAntesDe30Test`, `OpeningTest`, `ImportFlowTest`, `CopiaAntesDe30TextosTest` y `ToolTextsTest`, con 39, 10, 9, 1 y 22 tests, todos en verde. La CI de `86dd35a` estaba en curso al escribir esto: `dependency-metadata` en verde y `build`, `jvm-check` y `nucleo` sin terminar.
+
+### Veredicto
+
+**Ningún Crítico ni Importante; dos menores.** Según RP-11, la ronda queda aprobada en cuanto la CI salga en verde y se apunte en el registro. Los dos menores se arreglan como todos, sin otra vuelta por el director.
+
+| Severidad | Id | Hallazgo | Dónde |
+|---|---|---|---|
+| Menor | n-1 | En el camino del selector de «Importar de otra app», la pregunta de RP-2 sale antes de `copy()`, así que el documento vacío que ya creó el selector no se borra | `ui/screens/ImportScreen.kt:373-381`, `imports/ImportFlow.kt:36-40` |
+| Menor | n-2 | El KDoc de `sinAvisoConSeguirSinCopia` dice que cubre «una exportación fallida» y el test no la prueba | `CopiaAntesDe30Test.kt` (`sinAvisoConSeguirSinCopia`) |
+
+### Punto por punto
+
+- **I-1 (RP-1), arreglado en la raíz.**
+  - `export()` toma ahora `refs = coreCopies.refs ?: <las del estado> ?: return false`, bajo el mutex (`VaultStore.kt:1828`).
+  - `coreCopies.refs` no es nulo exactamente mientras `vault` es el archivo del disco: lo pone `opened(... core = onDisk ...)` y lo quita `completeCoreLocked`. Este hace `drop()` dentro de `synchronized(opening)` y pone `vault = held` sin soltar el mutex en ningún momento (`:1777-1805`), así que `export()` nunca ve el par a medias.
+  - Los archivos de esos adjuntos siguen en disco hasta `collectGarbage`, que va después.
+  - Sirve igual para la v2 o v3 que espera la subida: `vault` es el archivo v2 o v3 del disco y `refs` sale de sus datos.
+  - **Tests:**
+    - `laExportacionDeAjustesDuranteLaCopiaSeRestaura` es el mismo caso con el que reproduje I-1, y ahora el oráculo de la 2.1.2 importa la copia con el adjunto de la papelera;
+    - el camino de importar (`laCopiaDeAntesDeImportarDuranteLaEsperaSeRestauraYNoSeImporta`): copia válida y ningún guardado;
+    - la versión v3 de los dos (`…ConUnaV3`), por el oráculo. Una v3 no tiene papelera, así que ahí se comprueba la coherencia, no el fallo de I-1. Basta para RP-1.
+- **m-1.** `comprobarUnaCopiaDaPorBuenaLaCopia` (v4 con un adjunto en la papelera caducada: `attachmentsOk == 1`, sin incidencias) y `comprobarUnaCopiaYElOraculoConUnaV3`. Son los dos tests que yo había escrito aparte.
+- **m-2.**
+  - El llamante cancelado, con carpeta y sin ella: `unlockHook` cancela el trabajo dentro del bloque `NonCancellable`, y la copia o la pregunta llegan igual.
+  - D-1 (`unaCarpetaQueNoContestaDejaLaEleccion`): justo antes de los 120 s no pregunta y justo después sí. La copia tardía queda apuntada, no pone la marca y no se avisa.
+  - La guarda de `attempt` (`unaPasadaQueEsperoAlCerrojoSeAplaza`): una pasada que esperaba el cerrojo se aplaza y la siguiente copia es la de antes de la 3.0.
+  - Las tres mutaciones que cuenta el informe son coherentes con lo que fijan estos tests.
+- **m-3 (RP-8).**
+  - Orden nuevo: se comprueba la época, se suelta la puerta dentro del monitor, se pone la marca fuera de él y se vuelve a mirar la época antes de guardar (`VaultStore.kt:1777-1805`).
+  - Un bloqueo después de la elección devuelve `true` con la marca puesta y no escribe nada. La siguiente apertura, ya con marca, rehace la contabilidad y la recogida de adjuntos por el camino de siempre (`commit`).
+  - Un bloqueo antes de soltar la puerta devuelve `false` y no pone la marca.
+  - Ya no queda ninguna ventana en la que la marca esté puesta sin la elección aplicada.
+  - El KDoc de `completeCoreCopy` dice la verdad. Test: `unBloqueoAlPonerLaMarcaNoGuardaDespues`.
+- **m-4.** `backupMaxEntryBytes(version)` (`:1736-1738`).
+- **m-5.** Los dos textos llevan la redacción aprobada, también en el anexo, y los fijan `CopiaAntesDe30TextosTest` y `ToolTextsTest`.
+- **m-6 (RP-2).** `coreCopyRefusal()` (`VaultStore.kt:442`) se pregunta antes de la copia, tanto con la carpeta (`ImportScreen.kt:350`, dentro de `NonCancellable`) como con el selector (`ImportFlow.refusal`). Ver n-1.
+- **RP-6.** D-3.0-1 queda apuntada en el KDoc de `PendingCoreCopy.blocking` y en el registro.
+- **El aviso «Copia hecha» (RP-9 y RP-10):**
+  - *Orden:* `NOTICE, CORE_COPY, CORE_COPY_DONE, UPGRADE, UPGRADE_DONE…` (`Opening.kt:24`, `:73`), solo con la bóveda abierta. Lo fija `theCoreCopyLineBeforeTheUpgradeAndNeverOverTheGate`, que recorre las 49 152 combinaciones.
+  - *`appearanceReady`:* espera también a `coreCopyNotice == null` (`AppNavHost.kt:266`, fijado en `OpeningTest`).
+  - *Cuándo sale:*
+    - tras la copia automática, con su nombre: solo si `complete()` dio `true` (`PendingCoreCopy.kt:117-121`);
+    - tras «Exportar una copia antes» con éxito: el diálogo solo pasa `exported = true` en esa rama (`VaultUpgrade.kt:237`) y `completeCoreCopy` solo avisa si `completeCoreLocked` dio `true` (`VaultStore.kt:1771`).
+  - *Cuándo no sale:* con «Seguir sin copia», con la copia tardía (el tope devuelve `Failed`) ni con una elección de antes de un bloqueo (`false`). En el caso de RP-8, el bloqueo llega después de la elección y el aviso sí sale, en la siguiente apertura. Es correcto: la copia existe.
+  - *Bloqueo y borrado:* se conserva tras un bloqueo, como el de la 2.0, y `destroy` lo quita (`:2093`).
+  - *Estado:* solo en memoria, en un `StateFlow` de `PendingCoreCopy`; nada en `rememberSaveable` ni en preferencias. Guarda el nombre del archivo (`CopyResult.Saved.where`, `AutoBackup.kt:891`), que se muestra con `plainReportText`.
+  - *Dibujo:* `FilterObscuredTouches`, y cerrarlo de cualquier forma cuenta como mostrado.
+  - *Textos:* provisionales y fijados en `CopiaAntesDe30TextosTest`. Dicen la verdad: la automática está apuntada y A6 la borra; la de mano no está en ninguna lista (R15 de la 1.4.0). Un matiz para el Abogado: «esta también se borra» presupone que la copia sigue en la carpeta donde se hizo. Una copia movida o copiada a otro sitio no se borra, como ya dicen `AUTO_BACKUP_REPLACED` y los demás textos de A6.
+- **Regresiones y carreras.**
+  - Fuera de la espera, `export()` hace lo mismo que antes. `exportBeforeUpgrade` solo corre cuando la copia de la 3.0 ya no espera, porque la subida va después.
+  - El aviso se pone después de soltar la puerta y no toca el mutex. `coreCopyRefusal()` solo lee.
+  - No he encontrado carreras nuevas.
+
+### [Menor] n-1: el documento vacío del selector cuando la puerta rechaza
+
+- **Dónde:** `ImportScreen.copyTo` (`:373-381`) pasa `refusal = store::coreCopyRefusal` a `ImportFlow`, y `confirm()` vuelve con `CopyFailed` antes de llamar a `copy()` (`ImportFlow.kt:36-40`). Solo `copyToDocument` borra el documento cuando falla (`ImportScreen.kt:400-404`).
+- **Qué pasa:** el documento que creó el selector (`CreateDocument`, 0 bytes) se queda con nombre de copia de antes de importar. Va contra la regla de la casa: nunca dejar una copia vacía o cortada que parezca una copia (`copyTo` ya borra «a document not asked for», `:369`).
+- **Alcance:** muy estrecho. `confirm()` pregunta antes del selector, así que la puerta tendría que cerrarse entre el selector y su respuesta: un bloqueo y una apertura de una bóveda que no pudo guardar su marca. No se pierde nada.
+- **Corrección:** hacer la pregunta dentro de la copia de ese camino. Por ejemplo, `copy = { store.coreCopyRefusal()?.let { discardDocumentNow(appContext, uri); CopyResult.Failed(it) } ?: copyToDocument(uri) }`, quitando `refusal` de ese `ImportFlow`. La otra opción es que `ImportFlow` acepte un `onRefused` que borre el documento. Hay que ajustar con ello el test de código fuente `importarPreguntaALaPuertaAntesDeSuCopia`.
+
+### [Menor] n-2: un test que promete más de lo que prueba
+
+`sinAvisoConSeguirSinCopia` dice en su KDoc «nor after an export that failed (then «Seguir sin copia»)», pero no hace ninguna exportación fallida. Que una exportación fallida no avise depende de la rama del diálogo (`VaultUpgrade.kt:237-243`), que no tiene test de JVM. Hay dos arreglos posibles:
+- corregir el KDoc;
+- o añadir el caso en la capa del `store`: `exportBeforeCore` que lanza (por ejemplo, la bóveda que no cabe), seguido de `completeCoreCopy(since)` sin `exported`, con `coreCopyNotice` nulo.
+
+### Las inquietudes de la ronda
+
+1. **El aviso al cambiar de bóveda.** Opino que se deje como está, igual que el de la 2.0.
+   - El aviso es de esa bóveda: vive en su `VaultStore` y nombra su copia.
+   - Si se borrara al cambiar, el usuario podría no saber nunca dónde quedó la copia, porque es el único sitio que lo dice y vive solo en memoria.
+   - Enseñarlo al volver a esa bóveda dice la verdad y no tapa nada de la otra.
+   - El coste es un toque más, una sola vez.
+2. **RP-2 con la carpeta.** Correcto. El texto de la puerta (`CORE_COPY_PENDING` o `CORE_COPY_COPYING`) dice la verdad y sale donde hoy sale un fallo de la copia, sin escribir nada. Con el selector, ver n-1.
+3. **Los términos de la §7.** Fuera de esta ronda: es para la 1.7 bis.
+
+### Revisión experto-seguridad-cripto
+
+- **I-1 cerrado por construcción.** Archivo y referencias se leen juntos bajo el mutex, y la puerta los suelta a la vez en `completeCoreLocked` (`VaultStore.kt:1777-1805`, `:1828`). Decisión (b) de la 1.4.0, CWE-367. Comprobado por el oráculo de la 2.1.2 en los dos caminos y en dos versiones.
+- **No sale nada cifrado con el código nuevo:** `export()` empaqueta los bytes ya cifrados del disco.
+- **RP-8:** ninguna elección hecha antes de un bloqueo se aplica después, y la marca nunca queda puesta sin la elección. Una de más, nunca una de menos.
+- **El aviso no guarda secretos:** solo un nombre de archivo, en memoria, mostrado como texto plano.
+- **n-1** no es un problema de confidencialidad: el documento queda vacío.
+
+### Revisión Ingeniero Móvil Senior
+
+- **Concurrencia:** `completeCoreCopy` sigue en `NonCancellable`. La comprobación de RP-2 va dentro del `NonCancellable` de `confirm()`, así que salir de la pantalla no la corta. El aviso es un `StateFlow` sin lógica de interfaz en el `store`.
+- **Interfaz:** un solo dibujo, detrás de su condición (`AppNavHost.kt:314`; `eachDialogIsDrawnOnceBehindItsCondition`). Va antes de la elección de la v4, así que ningún diálogo cambia bajo el dedo (RP-10). La línea de Aspecto espera a que se cierre.
+- **Estado:** solo en memoria. Si Android cierra la app antes de enseñarlo, el aviso se pierde, y se acepta (RP-9, punto 2).
+- **Ciclo de vida:** el aviso pendiente sobrevive a un bloqueo y a un cambio de bóveda en el mismo proceso (inquietud 1), como el de la 2.0.
+
+### Revisión Doctor Rust PhD
+
+- La ronda no toca `nucleo/` ni el puente JNI: todo es Kotlin. La ronda de menores anterior (m-5, AD-12) sigue como estaba. Sin hallazgos.
+
+### Textos para el Abogado Digital (revisión final), de la ronda
+
+Todos provisionales:
+
+1. **El aviso «Copia hecha»** (`ui/screens/VaultUpgrade.kt:289-334`):
+   - el título;
+   - el cuerpo de la copia automática, con el nombre;
+   - el cuerpo de la copia a mano;
+   - las dos «Más información». En la automática, valorar «si sigue en esa carpeta» junto a «esta también se borra», como dicen los textos de A6;
+   - el botón «Entendido», el de la 2.0.
+2. **`CORE_COPY_BODY`**, con la redacción de m-5.
+3. **`PASSWORD_CHANGE_REPLACE_COPIES`**, con la redacción de m-5, también en el anexo.
