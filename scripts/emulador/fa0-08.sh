@@ -7,7 +7,7 @@
 #   bash scripts/emulador/fa0-08.sh Clavero.apk
 #
 # SeguridadApp.nucleoListo is true only if the .so loads and autoprueba() passes; otherwise MainActivity shows a single
-# text (NUCLEO_NO_CARGA or NUCLEO_ABI) and nothing else. So the first screen is the answer. First the control: the same APK
+# text (NUCLEO_NO_CARGA, NUCLEO_ABI or NUCLEO_AUTOPRUEBA) and nothing else. So the first screen is the answer. First the control: the same APK
 # without its x86_64 core must show that text, or not seeing it would prove nothing. Then the real one: «Antes de empezar»,
 # «Crea tu bóveda», the core's code in the process's memory, and no crash.
 set -euo pipefail
@@ -18,6 +18,7 @@ paquete="io.github.egt17baa.seguridad"
 textos="app/src/main/java/app/seguridad/nucleo/NucleoTexts.kt"
 no_carga="$(texto_de NUCLEO_NO_CARGA "$textos")"
 sin_abi="$(texto_de NUCLEO_ABI "$textos")"
+autoprueba="$(texto_de NUCLEO_AUTOPRUEBA "$textos")"
 primera="Antes de empezar"
 
 titulo "FA0-08: el APK de release arranca con su núcleo"
@@ -47,7 +48,8 @@ abre
 fin=$((SECONDS + ESPERA))
 while :; do
     if pantalla; then
-        if se_ve "$no_carga" || se_ve "$sin_abi"; then falla "Clavero enseña la pantalla de fallo del núcleo: no carga o la autoprueba no pasa."; fi
+        if se_ve "$autoprueba"; then falla "Clavero enseña que la autoprueba del núcleo ha fallado."; fi
+        if se_ve "$no_carga" || se_ve "$sin_abi"; then falla "Clavero enseña la pantalla de fallo del núcleo: no carga."; fi
         if se_ve "$primera"; then break; fi
     fi
     [ "$SECONDS" -lt "$fin" ] || falla "No sale «$primera» en $ESPERA s."

@@ -8,6 +8,7 @@
 #   emulador.py centro <ui.xml> <text>           centre «x y» of the node with exactly that text; exit 1 if none
 #   emulador.py empieza <ui.xml> <package> <prefix>  text of the first node of that package starting so; exit 1 if none
 #   emulador.py mapeado <apk> <abi> < maps       whether the core's .so inside the APK is mapped as code; exit 1 if not
+#   emulador.py constante <name> <file.kt>       value of a string `const val`, also one joined with + over lines; exit 1 if none
 #   emulador.py elf <apk>                        LOAD alignment of every 64-bit .so of the APK (16 KB); exit 1 if less
 import re
 import struct
@@ -96,6 +97,14 @@ def mapeado(apk, abi):
     sys.exit(f"El código de {nombre} no está en la memoria del proceso")
 
 
+def constante(nombre, ruta):
+    with open(ruta, encoding="utf-8") as f:
+        m = re.search(rf'^(?:\w+ )?const val {re.escape(nombre)} =((?:\s*\+?\s*"(?:[^"\\$]|\\")*")+)[ \t]*$', f.read(), re.M)
+    if not m:
+        sys.exit(1)
+    print("".join(re.findall(r'"((?:[^"\\]|\\")*)"', m.group(1))).replace('\\"', '"'))
+
+
 def elf(apk):
     """64-bit only: Android's 16 KB pages exist only on 64-bit processors."""
     vistas = malas = 0
@@ -120,7 +129,7 @@ def elf(apk):
         sys.exit(f"{malas} de {vistas} .so de 64 bits sin alinear a 16 KB")
 
 
-ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "mapeado": (mapeado, 2), "elf": (elf, 1)}
+ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "mapeado": (mapeado, 2), "elf": (elf, 1), "constante": (constante, 2)}
 
 
 def main(args):
@@ -130,7 +139,7 @@ def main(args):
         print(f"pila={pila} monton={monton} registro={registro} app={app}")
         return
     if not args or args[0] not in ORDENES or len(args) - 1 != ORDENES[args[0]][1]:
-        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|elf … (véase la cabecera)")
+        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|elf … (véase la cabecera)")
     ORDENES[args[0]][0](*args[1:])
 
 

@@ -36,8 +36,7 @@ herramienta() {
 # A `const val` of the app's sources, so the scripts never keep their own copy of a text.
 texto_de() {
     local valor
-    valor="$(sed -n "s/^\(internal \)\{0,1\}const val $1 = \"\(.*\)\"\$/\2/p" "$raiz/$2")"
-    [ -n "$valor" ] || falla "No está $1 en $2."
+    valor="$(py constante "$1" "$raiz/$2")" || falla "No está $1 en $2."
     echo "$valor"
 }
 
