@@ -1,0 +1,77 @@
+# 3.0, tarea P.4: lo que el APK dice de sí mismo, y el JDK (informe)
+
+22-12-2026. Rama `local/parte-P`, desde `33ea11dd`. Encargo: «Tarea P.4» de `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-P.md` (RP-24, DP-4 y DP-5) y R15-1, punto 6.
+
+**Estado:** hecha. Falta verla en la CI.
+
+## Qué hay
+
+- **`versionCode = 20103`,** escrito junto a `versionName = "2.1.3"`. `VersionTest` los une con la fórmula de RP-24. Ningún flujo pasa ya un número de ejecución. **No tiene vuelta atrás:** Android rechaza un número menor.
+- **Sin metadatos en el APK ni en el AAB:** `dependenciesInfo` y `vcsInfo`, apagados.
+- **`check-manifest.sh --release`** exige la versión de `app/build.gradle.kts` y rechaza el bloque `0x504b4453`, `version-control-info.textproto` y, en el AAB, `dependencies.pb`.
+- **JDK 21** en los cinco trabajos que usaban el 17: `build` (y `build-firma`, que comparte sus pasos), `jvm-check`, `prueba-abort`, `play-bundle` y **`prueba-campo`, que es de la 0 bis** (solo cambia el número). `emulador-campo` no usa JDK. `build` escribe `java -version`.
+- **`scripts/regenerar-metadatos.sh`:** regenera desde cero los dos `verification-metadata.xml` y los compara. Sale 1 si hay diferencias y 2 si no ha podido comparar.
+- **README:** JDK 21, build-tools 37.0.0, NDK, de dónde sale el `versionCode` y el guion nuevo.
+
+## Pruebas
+
+- **Rojo:** `VersionTest`, `EarlyExitPipeTest.aReleaseHasItsVersionAndNoMetadata` y `WorkflowHardeningTest.everyGradleRunsOnJdk21` fallan sobre el código anterior, cada uno por lo suyo.
+- **Suite entera:** la orden de CLAUDE.md, con 3165 tests en `:app` y 3028 en `jvm-check`. El único fallo, en las dos, fue de `RegenerarMetadatosTest`: su expresión no admitía el espacio de `$(mktemp -d)`. Corregido, y pasa en las dos. La suite entera no se ha repetido después; solo cambiaron ese test y el guion que prueba.
+- **Control real:** el APK publicado de la 2.1.2 (SHA-256 `3ab35808…`) no pasa `--release`, por `versionCode`, `versionName`, `version-control-info.textproto` y `0x504b4453`.
+- **APK y AAB de *release*** compilados aquí con la clave de prueba: pasan `--release`.
+- **`maxHeapSize = "1g"` basta** con el JDK 21: la suite entera no se queda sin memoria. No se toca.
+
+## Los metadatos, desde cero
+
+Una ejecución con cachés vacías, sobre un clon con un componente inventado:
+
+| Archivo | Resultado |
+|---|---|
+| App | Caza el inventado. No falta ni cambia ninguna suma, y **sobraban cuatro**: los `.pom` de `lifecycle-common` y `lifecycle-runtime` 2.10.0, `savedstate` 1.4.0 y `kotlin-stdlib` 2.4.21, de octubre |
+| `jvm-check` | Igual, salvo los `.pom` de los dos *plugins* de Kotlin, y eso es de esta ejecución (abajo) |
+
+- **Las cuatro que sobraban, quitadas.** Antes se comprobó que no hacen falta: sin ellas, y con una caché vacía por trabajo, pasan las órdenes de `build`, `play-bundle`, `prueba-abort` y `prueba-campo`, y `assembleDebug` con `lintDebug`. En `build`, los tests se filtraron a uno: las dependencias son las mismas.
+- **Con un desvío, solo en esta ejecución.** Maven Central respondía 429 a esta máquina. Un *init script* de usar y tirar mandó sus peticiones a su espejo de Google, que el proyecto ya declara y consulta antes. También desvió de su sitio los dos `.pom` de Kotlin, que el portal de Gradle genera por su cuenta. Las sumas del repositorio son las del portal: descargados de allí, coinciden.
+- **Falta** una ejecución del guion tal cual, sin el desvío. Toca en la parte 7, o antes desde otra red.
+
+## Cambios sobre el plan
+
+1. `VersionTest` exige `versionCode > 10000` en lugar de `> 175`: la CI ya va por la 182.
+2. `prueba-campo` y `play-bundle` pasan también al JDK 21. El plan no los nombraba, y `everyGradleRunsOnJdk21` lo exige en todos.
+3. `check-manifest.sh` mira además `dependencies.pb` en el AAB, que es donde van allí esos datos.
+4. `regenerar-metadatos.sh` distingue «hay diferencias» de «no se ha comparado». En el primer intento, un fallo de red salía con el mismo 1.
+5. La plantilla de los PR ya no dice que el número de ejecución es el `versionCode`.
+
+## A tener en cuenta
+
+- **`docs/PUBLICAR.md` dice dos cosas que ya no son verdad** hasta la P.10, que lo reescribe: las build-tools 36.0.0 (línea 26) y que el `versionCode` es el número de ejecución (línea 90).
+- **Todas las compilaciones de una versión llevan el mismo `versionCode`.** Android deja instalar una encima de otra, también una anterior con el mismo número: ya no ordena las pruebas de una misma versión.
+
+## Lo que solo puede decir la CI
+
+- El JDK 21 de Temurin: aquí es el 21.0.13.1 de Ubuntu.
+- `emulador-subida` con el salto de 143 a 20103.
+- `build-firma` y `play-bundle` no corren en una rama.
+
+## Revisión experto-seguridad-cripto
+
+- **Cadena de suministro:** se quitan cuatro sumas y no entra ninguna. Un archivo sin suma se rechaza, así que quitarlas solo puede hacer fallar la compilación, nunca aceptar algo nuevo.
+- **Falla cerrado:** una zona de firma que no se entiende es un error de `check-manifest.sh`, no un «no hay».
+- **Privacidad:** el APK deja de llevar un bloque cifrado que solo podía leer Google.
+- **No bajar de versión:** el `versionCode` sube con la versión, así que Android rechaza instalar una anterior encima. Con el número de ejecución, una versión vieja compilada hoy sí se instalaba.
+- Ningún secreto cambia de sitio (`signingSecretsOnlyInTrustedRuns`, en verde).
+
+## Revisión Ingeniero Móvil Senior
+
+- El *bytecode* sigue en 17 (`compileOptions` y `jvmTarget`): cambia quien compila, no lo compilado.
+- `dependenciesInfo` y `vcsInfo` son opciones de AGP, no parches sobre el APK. Google Play deja de avisar en su consola de dependencias vulnerables; ese aviso lo dan `cargo deny`, `cargo audit` y la P.9.
+- El manifiesto solo cambia en `versionCode`: permisos y componentes, iguales.
+
+## Revisión Doctor Rust PhD
+
+- `nucleo/` y el puente no cambian. No hay `unsafe` nuevo.
+
+## Textos para el Abogado Digital (revisión final)
+
+- README, «Compilar», «Integración continua» y «Verificación de dependencias»: los párrafos del JDK, del `versionCode` y de `regenerar-metadatos.sh`.
+- Ningún texto de la interfaz ni de la política.
