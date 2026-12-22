@@ -224,3 +224,76 @@ Se quita en el PR final; conviene apuntarlo en su lista.
 10. **Las revisiones de la parte 1** se citan siempre como hechas por el propio proyecto.
 
 **Cuándo vuelve antes a mí:** si cambia un literal de O-1 a O-5, si entra un archivo nuevo en `nucleo/terceros/` o si `main` publica algo antes de la 3.0.
+
+---
+
+## Adenda: el delta de la ronda
+
+- **Fecha:** 22-12-2026. Leído sobre `549e8ac3`, solo lectura; no he ejecutado tests.
+- **Veredicto: visto bueno, con cambios.** Hay un literal nuevo para O-3 y uno obligatorio en el diálogo del paso a v4 (O-6). Los demás textos están como los dicté.
+
+### 1. O-3: bien parado, mi literal no era cierto
+
+Comprobado en los `import` de `app/src/main/java`: Bouncy Castle sigue haciendo Argon2id, scrypt, PBKDF2, HKDF y AES-GCM al importar (`imports/ImportKdf.kt`). También los resúmenes y HMAC de `HashLab.kt`, el PBKDF2 de `Slip39.kt` y los SHA y HKDF de `Identity.kt`. El núcleo ya sabe hacerlos, así que hablar de usos es lo correcto.
+
+**Literal definitivo** (`LicensesScreen.kt:43`), el de la propuesta sin cambios:
+
+> Operaciones criptográficas que aún no hace el núcleo en Rust; entre ellas, las firmas Ed25519, HPKE, el cifrado híbrido X-Wing, leer exportaciones cifradas de otras apps, el «Laboratorio de hashes» y «Repartir un secreto».
+
+Retiro lo de que valía sin cambios hasta la parte 7. Cada parte que pase uno de esos usos al núcleo lo quita de la lista en el mismo commit.
+
+### 2. CS-6: el adjunto que falta o está dañado
+
+**En el diálogo de la copia de antes de la 3.0** (`VaultStore.kt:2333`): **aprobado.**
+- Es cierto y ofrece la salida que existe. El texto anterior pedía quitar el adjunto, algo imposible con ese diálogo delante.
+- El aviso basta: el diálogo ya dice «Antes de guardar nada, exporta una copia», y el botón, «Seguir sin copia». Seguir no borra la bóveda, y ese adjunto ya no se podía copiar.
+- No aparece fuera de sitio: si falla la copia automática, sale `CORE_COPY_AUTO_FAILED`, no este texto.
+
+**Recomendado (R-9).** Mientras el adjunto siga ahí, tampoco se podrán hacer las copias siguientes. Conviene decirlo:
+
+> El adjunto «X» falta o está dañado y la copia no se puede hacer. Puedes seguir sin copia y, después, quitar ese adjunto de su entrada y hacer una copia.
+
+**En el diálogo del paso a v4: O-6, obligatorio.**
+- **El problema:** ese diálogo usa `exportBeforeUpgrade`, que pasa por `export` (`VaultStore.kt:1916` y `:1923`). Sigue diciendo «quítalo de su entrada para poder hacer la copia», y ahí tampoco se puede.
+- **A quién le pasa:** a quien venga de la 1.x con un adjunto dañado. Ve primero el texto bueno y, al seguir, el malo.
+- **Por qué no vale el mismo texto:** aquí seguir sin copia no tiene vuelta atrás, y conviene repetirlo junto al error.
+
+**Literal,** solo para el diálogo de v4; la segunda frase es `UPGRADE_DOES_NOT_FIT_TODO`, ya aprobada:
+
+> El adjunto «X» falta o está dañado y la copia no se puede hacer. Puedes seguir sin copia: la bóveda pasará al formato nuevo y las versiones anteriores ya no la abrirán.
+
+- «Exportar» en Ajustes y la copia de antes de importar conservan el texto de `:2330`: ahí sí se puede quitar el adjunto.
+- **Plazo:** antes de la etiqueta `v3.0.0`. El fallo viene de la 2.0 y no bloquea el cierre de la parte 1, aunque lo natural es hacerlo junto a CS-6.
+
+### 3. Los demás literales
+
+| Texto | Dónde | Estado |
+|---|---|---|
+| O-1 | `VaultUpgrade.kt`, `CORE_COPY_BODY` | Literal, con el comentario ajustado |
+| O-2 | `VaultUpgrade.kt`, `CORE_COPY_DONE_MORE_AUTOMATIC` | Literal |
+| O-5 | `twofish-tablas/CAMBIOS.md:13` | Literal |
+| R-1 | `README.md:9` | Literal |
+| R-3 | `PkActions.kt:87` | Literal |
+| R-5 | `README.md:571` | Literal |
+| R-6 | Diseño, `:369` | Literal |
+
+También están en el plan la lista del PR final y la frase condicional de O-4.
+
+### 4. O-4 y la web
+
+El director tiene razón, y ajusto la frase. Hoy no hace falta: la última publicación de `gh-pages` es del 3-12-2026, anterior a la fecha de `NOTICE`.
+
+**Sustituye a la frase condicional** en el plan («Lista del PR final de la 3.0: la licencia»). Va en `NOTICE` y `notice.txt` solo si una de esas ramas publica algo con Apache-2.0 antes de la fusión, y nombra solo la que lo haya hecho:
+
+```
+What was published after that date under the Apache License, Version 2.0, on
+the branch main (up to commit [hash]) and on the branch gh-pages (up to
+commit [hash]) is also available under that License, except material marked
+with another licence, such as the video of the website.
+```
+
+- Si solo publica `main`, se quitan la parte de `gh-pages` y la excepción del vídeo.
+- «Hasta la 2.1.3» solo cambia si hay una versión nueva de la app, no por la web.
+- **Para la revisión legal final:** comprobar los dos *hashes* y que esta frase no contradiga el `NOTICE` propio de `gh-pages` (O-8 de `abogado-3.0-gplv3-adenda.md`), que fija la fecha de la web por separado.
+
+**Vuelve a mí** solo si cambia uno de estos literales.
