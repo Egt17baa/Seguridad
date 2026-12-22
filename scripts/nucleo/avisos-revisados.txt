@@ -93,7 +93,6 @@ scrypt-0.12.0 src/params.rs
 sha2-0.11.3 src/sha256/aarch64_sha2.rs
 sha2-0.11.3 src/sha512/aarch64_sha3.rs
 simdutf8-0.1.5 src/lib.rs
-subtle-2.6.1 src/lib.rs
 thiserror-2.0.21 src/display.rs
 twofish-tablas-0.8.0 src/lib.rs
 universal-hash-0.6.1 src/lib.rs

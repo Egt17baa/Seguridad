@@ -116,14 +116,15 @@ class CrateLicensesTest {
         assertTrue("an off optional dependency is not attributed", !list.containsKey("password-hash") && !list.containsKey("phc"))
         assertEquals("RA-3: blake3 under Apache-2.0", "Apache-2.0", list["blake3"]?.third)
         assertEquals("constant_time_eq under Apache-2.0", "Apache-2.0", list["constant_time_eq"]?.third)
-        assertEquals("subtle is BSD-3-Clause", "BSD-3-Clause", list["subtle"]?.third)
-        for (name in listOf("aes-gcm", "chacha20poly1305", "twofish-tablas", "serpent", "camellia", "argon2", "scrypt", "pbkdf2", "hkdf", "hmac", "sha1", "sha2", "sha3", "blake2", "blake3", "subtle")) {
+        for (name in listOf("aes-gcm", "chacha20poly1305", "twofish-tablas", "serpent", "camellia", "argon2", "scrypt", "pbkdf2", "hkdf", "hmac", "sha1", "sha2", "sha3", "blake2", "blake3")) {
             assertTrue("$name is a crate of the .so", list.containsKey(name))
         }
-        val bsd = read("app/src/main/assets/licenses/bsd-3-clause-subtle.txt")
-        assertTrue("the subtle notice", "Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence." in bsd)
-        assertTrue("the BSD-3-Clause conditions", "Neither the name of the copyright holder" in bsd && "Redistributions in binary form must reproduce" in bsd)
-        assertTrue("Licencias links it", "\"bsd-3-clause-subtle.txt\"" in read("app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt"))
+        // AD-08: subtle was declared and nothing used it; it is out, and with it its notice (it was the only BSD-3-Clause crate).
+        assertTrue("subtle is not a crate of the .so", !list.containsKey("subtle"))
+        for (f in listOf("nucleo/Cargo.toml", "NOTICE", "app/src/main/assets/licenses/notice.txt", "app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt")) {
+            assertTrue("$f does not name it", "subtle" !in read(f))
+        }
+        assertTrue("nor is it in Cargo.lock", "name = \"subtle\"" !in read("nucleo/Cargo.lock"))
     }
 
     /** 3.0, part 1 (task 1.1): blake3 without C code in the three ABIs, and clippy pedantic in the CI. */
@@ -278,7 +279,7 @@ class CrateLicensesTest {
         }
     }
 
-    /** O-2 and O-3 of the licence gate: no false «también con la licencia MIT» and blake3, subtle are not RustCrypto. */
+    /** O-2 and O-3 of the licence gate: no false «también con la licencia MIT» and blake3 is not RustCrypto. */
     @Test
     fun losTextosDeLasPrimitivasSonExactos() {
         val screen = read("app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt")

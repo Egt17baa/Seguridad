@@ -49,7 +49,6 @@ sha2 = { version = "0.11.3", default-features = false, features = ["zeroize"] }
 sha3 = { version = "0.12.0", default-features = false, features = ["zeroize"] }
 blake2 = { version = "0.11.0", default-features = false, features = ["zeroize"] }
 blake3 = { version = "1.8.9", default-features = false, features = ["pure", "zeroize"] }
-subtle = { version = "2.6.1", default-features = false }
 
 # 3.0, parte 1 (tarea 1.6, R6-1 del director): `sigaction` y `_exit` del cierre sin informe (src/cierre.rs), que solo se
 # compila en Android y en linux. Ya estaba en Cargo.lock, con esta misma versión, y en la `.so` de arm64 (por

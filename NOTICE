@@ -77,10 +77,10 @@ It includes third-party components under their own licenses, listed in the app
     notices in app/src/main/assets/licenses/llvm-ndk.txt);
   - these crates, all from crates.io except twofish-tablas, each with the licence Clavero uses for it (3.0, part 1 adds
     the crates of the cryptographic primitives: the RustCrypto crates aes, aes-gcm, chacha20poly1305, serpent, camellia,
-    argon2, scrypt, pbkdf2, hkdf, hmac, sha1, sha2, sha3 and blake2, twofish-tablas (see below), and blake3 and subtle,
+    argon2, scrypt, pbkdf2, hkdf, hmac, sha1, sha2, sha3 and blake2, twofish-tablas (see below), and blake3,
     with what they use; blake3 is used
     under Apache-2.0, chosen among CC0-1.0, Apache-2.0 and Apache-2.0 WITH LLVM-exception, and constant_time_eq under
-    Apache-2.0, chosen among CC0-1.0, MIT-0 and Apache-2.0; subtle is BSD-3-Clause). The polyval crate (used by ghash
+    Apache-2.0, chosen among CC0-1.0, MIT-0 and Apache-2.0). The polyval crate (used by ghash
     and AES-GCM) contains code adapted from BearSSL (Copyright (c) 2016 Thomas Pornin, MIT) and from the HPCrypt library
     (Copyright (c) 2024 HPCrypt Contributors, Apache-2.0 and MIT).
     twofish-tablas is not from crates.io: it is a modified copy of the crate twofish 0.8.0 of RustCrypto
@@ -91,8 +91,7 @@ It includes third-party components under their own licenses, listed in the app
     without the additional terms of section 7 above; Clavero uses them under Apache-2.0. RustCrypto has not published,
     reviewed or endorsed this copy.
   The MIT notices (including those of BearSSL and HPCrypt for the code of polyval adapted from them) are in
-  app/src/main/assets/licenses/mit-rust.txt and the BSD-3-Clause notice of subtle in
-  app/src/main/assets/licenses/bsd-3-clause-subtle.txt.
+  app/src/main/assets/licenses/mit-rust.txt.
 --- crates ---
 aead 0.6.1 Apache-2.0
 aes 0.9.4 Apache-2.0
@@ -141,7 +140,6 @@ sha3 0.12.0 Apache-2.0
 simd_cesu8 1.2.1 Apache-2.0
 simdutf8 0.1.5 Apache-2.0
 sponge-cursor 0.1.0 Apache-2.0
-subtle 2.6.1 BSD-3-Clause
 thiserror 2.0.21 Apache-2.0
 twofish-tablas 0.8.0 Apache-2.0
 typenum 1.20.1 Apache-2.0
