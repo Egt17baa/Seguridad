@@ -9,4 +9,19 @@ package app.seguridad.nucleo
  * codes; whoever gets a handle releases it in a `finally` (R16-8).
  */
 internal object NucleoFormatos {
+    /**
+     * `SG1:` (task 2.4): encrypts [claro] and gives the token in ASCII. [tipo] says which secret comes: 0, [contrasena]; 1, [clave]
+     * (32 bytes, and the cost is not used). [alg] is the `id` of `Aead`; [sal] is 16 bytes and [nonce] 12, from `SecureRandom`.
+     * A password derives: the caller holds `KdfLock` (AD-07). The arrays are the caller's, never changed, and it wipes them.
+     */
+    @JvmStatic external fun textoCifrar(
+        claro: ByteArray, tipo: Int, contrasena: CharArray?, clave: ByteArray?, alg: Int,
+        memoriaKiB: Int, iteraciones: Int, paralelismo: Int, montonKiB: Long, sal: ByteArray, nonce: ByteArray,
+    ): ByteArray
+
+    /**
+     * Opens an `SG1:` [token], with the white space a chat may have put in it: its bytes, which need not be UTF-8 and which the
+     * caller wipes. The secret, as in [textoCifrar]; [montonKiB] bounds the cost the token asks for.
+     */
+    @JvmStatic external fun textoAbrir(token: CharArray, tipo: Int, contrasena: CharArray?, clave: ByteArray?, montonKiB: Long): ByteArray
 }

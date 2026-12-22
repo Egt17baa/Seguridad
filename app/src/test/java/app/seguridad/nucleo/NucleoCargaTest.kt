@@ -105,15 +105,30 @@ class NucleoCargaTest {
     fun traduceConElTextoDeCadaFormato() {
         for (codigo in Codigo.entries) {
             val e = excepcion(codigo)
-            assertEquals("su texto", mensaje(Nucleo.traducir(e, Nucleo.Contexto.Formato { if (it == codigo) "su texto" else null })))
-            val sinTexto = Nucleo.traducir(e, Nucleo.Contexto.Formato { null })
+            assertEquals("su texto", mensaje(Nucleo.traducir(e, Nucleo.Contexto.Formato({ KdfParams() }) { if (it == codigo) "su texto" else null })))
+            val sinTexto = Nucleo.traducir(e, Nucleo.Contexto.Formato({ KdfParams() }) { null })
             val otra = Nucleo.traducir(e, Nucleo.Contexto.OTRA)
+            if (codigo == Codigo.KDF_NO_CABE) continue // its text depends on the cost: elTextoDeKdfNoCabeEsElDeSuCoste
             assertEquals("$codigo", otra::class, sinTexto::class)
             assertEquals("$codigo", otra.message, sinTexto.message)
             if (codigo.valor > 8) assertSame(e, sinTexto)
         }
         // SIN_MEMORIA without a text is still an OutOfMemoryError, which the screens catch.
-        assertTrue(Nucleo.traducir(excepcion(Codigo.SIN_MEMORIA), Nucleo.Contexto.Formato { null }) is OutOfMemoryError)
+        assertTrue(Nucleo.traducir(excepcion(Codigo.SIN_MEMORIA), Nucleo.Contexto.Formato({ KdfParams() }) { null }) is OutOfMemoryError)
+    }
+
+    /**
+     * M-3 of the review of task 2.3: a format says what running out of memory in its derivation says today, by its cost, without its
+     * caller having to remember that code. Without a cost to read, the text that blames none.
+     */
+    @Test
+    fun elTextoDeKdfNoCabeEsElDeSuCoste() {
+        val e = excepcion(Codigo.KDF_NO_CABE)
+        for ((coste, texto) in listOf(KdfParams(65_536, 3, 1) to KDF_NO_MEMORY_NOW, KdfParams(65_537, 3, 1) to KDF_OUT_OF_MEMORY, null to KDF_NO_MEMORY_NOW)) {
+            assertEquals("$coste", texto, mensaje(Nucleo.traducir(e, Nucleo.Contexto.Formato({ coste }) { null })))
+        }
+        // The cost is only read when it is needed.
+        Nucleo.traducir(excepcion(Codigo.AUTENTICACION), Nucleo.Contexto.Formato({ error("not needed") }) { null })
     }
 
     /** Through the bridge: a code thrown by Rust reaches [Nucleo.llamar] and comes out translated. */

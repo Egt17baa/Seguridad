@@ -157,11 +157,12 @@ object Nucleo {
 
         /**
          * A format of part 2: [texto] gives the text of each code this caller can get, and it is asked before anything else. A
-         * code without one is translated as in [OTRA], so those of the formats (9 on) stay the [NucleoException]. A format
-         * that derives a key gives KDF_NO_CABE [kdfOutOfMemoryText]: in it the core says KDF_NO_CABE too when memory runs
-         * out in the derivation, and SIN_MEMORIA (an [OutOfMemoryError]) only for the rest of the call.
+         * code without one is translated as in [OTRA], so those of the formats (9 on) stay the [NucleoException]. The exception is
+         * KDF_NO_CABE, [kdfOutOfMemoryText] of [coste]: the core says it too when memory runs out in the derivation, and
+         * SIN_MEMORIA (an [OutOfMemoryError]) only for the rest of the call. [coste] is the one that was asked for, read only
+         * then; null if there is none, and the text blames no cost.
          */
-        data class Formato(val texto: (Codigo) -> String?) : Contexto
+        class Formato(val coste: () -> KdfParams?, val texto: (Codigo) -> String?) : Contexto
     }
 
     /**
@@ -180,7 +181,7 @@ object Nucleo {
         Codigo.AUTENTICACION -> CryptoFailure()
         Codigo.CONTRASENA_NO_ES_TEXTO -> CryptoFailure(PASSWORD_NOT_TEXT)
         Codigo.KDF_PARAMETROS_INVALIDOS -> CryptoFailure(KDF_PARAMS_INVALID)
-        Codigo.KDF_NO_CABE -> CryptoFailure(KDF_OUT_OF_MEMORY)
+        Codigo.KDF_NO_CABE -> CryptoFailure(if (contexto is Contexto.Formato) kdfOutOfMemoryText(contexto.coste() ?: KdfParams()) else KDF_OUT_OF_MEMORY)
         Codigo.SIN_MEMORIA -> if (contexto is Contexto.Derivacion) CryptoFailure(kdfOutOfMemoryText(contexto.p)) else OutOfMemoryError()
         Codigo.ARGUMENTO_INVALIDO -> if (contexto == Contexto.AEAD) CryptoFailure() else e
         Codigo.INTERNO, Codigo.BLOQUEADA,

@@ -122,9 +122,18 @@ const TROZO: usize = 16 * 1024;
 /// con [`reservar`] ([`Codigo::SinMemoria`] si no cabe) y se llena por trozos con `GetByteArrayRegion`, sin `unsafe`
 /// para pasar de `jbyte` a `u8`.
 fn copiar_bytes(env: &Env<'_>, array: &JByteArray<'_>) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+    copiar_bytes_con_sitio(env, array, 0)
+}
+
+/// [`copiar_bytes`], con sitio para `sitio` bytes más en la misma reserva: lo que crece al cifrar en el propio búfer.
+fn copiar_bytes_con_sitio(
+    env: &Env<'_>,
+    array: &JByteArray<'_>,
+    sitio: usize,
+) -> Result<Zeroizing<Vec<u8>>, Codigo> {
     let n = array.len(env)?;
     let mut copia = Zeroizing::new(Vec::new());
-    reservar(&mut copia, n)?;
+    reservar(&mut copia, n.checked_add(sitio).ok_or(Codigo::SinMemoria)?)?;
     let mut trozo = Zeroizing::new([0i8; TROZO]);
     while copia.len() < n {
         let k = (n - copia.len()).min(TROZO);
@@ -146,6 +155,16 @@ pub(crate) fn copiar_utf16(
     copia.exponer_mut().resize(n, 0u16);
     array.get_region(env, 0, copia.exponer_mut())?;
     Ok(copia)
+}
+
+/// [`copiar_utf16`] de una contraseña que se va a derivar en una entrada que reserva además otras cosas: aquí quedarse
+/// sin memoria es ya de la derivación ([`Codigo::KdfNoCabe`], como en `formato::cabecera::derivar`), y Kotlin dice el
+/// texto de su coste en vez de dar un `OutOfMemoryError`.
+fn copiar_contrasena(env: &Env<'_>, array: &JCharArray<'_>) -> Result<Secreto<Vec<u16>>, Codigo> {
+    copiar_utf16(env, array).map_err(|e| match e {
+        Codigo::SinMemoria => Codigo::KdfNoCabe,
+        otro => otro,
+    })
 }
 
 /// `NucleoNativo.resumen(alg, datos)`: el resumen `alg` ([`Resumen`]) de `datos`.

@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.crypto
 
+import app.seguridad.nucleo.Codigo
 import app.seguridad.nucleo.Nucleo
+import app.seguridad.nucleo.NucleoFormatos
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 import java.util.Base64
@@ -36,7 +38,7 @@ enum class Aead(val id: Byte, val label: String, val detail: String) {
     ;
 
     companion object {
-        fun of(id: Byte): Aead = entries.firstOrNull { it.id == id } ?: throw CryptoFailure("Algoritmo desconocido")
+        fun of(id: Byte): Aead = entries.firstOrNull { it.id == id } ?: throw CryptoFailure(UNKNOWN_CIPHER)
     }
 }
 
@@ -314,13 +316,13 @@ fun parseRawKey(text: String): ByteArray? {
  */
 internal fun keyForHeader(secret: Secret, header: Header, use: PasswordUse): ByteArray = when (secret) {
     is Secret.Password -> {
-        if (header.kdfId != Header.KDF_ARGON2ID) throw CryptoFailure("Esto se cifró con una clave, no con una contraseña")
+        if (header.kdfId != Header.KDF_ARGON2ID) throw CryptoFailure(NEEDS_KEY)
         argon2id(secret.chars, header.salt, header.kdf, use = use)
     }
     is Secret.RawKey -> when (header.kdfId) {
         // A fresh key per message from the random salt, so one raw key can protect any number of texts and files.
         Header.KDF_RAW_KEY_HKDF -> rawKeyHkdf(secret.bytes, header.salt, header.dialect)
-        else -> throw CryptoFailure("Esto se cifró con una contraseña, no con una clave")
+        else -> throw CryptoFailure(NEEDS_PASSWORD)
     }
 }
 
@@ -372,12 +374,12 @@ internal data class Header(
             if (buf.remaining() < SIZE_BEFORE_NONCE) throw CryptoFailure(NOT_COMPATIBLE)
             val magic = ByteArray(2).also { buf.get(it) }
             val dialect = Dialect.ofMagic(magic) ?: throw CryptoFailure(NOT_COMPATIBLE)
-            if (buf.get() != VERSION) throw CryptoFailure("Versión de formato no compatible")
+            if (buf.get() != VERSION) throw CryptoFailure(OTHER_VERSION)
             val kind = buf.get()
-            if (kind != expectedKind) throw CryptoFailure(if (kind == KIND_FILE) "Esto es un archivo cifrado" else "Esto es un texto cifrado")
+            if (kind != expectedKind) throw CryptoFailure(if (kind == KIND_FILE) IS_A_FILE else IS_A_TEXT)
             val alg = Aead.of(buf.get())
             val kdfId = buf.get()
-            if (kdfId != KDF_ARGON2ID && !isRawKdf(kdfId)) throw CryptoFailure("Derivación de clave desconocida")
+            if (kdfId != KDF_ARGON2ID && !isRawKdf(kdfId)) throw CryptoFailure(UNKNOWN_KDF)
             val kdf = KdfParams(buf.int, buf.get().toInt() and 0xFF, buf.get().toInt() and 0xFF)
             if (kdfId == KDF_ARGON2ID) kdf.checkSane(heapKiB)
             val salt = ByteArray(SALT_BYTES).also { buf.get(it) }
@@ -393,6 +395,13 @@ const val TEXT_PREFIX = "SG1:"
 
 /** A header without this app's magic ([Dialect.SEGURIDAD]). */
 internal const val NOT_COMPATIBLE = "No es un dato cifrado compatible"
+private const val OTHER_VERSION = "Versión de formato no compatible"
+private const val UNKNOWN_CIPHER = "Algoritmo desconocido"
+private const val UNKNOWN_KDF = "Derivación de clave desconocida"
+private const val IS_A_FILE = "Esto es un archivo cifrado"
+private const val IS_A_TEXT = "Esto es un texto cifrado"
+private const val NEEDS_PASSWORD = "Esto se cifró con una contraseña, no con una clave"
+private const val NEEDS_KEY = "Esto se cifró con una clave, no con una contraseña"
 
 /** Largest .txt imported into the text decrypter (a ciphertext is a few KB). */
 const val MAX_TEXT_FILE_BYTES = 1024 * 1024
@@ -447,18 +456,25 @@ fun encryptText(plain: String, password: CharArray, alg: Aead = Aead.AES_256_GCM
 
 fun encryptText(plain: String, secret: Secret, alg: Aead = Aead.AES_256_GCM, kdf: KdfParams = KdfParams(), random: SecureRandom = secureRandom): String {
     val header = newHeader(Header.KIND_TEXT, alg, secret, kdf, random)
-    val aad = header.bytes()
-    val key = keyForHeader(secret, header, PasswordUse.NEW)
-    var held: ByteArray? = null // Made inside: without memory for it, the key is wiped too (CS-5).
-    try {
-        val plainBytes = plain.toByteArray(Charsets.UTF_8).also { held = it }
-        val sealed = aead(alg, true, key, header.nonce, aad, plainBytes, header.dialect)
-        return TEXT_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(aad + sealed)
-    } finally {
-        key.fill(0)
-        held?.fill(0)
+    val token = Nucleo.llamar(Nucleo.Contexto.Formato({ kdf }) { null }) {
+        Nucleo.conSecreto(plain.toByteArray(Charsets.UTF_8)) {
+            NucleoFormatos.textoCifrar(
+                it, secret.tipo, secret.contrasena, secret.clave, alg.id.toInt(),
+                kdf.memoryKiB, kdf.iterations, kdf.parallelism, appHeapKiB(), header.salt, header.nonce,
+            )
+        }
     }
+    return token.toString(Charsets.US_ASCII)
 }
+
+/** How a [Secret] crosses the bridge of the formats: 0 a password, 1 a raw key, and its array, which the core never changes. */
+private val Secret.tipo: Int
+    get() = when (this) {
+        is Secret.Password -> 0
+        is Secret.RawKey -> 1
+    }
+private val Secret.contrasena: CharArray? get() = (this as? Secret.Password)?.chars
+private val Secret.clave: ByteArray? get() = (this as? Secret.RawKey)?.bytes
 
 /** Decrypts a "SG1:" text; spaces and line breaks added by chat apps are ignored. */
 fun decryptText(token: String, password: CharArray): String = decryptText(token, Secret.Password(password))
@@ -477,30 +493,48 @@ fun inspectText(token: String): Pair<Aead, Boolean>? = try {
     null
 }
 
-/** [heapKiB] is only for tests: what the reading phone lets the app use. */
+/**
+ * [heapKiB] is only for tests: what the reading phone lets the app use.
+ *
+ * 3.0, task 2.4: the Rust core does it all in one call (`nucleo/src/formato/texto.rs`): the white space, the Base64url, the
+ * header, the key and the cipher, with the same checks in the same order. It gives bytes, and Java's UTF-8 reads them here, so
+ * what is not valid still becomes the same U+FFFD.
+ */
 fun decryptText(token: String, secret: Secret, heapKiB: Long = appHeapKiB()): String {
-    val clean = token.trim().filterNot { it.isWhitespace() }
-    if (!clean.startsWith(TEXT_PREFIX)) throw CryptoFailure("El texto cifrado debe empezar por $TEXT_PREFIX")
-    val raw = try {
-        Base64.getUrlDecoder().decode(clean.removePrefix(TEXT_PREFIX))
-    } catch (e: IllegalArgumentException) {
-        throw CryptoFailure("El texto cifrado está incompleto o dañado")
-    }
-    val buf = ByteBuffer.wrap(raw)
-    // Header.parse refuses any magic but this app's (NOT_COMPATIBLE), also behind this app's prefix.
-    val header = Header.parse(buf, Header.KIND_TEXT, heapKiB)
-    val aad = raw.copyOfRange(0, raw.size - buf.remaining())
-    val sealed = raw.copyOfRange(aad.size, raw.size)
-    if (sealed.size < header.alg.overhead) throw CryptoFailure()
-    val key = keyForHeader(secret, header, PasswordUse.EXISTING)
-    try {
-        val plain = aead(header.alg, false, key, header.nonce, aad, sealed, header.dialect)
-        try {
-            return plain.toString(Charsets.UTF_8)
-        } finally {
-            plain.fill(0)
-        }
-    } finally {
-        key.fill(0)
-    }
+    val contexto = Nucleo.Contexto.Formato({ costInToken(token) }) { textFailure(it, token) }
+    val plain = Nucleo.llamar(contexto) { NucleoFormatos.textoAbrir(token.toCharArray(), secret.tipo, secret.contrasena, secret.clave, heapKiB) }
+    return Nucleo.conSecreto(plain) { it.toString(Charsets.UTF_8) }
 }
+
+/** What each code of an `SG1:` that does not open says; null for those that say the same everywhere ([Nucleo.traducir]). */
+private fun textFailure(code: Codigo, token: String): String? = when (code) {
+    Codigo.SIN_PREFIJO -> "El texto cifrado debe empezar por $TEXT_PREFIX"
+    Codigo.DANADO -> "El texto cifrado está incompleto o dañado"
+    // The code does not say which kind it is: that is byte 3 of the header.
+    Codigo.FORMATO_OTRO_TIPO -> if (headerInToken(token)?.get(3) == Header.KIND_FILE) IS_A_FILE else IS_A_TEXT
+    else -> headerFailure(code)
+}
+
+/** What each code of the header of a text or a file, and of its kind of secret, says; null for any other. */
+private fun headerFailure(code: Codigo): String? = when (code) {
+    Codigo.FORMATO_NO_COMPATIBLE -> NOT_COMPATIBLE
+    Codigo.FORMATO_VERSION -> OTHER_VERSION
+    Codigo.ALGORITMO_DESCONOCIDO -> UNKNOWN_CIPHER
+    Codigo.DERIVACION_DESCONOCIDA -> UNKNOWN_KDF
+    Codigo.PIDE_CONTRASENA -> NEEDS_PASSWORD
+    Codigo.PIDE_CLAVE -> NEEDS_KEY
+    else -> null
+}
+
+/**
+ * The first 12 bytes of the header in [token], for the text of a failure: the core has already read a whole header there, so they
+ * are Base64url with no padding. Only those characters are decoded, however long the token is. Null if they are not there.
+ */
+private fun headerInToken(token: String): ByteArray? {
+    val inicio = token.asSequence().filterNot { it.isWhitespace() }.drop(TEXT_PREFIX.length).take(16).joinToString("")
+    return if (inicio.length == 16) runCatching { Base64.getUrlDecoder().decode(inicio) }.getOrNull() else null
+}
+
+/** The Argon2id cost that [token] asks for, for [kdfOutOfMemoryText]. */
+private fun costInToken(token: String): KdfParams? =
+    headerInToken(token)?.let { ByteBuffer.wrap(it, 6, 6) }?.let { KdfParams(it.int, it.get().toInt() and 0xFF, it.get().toInt() and 0xFF) }

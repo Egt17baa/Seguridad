@@ -189,12 +189,10 @@ class CryptoInventarioTest {
 
     /** Every line of the app that calls `aead`, by file, and the source of its nonce (all 12 bytes). */
     private val llamadasAead = mapOf(
-        // The facade itself: the nonce is its caller's, one of these. header.nonce: Header.parse reads exactly
-        // nonceSize(KIND_TEXT) = NONCE_BYTES; newHeader draws that many.
+        // The facade itself: the nonce is its caller's, one of these. The texts seal in the core since task 2.4: newHeader
+        // draws NONCE_BYTES and Rust takes no other size (TextoDiferencialTest.argumentosQueNoValen).
         "crypto/Crypto.kt" to listOf(
             "return Nucleo.aead(alg.id.toInt(), encrypt, key, nonce, aad, input)",
-            "val sealed = aead(alg, true, key, header.nonce, aad, plainBytes, header.dialect)",
-            "val plain = aead(header.alg, false, key, header.nonce, aad, sealed, header.dialect)",
         ),
         // streamNonce: ByteBuffer.allocate(NONCE_BYTES) with a 7-byte prefix, an Int and a byte.
         "crypto/FileCrypto.kt" to listOf(
@@ -299,8 +297,9 @@ class CryptoInventarioTest {
         Derivacion("crypto/Crypto.kt", "argon2id(secret.chars, header.salt, header.kdf, use = use)", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("crypto/Crypto.kt", "encryptText(plain, Secret.Password(password), alg, kdf, random)", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("crypto/Crypto.kt", "fun decryptText(token: String, password: CharArray): String = decryptText(token, Secret.Password(password))", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("crypto/Crypto.kt", "val key = keyForHeader(secret, header, PasswordUse.NEW)", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("crypto/Crypto.kt", "val key = keyForHeader(secret, header, PasswordUse.EXISTING)", Guarda.EN_QUIEN_LA_LLAMA),
+        // The texts, whole in the core (task 2.4): encryptText and decryptText, listed below where they are called.
+        Derivacion("crypto/Crypto.kt", "NucleoFormatos.textoCifrar(", Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("crypto/Crypto.kt", "val plain = Nucleo.llamar(contexto) { NucleoFormatos.textoAbrir(token.toCharArray(), secret.tipo, secret.contrasena, secret.clave, heapKiB) }", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("crypto/FileCrypto.kt", FILE_KEY, Guarda.AQUI, "KdfLock.deriveBlocking { keyForHeader(secret, header, use) }"),
         Derivacion("crypto/FileCrypto.kt", "val key = fileKey(secret, header, PasswordUse.NEW)", Guarda.FILE_KEY),
         Derivacion("crypto/FileCrypto.kt", "val key = fileKey(secret, header, PasswordUse.EXISTING)", Guarda.FILE_KEY),

@@ -38,17 +38,9 @@ pub mod campo;
 #[cfg(any(target_os = "android", target_os = "linux"))]
 mod cierre;
 pub mod error;
-// Nadie los usa todavía fuera de los tests. `expect` y no `allow`: en cuanto un carril los use enteros, clippy obliga a
-// quitar la línea.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "parte 2: los usan los carriles, desde la tarea 2.4"
-    )
-)]
 mod formato;
 mod jni;
+// Nadie lo usa todavía fuera de los tests. `expect` y no `allow`: en cuanto se use entero, clippy obliga a quitarlo.
 #[cfg_attr(
     not(test),
     expect(

@@ -56,6 +56,11 @@ impl Alg {
         self as u8
     }
 
+    /// Lo que miden todas sus etiquetas (`Aead.overhead`): lo que crece lo cifrado.
+    pub(crate) fn etiquetas(self) -> usize {
+        self.capas().len() * ETIQUETA
+    }
+
     /// Sus capas: una con la clave tal cual, o las tres de la cascada.
     fn capas(self) -> &'static [Capa] {
         match self {
@@ -210,6 +215,30 @@ fn abrir_en(
     en_orden(capas.iter().rev(), false, clave, nonce, aad, buf)
 }
 
+/// Sella `buf` en su sitio con `alg`: queda el cifrado seguido de sus etiquetas. `buf` tiene que traer sitio para ellas
+/// ([`Alg::etiquetas`]); si no, [`Codigo::Interno`]. Si falla, lo que quede en `buf` lo borra su dueño.
+pub(crate) fn sellar_en_sitio(
+    alg: Alg,
+    clave: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    buf: &mut Vec<u8>,
+) -> Result<(), Codigo> {
+    sellar_en(alg.capas(), clave, nonce, aad, buf)
+}
+
+/// Abre `buf` en su sitio con `alg`: queda el texto en claro. Una etiqueta que no autentica, o un `buf` más corto que
+/// sus etiquetas, es [`Codigo::Autenticacion`], y `buf` se queda sin texto en claro.
+pub(crate) fn abrir_en_sitio(
+    alg: Alg,
+    clave: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    buf: &mut Vec<u8>,
+) -> Result<(), Codigo> {
+    abrir_en(alg.capas(), clave, nonce, aad, buf)
+}
+
 /// Cifra `datos` con `alg`: da el cifrado seguido de la etiqueta (en la cascada, de las tres, la de Serpent al final).
 /// Una sola reserva con [`reservar`] (los datos y todas las etiquetas; [`Codigo::SinMemoria`] si no cabe); cada capa
 /// cifra en ese búfer, así que no hay resultados intermedios sueltos. Si algo falla, el búfer (con los datos) se pone a
@@ -221,15 +250,14 @@ pub(crate) fn sellar(
     aad: &[u8],
     datos: &[u8],
 ) -> Result<Vec<u8>, Codigo> {
-    let capas = alg.capas();
     let total = datos
         .len()
-        .checked_add(capas.len() * ETIQUETA)
+        .checked_add(alg.etiquetas())
         .ok_or(Codigo::SinMemoria)?;
     let mut buf = Zeroizing::new(Vec::new());
     reservar(&mut buf, total)?;
     buf.extend_from_slice(datos);
-    sellar_en(capas, clave, nonce, aad, &mut buf)?;
+    sellar_en_sitio(alg, clave, nonce, aad, &mut buf)?;
     Ok(core::mem::take(&mut *buf))
 }
 
@@ -243,14 +271,13 @@ pub(crate) fn abrir(
     aad: &[u8],
     sellado: &[u8],
 ) -> Result<Zeroizing<Vec<u8>>, Codigo> {
-    let capas = alg.capas();
-    if sellado.len() < capas.len() * ETIQUETA {
+    if sellado.len() < alg.etiquetas() {
         return Err(Codigo::Autenticacion);
     }
     let mut buf = Zeroizing::new(Vec::new());
     reservar(&mut buf, sellado.len())?;
     buf.extend_from_slice(sellado);
-    abrir_en(capas, clave, nonce, aad, &mut buf)?;
+    abrir_en_sitio(alg, clave, nonce, aad, &mut buf)?;
     Ok(buf)
 }
 
