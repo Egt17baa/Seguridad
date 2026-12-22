@@ -569,7 +569,7 @@ class PlatformSourcesTest {
         assertTrue("onClick = onCheckBackup" in code("ui/screens/SettingsScreen.kt") && "Text(BACKUP_CHECK_TITLE)" in code("ui/screens/SettingsScreen.kt"))
         assertTrue("composable(\"settings/check-backup\")" in code("ui/AppNavHost.kt"))
         assertTrue("BackupCheckScreen(vault, lockAfterMs = lockAfterMs, awayInOtherApp = container.awayInOtherApp, onBack = backOnce(nav))" in code("ui/AppNavHost.kt"))
-        assertTrue("removeBackupCheckLeftovers(File(cacheDir, BACKUP_CHECK_DIR))" in code("SeguridadApp.kt"))
+        assertTrue("removeBackupCheckLeftovers(File(cacheDir, BACKUP_CHECK_DIR))" in code("Arranque.kt") && "borrarRestos(cacheDir, container.shareTemp)" in code("SeguridadApp.kt"))
         assertTrue("const val BACKUP_CHECK_TITLE = \"Comprobar una copia\"" in main("vault/BackupCheckTexts.kt"))
         // The import uses the same checks (BackupCheck.kt), so they cannot drift apart.
         val store = code("vault/VaultStore.kt")

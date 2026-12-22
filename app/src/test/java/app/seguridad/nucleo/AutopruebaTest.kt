@@ -2,6 +2,13 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.nucleo
 
+import app.seguridad.borrarRestos
+import app.seguridad.crypto.KdfParams
+import app.seguridad.tools.share.ShareTemp
+import app.seguridad.vault.EntryType
+import app.seguridad.vault.VaultEntry
+import app.seguridad.vault.VaultStore
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -14,7 +21,7 @@ import java.util.concurrent.TimeUnit
  * 3.0, part 1, task 1.8: the known-answer self-test of the core (Ruling R-C of the director's audit,
  * `nucleo/src/prim/autoprueba.rs`). It runs once, when the core loads ([Nucleo.cargar]), off the main thread
  * ([app.seguridad.SeguridadApp]); if it fails, the core does not count as loaded, the app shows only the core's failure
- * screen ([textoSinNucleo]: NUCLEO_NO_CARGA on a phone whose ABI has a .so) and nothing is created or touched.
+ * screen, with a text of its own ([NUCLEO_AUTOPRUEBA], R8-5), and nothing is created or touched.
  */
 class AutopruebaTest {
     private val repo: File = generateSequence(File(".").absoluteFile) { it.parentFile }
@@ -40,31 +47,86 @@ class AutopruebaTest {
         assertEquals("no case $casos", 0, NucleoNativo.probarAutoprueba(casos))
     }
 
-    /** The decision of [Nucleo.cargar]: a .so that loads and a self-test that passes; anything else is false. */
+    /**
+     * The decision of [Nucleo.cargar]: a .so that loads and a self-test that passes. R8-5: a self-test that fails, also for
+     * lack of memory (M-4), is told apart from a .so that does not load, as the screen must not say the copy is damaged.
+     */
     @Test
     fun laCargaExigeLaAutoprueba() {
-        assertTrue(Nucleo.decidirCarga(cargarSo = {}, autoprueba = {}))
-        assertFalse(Nucleo.decidirCarga(cargarSo = {}, autoprueba = { throw NucleoException(Codigo.INTERNO) }))
-        assertFalse(Nucleo.decidirCarga(cargarSo = {}, autoprueba = { throw UnsatisfiedLinkError("autoprueba") }))
+        assertEquals(EstadoDelNucleo.LISTO, Nucleo.decidirCarga(cargarSo = {}, autoprueba = {}))
+        for (codigo in listOf(Codigo.INTERNO, Codigo.SIN_MEMORIA)) {
+            assertEquals("$codigo", EstadoDelNucleo.AUTOPRUEBA_FALLIDA, Nucleo.decidirCarga(cargarSo = {}, autoprueba = { throw NucleoException(codigo) }))
+        }
+        // A .so without the method is another version's or incomplete: it does not load.
+        assertEquals(EstadoDelNucleo.NO_CARGA, Nucleo.decidirCarga(cargarSo = {}, autoprueba = { throw UnsatisfiedLinkError("autoprueba") }))
         var probada = false
-        assertFalse(Nucleo.decidirCarga(cargarSo = { throw UnsatisfiedLinkError("no .so") }, autoprueba = { probada = true }))
+        assertEquals(EstadoDelNucleo.NO_CARGA, Nucleo.decidirCarga(cargarSo = { throw UnsatisfiedLinkError("no .so") }, autoprueba = { probada = true }))
         assertFalse("without the .so the self-test is never called", probada)
-        assertFalse(Nucleo.decidirCarga(cargarSo = { throw SecurityException("no") }, autoprueba = {}))
+        assertEquals(EstadoDelNucleo.NO_CARGA, Nucleo.decidirCarga(cargarSo = { throw SecurityException("no") }, autoprueba = {}))
     }
 
     /**
      * Forcing the failure in the real .so, in a child JVM (nothing loaded the core there before): with one case broken
      * ([NucleoNativo.probarRomperAutoprueba], only with test-rng), [Nucleo.cargar] is false, stays false without loading
      * again, and every call of the facade is INTERNO: nothing is encrypted, derived or digested by a core that failed.
+     * The screen says its own text (R8-5), never that the copy is damaged.
      */
     @Test
     fun siFallaNadaPasaPorElNucleo() {
+        val out = enOtroProceso(AutopruebaRotaEnOtroProceso::class.java.name)
+        assertEquals("false false 1 INTERNO INTERNO INTERNO AUTOPRUEBA_FALLIDA true", out)
+    }
+
+    /**
+     * M-6 of the review: a failed self-test, watched on real files. The parent writes a vault with its attachment, the
+     * settings, a copy and what an earlier process left in cacheDir. The child, with one case broken, does what
+     * [app.seguridad.SeguridadApp] does then ([app.seguridad.borrarRestos], and nothing else), and also what it never
+     * reaches: opening that vault, and importing the copy and creating a vault where there is none. Every file outside cacheDir is the same byte for
+     * byte, there is none new, and of cacheDir only the leftovers of always go.
+     */
+    @Test
+    fun siFallaNoSeCreaNiCambiaNingunArchivo() {
+        assertTrue(Nucleo.cargar())
+        val raiz = java.nio.file.Files.createTempDirectory("sin-nucleo").toFile()
+        try {
+            val vault = File(raiz, "files/vault/vault.bin").apply { parentFile!!.mkdirs() }
+            runBlocking {
+                val s = VaultStore(vault, kdf = { KdfParams(1024, 1, 1) })
+                s.load()
+                s.create(MAESTRA_SIN_NUCLEO.toCharArray())
+                s.upsert(VaultEntry("1", EntryType.NOTE, "Nota", notes = "texto", createdAt = 1, updatedAt = 1))
+                File(raiz, "files/copia.sgbak").outputStream().use { assertTrue(s.exportBackup(it)) }
+                s.lock()
+            }
+            File(raiz, "files/vault/att").mkdirs()
+            File(raiz, "files/vault/att/uno.bin").writeBytes(ByteArray(64) { it.toByte() })
+            File(raiz, "files/settings.json").writeText("{\"theme\":\"DARK\"}")
+            val cache = File(raiz, "cache").apply { mkdirs() }
+            File(cache, "dec123.tmp").writeText("left decrypted by an earlier process")
+            File(cache, "otra-cosa.txt").writeText("not ours to delete")
+            fun foto(dir: File) = dir.walkTopDown().filter { it.isFile }.associate { it.relativeTo(raiz).path to it.readBytes().toList() }
+            val antes = foto(raiz)
+            assertTrue("a vault, a copy, an attachment and the settings", antes.size >= 6)
+
+            val out = enOtroProceso(SinTocarNadaEnOtroProceso::class.java.name, raiz.path)
+            assertEquals("AUTOPRUEBA_FALLIDA Locked INTERNO INTERNO INTERNO", out)
+
+            val despues = foto(raiz)
+            assertEquals("the same files, but the leftover", antes.keys - "cache/dec123.tmp", despues.keys)
+            for ((ruta, bytes) in despues) assertEquals("$ruta, byte for byte", antes.getValue(ruta), bytes)
+        } finally {
+            raiz.deleteRecursively()
+        }
+    }
+
+    /** Runs the `main` of [clase] with [args] in a child JVM with the same class path and core; what it prints. */
+    private fun enOtroProceso(clase: String, vararg args: String): String {
         val java = File(System.getProperty("java.home"), "bin/java").path
         val pb = ProcessBuilder(
             java,
             "-cp", System.getProperty("java.class.path"),
             "-Djava.library.path=" + System.getProperty("java.library.path"),
-            AutopruebaRotaEnOtroProceso::class.java.name,
+            clase, *args,
         )
         pb.environment().remove("JAVA_TOOL_OPTIONS")
         pb.environment().remove("JDK_JAVA_OPTIONS")
@@ -80,7 +142,7 @@ class AutopruebaTest {
             }
             val out = salida.readText()
             assertEquals("child: $out", 0, p.exitValue())
-            assertEquals("false false 1 INTERNO INTERNO INTERNO", out.trim())
+            return out.lines().filterNot { it.isBlank() || it.startsWith("Picked up ") }.joinToString("\n")
         } finally {
             salida.delete()
         }
@@ -93,8 +155,9 @@ class AutopruebaTest {
     @Test
     fun correAlCargarYFueraDelHiloPrincipal() {
         val nucleo = File(repo, "app/src/main/java/app/seguridad/nucleo/Nucleo.kt").readText()
-        val cargar = nucleo.substringAfter("fun cargar(): Boolean").substringBefore("\n    }\n")
-        assertTrue("cargar loads the .so and runs the self-test", "System.loadLibrary(\"clavero_nucleo\")" in cargar && "NucleoNativo.autoprueba()" in cargar)
+        assertTrue("fun cargar(): Boolean = estado() == EstadoDelNucleo.LISTO" in nucleo)
+        val cargar = nucleo.substringAfter("fun estado(): EstadoDelNucleo").substringBefore("\n    }\n")
+        assertTrue("estado loads the .so and runs the self-test", "System.loadLibrary(\"clavero_nucleo\")" in cargar && "NucleoNativo.autoprueba()" in cargar)
         val app = File(repo, "app/src/main/java/app/seguridad/SeguridadApp.kt").readText()
         val onCreate = app.substringAfter("override fun onCreate()")
         assertTrue(
@@ -102,9 +165,16 @@ class AutopruebaTest {
             "nucleoListo = runBlocking(Dispatchers.Default) { Nucleo.cargar() }" in onCreate,
         )
         assertTrue("before anything else", onCreate.indexOf("Nucleo.cargar()") < onCreate.indexOf("container"))
-        // The failure screen says NUCLEO_NO_CARGA on a phone whose processor has a .so: no new text (point 2 of the
-        // director's «Textos para el Abogado»).
-        assertEquals(NUCLEO_NO_CARGA, textoSinNucleo(listOf("arm64-v8a")))
+        // Without the core: only the leftovers, and nothing after (what siFallaNoSeCreaNiCambiaNingunArchivo runs).
+        val sinNucleo = onCreate.substringAfter("if (!nucleoListo) {").substringBefore("\n        }\n").lines().map { it.trim() }.filterNot { it.isEmpty() || it.startsWith("//") }
+        assertEquals(
+            listOf(
+                "val compartido = ShareTemp(cacheDir, System::currentTimeMillis) { file -> revokeSharedCopy(this, file) }",
+                "Thread { val _ = runCatching { borrarRestos(cacheDir, compartido) } }.start()",
+                "return",
+            ),
+            sinNucleo,
+        )
     }
 }
 
@@ -126,6 +196,37 @@ object AutopruebaRotaEnOtroProceso {
         val aead = codigo { Nucleo.aead(1, true, ByteArray(32), ByteArray(12), ByteArray(0), ByteArray(1)) }
         val resumen = codigo { Nucleo.resumen(2, ByteArray(1)) }
         val hkdf = codigo { Nucleo.hkdfSha256(ByteArray(32), null, ByteArray(0), 32) }
-        println("$primera $segunda ${Nucleo.intentosDeCarga} $aead $resumen $hkdf")
+        val texto = textoSinNucleo(Nucleo.estado(), listOf("arm64-v8a")) == NUCLEO_AUTOPRUEBA
+        println("$primera $segunda ${Nucleo.intentosDeCarga} $aead $resumen $hkdf ${Nucleo.estado()} $texto")
+    }
+}
+
+private const val MAESTRA_SIN_NUCLEO = "maestra-de-prueba-sin-nucleo"
+
+/** Run by [AutopruebaTest.siFallaNoSeCreaNiCambiaNingunArchivo] in a child JVM, on the folder of its argument. */
+object SinTocarNadaEnOtroProceso {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        System.loadLibrary("clavero_nucleo")
+        NucleoNativo.probarRomperAutoprueba(0)
+        val estado = Nucleo.estado()
+        val raiz = File(args[0])
+        val cache = File(raiz, "cache")
+        if (!Nucleo.cargar()) borrarRestos(cache, ShareTemp(cache, System::currentTimeMillis))
+        // What the app never reaches without the core: each of these fails and leaves every file as it was.
+        fun codigo(f: suspend () -> Unit): String = try {
+            runBlocking { f() }
+            "SIN-EXCEPCION"
+        } catch (e: NucleoException) {
+            e.codigo.name
+        }
+        val s = VaultStore(File(raiz, "files/vault/vault.bin"), kdf = { KdfParams(1024, 1, 1) })
+        runBlocking { s.load() }
+        val abrir = codigo { s.unlock(MAESTRA_SIN_NUCLEO.toCharArray()) }
+        val otra = VaultStore(File(raiz, "files/otra/vault.bin"), kdf = { KdfParams(1024, 1, 1) })
+        runBlocking { otra.load() }
+        val importar = codigo { File(raiz, "files/copia.sgbak").inputStream().use { otra.importReplace(it, MAESTRA_SIN_NUCLEO.toCharArray()) } }
+        val crear = codigo { otra.create(MAESTRA_SIN_NUCLEO.toCharArray()) }
+        println("$estado ${s.state.value} $abrir $importar $crear")
     }
 }

@@ -11,6 +11,18 @@ import app.seguridad.crypto.PasswordUse
 import app.seguridad.crypto.kdfOutOfMemoryText
 import org.jetbrains.annotations.VisibleForTesting
 
+/** How loading the core ended ([Nucleo.estado]): only [LISTO] lets the app start; the others choose its only screen's text. */
+enum class EstadoDelNucleo {
+    /** Loaded, and its self-test passed. */
+    LISTO,
+
+    /** No .so for this processor, or one that is missing, damaged or does not register its methods. */
+    NO_CARGA,
+
+    /** Loaded, but the self-test did not give what it should: other bytes on this processor, or no memory to run it. */
+    AUTOPRUEBA_FALLIDA,
+}
+
 /**
  * The Kotlin facade of the Rust core (3.0). Native calls go off the main thread (I-2), except those of the buffer
  * of a custom field (part 4).
@@ -19,7 +31,7 @@ object Nucleo {
     private val cerrojo = Any()
 
     @Volatile
-    private var cargado: Boolean? = null
+    private var cargado: EstadoDelNucleo? = null
 
     /**
      * How many times [cargar] really tried `System.loadLibrary` in this process: 1 after the first call, and it stays 1.
@@ -33,13 +45,16 @@ object Nucleo {
     /**
      * Loads `libclavero_nucleo.so` once and runs its known-answer self-test (task 1.8, Ruling R-C of the director's
      * audit: one fixed vector per primitive, `nucleo/src/prim/autoprueba.rs`). False if it does not load (no .so for
-     * this device's processor, or a .so that is missing or fails) or if the self-test fails: the app then shows only
-     * [textoSinNucleo] and creates or touches nothing. Lazy and idempotent: every call of the facade calls it first
+     * this device's processor, or a .so that is missing or fails) or if the self-test fails; [estado] says which. The app then
+     * shows only [textoSinNucleo] and creates or touches nothing. Lazy and idempotent: every call of the facade calls it first
      * (task 1.3 of part 1), so code without an `Application`, like the JVM tests, loads the core on its first use;
      * after the first call it is one volatile read. The self-test derives (Argon2id, scrypt) with tiny costs: it takes
      * some milliseconds, and [app.seguridad.SeguridadApp] calls this off the main thread (I-2).
      */
-    fun cargar(): Boolean = cargado ?: synchronized(cerrojo) {
+    fun cargar(): Boolean = estado() == EstadoDelNucleo.LISTO
+
+    /** [cargar], with why it failed (3.0, R8-5): the same single attempt, whose result stays for the whole process. */
+    fun estado(): EstadoDelNucleo = cargado ?: synchronized(cerrojo) {
         cargado ?: run {
             intentosDeCarga++
             decidirCarga(cargarSo = { System.loadLibrary("clavero_nucleo") }, autoprueba = { NucleoNativo.autoprueba() })
@@ -47,22 +62,24 @@ object Nucleo {
     }
 
     /**
-     * True only if [cargarSo] loads the core and then [autoprueba] passes; the self-test is never called without the
-     * core. Apart from [cargar], only the tests call it, to reach both paths without a broken .so.
+     * [EstadoDelNucleo.LISTO] only if [cargarSo] loads the core and then [autoprueba] passes; the self-test is never called
+     * without the core. Apart from [estado], only the tests call it, to reach every path without a broken .so.
      */
     @VisibleForTesting
-    internal fun decidirCarga(cargarSo: () -> Unit, autoprueba: () -> Unit): Boolean = try {
+    internal fun decidirCarga(cargarSo: () -> Unit, autoprueba: () -> Unit): EstadoDelNucleo = try {
         cargarSo()
         autoprueba()
-        true
+        EstadoDelNucleo.LISTO
     } catch (_: NucleoException) {
-        // The self-test failed (INTERNO), or found no memory for its tiny derivations: the core is not used either way.
-        false
+        // The self-test failed. In Rust every failure of a case is INTERNO, also no memory for one of its tiny
+        // derivations; SIN_MEMORIA only comes from the bridge itself. The core is not used either way, and the text of the
+        // screen is true in both ([NUCLEO_AUTOPRUEBA]: close the app and open it again).
+        EstadoDelNucleo.AUTOPRUEBA_FALLIDA
     } catch (_: LinkageError) {
         // UnsatisfiedLinkError, and what JNI_OnLoad can leave (NoClassDefFoundError, ExceptionInInitializerError).
-        false
+        EstadoDelNucleo.NO_CARGA
     } catch (_: SecurityException) {
-        false
+        EstadoDelNucleo.NO_CARGA
     }
 
     /** The core's version (the one in `nucleo/Cargo.toml`). */

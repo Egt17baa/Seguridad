@@ -136,12 +136,12 @@ class NucleoFuenteTest {
         // Important of the code-review of part 0: without the core, what an earlier process left decrypted in cacheDir is
         // still deleted (no container needed), as on every start with it.
         assertTrue("without the core the leftovers go too", "borrarRestos(" in sinNucleo)
-        val restos = app.substringAfter("private fun borrarRestos(").substringBefore("\n    }\n")
+        val restos = repoFile("app/src/main/java/app/seguridad/Arranque.kt").readText().substringAfter("fun borrarRestos(").substringBefore("\n}\n")
         for (paso in listOf("DECRYPT_TMP_PREFIX", "wipePkTemp(cacheDir)", "removeBackupCheckLeftovers(", "wipeAll()")) {
             assertTrue("borrarRestos does $paso", paso in restos)
         }
         assertFalse("borrarRestos needs no container", "container" in restos)
-        assertTrue("and with the core, the same", "borrarRestos(container.shareTemp)" in onCreate)
+        assertTrue("and with the core, the same", "borrarRestos(cacheDir, container.shareTemp)" in onCreate)
 
         val activity = repoFile("app/src/main/java/app/seguridad/MainActivity.kt").readText()
         val create = activity.substringAfter("override fun onCreate(").substringBefore("override fun ")
@@ -170,20 +170,39 @@ class NucleoFuenteTest {
     fun losTextosSonLosDelAbogado() {
         assertEquals("Esta versión de Clavero no funciona con el procesador de este móvil.", NUCLEO_ABI)
         assertEquals("Algo ha fallado dentro de la app y no se ha terminado lo que estabas haciendo.", NUCLEO_INTERNO)
-        assertEquals("Esta copia de Clavero está incompleta o dañada. Vuelve a instalarla desde donde la descargaste.", NUCLEO_NO_CARGA)
+        assertEquals(
+            "Esta copia de Clavero está incompleta o dañada. Vuelve a instalarla encima, sin desinstalarla antes: al desinstalarla se borra " +
+                "la bóveda de este móvil.",
+            NUCLEO_NO_CARGA,
+        )
+        assertEquals(
+            "Clavero comprueba su cifrado cada vez que arranca, y en este móvil la comprobación ha fallado. Por eso no se abre: no ha " +
+                "tocado tu bóveda, tus copias ni tus ajustes. No desinstales Clavero: al desinstalarlo se borra la bóveda de este móvil. " +
+                "Cierra la app del todo y ábrela otra vez; si sigue igual, instala encima una versión más nueva cuando la haya.",
+            NUCLEO_AUTOPRUEBA,
+        )
+        // Both say what uninstalling loses, and it is true: no copy of the system keeps the vault.
+        assertTrue("android:allowBackup=\"false\"" in repoFile("app/src/main/AndroidManifest.xml").readText())
         val pantalla = repoFile("app/src/main/java/app/seguridad/ui/NucleoAbi.kt").readText()
-        assertTrue("the screen chooses its text from this device's ABIs", "Text(textoSinNucleo(Build.SUPPORTED_ABIS.toList())" in pantalla)
+        assertTrue("the screen chooses its text from the load and this device's ABIs", "Text(textoSinNucleo(Nucleo.estado(), Build.SUPPORTED_ABIS.toList())" in pantalla)
     }
 
-    /** I-3 of the branch review: NUCLEO_ABI only when no ABI of the device has a .so; any other failure, NUCLEO_NO_CARGA. */
+    /**
+     * I-3 of the branch review: NUCLEO_ABI only when no ABI of the device has a .so; any other failure of the load,
+     * NUCLEO_NO_CARGA. R8-5: a self-test that failed has its own text, on any phone (its .so did load).
+     */
     @Test
-    fun elTextoSinNucleoDependeDeLaAbi() {
-        assertEquals(NUCLEO_ABI, textoSinNucleo(listOf("x86")))
-        assertEquals(NUCLEO_ABI, textoSinNucleo(listOf("mips", "armeabi")))
-        assertEquals(NUCLEO_ABI, textoSinNucleo(emptyList()))
-        assertEquals(NUCLEO_NO_CARGA, textoSinNucleo(listOf("arm64-v8a", "armeabi-v7a", "armeabi")))
-        assertEquals(NUCLEO_NO_CARGA, textoSinNucleo(listOf("x86_64", "x86")))
-        assertEquals(NUCLEO_NO_CARGA, textoSinNucleo(listOf("armeabi-v7a")))
+    fun elTextoSinNucleoDependeDeLaAbiYDeLaCarga() {
+        val noCarga = EstadoDelNucleo.NO_CARGA
+        assertEquals(NUCLEO_ABI, textoSinNucleo(noCarga, listOf("x86")))
+        assertEquals(NUCLEO_ABI, textoSinNucleo(noCarga, listOf("mips", "armeabi")))
+        assertEquals(NUCLEO_ABI, textoSinNucleo(noCarga, emptyList()))
+        assertEquals(NUCLEO_NO_CARGA, textoSinNucleo(noCarga, listOf("arm64-v8a", "armeabi-v7a", "armeabi")))
+        assertEquals(NUCLEO_NO_CARGA, textoSinNucleo(noCarga, listOf("x86_64", "x86")))
+        assertEquals(NUCLEO_NO_CARGA, textoSinNucleo(noCarga, listOf("armeabi-v7a")))
+        for (abis in listOf(listOf("arm64-v8a"), listOf("armeabi-v7a"), listOf("x86"), emptyList())) {
+            assertEquals("$abis", NUCLEO_AUTOPRUEBA, textoSinNucleo(EstadoDelNucleo.AUTOPRUEBA_FALLIDA, abis))
+        }
         val gradle = repoFile("gradle/nucleo.gradle.kts").readText()
         assertEquals("the ABIs are those cargoAndroid builds", ABIS_DEL_NUCLEO, Regex(""""-t", "([a-z0-9_-]+)"""").findAll(gradle).map { it.groupValues[1] }.toSet())
     }

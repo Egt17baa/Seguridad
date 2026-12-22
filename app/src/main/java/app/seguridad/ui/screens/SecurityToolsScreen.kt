@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.seguridad.DECRYPT_TMP_PREFIX
 import app.seguridad.SeguridadApp
 import app.seguridad.android.copySensitive
 import app.seguridad.core.PickerPlace
@@ -577,10 +578,6 @@ internal fun displayName(context: Context, uri: Uri): String =
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0) else null
     } ?: "archivo"
-
-/** Decrypted files wait here, in the app's private cache, until saved; leftovers are wiped at start. */
-const val DECRYPT_TMP_PREFIX = "dec"
-
 
 /** Deletes [path] off the main thread on the app's scope, so it finishes even if the screen goes away (as [discardDocumentLater]). */
 private fun deleteLater(context: Context, path: String) {
