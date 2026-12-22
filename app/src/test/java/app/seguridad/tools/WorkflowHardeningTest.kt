@@ -346,13 +346,16 @@ class WorkflowHardeningTest {
      * 3.0, part 1, closing task 1.6 (R-D, R8-21): the emulator job runs only by hand and off main, on the APKs of build
      * (never build-firma's, signed with the upload key) and prueba-abort, read-only, with no environment, no secret, no
      * step that hides a failure, nothing uploaded and no action but checkout and download-artifact. The same for the job of
-     * the 16 KB image (R6-7), which needs only build's APK. The problems, or none.
+     * the 16 KB image (R6-7), which needs only build's APK, and for the job of Google's image with Gboard, TalkBack and the
+     * file picker (task S of 3.0). Refusing any other action, the cache's included, and any upload also keeps Google's image
+     * out of Actions' cache and artifacts (O-6 of the Abogado for part 0 bis). The problems, or none.
      */
     private fun emulator(y: String): List<String> =
         emulatorJob(
             y, "emulador", "[build, prueba-abort]", 2,
             listOf("alineacion.sh Clavero.apk", "arrancar.sh", "esperar.sh", "fa0-10.sh Clavero-prueba-abort.apk", "fa0-08.sh Clavero.apk"),
-        ) + emulatorJob(y, "emulador-16k", "[build]", 1, listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk"))
+        ) + emulatorJob(y, "emulador-16k", "[build]", 1, listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk")) +
+            emulatorJob(y, "emulador-campo", "[build]", 1, listOf("arrancar.sh google", "esperar.sh", "sonda-google.sh Clavero.apk"))
 
     private fun emulatorJob(y: String, job: String, needs: String, downloads: Int, expected: List<String>): List<String> {
         val code = lines(y).filter { it.first == job }.map { it.second.trimEnd() }
@@ -427,6 +430,15 @@ class WorkflowHardeningTest {
         )
         needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
             "adb_ shell 'rm -f /data/tombstones/*'\ndropbox=\"\$(en_dropbox)\"\nadb_ shell kill -ABRT \"\$pid\"\nsin_informe ")
+        needs("arrancar.sh", "google) IMAGEN=\"system-images;android-36;google_apis;x86_64\"; pagina=4096")
+        needs("comun.sh", "com.google.android.documentsui")
+        // Task S: the probe ends with a failure if a control sees what must not be there yet or if any of the seven has no answer.
+        needs(
+            "sonda-google.sh", "comprobar_apk", "py autoprueba", "falla \"Control: ", "control_roto+=\"S3, ", "control_roto+=\"S7, ",
+            "[ -z \"\$control_roto\" ] || falla", "[ -z \"\$faltan\" ] || falla",
+        )
+        // Nothing of a window reaches the log: what comes from the screen is only measured or matched, never printed.
+        for (bad in listOf("cat \"\$trabajo", "di \"\$(cat", "pull ")) if (bad in code.getValue("sonda-google.sh")) problems += "sonda-google.sh uses $bad"
         needs("alineacion.sh", "\"\$zipalign\" -c -P 16 4 \"\$apk\"", "falla \"Control: zipalign acepta", "py elf")
         val control = code.getValue("fa0-08.sh")
         if (control.indexOf("instala \"\$sin\"") !in 0 until control.indexOf("instala \"\$apk\"")) problems += "fa0-08.sh runs without its control first"
@@ -450,12 +462,22 @@ class WorkflowHardeningTest {
         assertTrue(emulator(altered("    timeout-minutes: 60\n", "    environment: firma\n    timeout-minutes: 60\n")).isNotEmpty())
         assertTrue(emulator(altered("fa0-10.sh Clavero-prueba-abort.apk", "fa0-10.sh Clavero-prueba-abort.apk || true")).isNotEmpty())
         assertTrue(emulator(altered("arrancar.sh 16k", "arrancar.sh")).isNotEmpty())
+        assertTrue(emulator(altered("arrancar.sh google", "arrancar.sh")).isNotEmpty())
+        val campo = head.substring(head.indexOf("  emulador-campo:\n"))
+        for ((from, to) in listOf(
+            " && github.ref != 'refs/heads/main'" to "",
+            "actions/download-artifact@" to "actions/cache@",
+            "sonda-google.sh Clavero.apk" to "sonda-google.sh Clavero.apk || true",
+        )) {
+            assertTrue(from, from in campo)
+            assertTrue("emulador-campo: $to", emulator(yaml.replace(campo, campo.replaceFirst(from, to))).isNotEmpty())
+        }
         assertTrue(emulator(altered("    needs: [build]\n", "    needs: [build-firma]\n")).isNotEmpty())
         assertTrue(emulator(altered("actions/download-artifact@", "someone/android-emulator-runner@")).isNotEmpty())
 
         val dir = File(repo, "scripts/emulador")
         val scripts = dir.listFiles { f -> f.isFile }!!.associate { it.name to it.readText() }
-        assertEquals(setOf("alineacion.sh", "arrancar.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh"), scripts.keys)
+        assertEquals(setOf("alineacion.sh", "arrancar.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh"), scripts.keys)
         assertEquals(emptyList<String>(), emulatorScripts(scripts))
         fun without(name: String, from: String, to: String) =
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
@@ -478,6 +500,8 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("comun.sh", "falla \"\$1: el detector de tombstones no ve el que hay", "di \"\$1: el detector de tombstones no ve el que hay")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "= \"x86_64: [status=speed]\" ]", "= \"\$estado\" ]")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "[ \"\$huella\" = \"\$HUELLA_DE_PRUEBA\" ] || falla", "true || falla")).isNotEmpty())
+        assertTrue(emulatorScripts(without("sonda-google.sh", "falla \"Control: ", "di \"Control: ")).isNotEmpty())
+        assertTrue(emulatorScripts(without("sonda-google.sh", "[ -z \"\$faltan\" ] || falla", "true || falla")).isNotEmpty())
         // The counter's patterns are the ones the harness writes (InformeDeCierreTest fixes the same bytes).
         val python = scripts.getValue("emulador.py")
         for (sitio in 1..2) {

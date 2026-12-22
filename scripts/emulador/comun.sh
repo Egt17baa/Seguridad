@@ -41,12 +41,14 @@ texto_de() {
     echo "$valor"
 }
 
-# The screen as uiautomator sees it (FLAG_SECURE does not stop it), only in $trabajo.
+# The screen as uiautomator sees it (FLAG_SECURE does not stop it), only in $trabajo. pantalla_ventanas has every window,
+# the keyboard's included; pantalla, only the active one.
 pantalla() {
     rm -f "$trabajo/ui.xml"
-    adb_ shell 'rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml' > /dev/null 2>&1 || return 1
+    adb_ shell "rm -f /data/local/tmp/ui.xml; uiautomator dump ${1:-} /data/local/tmp/ui.xml" > /dev/null 2>&1 || return 1
     adb_ exec-out cat /data/local/tmp/ui.xml > "$trabajo/ui.xml" 2> /dev/null && [ -s "$trabajo/ui.xml" ]
 }
+pantalla_ventanas() { pantalla --windows; }
 se_ve() { py centro "$trabajo/ui.xml" "$1" > /dev/null 2>&1; }
 toca() {
     local xy
@@ -142,4 +144,51 @@ comprobar_apk() {
 instala() {
     adb_ uninstall "$2" > /dev/null 2>&1 || true
     adb_ install "$1" > "$trabajo/instala.txt" 2>&1 || falla "No se ha podido instalar $2: $(tail -n 1 "$trabajo/instala.txt")"
+}
+
+# --- Google's image (arrancar.sh google; task S of 3.0). These return 1 and say why on stderr: the caller decides. ---
+
+# abre_crea_tu_boveda <package>: Clavero, just installed, from its first screen to «Crea tu bóveda» (the steps of fa0-08.sh).
+abre_crea_tu_boveda() {
+    local saltar aceptado=""
+    saltar="$(texto_de GUIDE_SKIP app/src/main/java/app/seguridad/settings/Guide.kt)" || return 1
+    adb_ shell am start -W -n "$1/app.seguridad.MainActivity" > /dev/null 2>&1 || { echo "Android no abre Clavero" >&2; return 1; }
+    espera_texto "Antes de empezar" || { echo "no sale «Antes de empezar»" >&2; return 1; }
+    # The notice's button may be below the fold.
+    for _ in 1 2 3 4 5 6; do
+        if pantalla && toca "Entendido"; then aceptado=1; break; fi
+        adb_ shell input swipe 500 1500 500 600 300 || true
+    done
+    [ -n "$aceptado" ] || { echo "no se encuentra «Entendido»" >&2; return 1; }
+    espera_texto "$saltar" || { echo "no sale la guía corta" >&2; return 1; }
+    toca "$saltar" || { echo "no se puede saltar la guía corta" >&2; return 1; }
+    espera_texto "Crea tu bóveda" || { echo "no sale «Crea tu bóveda»" >&2; return 1; }
+}
+
+# The package of the file picker: Google's images rename it.
+paquete_del_selector() {
+    local p
+    for p in com.google.android.documentsui com.android.documentsui; do
+        if [[ "$(adb_ shell pm path "$p" 2> /dev/null | tr -d '\r')" == package:* ]]; then echo "$p"; return 0; fi
+    done
+    echo "no está ninguno de los dos paquetes, com.google.android.documentsui y com.android.documentsui" >&2
+    return 1
+}
+
+# Gboard as the keyboard in use, on the screen even if the emulator says it has a hardware one. If Android has not chosen it
+# by itself after a while, it is chosen as Settings would.
+prepara_gboard() {
+    local gboard=com.google.android.inputmethod.latin inicio=$SECONDS id pedido=""
+    adb_ shell settings put secure show_ime_with_hard_keyboard 1 > /dev/null 2>&1 || { echo "no se puede poner el ajuste del teclado en pantalla" >&2; return 1; }
+    while [ $((SECONDS - inicio)) -lt 45 ]; do
+        if [[ "$(adb_ shell settings get secure default_input_method 2> /dev/null | tr -d '\r')" == "$gboard/"* ]]; then return 0; fi
+        if [ -z "$pedido" ] && [ $((SECONDS - inicio)) -ge 15 ]; then
+            pedido=1
+            id="$(adb_ shell ime list -a -s 2> /dev/null | tr -d '\r' | grep "^$gboard/" | sed -n 1p || true)"
+            if [ -n "$id" ]; then adb_ shell "ime enable '$id'; ime set '$id'" > /dev/null 2>&1 || true; fi
+        fi
+        sleep 1
+    done
+    echo "Gboard no es el teclado puesto" >&2
+    return 1
 }
