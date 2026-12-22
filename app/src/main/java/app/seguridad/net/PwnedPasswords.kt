@@ -25,7 +25,12 @@ class PwnedPasswords(
     private val client: OkHttpClient,
     private val baseUrl: HttpUrl = "https://api.pwnedpasswords.com/".toHttpUrl(),
 ) {
-    suspend fun times(password: CharArray): Int {
+    /**
+     * How many times [password] appears in the list. Everything runs in one block on [Dispatchers.IO] (3.0, R8-2): the
+     * SHA-1 is a native call and never runs on the main thread (design, §7.2), and the hash is made and wiped in the same
+     * place, so a cancelled caller leaves none behind. The caller wipes [password] once this returns or throws.
+     */
+    suspend fun times(password: CharArray): Int = withContext(Dispatchers.IO) {
         // CIFRADO-1: the full hash stays in a CharArray that is wiped; only the 5-character prefix becomes a String.
         val hash = sha1HexChars(password)
         try {
@@ -33,15 +38,13 @@ class PwnedPasswords(
                 .url(baseUrl.newBuilder().addPathSegment("range").addPathSegment(String(hash, 0, PREFIX_CHARS)).build())
                 .header("Add-Padding", "true")
                 .build()
-            val body = withContext(Dispatchers.IO) {
-                client.newCall(request).execute().use { response ->
-                    if (response.code != 200) throw IOException("HIBP respondió ${response.code}")
-                    val bytes = response.body.byteStream().use { it.readAtMost(MAX_PWNED_RESPONSE_BYTES + 1) }
-                    if (bytes.size > MAX_PWNED_RESPONSE_BYTES) throw IOException("HIBP devolvió una respuesta demasiado grande")
-                    bytes.toString(Charsets.US_ASCII)
-                }
+            val body = client.newCall(request).execute().use { response ->
+                if (response.code != 200) throw IOException("HIBP respondió ${response.code}")
+                val bytes = response.body.byteStream().use { it.readAtMost(MAX_PWNED_RESPONSE_BYTES + 1) }
+                if (bytes.size > MAX_PWNED_RESPONSE_BYTES) throw IOException("HIBP devolvió una respuesta demasiado grande")
+                bytes.toString(Charsets.US_ASCII)
             }
-            return pwnedCount(body, CharBuffer.wrap(hash, PREFIX_CHARS, hash.size - PREFIX_CHARS))
+            pwnedCount(body, CharBuffer.wrap(hash, PREFIX_CHARS, hash.size - PREFIX_CHARS))
         } finally {
             hash.fill('\u0000')
         }

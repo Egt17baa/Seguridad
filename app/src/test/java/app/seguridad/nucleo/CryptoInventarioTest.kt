@@ -209,4 +209,17 @@ class CryptoInventarioTest {
         assertTrue("the active vault, before the verdict", "if (!active()) return false.also { key.fill(0) }" in despues)
         assertTrue("out of memory is not a stale key", "catch (e: OutOfMemoryError)" in despues && "throw CryptoFailure(VAULT_NO_MEMORY)" in despues)
     }
+
+    /** R8-2 (P-2): the SHA-1 of «¿Filtrada?» is made, used and wiped inside one block on Dispatchers.IO. */
+    @Test
+    fun elSha1DeLasFiltradasNaceYSeBorraFueraDelHiloPrincipal() {
+        val pwned = codigoDe("net/PwnedPasswords.kt")
+        val dentro = bloque(pwned, "suspend fun times(password: CharArray): Int = withContext(Dispatchers.IO) {")
+        assertEquals("the app digests a password once, here", 1, Regex("""\bsha1HexChars\(""").findAll(pwned).count())
+        assertTrue("the hash is made inside", "val hash = sha1HexChars(password)" in dentro)
+        assertTrue("and wiped inside, whatever happens", "hash.fill('\\u0000')" in bloque(dentro, "finally {"))
+        assertEquals("one block: the hash never leaves it", 1, Regex("""\bwithContext\(""").findAll(pwned).count())
+        val otros = lineasDeCodigo().filter { (_, l) -> Regex("""\bsha1HexChars\b""").containsMatchIn(l) && !l.startsWith("import ") }.map { it.first }.toSet()
+        assertEquals("nobody else calls it", setOf("crypto/Hashes.kt", "net/PwnedPasswords.kt"), otros)
+    }
 }
