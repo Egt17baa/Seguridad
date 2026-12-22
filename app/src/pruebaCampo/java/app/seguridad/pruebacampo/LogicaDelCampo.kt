@@ -9,7 +9,13 @@ import app.seguridad.nucleo.NucleoException
  * One change of the field, in UTF-16 units: the length it had ([antes]), how many units came in and went out, and where the
  * composition starts now (-1 without one). Never the text.
  */
-data class Cambio(val antes: Int, val anadidos: Int, val borrados: Int, val composicionDesde: Int) {
+data class Cambio(
+    val antes: Int,
+    val anadidos: Int,
+    val borrados: Int,
+    val composicionDesde: Int,
+    val puntos: Cuenta = Cuenta(antes, anadidos, borrados, if (composicionDesde >= 0) composicionDesde else antes - borrados),
+) {
     /** The length now. */
     val despues: Int get() = antes + anadidos - borrados
 
@@ -18,15 +24,24 @@ data class Cambio(val antes: Int, val anadidos: Int, val borrados: Int, val comp
 }
 
 /**
+ * The same change in code points, which is what the screen shows, a circle each, and what accessibility is told (R19-1): what
+ * one Backspace takes away.
+ */
+data class Cuenta(val antes: Int, val anadidos: Int, val borrados: Int, val desde: Int) {
+    val despues: Int get() = antes + anadidos - borrados
+}
+
+/**
  * The rules of the password field (3.0, part 0 bis), without Android: what each order of a keyboard does to [bufer]. The
  * cursor is always at the end. Each order returns whether it was done; the ones that do not fit, fail in the core or arrive
- * after [soltar] return false, change nothing and never throw. [avisa] gets each change, once it is done.
+ * after [soltar] return false, change nothing and never throw ([insertar] is the only exception). [avisa] gets each change, once it is done.
  *
  * Only for the main thread. It owns [bufer]: [soltar] closes it.
  */
 class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambio) -> Unit) {
     /** The units at the end that the keyboard is composing. The core has the same count; it gives no way to ask for it. */
     private var composicion = 0
+    private var puntosDeLaComposicion = 0
     private var suelto = false
 
     /** Writes [unidades] in place of the composition, which ends. Always leaves the array at zero. */
@@ -35,7 +50,11 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
     /** Writes [unidades] in place of the composition; they are the composition now. Always leaves the array at zero. */
     fun componer(unidades: CharArray): Boolean = escribir(unidades, sigue = true)
 
-    /** Adds [unidades] at the end, after the composition, which ends: a physical key or a paste. Always leaves the array at zero. */
+    /**
+     * Adds [unidades] at the end, after the composition, which ends: a physical key or a paste. If it does
+     * not fit, it returns false and adds nothing, but the composition ends all the same: no text is lost. Always leaves the
+     * array at zero.
+     */
     fun insertar(unidades: CharArray): Boolean {
         terminar()
         return confirmar(unidades)
@@ -43,13 +62,16 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
 
     private fun escribir(unidades: CharArray, sigue: Boolean): Boolean {
         val n = unidades.size
+        val puntos = Character.codePointCount(unidades, 0, n)
         try {
             return orden {
                 val antes = bufer.largo(enPuntos = false)
+                val puntosAntes = bufer.largo(enPuntos = true)
                 val quita = composicion
+                val quitaPuntos = puntosDeLaComposicion
                 if (sigue) bufer.componer(unidades) else bufer.confirmar(unidades)
-                composicion = if (sigue) n else 0
-                if (n > 0 || quita > 0) cambio(antes, n, quita) else null
+                compone(if (sigue) n else 0, if (sigue) puntos else 0)
+                if (n > 0 || quita > 0) cambio(antes, n, quita, puntosAntes, quitaPuntos) else null
             }
         } finally {
             unidades.fill('\u0000')
@@ -60,8 +82,8 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
     fun terminar(): Boolean = orden {
         bufer.terminar()
         val habia = composicion > 0
-        composicion = 0
-        if (habia) cambio(bufer.largo(enPuntos = false), 0, 0) else null
+        compone(0, 0)
+        if (habia) cambio(bufer.largo(enPuntos = false), 0, 0, bufer.largo(enPuntos = true), 0) else null
     }
 
     /**
@@ -85,6 +107,7 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
     fun retroceso(): Boolean = orden {
         if (composicion == 0) return@orden quitar(1, enPuntos = true)
         val largo = bufer.largo(enPuntos = false)
+        val puntos = bufer.largo(enPuntos = true)
         val cola = CharArray(composicion)
         try {
             bufer.leer(largo - composicion, cola)
@@ -92,9 +115,10 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
             // The buffer leaves this copy at zero.
             bufer.componer(cola.copyOf(quedan))
             val quita = composicion
-            composicion = quedan
+            val quitaPuntos = puntosDeLaComposicion
+            compone(quedan, quitaPuntos - 1)
             // The composition written again, shorter: what a keyboard that composes would have asked for.
-            cambio(largo, quedan, quita)
+            cambio(largo, quedan, quita, puntos, quitaPuntos)
         } finally {
             cola.fill('\u0000')
         }
@@ -106,9 +130,10 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
     fun vaciar() {
         orden {
             val antes = bufer.largo(enPuntos = false)
+            val puntos = bufer.largo(enPuntos = true)
             bufer.vaciar()
-            composicion = 0
-            if (antes > 0) cambio(antes, 0, antes) else null
+            compone(0, 0)
+            if (antes > 0) cambio(antes, 0, antes, puntos, puntos) else null
         }
     }
 
@@ -116,7 +141,7 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
     fun soltar() {
         if (suelto) return
         suelto = true
-        composicion = 0
+        compone(0, 0)
         try {
             bufer.close()
         } catch (_: NucleoException) {
@@ -124,11 +149,16 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
         }
     }
 
-    /** The length in units, or null once released. */
-    fun largo(): Int? {
+    /** The length in units, or null once released: what the keyboard is told. */
+    fun largo(): Int? = largo(enPuntos = false)
+
+    /** The length in code points, or null once released: the circles of the screen and the dots of accessibility (R19-1). */
+    fun circulos(): Int? = largo(enPuntos = true)
+
+    private fun largo(enPuntos: Boolean): Int? {
         var largo: Int? = null
         orden {
-            largo = bufer.largo(enPuntos = false)
+            largo = bufer.largo(enPuntos)
             null
         }
         return largo
@@ -164,13 +194,33 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
 
     private fun quitar(n: Int, enPuntos: Boolean): Cambio? {
         val antes = bufer.largo(enPuntos = false)
+        val puntos = bufer.largo(enPuntos = true)
         bufer.borrar(n, enPuntos)
         val quita = antes - bufer.largo(enPuntos = false)
-        return if (quita > 0) cambio(antes, 0, quita) else null
+        return if (quita > 0) cambio(antes, 0, quita, puntos, puntos - bufer.largo(enPuntos = true)) else null
     }
 
-    private fun cambio(antes: Int, anadidos: Int, borrados: Int) =
-        Cambio(antes, anadidos, borrados, if (composicion > 0) antes + anadidos - borrados - composicion else -1)
+    private fun compone(unidades: Int, puntos: Int) {
+        composicion = unidades
+        puntosDeLaComposicion = puntos
+    }
+
+    /**
+     * The change once it is done, with the composition of now. In code points, what came in is what the new length says: two
+     * halves of a pair that come one after the other make one.
+     */
+    private fun cambio(antes: Int, anadidos: Int, borrados: Int, puntosAntes: Int, puntosBorrados: Int): Cambio {
+        val puntos = bufer.largo(enPuntos = true)
+        val entran = maxOf(0, puntos - puntosAntes + puntosBorrados)
+        return Cambio(
+            antes, anadidos, borrados,
+            composicionDesde = if (composicion > 0) antes + anadidos - borrados - composicion else -1,
+            puntos = Cuenta(
+                puntosAntes, entran, puntosAntes + entran - puntos,
+                desde = if (composicion > 0) maxOf(0, puntos - puntosDeLaComposicion) else puntos - entran,
+            ),
+        )
+    }
 
     /** Does [f] and tells its change, outside of what is caught: a failure of the core is a false, and never one of [avisa]. */
     private inline fun orden(f: () -> Cambio?): Boolean {

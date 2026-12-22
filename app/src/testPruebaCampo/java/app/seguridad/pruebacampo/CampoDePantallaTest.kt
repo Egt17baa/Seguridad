@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import app.seguridad.nucleo.Codigo
 import app.seguridad.nucleo.NucleoException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,6 +106,30 @@ class CampoDePantallaTest {
         assertTrue("the dialog's window too", "FilterObscuredTouches()" in pantalla.substringAfter("Dialog("))
     }
 
+    /** The review of tasks 0b.4 and 0b.5, and R19-1. What each one gives in a real Android, the emulator says. */
+    @Test
+    fun loQueArregloLaRevision() {
+        val crea = vista.substringAfter("override fun onCreateInputConnection(").substringBefore("\n    }\n")
+        assertTrue("H-1: a new connection starts without a composition", crea.indexOf("logica.terminar()") in 0..<crea.indexOf("logica.largo()"))
+        assertTrue("H-1: the batch too", "lote.olvida()" in crea)
+        val foco = vista.substringAfter("override fun onFocusChanged(").substringBefore("\n    }\n")
+        assertTrue("H-2", "if (gainFocus && conexion?.viva == false) teclado.restartInput(this)" in foco)
+        assertTrue("H-3", "KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> return true" in vista.replace(Regex("\\s+"), " "))
+        assertTrue("H-4", "override fun beginBatchEdit(): Boolean" in conexion && "override fun endBatchEdit(): Boolean" in conexion)
+        assertTrue("H-8", "override fun sendKeyEvent(event: KeyEvent?): Boolean = viva && super.sendKeyEvent(event)\n" in conexion)
+        // H-5: Android copies whole the array it is given to measure or paint, so it only ever gets one grapheme.
+        assertEquals(setOf("measureText(trozo, 0, trozo.size)", "drawText(trozo, 0, trozo.size, x, base, pincelTexto)"), Regex("(measure|draw)Text\\(t[^)]*\\)").findAll(vista).map { it.value }.toSet())
+        assertTrue("the small array is wiped", Regex("""finally \{\s*trozo\.fill\('\\u0000'\)""").containsMatchIn(vista))
+        // R19-1: hidden, the text is not read at all.
+        assertEquals(1, Regex("conTexto").findAll(vista).count())
+        assertTrue("if (ver) logica.conTexto { pintarVisto(canvas, it, base) } else pintarOculto(canvas, logica.circulos() ?: 0, base)" in vista)
+        val nodo = vista.substringAfter("override fun onInitializeAccessibilityNodeInfo(").substringBefore("\n    }\n")
+        assertTrue("circulos()" in nodo && "largo()" !in nodo)
+        val evento = vista.substringAfter("private fun cuenta(").substringBefore("\n    }\n")
+        assertFalse("the event counts code points only", Regex("""\bc\.(antes|despues|desde|anadidos|borrados)\b""").containsMatchIn(evento))
+        assertTrue("c.puntos" in evento)
+    }
+
     private fun libres(): Int {
         val abiertos = mutableListOf<BuferNativo>()
         try {
@@ -185,6 +210,20 @@ class CampoDePantallaTest {
             campo.logica.soltar()
         }
         assertNull("a closed field gives no figure", medir(campo.logica, veces = 20))
+    }
+
+    /** B10 in batches: 1000 at once on the main thread could be an ANR even with every one of them under 16 ms. */
+    @Test
+    fun medirDescansaEntreTandas() = runBlocking {
+        val campo = abrirCampos(1) { BuferNativo() }!!.single()
+        try {
+            var descansos = 0
+            assertEquals(12, medirEnTandas(campo.logica, tandas = 3, veces = 4) { descansos++ }!!.size)
+            assertEquals(3, descansos)
+            assertNull("released in between", medirEnTandas(campo.logica, tandas = 3, veces = 4) { campo.logica.soltar() })
+        } finally {
+            campo.logica.soltar()
+        }
     }
 
     /** «Resumen» compares our field with today's: both have to hash the same units, also a lone surrogate. */

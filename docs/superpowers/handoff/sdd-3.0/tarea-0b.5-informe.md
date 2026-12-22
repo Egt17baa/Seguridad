@@ -108,3 +108,47 @@ Solo en la app de prueba, que no se publica (`PruebaCampoActivity.kt`):
 - Los nombres de los campos y de los botones.
 
 En el README, la línea del trabajo **build**: comprueba «que el APK no lleva código de la app de prueba del campo de contraseña con `scripts/comprobar-dex.sh`».
+
+## La ronda de la revisión de la 0b.4 y la 0b.5 (22-12-2026)
+
+Revisión: `tarea-0b.4-0b.5-revision.md`. H-6 la decidió el director (R19-1, `director-0b-circulos.md`).
+
+| Hallazgo | Arreglo | Dónde |
+|---|---|---|
+| H-1 | Una conexión nueva termina antes la composición: Android la pide antes de cerrar la vieja | `CampoSecretoView.kt:158` |
+| H-2 | Al volver el foco con la conexión retirada, se pide otra | `CampoSecretoView.kt:275` |
+| H-3 | El campo se queda con izquierda, derecha, Inicio y Fin. Arriba y abajo se miden en la 0b.7 | `CampoSecretoView.kt:216` |
+| H-4 | Lotes con contador: dentro de un lote el teclado no oye nada; al cerrarlo, solo cómo queda. La accesibilidad sigue oyendo cada cambio | `LoteDeCambios.kt`, `ConexionDelCampo.kt:85` |
+| H-5 | Con «Ver», cada grafema se mide y se pinta desde un array suyo que se borra. Corregidos el KDoc y la fila «Ver» de la §2 del plan | `CampoSecretoView.kt:356`, `:376` |
+| H-6 y H-10 (R19-1) | Oculto, un círculo por punto de código sin leer el texto. El nodo y los eventos cuentan lo mismo; `updateSelection` sigue en UTF-16 | `CampoSecretoView.kt:117`, `:123`, `:133`, `:342`; `LogicaDelCampo.kt:30`, `:212` |
+| H-7 | Un APK que pasó por R8 no se comprueba sin su `mapping.txt`, ni con el de otra compilación (`pg-map-id`) | `scripts/comprobar-dex.sh` |
+| H-8 | `sendKeyEvent` no hace nada en una conexión retirada | `ConexionDelCampo.kt:93` |
+| H-9 | El KDoc dice la excepción de `insertar`: termina la composición aunque lo nuevo no quepa | `LogicaDelCampo.kt` |
+| «Medir» | 20 tandas de 50 con descanso entre ellas | `CamposViewModel.kt:97` |
+
+**Rojo y verde, confirmado.** Con el esqueleto fallaron 7 tests: `loQueArregloLaRevision`, `medirDescansaEntreTandas`, `retrocesoEnComposicion`, `unLoteAvisaUnaVez`, `cadaRetrocesoQuitaUnCirculo`, `losPuntosDeCadaCambio` y `conR8PideSuMapping`. Con el arreglo pasan todos, y `lintPruebaCampo` también. Los cuatro casos de la tabla de R19-1 están en `cadaRetrocesoQuitaUnCirculo`, confirmados y en composición.
+
+**Sin prueba en la JVM:** H-1, H-2, H-3 y H-8 tienen un test que lee la fuente, no uno que ejecute la vista. No se añade Robolectric. H-1 y H-4 se prueban en el emulador en la 0b.6; H-2, en la 0b.8; H-3, en la 0b.7.
+
+**`comprobar-dex.sh`, probado con APK de verdad:** el de *release* con su mapping, correcto; el mismo sin mapping, código 2. Solo mira los dex que carga Android, no los `assets`.
+
+**Planes:** la lista «Lo que deben comprobar la 0b.6 a la 0b.9» está repartida en esas cuatro tareas. «Solo en un móvil de verdad» está en los pendientes de la parte 4 del plan general.
+
+### Revisión experto-seguridad-cripto
+
+- El campo oculto ya no saca el texto del núcleo para pintarse (`CampoSecretoView.kt:333`). Confirmado por test de fuente.
+- Con «Ver» quedan letras sueltas en la memoria nativa de Android, y sus posiciones hasta el pintado siguiente. Razonado, sin comprobar; escrito en el plan y para la 0b.9.
+- El número de puntos no dice más que antes: la accesibilidad ya recibía la longitud.
+
+### Revisión Ingeniero Móvil Senior
+
+- `updateSelection` va al teclado una vez por lote (`LoteDeCambios.kt`). Una conexión nueva empieza fuera de cualquier lote (`CampoSecretoView.kt:155`). Confirmado por test.
+- «Medir» suelta el hilo principal entre tandas: 1 000 seguidas podían ser un ANR.
+
+### Revisión Doctor Rust PhD
+
+- El núcleo no cambia: `largo(enPuntos = true)` ya existía en el puente. Ninguna `.so` cambia en esta ronda.
+
+### Textos para el Abogado Digital (revisión final)
+
+- «midiendo», en la app de prueba. Los errores nuevos de `comprobar-dex.sh` solo salen en la CI.

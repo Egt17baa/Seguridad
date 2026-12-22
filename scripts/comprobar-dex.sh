@@ -7,8 +7,10 @@
 #   bash scripts/comprobar-dex.sh path/to.apk [path/to/mapping.txt]
 #
 # It looks for the package in every dex of the APK and, when R8 has renamed the classes, in R8's mapping.txt, which has the
-# original name of each class it keeps: without it, a renamed class would not be seen in the dex. Each file must also have
-# NucleoNativo, which is always there, so a dex or a mapping that cannot be read never passes as one without the package.
+# original name of each class it keeps: without it, a renamed class would not be seen in the dex. So an APK that went through R8
+# needs its mapping.txt, and it has to be the one of that very run: both carry the same identifier (H-7 of the review of 0b.5).
+# Each file must also have NucleoNativo, which is always there, so a dex or a mapping that cannot be read never passes as one
+# without the package. It looks only at the dex files Android loads, not inside the assets.
 set -euo pipefail
 
 [ $# -ge 1 ] && [ $# -le 2 ] || { echo "Uso: bash scripts/comprobar-dex.sh ruta/al.apk [ruta/al/mapping.txt]" >&2; exit 2; }
@@ -32,8 +34,19 @@ mira() { # file, the package as it is written there, what must be there, name fo
 # All the dex together: only one of them has NucleoNativo.
 cat "$tmp"/classes*.dex > "$tmp/todos"
 mira "$tmp/todos" 'Lapp/seguridad/pruebacampo/' 'Lapp/seguridad/nucleo/NucleoNativo;' "el dex de $apk"
+# R8 writes ~~R8{… "pg-map-id":"<id>" …} in the dex and «# pg_map_id: <id>» in the mapping. Two of them in one APK are two runs.
+r8="$({ grep -a -o -E '~~R8\{[^}]*\}' "$tmp/todos" || true; } | sed -n 's/.*"pg-map-id":"\([0-9a-f]*\)".*/\1/p' | sort -u)"
+if [ $# -eq 1 ] && grep -a -q -F -- '~~R8{' "$tmp/todos"; then
+  echo "comprobar-dex: $apk ha pasado por R8 y se comprueba sin su mapping.txt: una clase renombrada no se vería" >&2
+  exit 2
+fi
 if [ $# -eq 2 ]; then
   [ -f "$2" ] || { echo "comprobar-dex: no existe $2" >&2; exit 2; }
+  suyo="$(sed -n 's/^# pg_map_id: \([0-9a-f]*\)$/\1/p' "$2")"
+  if [ -z "$r8" ] || [ "$suyo" != "$r8" ]; then
+    echo "comprobar-dex: $2 no es el de este APK (no llevan el mismo identificador de R8)" >&2
+    exit 2
+  fi
   mira "$2" 'app.seguridad.pruebacampo.' 'app.seguridad.nucleo.NucleoNativo -> ' "$2"
 fi
 echo "comprobar-dex: OK $apk"

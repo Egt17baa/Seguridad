@@ -51,7 +51,7 @@ class LogicaDelCampoTest {
         logica.componer(a("b\uD83D\uDE00"))
         assertTrue(logica.retroceso())
         assertEquals("ab", texto())
-        assertEquals("the composition goes on, written again", Cambio(antes = 4, anadidos = 1, borrados = 3, composicionDesde = 1), cambios.last())
+        assertEquals("the composition goes on, written again", Cambio(antes = 4, anadidos = 1, borrados = 3, composicionDesde = 1, puntos = Cuenta(antes = 3, anadidos = 1, borrados = 2, desde = 1)), cambios.last())
         logica.componer(a("cd"))
         assertEquals("acd", texto())
         repeat(2) { logica.retroceso() }
@@ -265,8 +265,91 @@ class LogicaDelCampoTest {
         assertEquals(1, falla.cerrado)
     }
 
+    /** R19-1: a circle is what one Backspace takes away, so no deletion goes unseen; accessibility gets the same count. */
     @Test
-    fun unCirculoPorGrafema() {
+    fun cadaRetrocesoQuitaUnCirculo() {
+        for ((texto, cuentas) in listOf(
+            "an\u0303" to listOf(3, 2, 1, 0),
+            "\uD83D\uDC69\u200D\uD83D\uDCBB" to listOf(3, 2, 1, 0),
+            "x\uD83D\uDE00" to listOf(2, 1, 0),
+            "\uD83D" to listOf(1, 0),
+        )) {
+            for (compone in listOf(false, true)) {
+                logica.vaciar()
+                if (compone) logica.componer(a(texto)) else logica.confirmar(a(texto))
+                val vistas = mutableListOf(logica.circulos())
+                assertEquals(cuentas.first(), cambios.last().puntos.despues)
+                while (logica.largo() != 0) {
+                    assertTrue(logica.retroceso())
+                    vistas += logica.circulos()
+                    assertEquals("accessibility gets the same", logica.circulos(), cambios.last().puntos.despues)
+                }
+                assertEquals("composing: $compone", cuentas, vistas.toList())
+            }
+        }
+    }
+
+    @Test
+    fun losPuntosDeCadaCambio() {
+        logica.confirmar(a("\uD83D\uDE00b"))
+        assertEquals(Cuenta(0, 2, 0, 0), cambios.last().puntos)
+        logica.componer(a("\uD83D\uDE00"))
+        assertEquals(Cuenta(2, 1, 0, 2), cambios.last().puntos)
+        logica.componer(a("cd"))
+        assertEquals(Cuenta(3, 2, 1, 2), cambios.last().puntos)
+        logica.borrarAlrededor(1, 0, enPuntos = false)
+        assertEquals("before the composition", Cuenta(4, 0, 1, 1), cambios.last().puntos)
+        logica.terminar()
+        assertEquals(Cuenta(3, 0, 0, 3), cambios.last().puntos)
+        // Two halves that come apart make one: the count of the screen is the one that holds.
+        logica.vaciar()
+        logica.confirmar(a("\uD83D"))
+        logica.confirmar(a("\uDE00"))
+        assertEquals(1, logica.circulos())
+        assertEquals(1, cambios.last().puntos.despues)
+        logica.soltar()
+        assertNull(logica.circulos())
+    }
+
+    /** H-1 of the review of tasks 0b.4 and 0b.5: what a new connection does first keeps what was being composed. */
+    @Test
+    fun unaConexionNuevaNoPierdeLaComposicion() {
+        logica.confirmar(a("ab"))
+        logica.componer(a("cd"))
+        logica.terminar()
+        logica.confirmar(a("e"))
+        assertEquals("abcde", texto())
+    }
+
+    /** H-4: inside a batch the keyboard hears nothing; at the end, only how it ended. */
+    @Test
+    fun unLoteAvisaUnaVez() {
+        val oidos = mutableListOf<Cambio>()
+        val lote = LoteDeCambios { oidos += it }
+        val (uno, dos, tres) = listOf(Cambio(0, 1, 0, 0), Cambio(1, 0, 0, -1), Cambio(1, 1, 0, 1))
+        lote.cambia(uno)
+        assertEquals(listOf(uno), oidos)
+        lote.abre()
+        lote.abre()
+        lote.cambia(dos)
+        lote.cambia(tres)
+        assertTrue("still inside the outer one", lote.cierra())
+        assertEquals(listOf(uno), oidos)
+        assertFalse(lote.cierra())
+        assertEquals(listOf(uno, tres), oidos)
+        assertFalse("one too many", lote.cierra())
+        lote.abre()
+        assertFalse("nothing changed, nothing is said", lote.cierra())
+        assertEquals(2, oidos.size)
+        lote.abre()
+        lote.cambia(dos)
+        lote.olvida()
+        lote.cambia(uno)
+        assertEquals("a new connection starts outside of any", listOf(uno, tres, uno), oidos)
+    }
+
+    @Test
+    fun conVerUnGrafemaCadaVez() {
         fun partes(s: String) = grafemas(s.toCharArray()).let { f -> f.indices.map { i -> s.substring(if (i == 0) 0 else f[i - 1], f[i]) } }
         assertEquals(emptyList<String>(), partes(""))
         assertEquals(listOf("a", "ñ", "o"), partes("año"))

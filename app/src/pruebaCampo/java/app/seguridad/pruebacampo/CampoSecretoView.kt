@@ -32,7 +32,7 @@ data class ColoresDelCampo(val texto: Int, val nombre: Int, val borde: Int, val 
 
 /**
  * The password field of the prototype (3.0, part 0 bis): one line, hidden, with the cursor always at the end. Its text is in
- * the Rust core ([campo]); here it only passes through arrays that are wiped, one grapheme at a time when it is shown.
+ * the Rust core ([campo]): hidden, it is not even read to paint it, and shown, it passes through arrays that are wiped.
  *
  * It asks the keyboard for what a password field must (B2), does not let itself be copied or cut (B4), and tells
  * accessibility only dots and counts (§4). It saves no state: whoever holds [campo] keeps it through a rotation and closes it.
@@ -113,23 +113,35 @@ class CampoSecretoView(context: Context) : View(context) {
         campo = null
     }
 
-    private fun largo() = campo?.logica?.largo() ?: 0
+    /** What the screen paints and what accessibility is told are the same count (R19-1). */
+    private fun circulos() = campo?.logica?.circulos() ?: 0
 
     private fun puntos(n: Int): CharSequence = "•".repeat(n)
 
+    /** The keyboard counts in UTF-16 units. */
+    private val lote = LoteDeCambios { c ->
+        teclado.updateSelection(this, c.despues, c.despues, c.composicionDesde, if (c.composicionDesde >= 0) c.despues else -1)
+    }
+
     private fun cambiado(c: Cambio) {
         invalidate()
-        teclado.updateSelection(this, c.despues, c.despues, c.composicionDesde, if (c.composicionDesde >= 0) c.despues else -1)
-        if (c.anadidos == 0 && c.borrados == 0) return
+        lote.cambia(c)
+        cuenta(c)
+    }
+
+    /** Accessibility counts in code points, and hears each change at once, also inside a batch. */
+    private fun cuenta(c: Cambio) {
+        val p = c.puntos
+        if (p.anadidos == 0 && p.borrados == 0) return
         if (!context.getSystemService(AccessibilityManager::class.java).isEnabled) return
         @Suppress("DEPRECATION") // The constructor is Android 11's.
         val evento = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
         evento.isPassword = true
-        evento.fromIndex = c.desde
-        evento.addedCount = c.anadidos
-        evento.removedCount = c.borrados
-        evento.beforeText = puntos(c.antes)
-        evento.text.add(puntos(c.despues))
+        evento.fromIndex = p.desde
+        evento.addedCount = p.anadidos
+        evento.removedCount = p.borrados
+        evento.beforeText = puntos(p.antes)
+        evento.text.add(puntos(p.despues))
         sendAccessibilityEventUnchecked(evento)
     }
 
@@ -139,6 +151,11 @@ class CampoSecretoView(context: Context) : View(context) {
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val logica = campo?.logica ?: return null
+        conexion?.retirar()
+        lote.olvida()
+        // Android asks for the new connection before it closes the old one, which then ends its composition too late: the first
+        // letter of the new one would take its place (H-1 of the review of task 0b.5). Also after a rotation.
+        logica.terminar()
         val n = logica.largo() ?: return null
         outAttrs.inputType = if (numerico) {
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
@@ -150,8 +167,7 @@ class CampoSecretoView(context: Context) : View(context) {
             if (siguiente) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE
         outAttrs.initialSelStart = n
         outAttrs.initialSelEnd = n
-        conexion?.retirar()
-        return ConexionDelCampo(this, logica, ::pegar, ::accionar).also { conexion = it }
+        return ConexionDelCampo(this, logica, lote, ::pegar, ::accionar).also { conexion = it }
     }
 
     private fun accionar(accion: Int) {
@@ -194,8 +210,10 @@ class CampoSecretoView(context: Context) : View(context) {
                 logica.retroceso()
                 return true
             }
-            // Nothing is after the cursor.
+            // Nothing is after the cursor, which can only be at the end. An arrow that is not taken moves the focus, and what is
+            // typed next would go to another field, perhaps in sight (H-3 of the review of task 0b.5).
             KeyEvent.KEYCODE_FORWARD_DEL -> return true
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> return true
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (logica.lineaNueva()) accionar(if (siguiente) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE)
                 return true
@@ -253,6 +271,8 @@ class CampoSecretoView(context: Context) : View(context) {
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         acento = 0
+        // If no other view took the focus, Android still serves this one and does not ask for another connection.
+        if (gainFocus && conexion?.viva == false) teclado.restartInput(this)
         if (!gainFocus) {
             menu?.finish()
             conexion?.retirar()
@@ -307,44 +327,59 @@ class CampoSecretoView(context: Context) : View(context) {
         val base = hueco + pincelNombre.fontSpacing - pincelTexto.ascent()
         val guardado = canvas.save()
         canvas.clipRect(margen, 0f, width - margen, height.toFloat())
-        val fin = campo?.logica?.conTexto { pintar(canvas, it, base) } ?: margen
+        val logica = campo?.logica
+        val fin = when {
+            logica == null -> margen
+            else -> (if (ver) logica.conTexto { pintarVisto(canvas, it, base) } else pintarOculto(canvas, logica.circulos() ?: 0, base)) ?: margen
+        }
         canvas.restoreToCount(guardado)
         if (isFocused) canvas.drawRect(fin, base + pincelTexto.ascent(), fin + dp(2f), base + pincelTexto.descent(), pincelTexto)
     }
 
-    /**
-     * Paints the end of [texto], what fits, and returns where it ends. Hidden, a circle for each grapheme. Shown, each grapheme
-     * apart: Android keeps in native memory a copy of what it measures and paints, which nobody can wipe, and so it keeps loose
-     * letters and not the password (§2).
-     */
-    private fun pintar(canvas: Canvas, texto: CharArray, base: Float): Float {
-        val finales = grafemas(texto)
-        val sitio = width - margen * 2 - dp(2f)
+    private val sitio get() = width - margen * 2 - dp(2f)
+
+    /** One circle for each code point, which is what a Backspace takes away; the last ones that fit. Returns where they end. */
+    private fun pintarOculto(canvas: Canvas, circulos: Int, base: Float): Float {
         val radio = pincelTexto.textSize / 4
         val paso = radio * 3
+        val caben = minOf(circulos, kotlin.math.ceil(sitio / paso).toInt())
+        val x = margen + minOf(0f, sitio - caben * paso)
+        for (i in 0 until caben) canvas.drawCircle(x + paso * i + paso / 2, base + pincelTexto.ascent() / 3, radio, pincelTexto)
+        return x + caben * paso
+    }
+
+    /**
+     * «Ver»: the last graphemes of [texto] that fit, each one measured and painted from an array of its own. Android copies whole
+     * the array it is given, to native memory that nobody can wipe, and keeps what it has measured: this way it only gets loose
+     * letters. They are not nothing: until the next painting, the window's list of drawings has them in their places.
+     */
+    private fun pintarVisto(canvas: Canvas, texto: CharArray, base: Float): Float {
+        val finales = grafemas(texto)
         var ancho = 0f
         var primero = finales.size
         while (primero > 0 && ancho < sitio) {
             primero--
-            ancho += if (ver) ancho(texto, finales, primero) else paso
+            ancho += conGrafema(texto, finales, primero, ::ancho)
         }
         var x = margen + minOf(0f, sitio - ancho)
         for (i in primero until finales.size) {
-            if (ver) {
-                val desde = if (i == 0) 0 else finales[i - 1]
-                canvas.drawText(texto, desde, finales[i] - desde, x, base, pincelTexto)
-                x += ancho(texto, finales, i)
-            } else {
-                canvas.drawCircle(x + paso / 2, base + pincelTexto.ascent() / 3, radio, pincelTexto)
-                x += paso
+            x += conGrafema(texto, finales, i) { trozo ->
+                canvas.drawText(trozo, 0, trozo.size, x, base, pincelTexto)
+                ancho(trozo)
             }
         }
         return x
     }
 
-    private fun ancho(texto: CharArray, finales: IntArray, i: Int): Float {
-        val desde = if (i == 0) 0 else finales[i - 1]
-        return pincelTexto.measureText(texto, desde, finales[i] - desde)
+    private fun ancho(trozo: CharArray): Float = pincelTexto.measureText(trozo, 0, trozo.size)
+
+    private inline fun conGrafema(texto: CharArray, finales: IntArray, i: Int, f: (CharArray) -> Float): Float {
+        val trozo = texto.copyOfRange(if (i == 0) 0 else finales[i - 1], finales[i])
+        try {
+            return f(trozo)
+        } finally {
+            trozo.fill('\u0000')
+        }
     }
 
     // Accessibility (§4): the name, dots and counts. Never the text, nor Copy or Cut.
@@ -353,7 +388,7 @@ class CampoSecretoView(context: Context) : View(context) {
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
-        val n = largo()
+        val n = circulos()
         info.isPassword = true
         info.isEditable = true
         info.hintText = nombre

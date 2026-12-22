@@ -90,6 +90,19 @@ fun medir(logica: LogicaDelCampo, veces: Int): LongArray? {
     }
 }
 
+/**
+ * [medir] [tandas] times, with a rest after each one: a thousand at once hold the main thread for seconds, which can be an ANR
+ * even if each one is fast.
+ */
+suspend fun medirEnTandas(logica: LogicaDelCampo, tandas: Int, veces: Int, descansa: suspend () -> Unit): LongArray? {
+    val tiempos = LongArray(tandas * veces)
+    for (i in 0 until tandas) {
+        (medir(logica, veces) ?: return null).copyInto(tiempos, i * veces)
+        descansa()
+    }
+    return tiempos
+}
+
 /** The smallest time that [p] % of [tiempos] do not go over. */
 fun percentil(tiempos: LongArray, p: Int): Long = tiempos.sorted()[(tiempos.size * p + 99) / 100 - 1]
 

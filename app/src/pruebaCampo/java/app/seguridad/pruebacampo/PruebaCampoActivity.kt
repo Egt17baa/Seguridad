@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -51,6 +52,8 @@ import app.seguridad.android.FilterObscuredTouches
 import app.seguridad.android.secureWindow
 import app.seguridad.ui.NoLearningInput
 import app.seguridad.ui.theme.PasswordField
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -83,6 +86,7 @@ class PruebaCampoActivity : ComponentActivity() {
 
     @Composable
     private fun Pantalla(campos: CamposViewModel, propios: List<CampoSecreto>) {
+        val alcance = rememberCoroutineScope()
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -139,7 +143,11 @@ class PruebaCampoActivity : ComponentActivity() {
                 campos.resultado = HECHO
             }
             Boton(MEDIR) {
-                campos.resultado = medir(propios[0].logica, VECES)?.let { "p50 ${ms(percentil(it, 50))}, p99 ${ms(percentil(it, 99))}" } ?: NO_SE_PUEDE
+                campos.resultado = MIDIENDO
+                alcance.launch {
+                    campos.resultado = medirEnTandas(propios[0].logica, TANDAS, VECES) { delay(50) }
+                        ?.let { "p50 ${ms(percentil(it, 50))}, p99 ${ms(percentil(it, 99))}" } ?: NO_SE_PUEDE
+                }
             }
             Text("Resultado: ${campos.resultado}")
         }
@@ -233,7 +241,8 @@ private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(Locale.ROOT, 
 
 private fun ms(nanos: Long) = "%.2f ms".format(Locale.ROOT, nanos / 1e6)
 
-private const val VECES = 1000
+private const val TANDAS = 20
+private const val VECES = 50
 private const val PRUEBA = "prueba"
 private const val PROPIO = "Propio"
 private const val PROPIO_2 = "Propio 2"
@@ -254,6 +263,7 @@ private const val VACIAR_TODO = "Vaciar todo"
 private const val SOLTAR = "Soltar"
 private const val MEDIR = "Medir"
 private const val HECHO = "hecho"
+private const val MIDIENDO = "midiendo"
 private const val VACIO = "vacío"
 private const val OTRA_COSA = "otra cosa"
 private const val CERRADO = "soltado"

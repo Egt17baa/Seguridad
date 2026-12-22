@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextUtils
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.CompletionInfo
@@ -40,11 +41,13 @@ internal fun unidadesDe(texto: CharSequence): CharArray? {
 internal class ConexionDelCampo(
     vista: View,
     private val logica: LogicaDelCampo,
+    private val lote: LoteDeCambios,
     private val pegar: () -> Boolean,
     private val alAccionar: (Int) -> Unit,
 ) : BaseInputConnection(vista, false) {
     /** Until Android closes it, or the view gives the keyboard another one. */
-    private var viva = true
+    var viva = true
+        private set
 
     fun retirar() {
         viva = false
@@ -78,6 +81,16 @@ internal class ConexionDelCampo(
 
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
         viva && logica.borrarAlrededor(beforeLength, afterLength, enPuntos = true)
+
+    override fun beginBatchEdit(): Boolean {
+        if (viva) lote.abre()
+        return viva
+    }
+
+    override fun endBatchEdit(): Boolean = viva && lote.cierra()
+
+    /** The base class sends the key to the window, so a late one would be typed in whatever field has the focus by then. */
+    override fun sendKeyEvent(event: KeyEvent?): Boolean = viva && super.sendKeyEvent(event)
 
     override fun setSelection(start: Int, end: Int): Boolean = viva && logica.seleccionar(start, end)
 
