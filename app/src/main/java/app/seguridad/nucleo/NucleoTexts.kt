@@ -2,10 +2,17 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.nucleo
 
-// 3.0 (O-7 of the Abogado, at the start; NUCLEO_AUTOPRUEBA and the caution of NUCLEO_NO_CARGA, R8-5, provisional): all go back to the Abogado at the end.
+// 3.0: the first sentence of NUCLEO_ABI is O-7 of the Abogado, at the start; NUCLEO_ABI, NUCLEO_NO_CARGA and NUCLEO_AUTOPRUEBA are,
+// word for word, O-3, O-1 and O-2 of abogado-1.8-textos.md. All go back to the Abogado at the end.
 
-/** Shown alone when no processor type (ABI) of this device has a core .so in the APK (for example, 32-bit x86). */
-const val NUCLEO_ABI = "Esta versión de Clavero no funciona con el procesador de este móvil."
+/**
+ * Shown alone when no processor type (ABI) of this device has a core .so in the APK (for example, 32-bit x86). Who updates
+ * from 2.1.x there has a vault inside, so it says what uninstalling loses.
+ */
+const val NUCLEO_ABI =
+    "Esta versión de Clavero no funciona con el procesador de este móvil. Si ya tenías aquí una bóveda, no desinstales " +
+        "Clavero ni borres sus datos: se borrarían las bóvedas de este móvil y solo te quedarían las copias que hayas guardado " +
+        "fuera de la app."
 
 /**
  * What a screen says when the core fails inside ([Codigo.INTERNO]); each screen adds what it knows. No screen shows it yet:
@@ -15,11 +22,16 @@ const val NUCLEO_INTERNO = "Algo ha fallado dentro de la app y no se ha terminad
 
 /**
  * Shown alone when this device's processor has a .so in the APK but the core does not load: only the base APK of an
- * app bundle installed, a damaged .so, or `JNI_OnLoad` failing (I-3 of the branch review of part 0).
+ * app bundle installed, a damaged .so, or `JNI_OnLoad` failing (I-3 of the branch review of part 0). It does not prove that
+ * the copy is damaged: any LinkageError or SecurityException ends here, also with no memory to load the .so, or on an x86
+ * device that says it runs ARM too. So the text says «puede que», and to restart first (the result lasts the whole process).
  */
 const val NUCLEO_NO_CARGA =
-    "Esta copia de Clavero está incompleta o dañada. Vuelve a instalarla encima, sin desinstalarla antes: al desinstalarla se borra " +
-        "la bóveda de este móvil."
+    "Clavero no se abre porque no ha podido cargar una de sus partes. Puede que esta copia de la app esté incompleta o " +
+        "dañada. No desinstales Clavero ni borres sus datos, aunque Android te lo pida para instalar otra copia: se borrarían " +
+        "las bóvedas de este móvil y solo te quedarían las copias que hayas guardado fuera de la app. Reinicia el móvil y abre " +
+        "Clavero otra vez. Si sigue igual, instala encima la misma versión o una más nueva, descargada del mismo sitio que la " +
+        "que tienes."
 
 /** The ABIs the APK carries a core .so for (`cargoAndroid` in `gradle/nucleo.gradle.kts`). */
 val ABIS_DEL_NUCLEO = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
@@ -27,12 +39,15 @@ val ABIS_DEL_NUCLEO = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
 /**
  * Shown alone when the core loaded but its self-test failed ([EstadoDelNucleo.AUTOPRUEBA_FALLIDA], R8-5): the copy
  * installed is not damaged and installing the same one again fixes nothing, and uninstalling loses the vault
- * (`allowBackup="false"`). Also true when what failed was the memory (M-4 of the review of task 1.8).
+ * (`allowBackup="false"`). Also true when what failed was the memory (M-4 of the review of task 1.8): «esta vez». «Las copias
+ * de tus bóvedas», not «tus copias»: the copy of a photo that was being shared does go at the start.
  */
 const val NUCLEO_AUTOPRUEBA =
-    "Clavero comprueba su cifrado cada vez que arranca, y en este móvil la comprobación ha fallado. Por eso no se abre: no ha " +
-        "tocado tu bóveda, tus copias ni tus ajustes. No desinstales Clavero: al desinstalarlo se borra la bóveda de este móvil. " +
-        "Cierra la app del todo y ábrela otra vez; si sigue igual, instala encima una versión más nueva cuando la haya."
+    "Clavero comprueba su cifrado cada vez que arranca, y esta vez la comprobación ha fallado. Por eso no se abre. No ha " +
+        "cambiado tus bóvedas, las copias de tus bóvedas ni tus ajustes. No desinstales Clavero ni borres sus datos: se " +
+        "borrarían las bóvedas de este móvil y solo te quedarían las copias que hayas guardado fuera de la app. Reinicia el " +
+        "móvil y abre Clavero otra vez. Si sigue igual y sale una versión más nueva, instálala encima, descargada del mismo " +
+        "sitio que la que tienes."
 
 /**
  * What the only screen says without the core: why it is not ready ([estado]) and, if it did not load, whether the APK has a

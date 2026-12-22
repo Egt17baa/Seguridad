@@ -73,7 +73,7 @@ object Nucleo {
     } catch (_: NucleoException) {
         // The self-test failed. In Rust every failure of a case is INTERNO, also no memory for one of its tiny
         // derivations; SIN_MEMORIA only comes from the bridge itself. The core is not used either way, and the text of the
-        // screen is true in both ([NUCLEO_AUTOPRUEBA]: close the app and open it again).
+        // screen is true in both ([NUCLEO_AUTOPRUEBA]: restart the phone and open the app again).
         EstadoDelNucleo.AUTOPRUEBA_FALLIDA
     } catch (_: LinkageError) {
         // UnsatisfiedLinkError, and what JNI_OnLoad can leave (NoClassDefFoundError, ExceptionInInitializerError).

@@ -168,23 +168,52 @@ class NucleoFuenteTest {
 
     @Test
     fun losTextosSonLosDelAbogado() {
-        assertEquals("Esta versión de Clavero no funciona con el procesador de este móvil.", NUCLEO_ABI)
+        // Word for word, those of abogado-1.8-textos.md: O-3, O-1 and O-2.
+        assertEquals(
+            "Esta versión de Clavero no funciona con el procesador de este móvil. Si ya tenías aquí una bóveda, no desinstales " +
+            "Clavero ni borres sus datos: se borrarían las bóvedas de este móvil y solo te quedarían las copias que hayas guardado " +
+            "fuera de la app.",
+            NUCLEO_ABI,
+        )
         assertEquals("Algo ha fallado dentro de la app y no se ha terminado lo que estabas haciendo.", NUCLEO_INTERNO)
         assertEquals(
-            "Esta copia de Clavero está incompleta o dañada. Vuelve a instalarla encima, sin desinstalarla antes: al desinstalarla se borra " +
-                "la bóveda de este móvil.",
+            "Clavero no se abre porque no ha podido cargar una de sus partes. Puede que esta copia de la app esté incompleta o " +
+            "dañada. No desinstales Clavero ni borres sus datos, aunque Android te lo pida para instalar otra copia: se borrarían " +
+            "las bóvedas de este móvil y solo te quedarían las copias que hayas guardado fuera de la app. Reinicia el móvil y abre " +
+            "Clavero otra vez. Si sigue igual, instala encima la misma versión o una más nueva, descargada del mismo sitio que la " +
+            "que tienes.",
             NUCLEO_NO_CARGA,
         )
         assertEquals(
-            "Clavero comprueba su cifrado cada vez que arranca, y en este móvil la comprobación ha fallado. Por eso no se abre: no ha " +
-                "tocado tu bóveda, tus copias ni tus ajustes. No desinstales Clavero: al desinstalarlo se borra la bóveda de este móvil. " +
-                "Cierra la app del todo y ábrela otra vez; si sigue igual, instala encima una versión más nueva cuando la haya.",
+            "Clavero comprueba su cifrado cada vez que arranca, y esta vez la comprobación ha fallado. Por eso no se abre. No ha " +
+            "cambiado tus bóvedas, las copias de tus bóvedas ni tus ajustes. No desinstales Clavero ni borres sus datos: se " +
+            "borrarían las bóvedas de este móvil y solo te quedarían las copias que hayas guardado fuera de la app. Reinicia el " +
+            "móvil y abre Clavero otra vez. Si sigue igual y sale una versión más nueva, instálala encima, descargada del mismo " +
+            "sitio que la que tienes.",
             NUCLEO_AUTOPRUEBA,
         )
-        // Both say what uninstalling loses, and it is true: no copy of the system keeps the vault.
+        // The three close the ways out that delete the vaults, whatever the cause.
+        for (texto in listOf(NUCLEO_ABI, NUCLEO_NO_CARGA, NUCLEO_AUTOPRUEBA)) {
+            assertTrue(texto, "o desinstales Clavero ni borres sus datos" in texto && "se borrarían las bóvedas de este móvil" in texto)
+        }
+        // What uninstalling loses is true: no copy of the system keeps the vault.
         assertTrue("android:allowBackup=\"false\"" in repoFile("app/src/main/AndroidManifest.xml").readText())
         val pantalla = repoFile("app/src/main/java/app/seguridad/ui/NucleoAbi.kt").readText()
-        assertTrue("the screen chooses its text from the load and this device's ABIs", "Text(textoSinNucleo(Nucleo.estado(), Build.SUPPORTED_ABIS.toList())" in pantalla)
+        assertTrue("the screen chooses its text from the load and this device's ABIs", "textoSinNucleo(Nucleo.estado(), Build.SUPPORTED_ABIS.toList())" in pantalla)
+    }
+
+    /**
+     * §6 of abogado-1.8-textos.md: the texts are long warnings, so they are read whole on a small or turned screen and with
+     * large letters: the text scrolls, inside the system's bars, and nothing cuts it.
+     */
+    @Test
+    fun laPantallaSinNucleoSeDesplazaDentroDeLasBarras() {
+        val pantalla = repoFile("app/src/main/java/app/seguridad/ui/NucleoAbi.kt").readText().substringAfter("fun NucleoAbiScreen()")
+        val barras = pantalla.indexOf(".safeDrawingPadding()")
+        val desplaza = pantalla.indexOf(".verticalScroll(rememberScrollState())")
+        val margen = pantalla.indexOf(".padding(24.dp)")
+        assertTrue("inside the system's bars, it scrolls, with its margin inside the scroll", barras in 0..<desplaza && desplaza < margen)
+        for (corta in listOf("maxLines", "TextOverflow", ".height(", "heightIn(")) assertFalse("nothing cuts the text: $corta", corta in pantalla)
     }
 
     /**
