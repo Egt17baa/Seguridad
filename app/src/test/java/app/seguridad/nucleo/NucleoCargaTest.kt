@@ -77,7 +77,8 @@ class NucleoCargaTest {
             assertEquals(KDF_PARAMS_INVALID, mensaje(Nucleo.traducir(excepcion(Codigo.KDF_PARAMETROS_INVALIDOS), c)))
             assertEquals(KDF_OUT_OF_MEMORY, mensaje(Nucleo.traducir(excepcion(Codigo.KDF_NO_CABE), c)))
             // INTERNO and BLOQUEADA have no row: the NucleoException itself, with no new text.
-            for (codigo in listOf(Codigo.INTERNO, Codigo.BLOQUEADA)) {
+            // Nor do those of the formats, from 9 on: only their callers know their text.
+            for (codigo in listOf(Codigo.INTERNO, Codigo.BLOQUEADA) + Codigo.entries.filter { it.valor > 8 }) {
                 val e = excepcion(codigo)
                 assertSame(e, Nucleo.traducir(e, c))
             }
@@ -94,6 +95,25 @@ class NucleoCargaTest {
             val e = excepcion(Codigo.ARGUMENTO_INVALIDO)
             assertSame(e, Nucleo.traducir(e, c))
         }
+    }
+
+    /**
+     * 3.0, part 2 (task 2.3): in a format, a code with a text of its caller is a CryptoFailure with it, whatever the code; one
+     * without is the same as in OTRA, and those of the formats stay the NucleoException.
+     */
+    @Test
+    fun traduceConElTextoDeCadaFormato() {
+        for (codigo in Codigo.entries) {
+            val e = excepcion(codigo)
+            assertEquals("su texto", mensaje(Nucleo.traducir(e, Nucleo.Contexto.Formato { if (it == codigo) "su texto" else null })))
+            val sinTexto = Nucleo.traducir(e, Nucleo.Contexto.Formato { null })
+            val otra = Nucleo.traducir(e, Nucleo.Contexto.OTRA)
+            assertEquals("$codigo", otra::class, sinTexto::class)
+            assertEquals("$codigo", otra.message, sinTexto.message)
+            if (codigo.valor > 8) assertSame(e, sinTexto)
+        }
+        // SIN_MEMORIA without a text is still an OutOfMemoryError, which the screens catch.
+        assertTrue(Nucleo.traducir(excepcion(Codigo.SIN_MEMORIA), Nucleo.Contexto.Formato { null }) is OutOfMemoryError)
     }
 
     /** Through the bridge: a code thrown by Rust reaches [Nucleo.llamar] and comes out translated. */

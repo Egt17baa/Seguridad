@@ -12,6 +12,8 @@
 //!   sale con `Set*ArrayRegion`; nunca con `Get*ArrayElements` ni un `jstring`.
 //!   El array de Kotlin lo pone a cero quien lo creó, en su `finally`
 //!   (`Nucleo.conSecreto` hace lo mismo y solo lo usan los tests).
+//! - Las entradas de los formatos van en un archivo por carril de la parte 2, cada uno con su clase de Kotlin:
+//!   `formatos.rs`, `boveda.rs` y `pk.rs`. Aquí se quedan las de las primitivas (`NucleoNativo`) y lo común.
 
 use core::any::Any;
 use core::ffi::c_void;
@@ -35,6 +37,10 @@ use crate::prim::kdf::{
 use crate::prim::reservar;
 use crate::prim::resumen::{Resumen, hkdf_sha256, resumir, sha1_hex_contrasena};
 use crate::secreto::Secreto;
+
+mod boveda;
+mod formatos;
+mod pk;
 
 /// La clase de `NucleoException`, guardada en `JNI_OnLoad` (con el cargador de
 /// clases de la app, que es el que ve `System.loadLibrary`).
@@ -782,6 +788,33 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     // SAFETY: cada `NativeMethod` de arriba apunta a una función con la firma
     // que declara (comprobado en su línea), y la clase es la que las declara.
     unsafe { env.register_native_methods(&clase, &metodos)? };
+    registrar_carriles(env)
+}
+
+/// Busca la clase de cada carril de la parte 2, que si falta deja la app sin núcleo desde el arranque y no a mitad de un
+/// uso, y registra sus métodos.
+fn registrar_carriles(env: &mut Env<'_>) -> Result<(), Codigo> {
+    let carriles = [
+        (
+            jni_str!("app/seguridad/nucleo/NucleoFormatos"),
+            formatos::metodos_formatos(),
+        ),
+        (
+            jni_str!("app/seguridad/nucleo/NucleoBoveda"),
+            boveda::metodos_boveda(),
+        ),
+        (jni_str!("app/seguridad/nucleo/NucleoPk"), pk::metodos_pk()),
+    ];
+    for (nombre, metodos) in carriles {
+        let clase = env.find_class(nombre)?;
+        // Con una lista vacía, ART escribe un aviso en `logcat`.
+        if metodos.is_empty() {
+            continue;
+        }
+        // SAFETY: cada `NativeMethod` de un carril apunta a una función con la firma que declara (comprobado en su
+        // línea), y la clase es la que los declara.
+        unsafe { env.register_native_methods(&clase, &metodos)? };
+    }
     Ok(())
 }
 

@@ -51,6 +51,11 @@ impl Alg {
         })
     }
 
+    /// Su byte en una cabecera (el `id` de `Aead`), el inverso de [`Alg::de`].
+    pub(crate) const fn id(self) -> u8 {
+        self as u8
+    }
+
     /// Sus capas: una con la clave tal cual, o las tres de la cascada.
     fn capas(self) -> &'static [Capa] {
         match self {

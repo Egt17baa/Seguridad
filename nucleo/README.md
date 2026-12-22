@@ -5,6 +5,9 @@
 - `src/secreto.rs`: `Secreto<T>`, que se pone a cero al soltarse, y `BufferUtf16`.
 - `src/asignador.rs`: el asignador global, que pone a cero cada bloque al liberarlo y al moverlo con `realloc`.
 - `src/jni/mod.rs`: `JNI_OnLoad`, `RegisterNatives` y las entradas, que nunca dejan salir un *panic* a la JVM y no escriben nada en `logcat`.
+- `src/jni/formatos.rs`, `src/jni/boveda.rs` y `src/jni/pk.rs`: las entradas de los formatos (parte 2), un archivo por carril, cada uno con su clase de Kotlin (`NucleoFormatos`, `NucleoBoveda` y `NucleoPk`).
+- `src/formato/`: los formatos (parte 2); `cabecera.rs`, la cabecera de `SG1:` y `.sgenc` y la clave que sale de ella.
+- `src/manejador.rs`: la tabla de lo que sigue vivo entre dos llamadas (flujos e identidades, nada más). Kotlin tiene un número, y lo suelta en un `finally`.
 - `src/cierre.rs`: el cierre sin informe (parte 1, tarea 1.6): en Android, ante un fallo nativo, el proceso se cierra con `_exit(128 + señal)` antes de que el sistema escriba su informe. Quien necesite la traza de un cierre: `adb shell setprop debug.ignoreappsignalhandler 1`, y volver a abrir la app.
 - `src/prim/`: las primitivas (parte 1), sobre los crates de RustCrypto: `aead.rs` (los cifrados y la Cascada), `kdf.rs` (Argon2id, scrypt y PBKDF2, con la guarda que las pone en fila), `resumen.rs` (los resúmenes, HMAC y HKDF), `contrasena.rs` (la codificación de las contraseñas) y `autoprueba.rs` (la autoprueba al arrancar).
 - `src/marcadores.rs`: las marcas de las *features* de prueba, que la CI busca en la `.so` de *release* (I-1).
@@ -21,7 +24,8 @@ cargo test --locked --features prueba-campo
 cargo +nightly-2026-11-15 miri test --locked --test asignador   # Miri, donde hay unsafe
 cargo +nightly-2026-11-15 miri test --locked --lib secreto
 cargo +nightly-2026-11-15 miri test --locked --lib prim::kdf
-cargo +nightly-2026-11-15 miri test --locked --lib borra        # lo que queda de un cifrado al soltarlo
+cargo +nightly-2026-11-15 miri test --locked --lib borra        # lo que queda de un cifrado al soltarlo, y de un manejador
+cargo +nightly-2026-11-15 miri test --locked --lib manejador    # la tabla de manejadores entera; todavía no está en la CI
 export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"   # para las cuatro siguientes
 cargo +nightly-2026-11-15 miri test --locked --lib prim::contrasena
 cargo +nightly-2026-11-15 miri test --locked --lib prim::resumen
