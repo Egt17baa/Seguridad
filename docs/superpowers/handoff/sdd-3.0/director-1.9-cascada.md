@@ -137,7 +137,7 @@ Medido en x86_64 (4 CPU, una ocupada por el emulador de otro trabajo; carga 0,9 
 **Parada.** El implementador para y vuelve al director si:
 1. falta el paso 0: entonces no hay código en la rama;
 2. un test existente necesita cambiar un byte esperado;
-3. el parche necesita tocar algo fuera del `struct`, `key_schedule`, `g_func` y `Drop`;
+3. el parche necesita tocar algo fuera del `struct`, `key_schedule`, `g_func` y `Drop`; *[ampliada el 22-12-2026 por R14-10 (`director-1.9bis-parada-3.md`): son seis sitios de `src/lib.rs`: la cabecera, el campo del `struct`, su valor inicial en `new_from_slice`, `g_byte` con `g_func`, el relleno al final de `key_schedule` y `Drop`]*
 4. no se cumplen O1 u O2 (el siguiente paso sería poner q y MDS como tablas fijas, que deja preparar la clave en 9 µs en vez de 63);
 5. `cargo deny` o `checkCrateLicenses` no quedan en verde sin relajar una regla general;
 6. en ningún caso se abre nada aguas arriba.
