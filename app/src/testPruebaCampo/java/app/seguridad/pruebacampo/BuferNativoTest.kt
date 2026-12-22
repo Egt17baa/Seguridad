@@ -128,6 +128,37 @@ class BuferNativoTest {
         assertEquals("ef--", String(largo))
     }
 
+    /** H-1 of the review of task 0b.3: painting the field reads it, so reading changes nothing, the composition included. */
+    @Test
+    fun leerNoCambiaElCampo() {
+        bufer.confirmar("a".toCharArray())
+        bufer.componer("ca".toCharArray())
+        assertEquals("aca", texto())
+        bufer.largo(enPuntos = true)
+        bufer.resumen()
+        bufer.componer("cañ".toCharArray())
+        assertEquals("the composition was still open", "acañ", texto())
+
+        bufer.vaciar()
+        val lleno = CharArray(TOPE) { ('a'.code + it % 26).toChar() }
+        bufer.confirmar(lleno.copyOf())
+        repeat(2) { assertEquals(String(lleno), texto()) }
+    }
+
+    /** H-1: what is read is what is there: a lone surrogate, and half a pair at the end of a short array. */
+    @Test
+    fun leerNoArreglaLosSustitutos() {
+        bufer.confirmar("\uD83D".toCharArray())
+        assertEquals("\uD83D", texto())
+        bufer.vaciar()
+        bufer.confirmar("x\uD83D\uDE00".toCharArray())
+        val corto = CharArray(2)
+        assertEquals(2, bufer.leer(0, corto))
+        assertEquals("x\uD83D", String(corto))
+        assertEquals(1, bufer.leer(2, corto))
+        assertEquals('\uDE00', corto[0])
+    }
+
     @Test
     fun unBorradoNegativoSeRechaza() {
         bufer.confirmar("ab".toCharArray())

@@ -394,6 +394,135 @@ class WorkflowHardeningTest {
     }
 
     /**
+     * The review of task 0b.3 (H-3 and H-4): steps whose every line counts, by job. In nucleo, the loop that proves that
+     * comprobar-so.sh refuses each test feature; in build, comprobar-so.sh on the .so of the APK; in prueba-campo, all that runs
+     * after the installation. As [nucleoSteps]: no line more (an `if:`, an `exit 0`) and none less.
+     */
+    private val fixedSteps: Map<String, Map<String, List<String>>> = mapOf(
+        "nucleo" to mapOf(
+            "The check catches a test feature in a release .so" to """
+                working-directory: nucleo
+                run: |
+                export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="@NUCLEO_RUSTFLAGS"
+                for feature in test-rng:CLAVERO_FEATURE_TEST_RNG canario:CLAVERO_FEATURE_CANARIO prueba-abort:CLAVERO_FEATURE_PRUEBA_ABORT prueba-campo:CLAVERO_FEATURE_PRUEBA_CAMPO; do
+                nombre="@{feature%%:*}" marca="@{feature##*:}"
+                cargo ndk --platform 26 -t x86_64 -o "@RUNNER_TEMP/marcador-@nombre" build --release --locked --features "@nombre" --target-dir "target/marcador-@nombre"
+                if salida="@(bash ../scripts/nucleo/comprobar-so.sh "@RUNNER_TEMP/marcador-@nombre/x86_64/libclavero_nucleo.so" 2>&1)"; then
+                echo "::error::comprobar-so.sh ha aceptado una .so de release con @nombre."
+                exit 1
+                fi
+                if ! grep -q "carries @marca" <<< "@salida"; then
+                echo "::error::comprobar-so.sh ha rechazado la .so con @nombre, pero no por su marcador: @salida"
+                exit 1
+                fi
+                echo "comprobar-so.sh rechaza la .so con @nombre por su marcador, como debe."
+                done
+            """,
+        ),
+        "build" to mapOf(
+            "Check the core's .so in the APK" to """
+                run: |
+                rm -rf "@RUNNER_TEMP/so" && mkdir -p "@RUNNER_TEMP/so"
+                unzip -q -o app/build/outputs/apk/release/app-release.apk 'lib/*/libclavero_nucleo.so' -d "@RUNNER_TEMP/so"
+                abis="@(ls "@RUNNER_TEMP/so/lib" | sort | tr '\n' ' ')"
+                if [ "@abis" != "arm64-v8a armeabi-v7a x86_64 " ]; then
+                echo "::error::El APK lleva el núcleo para: @abis (tienen que ser arm64-v8a, armeabi-v7a y x86_64)."
+                exit 1
+                fi
+                for so in "@RUNNER_TEMP"/so/lib/*/libclavero_nucleo.so; do bash scripts/nucleo/comprobar-so.sh "@so"; done
+                contenido="@(unzip -l app/build/outputs/apk/release/app-release.apk)"
+                if ! grep -q ' lib/x86/' <<< "@contenido"; then
+                echo "::error::El APK ya no lleva lib/x86/: un móvil x86 de 32 bits no podrá instalarlo (Ruling de la tarea 0.6)."
+                exit 1
+                fi
+            """,
+        ),
+        "prueba-campo" to mapOf(
+            "Check the Gradle wrapper (see the build job)" to """
+                run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+            """,
+            "Test the bridge and the rules of the field" to """
+                run: ./gradlew :app:testPruebaCampoUnitTest --tests 'app.seguridad.pruebacampo.*' --no-daemon
+            """,
+            "Build the test app" to """
+                run: ./gradlew :app:assemblePruebaCampo --no-daemon
+            """,
+            "Check the test app" to """
+                run: |
+                set -o pipefail
+                apk=app/build/outputs/apk/pruebaCampo/app-pruebaCampo.apk
+                build_tools="@(ls -d "@ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
+                badging="@("@{build_tools}aapt2" dump badging "@apk")"
+                if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebacampo'" <<< "@badging"; then
+                echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebacampo."
+                exit 1
+                fi
+                if grep -q '^application-debuggable' <<< "@badging"; then
+                echo "::error::La app de prueba es debuggable: no se probaría como en un móvil normal."
+                exit 1
+                fi
+                bash scripts/check-manifest.sh "@apk"
+                if salida="@(bash scripts/check-manifest.sh --release "@apk" 2>&1)" || ! grep -q "variante de prueba pruebaCampo" <<< "@salida"; then
+                echo "::error::check-manifest.sh --release no ha rechazado la app de prueba, o no por ser la de prueba: @salida"
+                exit 1
+                fi
+                certs="@("@{build_tools}apksigner" verify --print-certs "@apk")"
+                fp="@(grep -m 1 'certificate SHA-256 digest' <<< "@certs" | awk '{print toupper(@NF)}')"
+                if [ "@fp" != "C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834" ]; then
+                echo "::error::La app de prueba no está firmada con la clave pública de depuración (@fp)."
+                exit 1
+                fi
+                rm -rf "@RUNNER_TEMP/pc" && mkdir -p "@RUNNER_TEMP/pc"
+                unzip -q -o "@apk" 'lib/*/libclavero_nucleo.so' -d "@RUNNER_TEMP/pc"
+                for abi in arm64-v8a armeabi-v7a x86_64; do
+                so="@RUNNER_TEMP/pc/lib/@abi/libclavero_nucleo.so"
+                if salida="@(bash scripts/nucleo/comprobar-so.sh "@so" 2>&1)" || ! grep -q "carries CLAVERO_FEATURE_PRUEBA_CAMPO" <<< "@salida"; then
+                echo "::error::La .so de @abi de la app de prueba no lleva prueba-campo: @salida"
+                exit 1
+                fi
+                done
+                cp "@apk" Clavero-prueba-campo.apk
+                {
+                echo "### App de prueba del campo de contraseña"
+                echo
+                echo "\`Clavero-prueba-campo.apk\`: solo para las pruebas en el emulador (docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md). **No se publica.**"
+                } >> "@GITHUB_STEP_SUMMARY"
+            """,
+        ),
+    ).mapValues { (_, steps) -> steps.mapValues { (_, s) -> s.replace('@', '$').lines().map { it.trim() }.filter { it.isNotEmpty() } } }
+
+    private fun fixedStepProblems(y: String): List<String> = fixedSteps.flatMap { (job, steps) ->
+        steps.mapNotNull { (name, expected) ->
+            val found = step(y, job, name)?.drop(1)?.map { it.trim() }?.filter { it.isNotEmpty() }
+            if (found == expected) null else "$job, «$name»: $found"
+        }
+    }
+
+    @Test fun theStepsThatKeepTheTestCodeOutAreWhole() {
+        assertEquals(emptyList<String>(), fixedStepProblems(yaml))
+        /** The file with the first [from] after the start of [job] changed. */
+        fun altered(job: String, from: String, to: String): String {
+            val at = yaml.indexOf("\n  $job:\n")
+            assertTrue("$job: $from", at >= 0 && yaml.indexOf(from, at) >= 0)
+            return yaml.substring(0, at) + yaml.substring(at).replaceFirst(from, to)
+        }
+        val accepted = "ha aceptado una .so de release con \$nombre.\"\n              exit 1\n"
+        val noFeature = "no lleva prueba-campo: \$salida\"\n              exit 1\n"
+        for ((job, from, to) in listOf(
+            Triple("prueba-campo", "        run: ./gradlew :app:testPrueba", "        if: false\n        run: ./gradlew :app:testPrueba"),
+            Triple("prueba-campo", "      - name: Check the test app\n", "      - name: Check the test app\n        if: false\n"),
+            Triple("prueba-campo", "          set -o pipefail\n          apk=", "          exit 0\n          apk="),
+            Triple("prueba-campo", noFeature, noFeature.replace("exit 1", "exit 0")),
+            Triple("prueba-campo", "          cp \"\$apk\" Clavero", "          cp Clavero.apk Clavero"),
+            Triple("prueba-campo", " | sha256sum --check --strict\n", "\n"),
+            Triple("nucleo", accepted, accepted.replace("              exit 1\n", "")),
+            Triple("nucleo", " prueba-campo:CLAVERO_FEATURE_PRUEBA_CAMPO; do", "; do"),
+            Triple("build", "; do bash scripts/nucleo/comprobar-so.sh \"\$so\"; done", "; do :; done"),
+            Triple("build", "      - name: Check the core's .so in the APK\n", "      - name: Check the core's .so in the APK\n        if: false\n"),
+        )) assertTrue("$job: $from", fixedStepProblems(altered(job, from, to)).isNotEmpty())
+    }
+
+    /**
      * 3.0, part 0 bis (task 0b.3, DD-3): the job of the test variant pruebaCampo runs only by hand, after nucleo, with no
      * environment, no secret and nothing that hides a failure. It proves that what it uploads is the test app (its package, the
      * public debug key, the marker of its feature) and that check-manifest.sh refuses it as a release. The problems, or none.
@@ -409,6 +538,15 @@ class WorkflowHardeningTest {
         for (bad in listOf("environment:", "secrets.", "github.token", "continue-on-error", "|| true", "SEGURIDAD_", "always()", "permissions:")) {
             if (code.any { bad in it }) problems += "the job has $bad"
         }
+        // The only `if` is the job's: a step turned off would leave the job green (H-3 of the review of task 0b.3).
+        if (code.any { it.startsWith("     ") && Regex("""^(- )?if:""").containsMatchIn(it.trim()) }) problems += "a step with if:"
+        val steps = code.filter { it.startsWith("      - ") }.map { it.trim().removePrefix("- ").substringBefore("@") }
+        val expectedSteps = listOf(
+            "uses: actions/checkout", "name: Check the Gradle wrapper (see the build job)", "uses: actions/setup-java",
+            "name: Install the Rust core's toolchain, cargo-ndk, the NDK and the Android 37 platform",
+            "name: Test the bridge and the rules of the field", "name: Build the test app", "name: Check the test app", "uses: actions/upload-artifact",
+        )
+        if (steps != expectedSteps) problems += "steps: $steps"
         val uses = code.mapNotNull { Regex("""uses:\s*([^@\s]+)@""").find(it)?.groupValues?.get(1) }
         if (uses != listOf("actions/checkout", "actions/setup-java", "actions/upload-artifact")) problems += "uses: $uses"
         val text = code.joinToString("\n") { it.trim() }
@@ -436,6 +574,8 @@ class WorkflowHardeningTest {
             "scripts/check-manifest.sh --release" to "scripts/check-manifest.sh",
             "carries CLAVERO_FEATURE_PRUEBA_CAMPO" to "carries",
             "**No se publica.**" to "",
+            "      - name: Build the test app\n" to "      - name: Build the test app\n        if: false\n",
+            "      - uses: actions/upload-artifact@" to "      - if: false\n        uses: actions/upload-artifact@",
         )) {
             assertTrue(from, from in job)
             assertTrue(from, fieldVariantJob(yaml.replace(job, job.replaceFirst(from, to))).isNotEmpty())

@@ -260,3 +260,37 @@ pub(crate) fn metodos() -> [NativeMethod<'static>; 10] {
         },
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::tramo;
+    use crate::error::Codigo;
+
+    /// Lo que hay desde `desde`, sin pasar del destino y sin tocar nada: ni un
+    /// sustituto suelto ni un par partido por el final del destino.
+    #[test]
+    fn el_tramo_da_lo_que_cabe_tal_cual() {
+        let u = [0x61, 0xD83D, 0xDE00, 0x62];
+        assert_eq!(tramo(&u, 0, 4), Ok(&u[..]));
+        assert_eq!(tramo(&u, 0, 9), Ok(&u[..]));
+        assert_eq!(tramo(&u, 0, 2), Ok(&u[..2]), "parte el par");
+        assert_eq!(tramo(&u, 2, 1), Ok(&u[2..3]), "la mitad de un par");
+        assert_eq!(tramo(&u, 3, 5), Ok(&u[3..]));
+        assert_eq!(tramo(&u, 0, 0), Ok(&[][..]));
+        assert_eq!(tramo(&u, 4, 5), Ok(&[][..]), "desde el final justo");
+        assert_eq!(tramo(&[], 0, 5), Ok(&[][..]));
+        let largo = vec![0x61; crate::campo::TOPE];
+        assert_eq!(tramo(&largo, 0, 5000), Ok(&largo[..]));
+    }
+
+    #[test]
+    fn el_tramo_fuera_del_texto_se_rechaza() {
+        for desde in [5, i32::MAX, -1, i32::MIN] {
+            assert_eq!(
+                tramo(&[1, 2, 3, 4], desde, 9),
+                Err(Codigo::ArgumentoInvalido)
+            );
+        }
+        assert_eq!(tramo(&[], 1, 0), Err(Codigo::ArgumentoInvalido));
+    }
+}
