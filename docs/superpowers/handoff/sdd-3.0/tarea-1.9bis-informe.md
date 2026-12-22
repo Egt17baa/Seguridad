@@ -1,0 +1,109 @@
+# Clavero 3.0, parte 1, tarea 1.9 bis: Twofish con tablas (informe del implementador)
+
+22-12-2026, rama `ccr-ad702c64-hbv0n0`. Encargo: `director-1.9-cascada.md` §4 a §6 y `abogado-1.9bis-twofish.md` (O-1 a O-8, R-2 a R-4). No se ha subido nada ni se ha abierto nada en RustCrypto.
+
+## Resultado
+
+| 100 MB, x86_64 | Antes | Después | Veces la `v2.1.2` |
+|---|---|---|---|
+| Cascada, cifrar / abrir | 52,2 / 53,7 s | **1,99 / 1,93 s** | 0,58 / 0,64 (antes, 15,3 / 15,2) |
+| Twofish-256, cifrar / abrir | 53,6 / 54,5 s | **0,77 / 0,73 s** | 0,50 / 0,56 (antes, 42,1 / 41,5) |
+
+- **O1 y O2 se cumplen en x86_64.** Falta `medidas-arm64` en la CI. O3 es del móvil. Las cifras completas, en `medidas-parte-1.md`, «Tras la 1.9 bis».
+- **Ningún byte esperado ha cambiado** y ninguna regla general se ha relajado.
+
+## Para el director: una lectura de la parada 3
+
+La parada 3 dice que el parche solo toca el `struct`, `key_schedule`, `g_func` y `Drop`. **El parche tiene además una línea en `new_from_slice`** (`t: [[0u32; 256]; 4],`, `src/lib.rs:216`): es la construcción del `struct`, y sin ella el campo `t` que pide el §6.2 no compila. No he parado porque el encargo no se puede cumplir sin esa línea; si la lectura no vale, dígase. Lo demás del parche es la cabecera de O-3 y la función privada `g_byte`, que el §6.2 pide.
+
+## Los commits
+
+| Hash | Qué |
+|---|---|
+| `26de6fff` | La copia, el parche, la comprobación, la CI, los tests, las licencias y las reglas |
+| `0394a225` | Las medidas y R-14 en el diseño |
+
+## Qué se ha hecho
+
+- **La copia** (`nucleo/terceros/twofish-tablas/`, once archivos con el parche) y sus textos, literales del dictamen. `g_byte` es el cuerpo de `g_func` para un byte; `key_schedule` llena `t` al final, también con 128 y 192 bits.
+- **La dependencia** se llama `twofish_tablas` en `Cargo.toml`, con `package`, `path` y `version`. Así `twofish` es siempre el crate publicado, `=0.8.0`, solo en `[dev-dependencies]`. `Cargo.lock` gana una entrada, `twofish-tablas`, y ningún crate del registro.
+- **`scripts/nucleo/comprobar-twofish.sh`:** parte del `.crate`, con la suma de `Cargo.lock`, aplica el parche y exige la copia byte a byte. Exige también los once archivos con modo `100644`, que no haya nada más en el disco, y que las dependencias y las *features* de `Cargo.toml` sean las publicadas. Con `--tests` corre los tests del crate.
+- **La CI** (trabajo `nucleo`, un paso nuevo antes de `cargo deny`): la comprobación, y catorce cambios que tiene que rechazar, cada uno por su motivo. El paso se ha ejecutado aquí tal cual.
+- **Licencias:** O-1 a O-8 y R-2 a R-4 aplicados. `deny.toml` solo gana un comentario.
+- **Diseño:** la fila de `twofish` de la §10 y R-14 reescrito (R14-7), con su límite con nombre.
+
+## Los tests
+
+| | Resultado |
+|---|---|
+| **T1**, los seis del crate, sobre la copia, con y sin `zeroize` | Pasan. Los corre el script con las versiones del `Cargo.lock` del propio crate, para que `hex-literal` y `blobby` no entren en el del núcleo |
+| **T2**, `nucleo/tests/twofish.rs` | 12 000 casos al azar con claves de 16, 24 y 32 bytes, al cifrar y al descifrar; claves límite (ceros, FF, cada bit) y longitudes admitidas |
+| **T3** | Todo lo que había, sin tocar un valor esperado; más `twofish_borra_sus_tablas_al_soltarse`, con su control |
+| **T4**, cruzar `x[1]` y `x[2]` en `g_func` | Fallan T1 (los tres encadenados), T2 (los dos diferenciales) y T3 (`ecb_vectores_oficiales`, `vectores_largos` y dos de la autoprueba) |
+
+- **En T4 no fallan** los tres tests de valores intermedios del crate: solo miran las subclaves y la clave S, no `g`. Tampoco `cascada_capas_independientes`, que compara la Cascada con sus propias capas.
+- **Rojo:** el test del borrado falló con la copia sin tocar («tiene las tablas») y con las tablas puestas sin borrarlas en `Drop` (4 080 bytes sin borrar). T2 no puede salir en rojo con la copia sin tocar, porque es el mismo crate; su rojo es T4.
+
+## Las comprobaciones
+
+| Qué | Resultado |
+|---|---|
+| `cargo fmt --check`, `clippy` pedante | Bien. Sigue el aviso de `subtle`, pendiente de la 1.10 |
+| `cargo test --locked`, dev y *release* | 72 + 7 + 3, 0 fallos en cada uno |
+| Con `canario`; con `prueba-abort` | 72 + 7 + 1 + 3; 74 + 7 + 3 |
+| *Backends* por software, aarch64 y armv7 con qemu | 72 + 7 + 3 en cada uno |
+| `cargo deny --locked check` | `advisories`, `bans`, `licenses` y `sources` ok |
+| App, la orden de `CLAUDE.md` | 3 057 tests, 0 fallos; lint, licencias y *assets* bien; `checkCrateLicenses`, 53 crates |
+| `jvm-check`, después | 2 923 tests, 0 fallos |
+| `check-cabeceras.sh`, `barrido-cabeceras.sh`, `comprobar-twofish.sh --tests` | Bien |
+| APK de *release* con la clave de prueba | `comprobar-so.sh` en las tres ABI, `comprobar-blake3.sh` y `check-manifest.sh --release`, bien |
+
+- Las suites de la app y de `jvm-check` corrieron antes de las medidas y de la reescritura de R-14. Después se repitieron los tests de `tools` y `NucleoFuenteTest` (640, 0 fallos), y los del núcleo tras el último comentario de `aead.rs`.
+- **`cargo audit` (0.23.0) ve `twofish`:** limpio con la base de hoy y, con un aviso inventado sobre `twofish` en una copia de la base, lo encuentra. No hace falta un paso propio: ya está en la CI. `cargo deny` no lo ve (`exclude-dev`), y ninguna base conoce el nombre `twofish-tablas`; queda escrito en `dependencias-parte-1.md`.
+- **Miri** no se ha corrido: no aplica (sin `unsafe` nuevo fuera de los tests).
+
+## Desvíos
+
+1. La línea de `new_from_slice` (arriba).
+2. En `aead.rs`, además de los tres `twofish::`, cambian dos comentarios que dejaban de ser ciertos y entra el test del borrado.
+3. T1 no corre en el propio directorio de la copia, sino en una copia temporal de ella: ahí `cargo` escribiría un `Cargo.lock`.
+4. `nucleo/README.md` también decía «solo crates de crates.io». Se ha completado; no estaba en la lista del Abogado.
+5. `nucleo/terceros` es también entrada de los tests de la app y de `jvm-check`, además de lo que pide R-3.
+
+## Abierto
+
+- **`medidas-arm64` en la CI** (O1 y O2 en arm64), que lanza el coordinador. El paso nuevo de la CI no se ha ejecutado en GitHub.
+- **O3**, en el móvil.
+- El Abogado final y las tres revisiones que pide el director.
+- Al unir la rama del emulador: `Cargo.toml`, `Cargo.lock` y `build-apk.yml` cambian en sitios distintos. Después, repetir `cargo test --locked` y `checkCrateLicenses`.
+
+## Revisión experto-seguridad-cripto
+
+- **El algoritmo no cambia:** `sbox`, `gf_mult`, `mds_column_mult`, `h`, `rs_mult`, las rondas y `consts.rs` están intactos, y el script lo garantiza (`scripts/nucleo/comprobar-twofish.sh:76-86`). Las tablas las calcula el propio crate (`nucleo/terceros/twofish-tablas/src/lib.rs:144-153` y `:187-192`).
+- **Canal lateral de caché:** las lecturas de `g_func` (`:155-161`) dependen de datos secretos, como en la `v2.1.2`. Desaparecen los saltos de `gf_mult` por bloque; quedan al preparar la clave. Es R-14, reescrito. Ningún texto dice «tiempo constante».
+- **Borrado:** `Drop` pone a cero `t` (`:349`), comprobado en memoria (`nucleo/src/prim/aead.rs`, `twofish_borra_sus_tablas_al_soltarse`). Las copias que deja mover el cifrado (4 KiB) no se borran: límite con nombre en R-14.
+- **Cadena de suministro:** la copia parte del `.crate` con la suma de `Cargo.lock`. Un `build.rs` sin seguimiento, un archivo de más o una dependencia nueva hacen fallar la CI.
+- **Límite de la comprobación:** quien pueda cambiar a la vez la copia y el parche pasa el script. Lo que lo ve entonces son T1, T2 y la revisión del PR.
+
+## Revisión Ingeniero Móvil Senior
+
+- El puente, `FileCrypto.kt` y los formatos no cambian. La memoria de una llamada es la misma y las tablas son 4 KiB de pila, que caben de sobra en un hilo de Android.
+- El APK crece 15,6 KB y las `.so` casi nada (de −1 056 a +1 360 B).
+- Un cambio en `nucleo/terceros` vuelve a compilar la `.so` de la app y la de los tests (`gradle/nucleo.gradle.kts`, R-3).
+- Las cifras son de un servidor x86_64 y de una JVM de escritorio; en el móvil hay que medir.
+
+## Revisión Doctor Rust PhD
+
+- Sin `unsafe` en la copia (`#![deny(unsafe_code)]`). Los índices son `u8` sobre `[u32; 256]`, así que no puede haber desbordamiento ni *panic* por índice.
+- `ParBlocksSize` sigue en 1 y no se compone GCM a mano: el cifrado de bloque da unos 165 MB/s dentro de GCM con registros de 64 KiB, y ahora el cuello de botella de la Cascada es Serpent (60 %).
+- Preparar la clave cuesta más (el director midió 63 µs frente a 13), una vez por registro. No se nota con registros de 64 KiB.
+- `clippy` no mira la copia (no es miembro del *workspace*), y `rustfmt` la da por buena. No se ha tocado su estilo.
+- Los `unsafe` del test del borrado son los que ya tenía `tras_soltar`; no hay ninguno nuevo.
+
+## Textos para el Abogado Digital (revisión final)
+
+- Los de O-2 a O-8, literales, con la fecha 2026-12-22. **«El algoritmo y el resultado son los mismos» se puede publicar:** T1 a T3 pasan.
+- La frase nueva de `nucleo/README.md` (desvío 4) y R-14 en el diseño, que no son suyos.
+- **El aviso de la Cascada** («Más lenta que las demás opciones. Con archivos grandes puede tardar bastante.»): la primera frase sigue siendo cierta (1,5 veces Camellia-256). La segunda, con unos 2 s por 100 MB en esta máquina, hay que mirarla con las cifras del móvil.
+- **La frase R-2 de las notas**, sobre la lentitud al abrir, sobra en x86_64: abrir es más rápido que en la `v2.1.2`. Falta arm64.
+- R-1: la línea del PR de la parte 1 sobre la licencia del parche.
