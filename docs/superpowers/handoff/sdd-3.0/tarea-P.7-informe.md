@@ -10,7 +10,7 @@
 |---|---|
 | `scripts/publicar/publicar.py` | Los nueve pasos del plan y `--solo-mirar` |
 | `scripts/publicar/github_de_mentira.py` | El servidor, solo en `127.0.0.1`, con fallos preparados |
-| `scripts/publicar/ensayo-publicar.py` | 78 casos y 50 controles |
+| `scripts/publicar/ensayo-publicar.py` | 80 casos y 53 controles |
 
 Solo la biblioteca estándar. El flujo no se toca: el trabajo `ensayo-publicar` es de P.8.
 
@@ -33,7 +33,7 @@ En esos casos no se ha publicado nada. Se borra ese borrador en *Releases* y se 
 - **Rojo:** el caso de la `v2.1.3` (`etiqueta_con_release_vacia`), el primero. Después, los 54 casos que ejecutan `publicar.py`, en rojo porque no existía. El único verde era el que prueba el servidor.
 - **Verde:** `python3 -I scripts/publicar/ensayo-publicar.py` acaba en `Ensayo de la publicación: todos los casos, bien.` en unos 80 s. También con Python 3.11 y 3.12, y con varias copias a la vez.
 - **Dos casos añadidos después del programa** (`crear_falla_sin_crear` y `sin_conexion_al_ir_a_publicar`) pasaron a la primera: no se han visto en rojo.
-- **Los 50 controles** son copias alteradas de `publicar.py`, y cada una hace fallar su caso. Entre ellas, las dos del plan: publicar antes de subir y no releer. También pedir publicar dos veces, borrar después de pedirlo y no tapar el testigo.
+- **Los 53 controles** son copias alteradas de `publicar.py`, y cada una hace fallar su caso. Entre ellas, las dos del plan: publicar antes de subir y no releer. También pedir publicar dos veces, borrar después de pedirlo y no tapar el testigo.
 - **Contra el GitHub real, solo lecturas,** con un guion que no se guarda y que rechaza todo lo que no sea `GET`: encuentra la `v2.1.3` y la llama «vacía»; no encuentra ninguna `v3.0.0`; sigue la etiqueta `v2.1.2` hasta su commit; y la dirección de subida, el `digest` y los estados tienen la forma esperada.
 - `check-cabeceras.sh`, en verde. **No se ha ejecutado Gradle:** la tarea no toca Kotlin y en el árbol había cambios a medias de P.2 y P.3.
 
@@ -43,13 +43,18 @@ Cada hallazgo se comprobó en el código, y los siete son ciertos. Primero, los 
 
 | | Qué se ha hecho | Casos |
 |---|---|---|
-| H-1 | Un 404 ya no es «borrado». Solo lo es si GitHub confirmó el borrado, o si el borrador se vio en un intento y no en otro posterior, y además no sale en la lista (`:490`). **Más que lo pedido:** si el testigo deja de ver borradores, la lista tampoco prueba nada, y se pide mirarlo a mano | `borrar_con_404`, `el_testigo_deja_de_poder_escribir`, `respuesta_perdida_al_borrar` |
+| H-1 | Un 404 ya no es «borrado». Solo lo es si GitHub confirmó el borrado, o si un borrado que GitHub no negó va seguido de no encontrarlo, y además no sale en la lista (`:490`). **Más que lo pedido:** si el testigo deja de ver borradores, la lista tampoco prueba nada, y se pide mirarlo a mano | `borrar_con_404`, `el_testigo_deja_de_poder_escribir`, `respuesta_perdida_al_borrar` |
 | H-2 | Tras publicar se vuelve a mirar la etiqueta. Si no está en su commit: «publicada, pero…» y salida 1 (`:435`) | `etiqueta_movida_justo_antes_de_publicar` |
 | H-3 | La petición que publica fija etiqueta, commit, título, notas, borrador, *prerelease* y `make_latest` (`:417`). Las notas se comparan antes y después, y la *prerelease* también después | `cambian_el_borrador_justo_antes_de_publicar`, `cambian_las_notas_mientras_sube`, `lo_publicado_no_es_lo_pedido`, `github_cambia_los_saltos_de_linea` |
 | H-4 | Todos los casos buscan ahora «está borrado: se puede repetir el trabajo». Hay un doble de `HTTPSConnection` que comprueba los dos servidores, el certificado y el nombre, y se mira el tipo de cada archivo. Todas las filas de su tabla tienen caso y control. Un control que solo rompe el programa no cuenta | `los_dos_servidores_de_github`, `cambian_el_borrador_mientras_sube`, `cambian_los_archivos_en_el_disco`, `archivo_o_respuesta_enormes`, `error_inesperado`, `otra_sennal_mientras_limpia`, `el_borrado_falla_una_vez` |
 | H-5 | La relectura va en `al_enviar`, con la marca exigida (`:478`). **Más que lo pedido:** si la respuesta al crear no es la del borrador propio, no se toma su `id`. Lo que queda de la carrera, en «Riesgos con nombre» | `relee_con_la_conexion_de_borrar_abierta`, `crear_devuelve_otra_release` |
 | H-6 | Tras cancelar, esperas de 1 s, conexiones de 3 s como mucho y un plazo de 8 s (`:97`). También si la cancelación llega con la limpieza empezada. Con uno o dos fallos pasajeros acaba en menos de 4 s | `cancelado_con_un_fallo_pasajero`, `cancelado_y_github_no_contesta`, `cancelado_mientras_ya_limpiaba` |
 | H-7 | El 408 ya no es un rechazo seguro (`:63`), y el PATCH da la pista de los *workflows* (`:309`). Lo demás, en «Para P.8» | `crear_da_408`, `publicar_rechazado_por_los_workflows` |
+
+**Remates del repaso:**
+- **N-1:** haber visto el borrador solo cuenta si el `DELETE` pudo aplicarse; ni un 403 ni un 404 cuentan. Caso `el_testigo_deja_de_poder_tras_negarle_borrar`, en rojo antes del arreglo, y su control.
+- **Alteración 4:** `publicada_a_mano_a_mitad` prueba también que se publique a mano después de la última subida, con su control. El programa ya lo hacía bien.
+- **La guarda de `limpia`:** `fallo_inesperado_despues_de_pedir_publicar` exige que no haya ningún `DELETE`, con su control. El programa ya lo hacía bien.
 
 **Lo que no cabe en los 10 s de una cancelación:**
 - que GitHub no conteste durante todo el plazo. Lo dice y pide borrarlo a mano;
@@ -92,7 +97,7 @@ Cada hallazgo se comprobó en el código, y los siete son ciertos. Primero, los 
 ## Revisión experto-seguridad-cripto
 
 - **Amenazas miradas:** una *release* incompleta o ajena, una etiqueta movida, un archivo cambiado entre comprobar y subir, una respuesta de GitHub manipulada y el testigo en el registro.
-- **El testigo** solo entra por `GITHUB_TOKEN` y se valida antes de usarlo, porque `http.client` pondría uno mal formado en su error (`publicar.py:595`). Solo va a `https://api.github.com`, con TLS comprobado, y a `uploads.github.com` (`:576` y `:352`). No se sigue ninguna redirección. Casos: `testigo_que_falta_o_no_vale`, `github_repite_el_testigo`, `upload_url_ajena`, `redireccion`, `los_dos_servidores_de_github`.
+- **El testigo** solo entra por `GITHUB_TOKEN` y se valida antes de usarlo, porque `http.client` pondría uno mal formado en su error (`publicar.py:594`). Solo va a `https://api.github.com`, con TLS comprobado, y a `uploads.github.com` (`:575` y `:352`). No se sigue ninguna redirección. Casos: `testigo_que_falta_o_no_vale`, `github_repite_el_testigo`, `upload_url_ajena`, `redireccion`, `los_dos_servidores_de_github`.
 - **Lo que llega de GitHub** se escribe en una línea, sin caracteres de control y cortado (`:80`): no puede dar órdenes al flujo.
 - **Entradas acotadas:** 200 MiB por archivo, 32 MiB por respuesta, sin enlaces simbólicos (`:250`).
 - **SHA-256** para comparar. No hay secretos que comparar en tiempo constante.

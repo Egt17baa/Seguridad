@@ -326,7 +326,7 @@ class Publicacion:
         self.cuerpo = cuerpo + "\n" + self.marca + "\n"
         self.ident = None
         self.crear_enviado = self.publicar_enviado = False
-        self.visto = self.borrado = False  # of the draft, while cleaning up
+        self.releido = self.quiza_borrado = self.borrado = False  # of the draft, while cleaning up
 
     def crea(self):
         def enviado():
@@ -485,25 +485,24 @@ class Publicacion:
         if self.marca not in str(r.get("body")):
             raise NoSeBorra(f"El borrador (id {self.ident}) no lleva la marca de esta ejecución y no se borra. "
                             f"Si en Releases hay uno llamado «{self.provisional}», bórralo a mano antes de repetir el trabajo")
-        self.visto = True
+        self.releido = True
 
     def borra(self):
         """One try. A 404 alone proves nothing: GitHub also answers it when it is late or when the token cannot see drafts."""
-        antes, recibido = self.visto, 204
-        self.visto = False
+        self.releido, recibido = False, 204
         try:
             self.gh.pide("DELETE", f"{self.gh.base}/releases/{self.ident}", al_enviar=self.relee_para_borrar)
             self.borrado = True
         except FalloHttp as x:
+            if self.releido and not x.rechazada():
+                self.quiza_borrado = True  # the DELETE was sent and GitHub did not refuse it
             if x.estado != 404:
-                self.visto = self.visto or antes
                 raise
             recibido = 404
-        recien_visto, self.visto = self.visto, self.visto or antes
         if any(r["id"] == self.ident for r in self.gh.releases()):
             raise Fallo(f"GitHub responde {recibido}, pero sigue en la lista")
-        # Gone for sure: GitHub said it had deleted it, or it was seen in one try and not in a later one.
-        if not self.borrado and (recien_visto or not antes):
+        # Gone: GitHub said so, or a DELETE that may have been applied was followed by not finding it.
+        if not self.borrado and (self.releido or not self.quiza_borrado):
             raise Fallo("GitHub no lo enseña y no se puede saber si sigue ahí")
 
     def limpia(self):

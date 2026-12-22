@@ -530,10 +530,14 @@ def publicada_a_mano_a_mitad(e):
     """What happened with the 2.1.3, on our own draft: nothing can be repaired, and it must not be deleted."""
     def a_mano(m, _):
         e.propias()[0].update(draft=False, immutable=True)
-    e.falla(SUBIR, vez=2, despues=a_mano)
-    e.corre(1, "ya no es un borrador", "no se borra")
-    exige("DELETE" not in e.escrituras(), "intentó borrar una release publicada")
-    exige(len(e.propias()) == 1, "la borró")
+    for vez in (2, 6):  # 6: with everything uploaded, so only reading it back can tell
+        e.falla(SUBIR, vez=vez, despues=a_mano)
+        e.corre(1, "ya no es un borrador", "no se borra")
+        exige("PATCH" not in e.escrituras(), "pidió publicar lo que otro ya había publicado")
+        exige("DELETE" not in e.escrituras(), "intentó borrar una release publicada")
+        exige(len(e.propias()) == 1, "la borró")
+        e.s.fallos.clear()
+        e.s.releases.clear()
 
 
 @caso
@@ -768,6 +772,53 @@ def el_testigo_deja_de_poder_escribir(e):
         e.falla(LISTAR, vez=vez, despues=sin_borradores)
     e.corre(1, "No se ha podido borrar", "a mano")
     exige(BORRADO not in e.salida, "dice que lo ha borrado")
+
+
+@caso
+def el_testigo_deja_de_poder_tras_negarle_borrar(e):
+    """N-1: it saw the draft, but GitHub refused to delete it. Not seeing it afterwards does not mean it is gone."""
+    for estado in (403, 404):
+        negado = []
+
+        def sin_borradores(_, cuerpo):
+            if negado:
+                cuerpo[:] = [x for x in cuerpo if not x["draft"]]
+
+        def niega(m):
+            negado.append(1)
+            responde(estado, "Resource not accessible by integration")()
+        e.falla(SUBIR, vez=2, antes=responde(500))
+        e.falla(BORRAR, vez=0, antes=niega)
+        e.falla(RELEER, vez=0, antes=lambda m: negado and responde(404, "Not Found")())
+        e.falla(LISTAR, vez=0, despues=sin_borradores)
+        e.corre(1, "No se ha podido borrar", "a mano")
+        exige(BORRADO not in e.salida and len(e.propias()) == 1, "dice que lo ha borrado")
+        e.s.fallos.clear()
+        e.s.releases.clear()
+
+
+@caso
+def fallo_inesperado_despues_de_pedir_publicar(e):
+    """Whatever fails once it has asked to publish, nothing is deleted: the request may still arrive."""
+    e.falla(PUBLICAR, antes=corta)
+    with dentro(e) as (p, _):
+        p.testigo = ESCRITURA
+        pub = p.Publicacion(p.GitHub(e.s.raiz, REPO, 0.01), ETIQUETA, COMMIT, p.lee_seis(e.archivos, ETIQUETA), "Notas\n")
+        di = p.di
+
+        def di_que_falla(texto):
+            if "PATCH" in e.escrituras():
+                raise OSError("no se puede escribir en el registro")
+            di(texto)
+        p.di = di_que_falla
+        try:
+            pub.ejecuta()
+        except OSError:
+            pass
+        else:
+            raise NoCuadra("el fallo preparado no ha saltado")
+    exige("PATCH" in e.escrituras() and "DELETE" not in e.escrituras(), f"las escrituras: {e.escrituras()}")
+    exige(len(e.propias()) == 1, "borró el borrador")
 
 
 @caso
@@ -1124,10 +1175,13 @@ CONTROLES = [
     ("una señal corta la limpieza", "otra_sennal_mientras_limpia", [("signal.signal(s, lambda *_: self.gh.date_prisa())", "pass")]),
     ("la limpieza no reintenta", "el_borrado_falla_una_vez", [("            except Fallo as x:\n                problema = str(x)\n        if self.ident",
                                                                  "            except Fallo as x:\n                problema = str(x)\n                break\n        if self.ident")]),
-    ("no trata el 404 al borrar", "respuesta_perdida_al_borrar", [("            if x.estado != 404:\n                self.visto", "            if True:\n                self.visto")]),
+    ("no trata el 404 al borrar", "respuesta_perdida_al_borrar", [("            if x.estado != 404:\n                raise\n            recibido", "            if True:\n                raise\n            recibido")]),
     ("un 404 es «borrado»", "borrar_con_404", [("            recibido = 404\n", "            return\n")]),
     ("no mira la lista tras borrar", "borrar_con_404", [("if any(r[\"id\"] == self.ident for r in self.gh.releases()):", "if False:")]),
-    ("se fía de que no salga en la lista", "el_testigo_deja_de_poder_escribir", [("if not self.borrado and (recien_visto or not antes):", "if False:")]),
+    ("se fía de que no salga en la lista", "el_testigo_deja_de_poder_escribir", [("if not self.borrado and (self.releido or not self.quiza_borrado):", "if False:")]),
+    ("cuenta con un borrado que GitHub negó", "el_testigo_deja_de_poder_tras_negarle_borrar", [("if self.releido and not x.rechazada():", "if self.releido:")]),
+    ("no mira si sigue en borrador", "publicada_a_mano_a_mitad", [("        if r.get(\"draft\") is not True:\n            return", "        if False:\n            return")]),
+    ("limpia después de pedir publicar", "fallo_inesperado_despues_de_pedir_publicar", [("if self.publicar_enviado or not (", "if not (")]),
     ("no mira la marca al borrar", "crear_devuelve_otra_release", [('            raise NoSeBorra(f"El borrador', '            print(f"El borrador')]),
     ("se queda con el id de otra", "crear_devuelve_otra_release", [(' or r.get("draft") is not True\n                or r.get("tag_name") != self.etiqueta or self.marca not in str(r.get("body"))):', "):")]),
     ("relee antes de conectar para borrar", "relee_con_la_conexion_de_borrar_abierta",
