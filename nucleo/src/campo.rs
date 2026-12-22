@@ -11,6 +11,7 @@
 //! El texto entra tal cual, unidad a unidad: sin normalizar, con los sustitutos
 //! sueltos y con los saltos de línea (DD-6).
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -144,8 +145,7 @@ impl Campo {
 /// Los campos abiertos, cada uno con su número.
 ///
 /// Los números empiezan en 1 y no se repiten en la misma tabla: el proceso
-/// tiene que usar una sola. Dentro de la `f` de [`Tabla::con`] no se puede
-/// volver a llamar a `con`: con el mismo número esperaría para siempre.
+/// tiene que usar una sola.
 pub struct Tabla(Mutex<Campos>);
 
 struct Campos {
@@ -206,22 +206,53 @@ impl Tabla {
     /// Usa un campo con `f`. El cerrojo de la tabla se suelta antes de tomar el
     /// del campo.
     ///
+    /// Un hilo solo usa un campo a la vez: llamar a `con` dentro de `f` da
+    /// [`Codigo::Interno`]. Con el mismo campo esperaría para siempre, y con
+    /// otro, dos hilos podrían esperarse el uno al otro.
+    ///
     /// # Errors
     ///
     /// Los de `f`; [`Codigo::ArgumentoInvalido`] si ese número no está abierto
     /// y [`Codigo::Interno`] si el cerrojo de la tabla o el del campo está
-    /// envenenado (un *panic* anterior a mitad de una operación).
+    /// envenenado (un *panic* anterior a mitad de una operación) o si se llama
+    /// dentro de otra `con`.
     pub fn con<R>(
         &self,
         id: i64,
         f: impl FnOnce(&mut Campo) -> Result<R, Codigo>,
     ) -> Result<R, Codigo> {
+        let _dentro = Dentro::entrar()?;
         let campo = {
             let campos = self.0.lock().map_err(|_| Codigo::Interno)?;
             Arc::clone(campos.abiertos.get(&id).ok_or(Codigo::ArgumentoInvalido)?)
         };
         let mut campo = campo.lock().map_err(|_| Codigo::Interno)?;
         f(&mut campo)
+    }
+}
+
+std::thread_local! {
+    /// Si este hilo está dentro de la `f` de [`Tabla::con`].
+    static DENTRO: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Marca que este hilo usa un campo. Se quita al soltarse, también si `f`
+/// falla o da un *panic*.
+struct Dentro;
+
+impl Dentro {
+    fn entrar() -> Result<Self, Codigo> {
+        if DENTRO.replace(true) {
+            Err(Codigo::Interno)
+        } else {
+            Ok(Self)
+        }
+    }
+}
+
+impl Drop for Dentro {
+    fn drop(&mut self) {
+        DENTRO.set(false);
     }
 }
 
@@ -470,6 +501,32 @@ mod tests {
         })
         .unwrap();
         assert_eq!(leer(&t, id), Err(Codigo::ArgumentoInvalido));
+    }
+
+    /// `con` dentro de `con` falla con un código y no espera: con el mismo campo se bloquearía, y con otro, dos hilos
+    /// podrían esperarse. Se comprueba en otro hilo y con un plazo, para que un bloqueo sea un fallo y no una espera.
+    #[test]
+    fn con_dentro_de_con_da_interno_y_no_se_bloquea() {
+        static TABLA: Tabla = Tabla::nueva();
+        let (avisa, espera) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (uno, otro) = (TABLA.crear().unwrap(), TABLA.crear().unwrap());
+            let dentro = |id| TABLA.con(uno, |_| Ok(TABLA.con(id, |_| Ok(())))).unwrap();
+            let r = (dentro(otro), dentro(uno));
+            // La marca se quita al salir, también con un error o con un *panic*.
+            assert_eq!(
+                TABLA.con(uno, |_| Err::<(), _>(Codigo::SinMemoria)),
+                Err(Codigo::SinMemoria)
+            );
+            let panico = catch_unwind(AssertUnwindSafe(|| {
+                TABLA.con(uno, |_| -> Result<(), Codigo> { panic!("prueba") })
+            }));
+            assert!(panico.is_err());
+            assert_eq!(TABLA.con(otro, |_| Ok(())), Ok(()));
+            avisa.send(r).unwrap();
+        });
+        let r = espera.recv_timeout(std::time::Duration::from_secs(20));
+        assert_eq!(r, Ok((Err(Codigo::Interno), Err(Codigo::Interno))));
     }
 
     #[test]

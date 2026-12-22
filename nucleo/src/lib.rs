@@ -43,6 +43,8 @@ mod marcadores;
 pub mod prim;
 #[cfg(feature = "prueba-abort")]
 mod prueba_abort;
+#[cfg(feature = "prueba-campo")]
+mod prueba_campo;
 pub mod secreto;
 
 use std::alloc::System;

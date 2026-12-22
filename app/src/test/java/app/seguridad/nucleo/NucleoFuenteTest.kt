@@ -42,6 +42,70 @@ class NucleoFuenteTest {
         assertTrue(llamada.containsMatchIn("NucleoNativo .scrypt("))
     }
 
+    /**
+     * 3.0, part 0 bis (task 0b.3): the entries of the test field are registered only with the feature prueba-campo, all of
+     * them and with the signature Kotlin declares, and the app's own code never names them outside `NucleoNativo.kt`.
+     */
+    private fun puenteDelCampo(lib: String, jni: String, puente: String, fuentes: Map<String, String>): List<String> {
+        val problemas = mutableListOf<String>()
+        if ("#[cfg(feature = \"prueba-campo\")]\nmod prueba_campo;" !in lib) problemas += "lib.rs compiles prueba_campo without the feature"
+        val registro = "    #[cfg(feature = \"prueba-campo\")]\n    metodos.extend(crate::prueba_campo::metodos());\n"
+        if (registro !in jni) problemas += "jni.rs does not register them, or not only with the feature"
+        if (Regex("prueba_campo|probarCampo").findAll(jni.replace(registro, "")).any()) problemas += "jni.rs names them somewhere else"
+        val kotlin = Regex("""external fun (probarCampo\w+)\(([^)]*)\)(?:: (\w+))?""").findAll(fuentes.getValue("NucleoNativo.kt")).associate {
+            val tipos = mapOf("Long" to "J", "Int" to "I", "Boolean" to "Z", "CharArray" to "[C", "ByteArray" to "[B", "" to "V")
+            val entran = it.groupValues[2].split(",").filter(String::isNotBlank).joinToString("") { p -> tipos.getValue(p.substringAfter(":").trim()) }
+            it.groupValues[1] to "($entran)${tipos.getValue(it.groupValues[3])}"
+        }
+        val rust = Regex("""jni_str!\("(probarCampo\w+)"\),\s*jni_str!\("([^"]+)"\)""").findAll(puente).associate { it.groupValues[1] to it.groupValues[2] }
+        val nombres = listOf("Crear", "Soltar", "Confirmar", "Componer", "Terminar", "Borrar", "Vaciar", "Largo", "Leer", "Resumen").map { "probarCampo$it" }.toSet()
+        if (kotlin.keys != nombres) problemas += "NucleoNativo.kt declares ${kotlin.keys}"
+        if (rust != kotlin) problemas += "Rust registers $rust and Kotlin declares $kotlin"
+        for ((nombre, texto) in fuentes) if (nombre != "NucleoNativo.kt" && "probarCampo" in texto) problemas += "$nombre names probarCampo"
+        // Decision (a): the length is compared with the cap before anything is reserved, and in one place only.
+        val copia = puente.substringAfter("fn copiar_del_teclado", "").substringBefore("\n}\n")
+        val tope = copia.indexOf("if array.len(env)? > TOPE {")
+        if (tope < 0 || tope > copia.indexOf("copiar_utf16(env, array)")) problemas += "the cap is not checked before copying"
+        if (Regex("copiar_utf16\\(").findAll(puente).count() != 1) problemas += "an entry copies without the cap"
+        if (Regex("(?m)^static .*Tabla").findAll(puente).count() != 1 || Regex("Tabla::nueva\\(").findAll(puente).count() != 1) problemas += "not one table"
+        return problemas
+    }
+
+    @Test
+    fun elCampoDePruebaSoloConSuFeature() {
+        val lib = repoFile("nucleo/src/lib.rs").readText()
+        val jni = repoFile("nucleo/src/jni.rs").readText()
+        val puente = File(repoFile("nucleo/src"), "prueba_campo.rs").takeIf { it.isFile }?.readText().orEmpty()
+        val fuentes = repoFile("app/src/main/java").walk().filter { it.isFile && it.extension == "kt" }.associate { it.name to it.readText() }
+        assertEquals(emptyList<String>(), puenteDelCampo(lib, jni, puente, fuentes))
+        fun mal(texto: String, de: String, a: String) = texto.also { assertTrue(de, de in it) }.replaceFirst(de, a)
+        val gate = "    #[cfg(feature = \"prueba-campo\")]\n"
+        assertTrue(puenteDelCampo(mal(lib, "#[cfg(feature = \"prueba-campo\")]\nmod prueba_campo;", "mod prueba_campo;"), jni, puente, fuentes).isNotEmpty())
+        assertTrue(puenteDelCampo(lib, mal(jni, "$gate    metodos.extend(crate::prueba_campo", "    metodos.extend(crate::prueba_campo"), puente, fuentes).isNotEmpty())
+        assertTrue(puenteDelCampo(lib, jni, mal(puente, "jni_str!(\"(JIZ)V\")", "jni_str!(\"(JII)V\")"), fuentes).isNotEmpty())
+        assertTrue(puenteDelCampo(lib, jni, mal(puente, "if array.len(env)? > TOPE {", "if false {"), fuentes).isNotEmpty())
+        assertTrue(puenteDelCampo(lib, jni, puente, fuentes + ("Nucleo.kt" to fuentes.getValue("Nucleo.kt") + "// probarCampoCrear")).isNotEmpty())
+    }
+
+    /**
+     * I-1: every feature of the core is a test one, with its marker in the .so, and the three guards know them all: the list of
+     * comprobar-so.sh, its look at `cargo tree` and the CI step that proves the check rejects a .so with each one.
+     */
+    @Test
+    fun cadaFeatureDePruebaTieneSuMarcadorYSusGuardas() {
+        val cargo = repoFile("nucleo/Cargo.toml").readText().substringAfter("\n[features]\n").substringBefore("\n[")
+        val features = Regex("(?m)^([a-z-]+) = \\[]$").findAll(cargo).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("test-rng", "canario", "prueba-abort", "prueba-campo"), features)
+        val marcas = features.map { "CLAVERO_FEATURE_" + it.uppercase().replace('-', '_') }
+        val marcadores = repoFile("nucleo/src/marcadores.rs").readText()
+        for ((f, m) in features.zip(marcas)) assertTrue(m, Regex("cfg\\(feature = \"$f\"\\)]\n#\\[used]\npub static \\w+: \\[u8; ${m.length}] = \\*b\"$m\";").containsMatchIn(marcadores))
+        val so = repoFile("scripts/nucleo/comprobar-so.sh").readText()
+        assertTrue("the markers comprobar-so.sh looks for", "\nfor marca in ${marcas.joinToString(" ")}; do\n" in so)
+        assertTrue("the features it looks for in cargo tree", "'feature \"(${features.joinToString("|")})\"'" in so)
+        val ci = repoFile(".github/workflows/build-apk.yml").readText()
+        assertTrue("the CI proves it rejects each one", "for feature in ${features.zip(marcas).joinToString(" ") { (f, m) -> "$f:$m" }}; do" in ci)
+    }
+
     @Test
     fun nadaDeJString() {
         // I-4 of the branch review: also the names of jni 0.22 (elements and modified UTF-8 copies), in every file.

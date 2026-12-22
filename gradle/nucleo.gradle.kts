@@ -2,19 +2,19 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 // 3.0, part 0: the Rust core (nucleo/). Applied by app/build.gradle.kts and jvm-check/build.gradle.kts.
 //
-// cargoHost builds the linux .so with the test-rng feature (never in the APK) for the JVM tests, which find it
-// through java.library.path. cargoAndroid (task 0.6) builds the .so of the APK; cargoAndroidPruebaAbort (task 1.6 of part 1)
-// the one of the test variant pruebaAbort, which is never published.
+// cargoHost builds the linux .so with the test-rng and prueba-campo features (never in the APK) for the JVM tests, which find
+// it through java.library.path. cargoAndroid (task 0.6) builds the .so of the APK; cargoAndroidPruebaAbort (task 1.6 of part 1)
+// and cargoAndroidPruebaCampo (part 0 bis) the ones of the test variants pruebaAbort and pruebaCampo, which are never published.
 
 val raizNucleo: File = listOf(rootDir, rootDir.parentFile).first { File(it, "nucleo/Cargo.toml").isFile }
 val nucleoDir = File(raizNucleo, "nucleo")
 
 val cargoHost = tasks.register<Exec>("cargoHost") {
-    description = "Builds the linux .so of the Rust core (feature test-rng) for the JVM tests."
+    description = "Builds the linux .so of the Rust core (features test-rng and prueba-campo) for the JVM tests."
     workingDir = nucleoDir
     // Its own target dir: `cargo test` and `cargo build` without the feature never overwrite this .so.
     commandLine(
-        "cargo", "build", "--locked", "--features", "test-rng",
+        "cargo", "build", "--locked", "--features", "test-rng,prueba-campo",
         "--manifest-path", File(nucleoDir, "Cargo.toml").path, "--target-dir", File(nucleoDir, "target/jvm").path,
     )
     inputs.dir(File(nucleoDir, "src")).withPropertyName("nucleoSrc").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -41,6 +41,9 @@ extra["nucleoJniLibs"] = nucleoJniLibs
 // only to its build type), and scripts/nucleo/comprobar-so.sh rejects it by its marker.
 val nucleoJniLibsPruebaAbort = layout.buildDirectory.dir("nucleoJniLibsPruebaAbort")
 extra["nucleoJniLibsPruebaAbort"] = nucleoJniLibsPruebaAbort
+// 3.0, part 0 bis: the same for the test variant pruebaCampo, with the feature prueba-campo.
+val nucleoJniLibsPruebaCampo = layout.buildDirectory.dir("nucleoJniLibsPruebaCampo")
+extra["nucleoJniLibsPruebaCampo"] = nucleoJniLibsPruebaCampo
 
 fun registrarCargoAndroid(nombre: String, descripcion: String, features: List<String>, salidaDir: Provider<Directory>, targetDir: String) =
     tasks.register<Exec>(nombre) {
@@ -99,11 +102,22 @@ val cargoAndroidPruebaAbort = registrarCargoAndroid(
     "cargoAndroidPruebaAbort", "Builds the .so of the test variant pruebaAbort (feature prueba-abort; never published).",
     listOf("prueba-abort"), nucleoJniLibsPruebaAbort, "target/android-prueba-abort",
 )
+val cargoAndroidPruebaCampo = registrarCargoAndroid(
+    "cargoAndroidPruebaCampo", "Builds the .so of the test variant pruebaCampo (feature prueba-campo; never published).",
+    listOf("prueba-campo"), nucleoJniLibsPruebaCampo, "target/android-prueba-campo",
+)
 
 // Only when an APK or an AAB is packaged: the merge of the native libraries runs then and never for unit tests. Each
-// variant waits only for its own .so: pruebaAbort for cargoAndroidPruebaAbort, every other for cargoAndroid.
+// variant waits only for its own .so: pruebaAbort for cargoAndroidPruebaAbort, pruebaCampo for cargoAndroidPruebaCampo, every
+// other for cargoAndroid.
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
-    dependsOn(if (name == "mergePruebaAbortJniLibFolders") cargoAndroidPruebaAbort else cargoAndroid)
+    dependsOn(
+        when (name) {
+            "mergePruebaAbortJniLibFolders" -> cargoAndroidPruebaAbort
+            "mergePruebaCampoJniLibFolders" -> cargoAndroidPruebaCampo
+            else -> cargoAndroid
+        },
+    )
 }
 
 // Task 0.8 (O-4): every crate of the .so is attributed in NOTICE. scripts/nucleo/licencias-crates.sh lists them from

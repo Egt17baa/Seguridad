@@ -70,14 +70,20 @@ class SourceTextsTest {
     }
 
     /**
-     * 3.0, part 1, task 1.6: the test variant pruebaAbort (never published) has its own screen and strings in
-     * app/src/pruebaAbort, which the test above does not walk. Its texts pass the same check: the owner reads them.
+     * 3.0: the test variants pruebaAbort (part 1, task 1.6) and pruebaCampo (part 0 bis), never published, have their own
+     * code and strings in app/src/, which the test above does not walk. Their texts pass the same check: the owner reads them.
      */
     @Test
     fun theTestVariantTextsUseNoForbiddenWord() {
-        val variante = File(mainRoot().parentFile.parentFile, "pruebaAbort")
+        testVariantTexts("pruebaAbort", "PruebaAbortActivity.kt", atLeast = 10)
+        // Only its name for now; its screen comes with task 0b.5.
+        testVariantTexts("pruebaCampo", "BuferDelCampo.kt", atLeast = 1)
+    }
+
+    private fun testVariantTexts(name: String, source: String, atLeast: Int) {
+        val variante = File(mainRoot().parentFile.parentFile, name)
         val files = variante.walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "xml") }.toList()
-        assertTrue("the variant's screen and strings: $files", files.any { it.name == "PruebaAbortActivity.kt" } && files.any { it.name == "strings.xml" })
+        assertTrue("the variant's screen and strings: $files", files.any { it.name == source } && files.any { it.name == "strings.xml" })
         var checked = 0
         val bad = mutableListOf<String>()
         for (f in files) {
@@ -89,8 +95,8 @@ class SourceTextsTest {
                 if (p.isNotEmpty()) bad += "${f.name}:$line $p «$lit»"
             }
         }
-        assertTrue("Too few literals checked: $checked", checked >= 10)
-        assertTrue("Forbidden words in the test variant:\n" + bad.joinToString("\n"), bad.isEmpty())
+        assertTrue("Too few literals checked in $name: $checked", checked >= atLeast)
+        assertTrue("Forbidden words in $name:\n" + bad.joinToString("\n"), bad.isEmpty())
     }
 
     /** 2.1, Aspecto, R-A2 (O-A1): no string of the app names a style after another system's look. */

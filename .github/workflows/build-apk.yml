@@ -480,6 +480,7 @@ jobs:
           cargo test --locked
           cargo test --locked --features canario
           cargo test --locked --features prueba-abort
+          cargo test --locked --features prueba-campo
 
       # 3.0, task 1.8 (R-C of the director's audit): the tests also on the core as the APK builds it (the release profile:
       # LTO, opt-level 3, overflow checks), with the software backends of the RustCrypto crates (no AES-NI, CLMUL, SHA-NI
@@ -524,12 +525,13 @@ jobs:
       # RA-3 and RA-4 of the branch review of part 1: also the tests that read the memory of a cipher after it is dropped,
       # and a filter that finds no test (a module renamed) fails instead of passing. The passwords and the digests, from the
       # audit of part 1, with 8 cases per property (2000 without Miri), given to proptest without taking Miri's isolation off.
+      # Part 0 bis: also the buffer of the test field, which only exists with its feature.
       - name: Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)
         working-directory: nucleo
         run: |
           set -o pipefail
           export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib prim::contrasena" "--lib prim::resumen"; do
+          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
             cargo +nightly-2026-11-15 miri test --locked $tests | tee "$RUNNER_TEMP/miri.txt"
             if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "$RUNNER_TEMP/miri.txt"; then
               echo "::error::Miri ran no test with «$tests»"
@@ -612,12 +614,12 @@ jobs:
 
       # Review focus 3: a release .so built with a test feature must fail the check, and for that reason (its marker),
       # with each of the test features (Minor 2 of the branch review, FA0-04 of the audit; prueba-abort since task 1.6 of
-      # part 1).
+      # part 1, prueba-campo since part 0 bis).
       - name: The check catches a test feature in a release .so
         working-directory: nucleo
         run: |
           export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="$NUCLEO_RUSTFLAGS"
-          for feature in test-rng:CLAVERO_FEATURE_TEST_RNG canario:CLAVERO_FEATURE_CANARIO prueba-abort:CLAVERO_FEATURE_PRUEBA_ABORT; do
+          for feature in test-rng:CLAVERO_FEATURE_TEST_RNG canario:CLAVERO_FEATURE_CANARIO prueba-abort:CLAVERO_FEATURE_PRUEBA_ABORT prueba-campo:CLAVERO_FEATURE_PRUEBA_CAMPO; do
             nombre="${feature%%:*}" marca="${feature##*:}"
             cargo ndk --platform 26 -t x86_64 -o "$RUNNER_TEMP/marcador-$nombre" build --release --locked --features "$nombre" --target-dir "target/marcador-$nombre"
             if salida="$(bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/marcador-$nombre/x86_64/libclavero_nucleo.so" 2>&1)"; then
@@ -1048,3 +1050,84 @@ jobs:
       - name: Probe (Gboard, TalkBack and the file picker, seven answers)
         timeout-minutes: 30
         run: bash scripts/emulador/sonda-google.sh Clavero.apk
+
+  # 3.0, part 0 bis (DD-3): the test app pruebaCampo, the prototype of the password field, only in a manual run. The same rules
+  # as prueba-abort: never published, its own applicationId (….pruebacampo), not debuggable, signed with the public debug key, its
+  # core built with the feature prueba-campo, no environment and no secret. Its artifact is for the emulator jobs of part 0 bis.
+  prueba-campo:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [nucleo]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the Gradle wrapper (see the build job)
+        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install the Rust core's toolchain, cargo-ndk, the NDK and the Android 37 platform
+        run: |
+          (cd nucleo && rustup toolchain install)
+          cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" "platforms;android-37.0" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Test the bridge and the rules of the field
+        run: ./gradlew :app:testPruebaCampoUnitTest --tests 'app.seguridad.pruebacampo.*' --no-daemon
+
+      - name: Build the test app
+        run: ./gradlew :app:assemblePruebaCampo --no-daemon
+
+      # What makes it the test app, and nothing else: its package, not debuggable, the public debug key, and the core with
+      # the marker of prueba-campo in each of the three ABIs (comprobar-so.sh rejects it for that marker, as it must).
+      - name: Check the test app
+        run: |
+          set -o pipefail
+          apk=app/build/outputs/apk/pruebaCampo/app-pruebaCampo.apk
+          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
+          badging="$("${build_tools}aapt2" dump badging "$apk")"
+          if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebacampo'" <<< "$badging"; then
+            echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebacampo."
+            exit 1
+          fi
+          if grep -q '^application-debuggable' <<< "$badging"; then
+            echo "::error::La app de prueba es debuggable: no se probaría como en un móvil normal."
+            exit 1
+          fi
+          bash scripts/check-manifest.sh "$apk"
+          if salida="$(bash scripts/check-manifest.sh --release "$apk" 2>&1)" || ! grep -q "variante de prueba pruebaCampo" <<< "$salida"; then
+            echo "::error::check-manifest.sh --release no ha rechazado la app de prueba, o no por ser la de prueba: $salida"
+            exit 1
+          fi
+          certs="$("${build_tools}apksigner" verify --print-certs "$apk")"
+          fp="$(grep -m 1 'certificate SHA-256 digest' <<< "$certs" | awk '{print toupper($NF)}')"
+          if [ "$fp" != "C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834" ]; then
+            echo "::error::La app de prueba no está firmada con la clave pública de depuración ($fp)."
+            exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/pc" && mkdir -p "$RUNNER_TEMP/pc"
+          unzip -q -o "$apk" 'lib/*/libclavero_nucleo.so' -d "$RUNNER_TEMP/pc"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="$RUNNER_TEMP/pc/lib/$abi/libclavero_nucleo.so"
+            if salida="$(bash scripts/nucleo/comprobar-so.sh "$so" 2>&1)" || ! grep -q "carries CLAVERO_FEATURE_PRUEBA_CAMPO" <<< "$salida"; then
+              echo "::error::La .so de $abi de la app de prueba no lleva prueba-campo: $salida"
+              exit 1
+            fi
+          done
+          cp "$apk" Clavero-prueba-campo.apk
+          {
+            echo "### App de prueba del campo de contraseña"
+            echo
+            echo "\`Clavero-prueba-campo.apk\`: solo para las pruebas en el emulador (docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md). **No se publica.**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Clavero-prueba-campo
+          path: Clavero-prueba-campo.apk

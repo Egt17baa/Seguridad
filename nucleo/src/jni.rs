@@ -54,7 +54,7 @@ impl From<jni::errors::Error> for Codigo {
 /// Ejecuta una entrada: captura un *panic* y convierte un `Err` en una
 /// excepción de Kotlin. Lo que devuelve con error es `R::default()`, que
 /// Kotlin no ve porque hay una excepción pendiente.
-fn entrada<'local, R: Default>(
+pub(crate) fn entrada<'local, R: Default>(
     env: &mut EnvUnowned<'local>,
     f: impl FnOnce(&mut Env<'local>) -> Result<R, Codigo>,
 ) -> R {
@@ -130,7 +130,10 @@ fn copiar_bytes(env: &Env<'_>, array: &JByteArray<'_>) -> Result<Zeroizing<Vec<u
 }
 
 /// Copia un `char[]` (una contraseña, en UTF-16) a un [`Secreto`], con una sola reserva hecha con [`reservar`].
-fn copiar_utf16(env: &Env<'_>, array: &JCharArray<'_>) -> Result<Secreto<Vec<u16>>, Codigo> {
+pub(crate) fn copiar_utf16(
+    env: &Env<'_>,
+    array: &JCharArray<'_>,
+) -> Result<Secreto<Vec<u16>>, Codigo> {
     let n = array.len(env)?;
     let mut copia = Secreto::new(Vec::new());
     reservar(copia.exponer_mut(), n)?;
@@ -773,6 +776,9 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
             )
         },
     );
+    // Parte 0 bis (tarea 0b.3): solo en la `.so` de la variante pruebaCampo y en la de los tests de la JVM.
+    #[cfg(feature = "prueba-campo")]
+    metodos.extend(crate::prueba_campo::metodos());
     // SAFETY: cada `NativeMethod` de arriba apunta a una función con la firma
     // que declara (comprobado en su línea), y la clase es la que las declara.
     unsafe { env.register_native_methods(&clase, &metodos)? };
