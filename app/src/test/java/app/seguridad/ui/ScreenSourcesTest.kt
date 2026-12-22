@@ -39,6 +39,25 @@ class ScreenSourcesTest {
     }
 
     /**
+     * CI #180: material3 clears the semantics of an extended button's text, so the button has a name for TalkBack only if its
+     * icon says it. An icon with no description leaves a button that says nothing.
+     */
+    @Test fun everyExtendedButtonSaysItsNameInItsIcon() {
+        var found = 0
+        for (f in screens()) {
+            val parts = code("ui/screens/${f.name}").split("ExtendedFloatingActionButton(").drop(1)
+            for (p in parts) {
+                found++
+                val icon = p.lines().first { it.trimStart().startsWith("icon =") }
+                val text = p.lines().first { it.trimStart().startsWith("text =") }
+                val name = Regex("""Text\((.*)\) \}""").find(text)!!.groupValues[1]
+                assertTrue("${f.name}: $icon", icon.contains("contentDescription = $name)"))
+            }
+        }
+        assertEquals(2, found)
+    }
+
+    /**
      * Launchers that never set `VaultLock.keepOpenOnce`, so their callback has nothing to take back: the file and a text of
      * the call's own line that names it, and why.
      */

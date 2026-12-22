@@ -200,7 +200,7 @@ fun ContactsScreen(store: VaultStore, onIdentity: () -> Unit, onAdd: () -> Unit,
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onAdd,
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                icon = { Icon(Icons.Default.Add, contentDescription = "Añadir contacto") },
                 text = { Text("Añadir contacto") },
             )
         },
