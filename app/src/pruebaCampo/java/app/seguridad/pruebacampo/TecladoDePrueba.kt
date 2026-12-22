@@ -29,13 +29,16 @@ class TecladoDePrueba : InputMethodService() {
     /** How many times Android has given it a field: the script waits for the next one after touching another field. */
     private var arranques = 0
 
+    /** H-8 of the review of task 0b.5: a connection kept to use it late, when the focus is already in another field. */
+    private var guardada: InputConnection? = null
+
     /** How many times Android has told it that the text or the cursor changed, since it was last asked. */
     private var avisos = 0
 
     private val ordenes = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             resultCode = android.app.Activity.RESULT_OK
-            resultData = responde(intent.getStringExtra("orden").orEmpty(), unidadesDeHex(intent.getStringExtra("u").orEmpty()), intent.getIntExtra("n", 1))
+            resultData = responde(intent.getStringExtra("orden").orEmpty(), unidadesDeHex(intent.getStringExtra("u").orEmpty()), intent.getIntExtra("n", 1), intent.getIntExtra("m", 0))
         }
     }
 
@@ -73,12 +76,18 @@ class TecladoDePrueba : InputMethodService() {
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
-    private fun responde(orden: String, u: String?, n: Int): String = when {
+    private fun responde(orden: String, u: String?, n: Int, m: Int): String = when {
         u == null -> "hexadecimal no válido"
         orden == "editor" -> "$arranques ${editor()}"
         orden == "lee" -> lee(u)
         orden == "avisos" -> "$avisos".also { avisos = 0 }
-        else -> escribe(orden, u, n, conexion())
+        orden == "guarda" -> conexion()?.let {
+            guardada = it
+            HECHO_POR_EL_TECLADO
+        } ?: SIN_CAMPO
+        // Whether Android lets it through, only the text of the fields tells.
+        orden == "vieja" -> guardada?.let { if (tecla(n, m, it)) HECHO_POR_EL_TECLADO else "rechazado" } ?: SIN_CAMPO
+        else -> escribe(orden, u, n, conexion(), m)
     }
 
     /** Only the fields of this app: with another one on the screen, nothing is written nor read. */

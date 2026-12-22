@@ -348,6 +348,26 @@ class LogicaDelCampoTest {
         assertEquals("a new connection starts outside of any", listOf(uno, tres, uno), oidos)
     }
 
+    /** R16-15 and H-4: what a real keyboard does with the field is known by counting its orders, never by its text. */
+    @Test
+    fun cuentaLoQueHaceElTeclado() {
+        assertEquals("0 0 0 0", logica.cuentas().joinToString(" "))
+        logica.confirmar(a("ab"))
+        logica.borrarAlrededor(1, 0, enPuntos = false)
+        logica.retroceso()
+        assertEquals("nothing of this is in a composition", "0 0 0 0", logica.cuentas().joinToString(" "))
+        logica.componer(a("c"))
+        logica.componer(a("cd"))
+        logica.borrarAlrededor(1, 0, enPuntos = false)
+        logica.borrarAlrededor(0, 1, enPuntos = false)
+        logica.retroceso()
+        logica.seleccionar(0, 0)
+        logica.seleccionar(1, 1)
+        logica.componer(a(""))
+        assertEquals("two compositions written, one deletion, one Backspace, one selection refused", "2 1 1 1", logica.cuentas().joinToString(" "))
+        assertEquals("each reading starts again", "0 0 0 0", logica.cuentas().joinToString(" "))
+    }
+
     @Test
     fun conVerUnGrafemaCadaVez() {
         fun partes(s: String) = grafemas(s.toCharArray()).let { f -> f.indices.map { i -> s.substring(if (i == 0) 0 else f[i - 1], f[i]) } }

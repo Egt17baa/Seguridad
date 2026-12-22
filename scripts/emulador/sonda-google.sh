@@ -278,30 +278,10 @@ s5() {
     esac
 }
 
-segundos_encendido() { adb_ shell cat /proc/uptime 2> /dev/null | tr -d '\r' | sed -n 's/^\([0-9]*\)\..*/\1/p' || true; }
-
 s4() {
-    local motivo desde ahora xy borrar fila leido="" antes=0 despues=0 lecturas=0 n=0
+    local motivo xy borrar fila leido="" antes=0 despues=0 lecturas=0 n=0
     if [ "$SECONDS" -gt "$LIMITE_S4" ]; then responde S4 no "no ha dado tiempo a reiniciar: la sonda ya llevaba $SECONDS s"; return; fi
-    # Android keeps the language in both places, and the setting wins if it is there (Settings.System, SYSTEM_LOCALES).
-    adb_ shell 'setprop persist.sys.locale es-ES; settings put system system_locales es-ES; sync' > /dev/null 2>&1 || { responde S4 no "no se puede poner el idioma"; return; }
-    # The settings go to disk a moment later.
-    sleep 5
-    adb_ shell sync > /dev/null 2>&1 || true
-    desde=$SECONDS
-    adb_ reboot > /dev/null 2>&1 || { responde S4 no "«adb reboot» no funciona"; return; }
-    fin=$((SECONDS + 120))
-    # esperar.sh would take the old start for the new one.
-    while queda && [ "$(ADB_TOPE=10 adb_ shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; do sleep 1; done
-    # Its own failure is a «no» here, not the job's: nothing of it goes to the summary or becomes an error of GitHub.
-    if ! motivo="$(GITHUB_STEP_SUMMARY="" EMULADOR_ARRANQUE=300 timeout 420 bash "$raiz/scripts/emulador/esperar.sh" 2>&1)"; then
-        motivo="$(sed -n 's/^::error:://p' <<< "$motivo" | tail -n 1)"
-        responde S4 no "el emulador no vuelve después de reiniciar (${motivo:-sin respuesta en 420 s})"
-        return
-    fi
-    ahora="$(segundos_encendido)"
-    [ -n "$ahora" ] && [ "$ahora" -le $((SECONDS - desde + 5)) ] || { responde S4 no "el emulador no se ha reiniciado"; return; }
-    [[ "$(adb_ shell am get-config 2> /dev/null | tr -d '\r' | sed -n 1p)" == *es-rES* ]] || { responde S4 no "Android ha reiniciado, pero no está en español"; return; }
+    motivo="$(reinicia_en_espanol 2>&1)" || { responde S4 no "${motivo##*$'\n'}"; return; }
     motivo="$(prepara_gboard 2>&1)" || { responde S4 no "tras reiniciar, $motivo"; return; }
     reabre || { responde S4 no "tras reiniciar, Clavero no llega a «Crea tu bóveda»"; return; }
     espera_ventanas || { responde S4 no "tras reiniciar, «uiautomator dump --windows» no da ninguna ventana de Clavero"; return; }

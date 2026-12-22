@@ -192,3 +192,30 @@ prepara_gboard() {
     echo "Gboard no es el teclado puesto" >&2
     return 1
 }
+
+segundos_encendido() { adb_ shell cat /proc/uptime 2> /dev/null | tr -d '\r' | sed -n 's/^\([0-9]*\)\..*/\1/p' || true; }
+
+# reinicia_en_espanol: the emulator, restarted with Spanish as its language. Everything installed stays.
+reinicia_en_espanol() {
+    local motivo desde ahora fin
+    # Android keeps the language in both places, and the setting wins if it is there (Settings.System, SYSTEM_LOCALES).
+    adb_ shell 'setprop persist.sys.locale es-ES; settings put system system_locales es-ES; sync' > /dev/null 2>&1 || { echo "no se puede poner el idioma" >&2; return 1; }
+    # The settings go to disk a moment later.
+    sleep 5
+    adb_ shell sync > /dev/null 2>&1 || true
+    desde=$SECONDS
+    adb_ reboot > /dev/null 2>&1 || { echo "«adb reboot» no funciona" >&2; return 1; }
+    fin=$((SECONDS + 120))
+    # esperar.sh would take the old start for the new one.
+    while [ "$SECONDS" -lt "$fin" ] && [ "$(ADB_TOPE=10 adb_ shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; do sleep 1; done
+    # Its own failure is only a reason here: nothing of it goes to the summary or becomes an error of GitHub.
+    if ! motivo="$(GITHUB_STEP_SUMMARY="" EMULADOR_ARRANQUE=300 timeout 420 bash "$raiz/scripts/emulador/esperar.sh" 2>&1)"; then
+        motivo="$(sed -n 's/^::error:://p' <<< "$motivo" | tail -n 1)"
+        echo "el emulador no vuelve después de reiniciar (${motivo:-sin respuesta en 420 s})" >&2
+        return 1
+    fi
+    ahora="$(segundos_encendido)"
+    [ -n "$ahora" ] && [ "$ahora" -le $((SECONDS - desde + 5)) ] || { echo "el emulador no se ha reiniciado" >&2; return 1; }
+    esta_en_espanol || { echo "Android ha reiniciado, pero no está en español" >&2; return 1; }
+}
+esta_en_espanol() { [[ "$(adb_ shell am get-config 2> /dev/null | tr -d '\r' | sed -n 1p)" == *es-rES* ]]; }

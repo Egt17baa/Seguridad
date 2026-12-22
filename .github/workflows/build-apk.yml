@@ -1027,13 +1027,14 @@ jobs:
 
   # 3.0, task S (parts P and 0 bis): Google's image with Gboard, TalkBack and the file picker, and the probe that says what
   # can be tested on it: seven answers in one run, yes or no, and red only if one is missing or a control fails. Before it, the
-  # contract of the password field with a keyboard (part 0 bis, task 0b.6), on the APK of prueba-campo. The same
+  # contract of the password field with a keyboard (part 0 bis, task 0b.6), and what it does with keys, with copy and cut and with
+  # Gboard in Spanish (task 0b.7), on the APK of prueba-campo. The same
   # rules as emulador-16k. The image is downloaded every time and never cached or uploaded (O-6 of the Abogado).
   emulador-campo:
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     needs: [build, prueba-campo]
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 190
     permissions:
       contents: read
     steps:
@@ -1053,6 +1054,7 @@ jobs:
         run: bash scripts/emulador/arrancar.sh google
 
       - name: Probe (the start and adb root)
+        id: listo
         timeout-minutes: 15
         run: bash scripts/emulador/esperar.sh
 
@@ -1060,7 +1062,14 @@ jobs:
         timeout-minutes: 60
         run: bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk
 
+      # These two also run after a red step: one run of the emulator costs an hour. The job is red all the same.
+      - name: The password field with keys and with Gboard (B4, B5, B7 and R-24)
+        if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
+        timeout-minutes: 75
+        run: bash scripts/emulador/campo-gboard.sh Clavero-prueba-campo.apk
+
       - name: Probe (Gboard, TalkBack and the file picker, seven answers)
+        if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
         timeout-minutes: 30
         run: bash scripts/emulador/sonda-google.sh Clavero.apk
 

@@ -44,11 +44,22 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
     private var puntosDeLaComposicion = 0
     private var suelto = false
 
+    /**
+     * For the measures of task 0b.7: what the keyboard has asked for since this was last read. «Compositions written, deletions
+     * with a composition open, Backspace keys with a composition open, selections refused». Counts, never the text.
+     */
+    fun cuentas(): IntArray = cuentas.copyOf().also { cuentas.fill(0) }
+
+    private val cuentas = IntArray(4)
+
     /** Writes [unidades] in place of the composition, which ends. Always leaves the array at zero. */
     fun confirmar(unidades: CharArray): Boolean = escribir(unidades, sigue = false)
 
     /** Writes [unidades] in place of the composition; they are the composition now. Always leaves the array at zero. */
-    fun componer(unidades: CharArray): Boolean = escribir(unidades, sigue = true)
+    fun componer(unidades: CharArray): Boolean {
+        if (unidades.isNotEmpty()) cuentas[0]++
+        return escribir(unidades, sigue = true)
+    }
 
     /**
      * Adds [unidades] at the end, after the composition, which ends: a physical key or a paste. If it does
@@ -91,21 +102,27 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
      * (`BaseInputConnection.deleteSurroundingText`), but never half a pair. [despues] is ignored: nothing is after the cursor.
      */
     @Suppress("UNUSED_PARAMETER")
-    fun borrarAlrededor(antes: Int, despues: Int, enPuntos: Boolean): Boolean = antes >= 0 && orden { quitar(antes, enPuntos) }
+    fun borrarAlrededor(antes: Int, despues: Int, enPuntos: Boolean): Boolean {
+        if (antes > 0 && composicion > 0) cuentas[1]++
+        return antes >= 0 && orden { quitar(antes, enPuntos) }
+    }
 
     /** The selection of a keyboard: only the end is accepted, where the cursor already is. */
     fun seleccionar(desde: Int, hasta: Int): Boolean {
         var esElFinal = false
-        return orden {
+        val abierto = orden {
             val largo = bufer.largo(enPuntos = false)
             esElFinal = desde == largo && hasta == largo
             null
-        } && esElFinal
+        }
+        if (abierto && !esElFinal) cuentas[3]++
+        return abierto && esElFinal
     }
 
     /** The Backspace key: the last code point, of the composition if there is one, which goes on with what is left of it. */
     fun retroceso(): Boolean = orden {
         if (composicion == 0) return@orden quitar(1, enPuntos = true)
+        cuentas[2]++
         val largo = bufer.largo(enPuntos = false)
         val puntos = bufer.largo(enPuntos = true)
         val cola = CharArray(composicion)

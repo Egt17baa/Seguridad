@@ -20,7 +20,11 @@
 #   emulador.py secuencias                       the steps of the contract, one per line: «row step of order units-in-hex n»
 #   emulador.py juzga <answer> <field> <row> <step> [alterada]  «igual», «apunta: …» or «distinto: …», with lengths and no text
 #   emulador.py quien <answer>                   which fields of the test screen have text and how many units; 1 if unreadable
-#   emulador.py campo <ui.xml> <package> <n> <of>  centre «x y» of the n-th text field from the top, if there are exactly so many
+#   emulador.py campo <ui.xml> <package> <n> <of>  centre «x y» of the n-th text field from the top, if they are all there or the page is at its top
+#   emulador.py cual <answer> <field> <name=text>...  the name of the text that field has, or «otra cosa (n unidades)»; and what else has text
+#   emulador.py menu <ui.xml>                    the names in the floating menu, only those on the list MENU («otra opción» if not)
+#   emulador.py espacio <ui.xml> <package>       centre «x y» of the space bar; exit 1 if none
+#   emulador.py tira <ui.xml> <package> <start>  how many texts of the keyboard have two letters or more and start so: words it suggests
 #   emulador.py elf <apk>                        LOAD alignment of every 64-bit .so of the APK (16 KB); exit 1 if less
 import hashlib
 import re
@@ -187,9 +191,63 @@ def juicio(respuesta, campo, fila, paso, alterada=False):
 
 
 def busca_campo(raiz, paquete, n, cuantos_):
-    """By its place, and only with all of them on the screen: how Compose names a field for accessibility is not fixed."""
+    """By its place: how Compose names a field for accessibility is not fixed. With all of them on the screen, or with the first
+    line of the page, which says that nothing above is missing: a tall keyboard hides the last ones."""
     campos = sorted((medio(x)[1], medio(x)[0]) for x in raiz.iter("node") if x.get("package") == paquete and x.get("class") == "android.widget.EditText" and medio(x))
-    return (campos[n - 1][1], campos[n - 1][0]) if len(campos) == cuantos_ else None
+    arriba = any(x.get("package") == paquete and (x.get("text") or "").startswith("App de prueba de un campo") and medio(x) for x in raiz.iter("node"))
+    if len(campos) != cuantos_ and not (arriba and n <= len(campos) < cuantos_):
+        return None
+    return campos[n - 1][1], campos[n - 1][0]
+
+
+def con_escapes(texto):
+    """\\ud83d in an order of the shell: half a pair has no UTF-8."""
+    return re.sub(r"\\u([0-9a-f]{4})", lambda m: chr(int(m[1], 16)), texto)
+
+
+def cual_es(respuesta, campo, nombres):
+    """[nombres]: (name, text). The first one that is what the field has; and which others have something, as a stray key would leave."""
+    campos = lee_resumen(respuesta)
+    if campos is None:
+        return "la pantalla no da el resumen de sus siete campos"
+    nombre = next((que for que, texto in nombres if huella(en_unidades(texto)) == campos[campo]), f"otra cosa ({campos[campo][0]} unidades)")
+    otros = [f"«{c}» ({n})" for c, (n, _) in campos.items() if n and c != campo]
+    return nombre + (", y hay texto en " + ", ".join(otros) if otros else "")
+
+
+# Android's floating menu, ours and Compose's: the names that may be said. In any other, «otra opción».
+MENU = ("Pegar", "Vaciar", "Copiar", "Cortar", "Seleccionar todo", "Compartir", "Autocompletar", "Paste", "Copy", "Cut", "Select all", "Share", "Autofill")
+
+
+def lee_menu(raiz):
+    suyos = [n for n in raiz.iter("node") if (n.get("resource-id") or "").endswith(":id/floating_toolbar_menu_item_text") and n.get("text")]
+    return [n.get("text") if n.get("text") in MENU else "otra opción" for n in suyos]
+
+
+def busca_espacio(raiz, paquete):
+    """By name, or the widest key at the height of the last row or below the delete key: its name changes with the language."""
+    if (en := busca_tecla(raiz, paquete, "espacio")) or not (borrar := busca_tecla(raiz, paquete, "borrar")):
+        return en
+    anchos = []
+    for n in raiz.iter("node"):
+        if n.get("package") == paquete and n.get("clickable") == "true" and medio(n) and medio(n)[1] > borrar[1] + 20:
+            x1, _, x2, _ = map(int, re.findall(r"-?\d+", n.get("bounds")))
+            anchos.append((x2 - x1, medio(n)))
+    return max(anchos)[1] if anchos else None
+
+
+def cuenta_tira(raiz, paquete, principio):
+    vistos = {n.get(que) or "" for n in raiz.iter("node") if n.get("package") == paquete for que in ("text", "content-desc")}
+    return sum(len(x) > 1 and x.lower().startswith(principio) for x in vistos)
+
+
+PAGINA_ARRIBA = """<hierarchy><node text="App de prueba de un campo de contraseña." package="app.prueba" bounds="[0,0][400,40]" />
+<node class="android.widget.EditText" package="app.prueba" bounds="[0,300][400,400]" /><node class="android.widget.EditText" package="app.prueba" bounds="[0,500][400,600]" /></hierarchy>"""
+MENU_FLOTANTE = """<hierarchy><node text="Pegar" resource-id="android:id/floating_toolbar_menu_item_text" bounds="[0,0][9,9]" />
+<node text="Secreto" resource-id="android:id/floating_toolbar_menu_item_text" bounds="[0,0][9,9]" /><node text="Vaciar todo" bounds="[0,0][9,9]" /></hierarchy>"""
+FILA_DE_ABAJO = """<hierarchy><node content-desc="Eliminar" clickable="true" package="app.teclas" bounds="[900,1700][1000,1800]" />
+<node text="Casa" package="app.teclas" bounds="[0,1500][90,1590]" /><node text="c" package="app.teclas" bounds="[100,1500][190,1590]" />
+<node content-desc="?" clickable="true" package="app.teclas" bounds="[200,1850][800,1950]" /><node content-desc="%s" clickable="true" package="app.teclas" bounds="[850,1850][950,1950]" /></hierarchy>"""
 
 
 def autoprueba_del_contrato():
@@ -219,6 +277,19 @@ def autoprueba_del_contrato():
         ("juzga, la fila 17 en el propio", juicio(respuesta(Propio=en_unidades("abe")), "Propio", 17, 4), "distinto: 3 unidades y tenían que ser 5"),
         ("juzga, la fila 14 en el propio", juicio(respuesta(Propio=en_unidades("clave")), "Propio", 14, 1), "distinto: 5 unidades y tenían que ser 6 (sin el salto de línea)"),
         ("campo, el segundo", busca_campo(ET.fromstring(VENTANAS.partition("?>")[2]), "app.prueba", 2, 2), (200, 550)),
+        ("campo, con la página en lo más alto", busca_campo(ET.fromstring(PAGINA_ARRIBA), "app.prueba", 2, 3), (200, 550)),
+        ("campo, tapado por el teclado", busca_campo(ET.fromstring(PAGINA_ARRIBA), "app.prueba", 3, 3), None),
+        ("cual, el esperado", cual_es(respuesta(Propio=clave), "Propio", [("vacío", ""), ("bien", "Clavero-93")]), "bien"),
+        ("cual, ninguno", cual_es(respuesta(Propio=otra), "Propio", [("vacío", ""), ("bien", "Clavero-93")]), "otra cosa (10 unidades)"),
+        ("cual, y en otro campo", cual_es(respuesta(De_hoy=clave), "Propio", [("vacío", "")]), "vacío, y hay texto en «De hoy» (10)"),
+        ("cual, medio par", con_escapes("x\\ud83d"), "x\ud83d"),
+        ("cual, sin respuesta", cual_es("nada", "Propio", []), "la pantalla no da el resumen de sus siete campos"),
+        ("menú", lee_menu(ET.fromstring(MENU_FLOTANTE)), ["Pegar", "otra opción"]),
+        ("menú, si no hay", lee_menu(ET.fromstring(PAGINA_ARRIBA)), []),
+        ("espacio, por su ancho", busca_espacio(ET.fromstring(FILA_DE_ABAJO % "raro"), "app.teclas"), (500, 1900)),
+        ("espacio, por su nombre", busca_espacio(ET.fromstring(FILA_DE_ABAJO % "Espacio"), "app.teclas"), (900, 1900)),
+        ("espacio, sin teclado", busca_espacio(ET.fromstring(PAGINA_ARRIBA), "app.teclas"), None),
+        ("tira", cuenta_tira(ET.fromstring(FILA_DE_ABAJO % "raro"), "app.teclas", "cas"), 1),
         ("campo, si falta alguno", busca_campo(ET.fromstring(VENTANAS.partition("?>")[2]), "app.prueba", 2, 3), None),
     ]
     for que, sale, esperado in bien:
@@ -360,6 +431,9 @@ def medio(n):
 NOMBRES = {
     "ñ": ("ñ", "N, tilde", "n, tilde", "N con tilde", "n con tilde", "eñe", "Eñe"),
     "borrar": ("Delete", "Backspace", "Eliminar", "Borrar", "Retroceso", "Suprimir"),
+    "espacio": ("Space", "Espacio", "Space bar", "Barra espaciadora", "Barra de espacio"),
+    "símbolos": ("?123", "Symbol keyboard", "Symbols", "Símbolos", "Teclado de símbolos"),
+    "letras": ("ABC", "Letter keyboard", "Letters", "Letras", "Teclado de letras"),
 }
 
 
@@ -492,11 +566,23 @@ def quien(ruta):
     campos = lee_resumen(lee(ruta))
     if campos is None:
         sys.exit(1)
-    print(", ".join(f"{c} {n}" for c, (n, _) in campos.items() if n) or "nadie")
+    print(", ".join(f"{c} {campos[c][0]}" for c in CAMPOS if campos[c][0]) or "nadie")
 
 
 def campo(ruta, paquete, n, cuantos_):
     imprime(busca_campo(ET.parse(ruta).getroot(), paquete, int(n), int(cuantos_)))
+
+
+def menu(ruta):
+    print(", ".join(lee_menu(ET.parse(ruta).getroot())) or "ninguna opción")
+
+
+def espacio(ruta, paquete):
+    imprime(busca_espacio(ET.parse(ruta).getroot(), paquete))
+
+
+def tira(ruta, paquete, principio):
+    print(cuenta_tira(ET.parse(ruta).getroot(), paquete, principio))
 
 
 def empieza(ruta, paquete, prefijo):
@@ -560,7 +646,8 @@ def elf(apk):
 
 ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "mapeado": (mapeado, 2), "elf": (elf, 1), "constante": (constante, 2),
            "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "editor": (editor, 2), "lector": (lector, 2),
-           "resumen": (resumen, 1), "secuencias": (secuencias, 0), "quien": (quien, 1), "campo": (campo, 4)}
+           "resumen": (resumen, 1), "secuencias": (secuencias, 0), "quien": (quien, 1), "campo": (campo, 4), "menu": (menu, 1),
+           "espacio": (espacio, 2), "tira": (tira, 3)}
 
 
 def main(args):
@@ -572,8 +659,11 @@ def main(args):
     if args[:1] == ["juzga"] and (len(args) == 5 or len(args) == 6 and args[5] == "alterada"):
         juzga(*args[1:])
         return
+    if args[:1] == ["cual"] and len(args) > 3 and all("=" in x for x in args[3:]):
+        print(cual_es(lee(args[1]), args[2], [tuple(con_escapes(x).split("=", 1)) for x in args[3:]]))
+        return
     if not args or args[0] not in ORDENES or len(args) - 1 != ORDENES[args[0]][1]:
-        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|editor|lector|resumen|secuencias|juzga|quien|campo|elf … (véase la cabecera)")
+        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|elf … (véase la cabecera)")
     ORDENES[args[0]][0](*args[1:])
 
 
