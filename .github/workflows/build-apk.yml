@@ -362,6 +362,98 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
 
+      # 3.0, part 1 (task 1.9 bis; R14-12 of the director): the copy of twofish is the published crate plus its patch, and
+      # it is what the core compiles. First, before anything here compiles it (19B-3). Then, on copies of nucleo/, each
+      # change must make the check fail, and for that reason: a source or the patch missing, a byte changed in either, a
+      # file more (tracked or not), another mode, a published file changed, another checksum, any change of the manifest,
+      # another path or a second crate by path in nucleo/Cargo.toml and a .cargo. An unchanged copy passes. The barriers
+      # behind the SHA-256 of the manifest are tried with a copy of the script that has the new one.
+      - name: The copy of twofish is the published crate plus its patch
+        run: |
+          bash scripts/nucleo/comprobar-twofish.sh --tests
+          copia() {
+            dir="$(mktemp -d "$RUNNER_TEMP/twofish.XXXXXX")"
+            mkdir -p "$dir/nucleo" "$dir/scripts/nucleo"
+            tar -C nucleo --exclude=./target -cf - . | tar -C "$dir/nucleo" -xf -
+            cp scripts/nucleo/comprobar-twofish.sh "$dir/scripts/nucleo/"
+            git -C "$dir" init -q
+          }
+          exige() {
+            if salida="$(bash "$dir/scripts/nucleo/comprobar-twofish.sh" 2>&1)"; then
+              echo "::error::comprobar-twofish.sh ha aceptado «$1»."
+              exit 1
+            fi
+            if ! grep -qF "$2" <<< "$salida"; then
+              echo "::error::comprobar-twofish.sh ha rechazado «$1», pero no por «$2»: $salida"
+              exit 1
+            fi
+          }
+          rechaza() {
+            copia
+            (cd "$dir/nucleo/terceros" && eval "$1")
+            git -C "$dir" add -A
+            exige "$1" "$2"
+          }
+          sin_sha() {
+            copia
+            (cd "$dir/nucleo/terceros" && eval "$1")
+            suma="$(sha256sum < "$dir/nucleo/terceros/twofish-tablas/Cargo.toml" | cut -d ' ' -f 1)"
+            sed -i "s/^manifiesto=[0-9a-f]*$/manifiesto=$suma/" "$dir/scripts/nucleo/comprobar-twofish.sh"
+            grep -qx "manifiesto=$suma" "$dir/scripts/nucleo/comprobar-twofish.sh"
+            git -C "$dir" add -A
+          }
+          sin_sha_rechaza() {
+            sin_sha "$1"
+            exige "$1" "$2"
+          }
+          copia
+          git -C "$dir" add -A
+          bash "$dir/scripts/nucleo/comprobar-twofish.sh"
+          rechaza "rm twofish-tablas/src/consts.rs" "does not track exactly"
+          rechaza "rm twofish-tablas/src/lib.rs" "does not track exactly"
+          rechaza "rm twofish-tablas.patch" "does not track exactly"
+          rechaza "sed -i 's/self.t\[0\]/self.t[1]/' twofish-tablas/src/lib.rs" "src/lib.rs is not the published one plus the patch"
+          rechaza "sed -i 's/self.t\[0\]/self.t[1]/' twofish-tablas.patch" "src/lib.rs is not the published one plus the patch"
+          rechaza "truncate -s 0 twofish-tablas.patch" "does not touch exactly src/lib.rs"
+          rechaza "echo >> twofish-tablas/src/consts.rs" "src/consts.rs is not the published one"
+          rechaza "echo >> twofish-tablas/LICENSE-MIT" "LICENSE-MIT is not the published one"
+          rechaza "echo > twofish-tablas/src/otro.rs" "does not track exactly"
+          rechaza "chmod +x twofish-tablas/src/lib.rs" "does not track exactly"
+          rechaza "sed -i 's/0218ef70/0218ef71/' ../Cargo.lock" "CAMBIOS.md does not give the checksum"
+          rechaza "sed -i 's/0218ef70/0218ef71/' ../Cargo.lock twofish-tablas/CAMBIOS.md" "does not have the checksum"
+          # The manifest, whole: a build script with its key in quotes, another source, an indented table, another licence.
+          build="sed -i 's/^publish = false/\"build\" = \"CAMBIOS.md\"\n&/' twofish-tablas/Cargo.toml"
+          lib="sed -i 's/^name = \"twofish\"$/&\npath = \"src\/consts.rs\"/' twofish-tablas/Cargo.toml"
+          rechaza "$build" "the manifest twofish-tablas/Cargo.toml is not the one"
+          rechaza "$lib" "the manifest twofish-tablas/Cargo.toml is not the one"
+          rechaza "sed -i 's/^\[dependencies\]$/ [build-dependencies]\nlibc = \"0.2\"\n\n&/' twofish-tablas/Cargo.toml" "the manifest twofish-tablas/Cargo.toml is not the one"
+          rechaza "sed -i 's/^license = .*/license = \"MIT\"/' twofish-tablas/Cargo.toml" "the manifest twofish-tablas/Cargo.toml is not the one"
+          # The barriers behind that one, on their own. With the new SHA-256, a comment passes.
+          sin_sha "sed -i '1i # otro comentario' twofish-tablas/Cargo.toml"
+          bash "$dir/scripts/nucleo/comprobar-twofish.sh"
+          sin_sha_rechaza "$build" "the targets of the copy are not its library and its test"
+          sin_sha_rechaza "$lib" "the targets of the copy are not its library and its test"
+          sin_sha_rechaza "sed -i 's/^name = \"twofish\"$/&\nproc-macro = true/' twofish-tablas/Cargo.toml" "the targets of the copy are not its library and its test"
+          sin_sha_rechaza "sed -i 's/^hex-literal/libc = \"1\"\nhex-literal/' twofish-tablas/Cargo.toml" "dependencies or the features"
+          # What nucleo/ compiles: the copy from another directory, and a second crate by path, also behind a feature.
+          rechaza "cp -r twofish-tablas ../otra && echo '// otra' >> ../otra/src/lib.rs && sed -i 's|\"terceros/twofish-tablas\"|\"otra\"|' ../Cargo.toml" "the crates by path of nucleo/ are not itself and the copy"
+          for opcional in "" ", optional = true"; do
+            rechaza "cd .. && mkdir -p otro/src && touch otro/src/lib.rs && printf '[package]\nname = \"otro\"\nversion = \"0.1.0\"\nlicense = \"MIT\"\n' > otro/Cargo.toml && sed -i 's|^serpent = |otro = { path = \"otro\", version = \"0.1.0\"$opcional }\n&|' Cargo.toml && cargo metadata --offline --format-version 1 > /dev/null" "the crates by path of nucleo/ are not itself and the copy"
+          done
+          rechaza "mkdir ../.cargo && echo '[net]' > ../.cargo/config.toml" "git tracks a configuration of cargo"
+          # Files that git does not track, which cargo would run or read.
+          copia
+          git -C "$dir" add -A
+          echo 'fn main() {}' > "$dir/nucleo/terceros/twofish-tablas/build.rs"
+          exige "un build.rs sin seguimiento" "other files on disk"
+          for d in "" nucleo/; do
+            copia
+            git -C "$dir" add -A
+            mkdir "$dir/$d.cargo"
+            exige "un $d.cargo sin seguimiento" "there is a configuration of cargo on disk"
+          done
+          echo "comprobar-twofish.sh rechaza cada cambio por su motivo, como debe."
+
       - name: Format and clippy
         working-directory: nucleo
         run: |
@@ -396,62 +488,20 @@ jobs:
           cargo test --locked --release --target aarch64-unknown-linux-gnu
           cargo test --locked --release --target armv7-unknown-linux-gnueabihf
 
-      # 3.0, part 1 (task 1.9 bis): the copy of twofish is the published crate plus its patch, and nothing else, and the
-      # crate's own tests pass on it. Then, on copies of nucleo/terceros, each change must make the check fail, and for that
-      # reason: a source or the patch missing, a byte changed in either, a file more (tracked or not), another mode, a
-      # published file changed, another checksum and another dependency. An unchanged copy passes.
-      - name: The copy of twofish is the published crate plus its patch
-        run: |
-          bash scripts/nucleo/comprobar-twofish.sh --tests
-          copia() {
-            dir="$(mktemp -d "$RUNNER_TEMP/twofish.XXXXXX")"
-            mkdir "$dir/nucleo"
-            cp -r nucleo/terceros nucleo/Cargo.lock "$dir/nucleo/"
-            git -C "$dir" init -q
-          }
-          copia
-          git -C "$dir" add -A
-          bash scripts/nucleo/comprobar-twofish.sh "$dir"
-          for caso in \
-            "rm twofish-tablas/src/consts.rs|does not track exactly" \
-            "rm twofish-tablas/src/lib.rs|does not track exactly" \
-            "rm twofish-tablas.patch|does not track exactly" \
-            "sed -i 's/self.t\[0\]/self.t[1]/' twofish-tablas/src/lib.rs|src/lib.rs is not the published one plus the patch" \
-            "sed -i 's/self.t\[0\]/self.t[1]/' twofish-tablas.patch|src/lib.rs is not the published one plus the patch" \
-            "truncate -s 0 twofish-tablas.patch|does not touch exactly src/lib.rs" \
-            "echo >> twofish-tablas/src/consts.rs|src/consts.rs is not the published one" \
-            "echo >> twofish-tablas/LICENSE-MIT|LICENSE-MIT is not the published one" \
-            "echo > twofish-tablas/src/otro.rs|does not track exactly" \
-            "chmod +x twofish-tablas/src/lib.rs|does not track exactly" \
-            "sed -i 's/0218ef70/0218ef71/' ../Cargo.lock|CAMBIOS.md does not give the checksum" \
-            "sed -i 's/0218ef70/0218ef71/' ../Cargo.lock twofish-tablas/CAMBIOS.md|does not have the checksum" \
-            "sed -i 's/^hex-literal/libc = \"1\"\nhex-literal/' twofish-tablas/Cargo.toml|dependencies or the features"; do
-            cambio="${caso%|*}" motivo="${caso##*|}"
-            copia
-            (cd "$dir/nucleo/terceros" && eval "$cambio")
-            git -C "$dir" add -A
-            if salida="$(bash scripts/nucleo/comprobar-twofish.sh "$dir" 2>&1)"; then
-              echo "::error::comprobar-twofish.sh ha aceptado «$cambio»."
-              exit 1
-            fi
-            if ! grep -qF "$motivo" <<< "$salida"; then
-              echo "::error::comprobar-twofish.sh ha rechazado «$cambio», pero no por «$motivo»: $salida"
-              exit 1
-            fi
-          done
-          # A file that git does not track, which cargo would run.
-          copia
-          git -C "$dir" add -A
-          echo 'fn main() {}' > "$dir/nucleo/terceros/twofish-tablas/build.rs"
-          if salida="$(bash scripts/nucleo/comprobar-twofish.sh "$dir" 2>&1)" || ! grep -qF "other files on disk" <<< "$salida"; then
-            echo "::error::comprobar-twofish.sh no ha rechazado un build.rs sin seguimiento por estar de más: $salida"
-            exit 1
-          fi
-          echo "comprobar-twofish.sh rechaza cada cambio por su motivo, como debe."
-
       - name: Licences, bans, sources and advisories (cargo-deny)
         working-directory: nucleo
         run: cargo deny --locked check
+
+      # R14-13 of the director (19B-2): the published twofish, whose advisories also concern the copy, is a development
+      # dependency, so the step above does not see it, and cargo-audit only fails on a vulnerability. The same rules for the
+      # advisories (unsound, unmaintained and yanked fail too), with every development dependency. It fails closed: if the
+      # line of deny.toml changes its form, grep stops the step. An `ignore` needs a ruling of the director.
+      - name: Advisories, with the development dependencies too (cargo-deny)
+        working-directory: nucleo
+        run: |
+          sed 's/^exclude-dev = true$/exclude-dev = false/' deny.toml > "$RUNNER_TEMP/deny-dev.toml"
+          grep -qx 'exclude-dev = false' "$RUNNER_TEMP/deny-dev.toml"
+          cargo deny --locked --config "$RUNNER_TEMP/deny-dev.toml" check advisories
 
       - name: Advisories (cargo-audit)
         working-directory: nucleo

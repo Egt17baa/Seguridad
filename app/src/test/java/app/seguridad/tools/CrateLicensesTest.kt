@@ -187,10 +187,34 @@ class CrateLicensesTest {
         assertTrue("CAMBIOS.md gives that sum", "`$sum`" in read("$copy/CAMBIOS.md"))
         assertTrue("twofish 0.8.0, exactly", Regex("(?m)^twofish = \"=0\\.8\\.0\"$").containsMatchIn(read("nucleo/Cargo.toml").substringAfter("\n[dev-dependencies]\n").substringBefore("\n[")))
 
+        // R14-12 (19B-4): the only crates by path are the core and the copy, and the core compiles the copy of terceros/.
+        val byPath = read("nucleo/Cargo.lock").split("\n[[package]]\n").drop(1).filter { "\nsource = " !in it }
+            .map { Regex("^name = \"([^\"]+)\"\n").find(it)!!.groupValues[1] }
+        assertEquals("the packages of nucleo/Cargo.lock without a source", listOf("clavero_nucleo", "twofish-tablas"), byPath)
+        assertEquals("the dependency on the copy",
+            listOf("twofish_tablas = { package = \"twofish-tablas\", path = \"terceros/twofish-tablas\", version = \"0.8.0\", features = [\"zeroize\"] }"),
+            read("nucleo/Cargo.toml").lines().filter { "twofish-tablas\"" in it })
+
         val ci = read(".github/workflows/build-apk.yml")
         val step = ci.substringAfter("- name: The copy of twofish is the published crate plus its patch").substringBefore("\n      - name:")
         assertTrue("the CI checks the copy and runs its tests", "          bash scripts/nucleo/comprobar-twofish.sh --tests\n" in step)
         assertTrue("and that the check catches each change", listOf("rm twofish-tablas/src/consts.rs", "rm twofish-tablas.patch", "chmod +x", "Cargo.lock", "build.rs").all { it in step })
+        // R14-12 (19B-1): the manifest whole, each barrier on its own, the graph of nucleo/ and the configuration of cargo.
+        for (case in listOf("\\\"build\\\" = ", "npath = ", " [build-dependencies]", "license = ", "../otra", "otro/Cargo.toml", ", optional = true", "../.cargo/config.toml", "proc-macro = true",
+            "sin_sha_rechaza \"\$build\"", "sin_sha_rechaza \"\$lib\"", "the targets of the copy are not", "the crates by path of nucleo/ are not", "tracks a configuration of cargo", "configuration of cargo on disk")) {
+            assertTrue("the CI tries the case $case", case in step)
+        }
+        assertTrue("for its reason", "grep -qF \"\$2\" <<< \"\$salida\"" in step)
+        // 19B-3: before anything of that job compiles the copy.
+        val steps = Regex("(?m)^      - name: (.*)$").findAll(ci.substringAfter("\n  nucleo:\n")).map { it.groupValues[1] }.take(3).toList()
+        assertEquals("the order of the job nucleo", listOf("Install the toolchains, the tools and the NDK", "The copy of twofish is the published crate plus its patch", "Format and clippy"), steps)
+        // R14-13 (19B-2): the advisories of the development dependencies, twofish among them, fail too, and fail closed.
+        val deny = ci.substringAfter("- name: Advisories, with the development dependencies too (cargo-deny)").substringBefore("\n      - name:")
+        val copyOfDeny = "\"\$RUNNER_TEMP/deny-dev.toml\""
+        assertTrue("a copy of deny.toml with them", "sed 's/^exclude-dev = true$/exclude-dev = false/' deny.toml > $copyOfDeny\n" in deny)
+        assertTrue("it fails closed", "          grep -qx 'exclude-dev = false' $copyOfDeny\n" in deny)
+        assertTrue("only the advisories", "          cargo deny --locked --config $copyOfDeny check advisories\n" in deny)
+        assertTrue("deny.toml keeps the line and the rules", listOf("exclude-dev = true", "yanked = \"deny\"", "unmaintained = \"all\"", "unsound = \"all\"").all { it in read("nucleo/deny.toml").lines() })
         // A change in the copy builds the .so again and runs the licence check again (R-3).
         assertEquals("cargoHost, cargoAndroid and checkCrateLicenses", 3, Regex("""inputs\.dir\(File\(nucleoDir, "terceros"\)\)""").findAll(read("gradle/nucleo.gradle.kts")).count())
     }

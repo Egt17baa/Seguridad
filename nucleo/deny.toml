@@ -8,7 +8,8 @@
 [graph]
 # The .so of the APK (the linux one only runs the tests).
 targets = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android"]
-# Development dependencies (proptest, static_assertions) never reach the .so.
+# Development dependencies (proptest, static_assertions, the published twofish) never reach the .so. Their advisories are
+# checked too, with these same rules, by a step of the CI that turns this line to false in a copy (R14-13).
 exclude-dev = true
 
 [advisories]

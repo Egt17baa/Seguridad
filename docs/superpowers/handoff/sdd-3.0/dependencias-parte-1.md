@@ -216,7 +216,7 @@ AGP 9.5.3 trae los mismos `bundletool` 1.18.3 y no se puede saber sin resolverlo
 | windows-sys | 0.61.2 | 0.101.0 | MIT OR Apache-2.0 | 0 | 0 |
 | zeroize | 1.9.2 | 1.9.2 | Apache-2.0 OR MIT | 0 | 0 |
 
-El paquete sin `source` es el propio `clavero_nucleo`.
+El paquete sin `source` es el propio `clavero_nucleo`. Desde la tarea 1.9 bis (22-12-2026) son dos, con `twofish-tablas`; `CrateLicensesTest` y `comprobar-twofish.sh` exigen que sean exactamente esos.
 
 ## 10. Propuesta
 
@@ -329,5 +329,8 @@ Corrección a la §12 («Ninguna dependencia nueva se añade»): no se añade ni
 ## Tarea 1.9 bis (22-12-2026): la copia de `twofish`
 
 - La `.so` lleva `twofish-tablas`, una copia modificada del crate `twofish` 0.8.0, en `nucleo/terceros/twofish-tablas/` (dictamen `abogado-1.9bis-twofish.md`; director, R14-2). `twofish` 0.8.0, el publicado, queda como dependencia de desarrollo: es el oráculo de los tests y no va en la `.so`.
-- **Al mirar versiones nuevas:** ninguna base de avisos conoce el nombre `twofish-tablas`. Lo que hay que mirar es `twofish`. `cargo audit` lo ve en `Cargo.lock` (comprobado con un aviso inventado en una copia de la base); `cargo deny` no, porque no mira las dependencias de desarrollo.
+- **Al mirar versiones nuevas:** ninguna base de avisos conoce el nombre `twofish-tablas`. Lo que hay que mirar es `twofish`. Qué lo ve en la CI (comprobado con avisos inventados en una copia de la base):
+  - `cargo audit` falla solo con una vulnerabilidad; con un aviso *unsound* o *unmaintained* avisa y sale con 0.
+  - `cargo deny --locked check` no lo ve: `exclude-dev = true` saca las dependencias de desarrollo.
+  - El paso «Advisories, with the development dependencies too» (R14-13, ronda de la 1.9 bis) corre `cargo deny … check advisories` con una copia de `deny.toml` con `exclude-dev = false`: falla también con *unsound*, *unmaintained* y una versión retirada. Mira **todas** las dependencias de desarrollo; un `ignore` pide un Ruling del director.
 - **Se retira** cuando RustCrypto publique una versión que cumpla O1 y O2 (`CLAUDE.md`, «Solo primitivas estándar»).
