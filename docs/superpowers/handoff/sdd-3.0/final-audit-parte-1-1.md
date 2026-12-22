@@ -182,3 +182,72 @@ En un clon propio del scratchpad, ya borrado, con 2 hilos y sin Gradle.
 - **R-23:** el texto ampliado de AU1-2. Es un documento técnico, no de la interfaz.
 - Al revisar la política, el README y las notas de la 3.0, ningún texto debe decir que las claves o las contraseñas «se borran de la memoria» sin matiz: en la pila quedan copias hasta que se reutiliza. No he encontrado ninguna frase así en la zona 1.
 - Ningún texto nuevo de la interfaz.
+
+---
+
+## Repaso de la zona 1, parte 1
+
+**Commit repasado:** `708b55e45c3490e608d9da578944cb0274c78cfc`, en un clon propio, ya borrado. De ahí a `dd966724` solo cambian dos documentos (`final-audit-parte-1-ronda.md` y `progress.md`).
+
+## Veredicto
+
+**Aprobado. No se reabre nada (R14-34 y R14-35).** Los cuatro hallazgos, el paso de Miri, CS-1 y el comentario de `jni.rs` están resueltos. No he encontrado regresiones ni textos falsos en mi zona, ni nada nuevo que mandar a las partes 2 o 3.
+
+| # | Estado | Rojo y verde |
+|---|---|---|
+| AU1-1, `.so` real | **Cerrado** | `.so` de arm64 compilada sin AES ni GHASH: el script de antes la acepta **8 de 60** veces; el nuevo la rechaza **150 de 150**. La buena pasa 60 de 60, siempre con la comprobación completa |
+| AU1-1, los otros sitios y el test | **Cerrado** | `EarlyExitPipeTest` con los scripts y flujos de `b078e0b9`: 4 de sus 5 tests fallan (AES, `liblog`, `uses-library` y el detector). Con los nuevos, pasan los 5 |
+| AU1-2 | **Cerrado** | R-23, los comentarios de `aead.rs` y `resumen.rs` y `CAMBIOS.md` dicen lo medido. La tabla y el método están en el plan, «Pendientes para la parte 3», con su control |
+| AU1-3 | **Cerrado** | `nucleo/README.md` nombra `src/prim/` y las seis órdenes de Miri |
+| AU1-4 | **Cerrado** | `cargo tree` confirma el comentario: `libc` en las tres ABI; `cpufeatures`, no en armv7. La lista de crates es igual a la de `NOTICE` |
+| Miri | **Cerrado** | El paso tal cual, con el aislamiento puesto: 6, 5, 8, 6, 9 y 15 tests, 0 fallos |
+| CS-1 | **Cerrado** | Abajo |
+| Comentario de `jni.rs` | **Cerrado** | Cierto: en `app/src/main`, `Nucleo.conSecreto` solo tiene sus dos definiciones |
+
+### CS-1
+
+- **La reserva que falla es real.** El test lanza una JVM hija con 64 MB, llena el montón y pide un resultado de 8 MiB. La que falla es la llamada `NewByteArray` de la JVM; no hay ninguna excepción puesta a mano.
+- **Rojo y verde,** ejecutando ese mismo proceso hijo 25 veces con cada `.so` de linux:
+
+| `.so` | Resultado |
+|---|---|
+| Sin la línea nueva de `jni.rs` | 25 veces `INTERNO` |
+| Con ella | 25 veces `SIN_MEMORIA` |
+
+- En los dos casos, la segunda llamada, ya con sitio, devuelve sus 8 388 624 bytes.
+- **La conversión es correcta:** `jni` 0.22.4 da `NoMemory` solo cuando la JVM lanza `OutOfMemoryError` (o devuelve `JNI_ENOMEM`). `Nucleo.traducir` lo convierte en el error de memoria de siempre.
+
+## Regresiones buscadas
+
+- Núcleo: 87 tests, `clippy -D warnings` y `fmt`, bien.
+- Las tres `.so` de *release*, compiladas de nuevo, pasan `comprobar-so.sh`.
+- `comprobar-twofish.sh` y `check-cabeceras.sh`, bien. `WorkflowHardeningTest`, bien (13 tests).
+- `comun.sh`: el `awk` nuevo da el bloque correcto con una salida de ejemplo de tres cierres.
+
+## Lo no comprobado
+
+- **CS-1 en ART:** límite con nombre, ya apuntado en R14-34.
+- **Los cambios de `comun.sh`** en un emulador de verdad.
+- **La CI #174, sobre `dd966724`:** `jvm-check` y `dependency-metadata` en verde. `nucleo` (en su paso de Miri), `build` y `medidas-arm64` seguían en curso cuando miré. Es el punto 5 de R14-35.
+- **Gradle:** estaba ocupado por otro trabajo y no lo lancé. Ejecuté los tests de arriba directamente, con las clases ya compiladas del árbol principal, que leí y copié. No comprobé la fecha de esa compilación; sus fuentes de `nucleo/` y `NucleoPuenteTest.kt` no han cambiado desde `708b55e4`.
+- **Las suites enteras** de la app y de `jvm-check`.
+
+## Revisión experto-seguridad-cripto
+
+- Los tres controles que fallaban abiertos ahora leen la salida entera (`scripts/nucleo/comprobar-so.sh:64`, `:106`; `scripts/check-manifest.sh:216`).
+- Ninguna primitiva, formato ni byte cambia en `nucleo/src`: solo la conversión de error y comentarios.
+- El borrado de la pila sigue sin hacerse. Está nombrado (R-23) y asignado a la parte 3, con una condición medible para darlo por hecho.
+
+## Revisión Ingeniero Móvil Senior
+
+- Una falta de memoria al devolver un resultado llega ahora como tal: `OutOfMemoryError`, o el texto de memoria de Argon2id en una derivación (`app/src/main/java/app/seguridad/nucleo/Nucleo.kt:172`).
+- La carga del núcleo no cambia. Las `.so` siguen con páginas de 16 KB.
+
+## Revisión Doctor Rust PhD
+
+- `impl From<jni::errors::Error> for Codigo` (`nucleo/src/jni.rs:43-52`) distingue solo `JniCall(NoMemory)`; lo demás sigue siendo `Interno`. Sin `unsafe` nuevo.
+- El paso de Miri conserva el aislamiento y falla si un filtro no encuentra tests.
+
+## Textos para el Abogado Digital (revisión final)
+
+- Ninguno nuevo de pantalla ni de licencia en esta zona. La frase de `CAMBIOS.md` (O-5) coincide con el código: se borran las tablas, no las copias de la pila.
