@@ -84,7 +84,7 @@ const val UNKNOWN_RECEIVED = "No es una tarjeta, un mensaje cifrado ni un texto 
 
 private const val PASTE_SOMETHING = "Pega un texto"
 private const val TOO_BIG_RECEIVED = "El texto es demasiado grande"
-private const val GENERIC_OPEN_ERROR = "No se ha podido abrir. Comprueba que está completo."
+private const val GENERIC_OPEN_ERROR = "No se ha podido abrir. Inténtalo otra vez y, si sigue igual, comprueba que está completo."
 
 /** Nombre con el que se propone guardar un archivo recibido cuyo nombre, saneado, queda vacío. */
 const val DEFAULT_RECEIVED_NAME = "archivo-recibido"

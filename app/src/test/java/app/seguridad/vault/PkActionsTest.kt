@@ -221,7 +221,7 @@ class PkActionsTest {
     }
 
     @Test fun otraExcepcionDaElMensajeGenericoSinTraza() {
-        val generic = "No se ha podido abrir. Comprueba que está completo."
+        val generic = "No se ha podido abrir. Inténtalo otra vez y, si sigue igual, comprueba que está completo."
         assertEquals(generic, openErrorMessage(IOException("/data/user/0/app.seguridad/cache/x: EIO")))
         assertEquals(generic, openErrorMessage(IllegalStateException("La identidad está cerrada")))
         assertEquals(generic, openErrorMessage(NullPointerException()))

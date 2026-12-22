@@ -159,7 +159,7 @@ class InternoTest {
             decryptReceivedFileToTemp(root, ByteArrayInputStream(file), entries)
         }
         assertEquals(emptyList<String>(), root.list()!!.toList())
-        assertEquals("No se ha podido abrir. Comprueba que está completo.", openErrorMessage(e))
+        assertEquals("No se ha podido abrir. Inténtalo otra vez y, si sigue igual, comprueba que está completo.", openErrorMessage(e))
     }
 
     // ---- RBB-2: a new vault ----

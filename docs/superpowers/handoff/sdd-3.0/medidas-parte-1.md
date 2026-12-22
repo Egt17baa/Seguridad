@@ -166,6 +166,7 @@ La diferencia es menor que la dispersión, pero coincide con lo que tarda un bor
   - **Nota (22-12-2026):** se ha ejecutado dos veces, en verde: la CI #165 (`50961961686`, sobre `a039b6e`, antes de las tablas) y la #166 (`50985314723`, sobre `ecad86fb`, después). Las cifras, en «Tras la 1.9 bis».
 - **En un móvil:** README, «Pruebas de la 3.0, parte 1». Sigue siendo la puerta de la etiqueta `v3.0.0`.
 - **armeabi-v7a:** no hay medida posible sin un móvil de ese tipo.
+- **Lo que decide esa medida en los textos** (R-4 de `abogado-parte-1-textos.md`): la segunda frase del aviso de la Cascada se queda hasta medir en el móvil. Si 100 MB tardan menos de unos 10 s, «Cifrar archivo» pasa a usar solo «Más lenta que las demás opciones.»
 
 ## Tras la 1.9 bis: Twofish con tablas
 

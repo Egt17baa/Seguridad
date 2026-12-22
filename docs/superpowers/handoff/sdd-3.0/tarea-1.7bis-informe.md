@@ -34,7 +34,7 @@ No se tocan `docs/privacidad.html`, `docs/ficha-google-play.md`, `docs/PUBLICAR.
 
 ### 1.1 `NOTICE`
 
-- **Fecha:** `2026-12-19`, el día de L-1, en el formato de EgtKorin (RB-2). El día del PR, un commit de una línea la pasa al de la fusión.
+- **Fecha:** `2026-12-19`, el día de L-1, en el formato de EgtKorin (RB-2). No se cambia el día del PR (O-4 de `abogado-parte-1-textos.md`, 22-12-2026).
 - **Hash:** `542cb62c45484e268e287f75f15f854c5c70abfb`, que es `git rev-parse HEAD^` en L-1 y está en `origin`. Si el controlador sube algo antes que L-1, hay que rebasar L-1 y cambiar este hash (y el de `notice.txt`) por la nueva punta.
 - **Versiones (O-10 de la adenda), comprobadas en las *releases*** (`gh api repos/Egt17baa/Seguridad/releases --paginate`): de `v1.0.2` a `v1.2.2` se publicaron como «Seguridad» (títulos «Seguridad 1.0.2», «Seguridad 1.1.0» y «Seguridad 1.1.1»; APK `Seguridad-v1.1.1.apk` a `Seguridad-v1.2.2.apk`; `v1.0.2` y `v1.1.0` solo con su `SHA256SUMS`). De `v1.3.0` a `v2.1.3`, como «Clavero» (APK `Clavero-v1.3.0.apk` en adelante; los títulos de `v2.0.0` a `v2.1.3` dicen «Clavero»; `v2.1.3` existe sin archivos). No hay `v1.0.0` ni `v1.0.1`. La frase queda «Seguridad 1.0.2 to 1.2.2 and Clavero 1.3.0 to 2.1.3», como en el brief.
 - **Ajuste de forma:** con el hash real, la línea «including commit [hash] (tag apache-2.0-final) and the releases» pasaba de 80 columnas; se ha vuelto a partir el párrafo (el hash solo en su línea, como en EgtKorin) sin cambiar ninguna palabra. El test y el script comparan con los espacios normalizados.
@@ -187,7 +187,7 @@ Todos nuevos y provisionales:
 5. **`CLAUDE.md:224-225`**: la regla de licencias (con el añadido de R-1.7bis-b y la frase del oráculo de C-1) y la de traer archivos de EgtKorin.
 6. **La plantilla de PR** (`.github/pull_request_template.md:10`).
 7. **La nota de corrección del diseño** (`docs/superpowers/specs/2026-12-08-clavero-3.0-nucleo-rust-design.md:417`).
-8. **Para la revisión final, del brief:** el mensaje de la etiqueta `apache-2.0-final` («Clavero: último commit publicado con Apache-2.0»); RB-2 (si la fecha de `NOTICE` pasa al día de la fusión o se queda la de L-1); qué licencia se declara para el oráculo, que es una copia modificada de código Apache-2.0 (RB-15), y si `.claude/**` lleva cabecera (L-2).
+8. **Para la revisión final, del brief:** el mensaje de la etiqueta `apache-2.0-final` («Clavero: último commit publicado con Apache-2.0»); RB-2 (resuelta: se queda la de L-1, O-4 de `abogado-parte-1-textos.md`, 22-12-2026); qué licencia se declara para el oráculo, que es una copia modificada de código Apache-2.0 (RB-15), y si `.claude/**` lleva cabecera (L-2).
 9. **Nuevos de L-1'**: el mensaje de error de `checkAssets` («Al APK le faltarían textos de licencia: […]. Clavero es GPL-3.0-only y tiene que llevar la GPL y su NOTICE: no los quites ni los excluyas en androidResources.», `app/build.gradle.kts:253-254`; solo sale al compilar) y el punto 6 de `.maestro/README.md:139`. Para la parte 7: R-20, R-21, RB-6 y el brief de 7.W.
 
 ## 7. L-2: «3.0, parte 1: las cabeceras de licencia y su comprobación»

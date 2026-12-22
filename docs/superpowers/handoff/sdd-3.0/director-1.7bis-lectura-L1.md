@@ -55,7 +55,7 @@ Texto de C-1 (provisional, para el Abogado): «**El oráculo de los tests (3.0).
 
 ## Observaciones sin cambio
 
-- P es del mismo 19-12-2026, así que «before 2026-12-19» no lo cubre por fecha; lo cubre el hash. El commit del día de la fusión que pasa la fecha (RB-2, §4.3 paso 1) es **obligatorio**.
+- P es del mismo 19-12-2026, así que «before 2026-12-19» no lo cubre por fecha; lo cubre el hash. La fecha no se cambia el día de la fusión (O-4 de `abogado-parte-1-textos.md`, 22-12-2026, que corrige lo que aquí se daba por obligatorio).
 - `NOTICE:13-14` y `:46` nombran la misma pantalla de dos formas; es el texto del dictamen.
 - `NOTICE:16-17` y `README.md:7` prometen el archivo de fuentes en cada *release*: hay que cumplirlo en la `v3.0.0` (O-7, partes P y 7).
 - Un APK de este árbol dice «Clavero 2.1.3» y «GPL-3.0-only»; no se publica ninguno hasta la 3.0.
@@ -81,5 +81,5 @@ Sin cambios en cifrado, formatos, secretos, red ni permisos. `LicensesScreen.kt:
 5. `CLAUDE.md:224-225`.
 6. `.github/pull_request_template.md:10`.
 7. La nota de corrección del diseño (`2026-12-08-clavero-3.0-nucleo-rust-design.md:417`).
-8. Preguntas: licencia del oráculo (RB-15); la fecha de `NOTICE` al día de la fusión; el mensaje de la etiqueta `apache-2.0-final`; si `.claude/**` lleva cabecera (L-2).
+8. Preguntas: licencia del oráculo (RB-15); la fecha de `NOTICE` (resuelta: se queda, O-4 de `abogado-parte-1-textos.md`, 22-12-2026); el mensaje de la etiqueta `apache-2.0-final`; si `.claude/**` lleva cabecera (L-2).
 9. Para la parte 7: R-20, R-21, RB-6 y el brief de 7.W.

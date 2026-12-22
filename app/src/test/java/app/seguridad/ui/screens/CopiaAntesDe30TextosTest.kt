@@ -10,14 +10,14 @@ import org.junit.Test
 
 /**
  * 3.0, part 1, task 1.7, round of fixes: the texts of the copy before 3.0 (m-5 of the review) and of its line «Copia hecha»
- * (RP-9, A.5 of the director). Provisional, for the final review of the Abogado Digital. Here and not in
+ * (RP-9, A.5 of the director), as the Abogado Digital left them (O-1 and O-2 of abogado-parte-1-textos.md). Here and not in
  * CopiaAntesDe30Test because jvm-check leaves out ui/.
  */
 class CopiaAntesDe30TextosTest {
-    /** m-5 and A.5: the provisional texts (for the Abogado), and the name of the copy as plain text. */
+    /** m-5 and A.5: the texts, and the name of the copy as plain text. */
     @Test fun losTextosDeLaRonda() {
         assertEquals(
-            "Esta versión cambia por dentro el código que cifra la bóveda, sin cambiar el cifrado ni su formato. Antes de guardar " +
+            "Esta versión cambia por dentro el código que cifra la bóveda, sin cambiar el tipo de cifrado. Antes de guardar " +
                 "nada, exporta una copia de la bóveda tal como está.",
             CORE_COPY_BODY,
         )
@@ -35,7 +35,7 @@ class CopiaAntesDe30TextosTest {
         assertEquals(CORE_COPY_DONE_MANUAL, coreCopyDoneBody(CoreCopyNotice.Manual))
         assertEquals(
             "La copia está cifrada con tu contraseña maestra de ahora. Si cambias la contraseña maestra y eliges borrar las " +
-                "copias anteriores, esta también se borra. Puedes revisarla con «Comprobar una copia».",
+                "copias anteriores, Clavero borrará también esta, si sigue en la carpeta de la copia automática. Puedes revisarla con «Comprobar una copia».",
             CORE_COPY_DONE_MORE_AUTOMATIC,
         )
         assertEquals(

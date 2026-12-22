@@ -9,7 +9,7 @@ Completa y corrige la parte B de `director-1.7-y-plan.md`. Base: el dictamen `ab
 | Antes | Ahora |
 |---|---|
 | RP-16 (cabecera sin la §7) y R-19 | **Anulados.** Los términos de la §7 y la cabecera son los de EgtKorin, byte a byte salvo el nombre (RB-1) |
-| RP-14 (la fecha de `NOTICE` es el día de L-1) | **Corregido** por la adenda: es el día de la fusión en `main` (RB-2) |
+| RP-14 (la fecha de `NOTICE` es el día de L-1) | **Vale** (O-4 de `abogado-parte-1-textos.md`, 22-12-2026): la fecha se queda en `2026-12-19`. La corrección de la adenda y RB-2 quedan sin efecto |
 | RP-12, orden «la etiqueta la sube el controlador» | La etiqueta la sube **el dueño**, porque el proxy de la sesión no deja; el orden y la puerta, en RB-3 |
 | RP-15 (`Signed-off-by`) | **Se mantiene**: lo añade el dueño al fusionar; ningún agente lo escribe |
 | RP-17 (el oráculo, sin cabecera), RP-18 (el enlace por versión, en la parte 7), RP-19 (la preferencia de `licencias-crates.sh`), RP-20 (`blake3`) | **Se mantienen** |
@@ -20,7 +20,7 @@ Completa y corrige la parte B de `director-1.7-y-plan.md`. Base: el dictamen `ab
 
 **RB-1 (la §7 y la cabecera).** Ruling: `NOTICE` lleva el bloque de la §7 de la adenda (§2.2), y cada archivo propio, la cabecera de EgtKorin sin cambiar un byte. Vuelven las menciones a la §7 en Licencias, en el README y en los tests (O-2 de la adenda) — decisión del dueño, que sustituye a la anterior; así un archivo pasa de una app a otra sin tocarlo — coste si es un error: ninguno técnico; desaparece la única diferencia de formato que había con EgtKorin.
 
-**RB-2 (la fecha de `NOTICE`).** Ruling: L-1 escribe en `NOTICE` la fecha del día de L-1, en el formato de EgtKorin (`AAAA-MM-DD`). El día en que el dueño fusione el PR de la parte 1, un último commit en la rama, «la fecha del cambio de licencia», la pasa a la de ese día (O-10 de la adenda) — la frase es cierta con las dos fechas: lo que se publique en la rama entre una y otra ya va marcado como GPL, y la frase solo habla de lo «no marcado con otra licencia». Por eso, si ese commit se olvidara, `NOTICE` no diría nada falso — coste si es un error: un commit de una línea el día del PR. Entra en la lista de ese día (§4.3).
+**RB-2 (la fecha de `NOTICE`).** Ruling: L-1 escribe en `NOTICE` la fecha del día de L-1, en el formato de EgtKorin (`AAAA-MM-DD`). **Corregido (O-4 de `abogado-parte-1-textos.md`, 22-12-2026):** esa fecha ya no se cambia el día de la fusión; se queda en `2026-12-19`. Solo si `main` publica algo con Apache-2.0 antes, se añade la frase condicional del plan `2026-12-08-clavero-3.0.md`, «Lista del PR final de la 3.0».
 
 **RB-3 (la etiqueta `apache-2.0-final`: qué commit, quién, cuándo y la puerta).** Ruling:
 - **Qué commit:** el padre de L-1, es decir, la punta de `ccr-ad702c64-hbv0n0` en `origin` justo antes de L-1. Lo llamo **P**. Hoy no tiene hash: lo tendrá cuando se suba el último commit anterior a L-1 (este brief y lo que falte del registro incluidos). Desde ese momento la rama queda **congelada** hasta que entre L-1: nada se sube en medio. El hash de 40 caracteres que va en `NOTICE` es `git rev-parse L-1^`.
@@ -280,7 +280,7 @@ git push origin --delete claude/seguridad-1.0.0 claude/seguridad-1.0.1 claude/se
 
 ### 4.3 El día del PR de la parte 1
 
-1. Un commit, «la fecha del cambio de licencia»: la fecha de `NOTICE` pasa a la de ese día (RB-2). La CI, en verde, con el paso de la etiqueta.
+1. La CI, en verde, con el paso de la etiqueta. La fecha de `NOTICE` no se toca (O-4 de `abogado-parte-1-textos.md`, 22-12-2026).
 2. El dueño fusiona (§4.2).
 3. Nada más: ni la política ni la web cambian ese día (RB-5, RB-6).
 
@@ -349,5 +349,5 @@ Entre que se prepara ese PR y se fusiona, no entra nada más en `gh-pages`, o el
 6. La plantilla de PR.
 7. La cabecera de los archivos y la lista de excepciones, con dos preguntas: qué licencia se declara para el oráculo y si `.claude/**` lleva cabecera.
 8. El mensaje de la etiqueta `apache-2.0-final`.
-9. RB-2: si la fecha de `NOTICE` se pasa al día de la fusión, como dice la adenda, o se queda en la de L-1.
+9. RB-2, resuelta: la fecha de `NOTICE` se queda en la de L-1 (O-4 de `abogado-parte-1-textos.md`, 22-12-2026).
 10. Para el inicio de la parte 7: RB-6 (la política cambia con la 3.0 y su copia a la web va después de publicar, no el día de la fusión), R-20 y el brief del paso 7.W con todos los textos de O-4 a O-8 de la adenda.

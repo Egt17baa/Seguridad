@@ -171,13 +171,13 @@ internal fun VaultUpgradeDialog(store: VaultStore) {
     )
 }
 
-// 3.0, part 1, task 1.7 (design I-6): the choice before the new core saves anything of a vault the 2.1.x left. The format
-// does not change, so the words of the 2.0 about a new format are not used. Provisional: for the final review of the
-// Abogado Digital (plan of part 1, «Textos para el Abogado Digital»).
+// 3.0, part 1, task 1.7 (design I-6): the choice before the new core saves anything of a vault the 2.1.x left. The kind of
+// encryption does not change. The text says nothing of the format: a vault of 1.x goes on to v4 right after this notice,
+// which tells it in its own (O-1 of the Abogado Digital, abogado-parte-1-textos.md).
 internal const val CORE_COPY_TITLE = "Copia antes de seguir"
 internal const val CORE_COPY_BODY =
     // m-5 of the review: the code that encrypts changes, not the encryption (the same AES-256-GCM and Argon2id).
-    "Esta versión cambia por dentro el código que cifra la bóveda, sin cambiar el cifrado ni su formato. Antes de guardar " +
+    "Esta versión cambia por dentro el código que cifra la bóveda, sin cambiar el tipo de cifrado. Antes de guardar " +
         "nada, exporta una copia de la bóveda tal como está."
 internal const val CORE_COPY_MORE =
     "La copia guarda la bóveda tal como está ahora, cifrada con tu contraseña maestra. " +
@@ -289,14 +289,14 @@ internal fun CoreCopyDialog(store: VaultStore) {
 }
 
 // 3.0, part 1, task 1.7, RP-9 (owner's decision) and A.5 of the director: the line once the copy before 3.0 is made.
-// Provisional: for the final review of the Abogado Digital. «se ha escrito», not more: the app knows it wrote and closed the
-// file, not what a documents provider does after. A6 deletes the automatic one (it is listed with the import copies) and
-// not the one saved with the dialog (R15 of 1.4.0: not on any list).
+// Reviewed by the Abogado Digital (O-2 of abogado-parte-1-textos.md). «se ha escrito», not more: the app knows it wrote and closed the
+// file, not what a documents provider does after. A6 deletes the automatic one (it is listed with the import copies) if it is
+// still in its folder, and not the one saved with the dialog (R15 of 1.4.0: not on any list).
 internal const val CORE_COPY_DONE_TITLE = "Copia hecha"
 internal const val CORE_COPY_DONE_MANUAL = "La copia de la bóveda tal como estaba se ha escrito en el sitio que elegiste."
 internal const val CORE_COPY_DONE_MORE_AUTOMATIC =
     "La copia está cifrada con tu contraseña maestra de ahora. Si cambias la contraseña maestra y eliges borrar las copias " +
-        "anteriores, esta también se borra. Puedes revisarla con «Comprobar una copia»."
+        "anteriores, Clavero borrará también esta, si sigue en la carpeta de la copia automática. Puedes revisarla con «Comprobar una copia»."
 internal const val CORE_COPY_DONE_MORE_MANUAL =
     "La copia está cifrada con tu contraseña maestra de ahora. Clavero no la apunta, así que no la borra si cambias la " +
         "contraseña maestra. Puedes revisarla con «Comprobar una copia»."

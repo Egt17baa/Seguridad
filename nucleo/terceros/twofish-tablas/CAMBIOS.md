@@ -10,7 +10,7 @@ Este directorio es una **copia modificada** del crate `twofish` 0.8.0 de RustCry
 
 ## Qué cambia (2026-12-22)
 
-- `src/lib.rs`: los valores de la función `g` se calculan una vez por clave, con las funciones del propio crate, y se guardan en tablas que se borran al soltar la clave (con `zeroize`). Antes se calculaban en cada bloque. El algoritmo y el resultado son los mismos. El cambio exacto está en `../twofish-tablas.patch`.
+- `src/lib.rs`: los valores de la función `g` se calculan una vez por clave, con las funciones del propio crate, y se guardan en tablas. Al soltar la clave se borran esas tablas (con `zeroize`), pero no las copias que quedan en la pila al mover el cifrado, como ya pasaba con las subclaves del original. Antes se calculaban en cada bloque. El algoritmo y el resultado son los mismos. El cambio exacto está en `../twofish-tablas.patch`.
 - `Cargo.toml`: escrito de nuevo, con otro nombre de paquete y sin publicar.
 - No se han copiado `benches/`, `Cargo.lock`, `Cargo.toml.orig` ni `.cargo_vcs_info.json`.
 - Este archivo es nuevo. Los demás son iguales a los del original, y `scripts/nucleo/comprobar-twofish.sh` lo comprueba en la CI.

@@ -246,7 +246,7 @@ Ruling: la tarea 1.10 pasa a ser «Cierre de la parte 1», sin PR — coste si e
 6. **CI a mano en verde** sobre el último commit: `build`, `jvm-check`, `nucleo`, `prueba-abort`, `emulador` y, si existe, `emulador-16k`.
 7. **La línea de cierre en `progress.md`**, con el hash.
 
-**No se hace ahora:** el PR, la fecha de `NOTICE`, la declaración de O-1, la pregunta al dueño sobre el APK de la parte 0 y sus pruebas en el móvil.
+**No se hace ahora:** el PR, la declaración de O-1, la pregunta al dueño sobre el APK de la parte 0 y sus pruebas en el móvil.
 
 ### 6.3 Qué va en cada parte y qué solo al final (R6-12)
 
@@ -259,7 +259,7 @@ Ruling: la tabla — coste si es un error: repetir al final algo ya hecho por pa
 | CI a mano en verde (R-B) y emulador | Sí | Sobre el commit del PR |
 | OSV, `cargo audit`, repaso de documentos | Sí | Sí |
 | Abogado | Licencias de crates nuevos; textos de la parte; el inicio de P y de E | La revisión final entera |
-| Fecha de `NOTICE`, declaración, `Signed-off-by` del dueño, política y su fecha | No | El día del PR |
+| Declaración (la fecha de `NOTICE` no se cambia: O-4 de `abogado-parte-1-textos.md`, 22-12-2026), `Signed-off-by` del dueño, política y su fecha | No | El día del PR |
 | Gboard y copiar y cortar (R-24) | Emulador, en 0 bis y 4 | Puerta del PR |
 | Arm64 real: R-14, R-22 y el cierre sin informe | No | Puerta de la etiqueta `v3.0.0` |
 | La web (7.W) | No | Después de la *release* |

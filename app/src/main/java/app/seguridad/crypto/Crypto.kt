@@ -81,8 +81,9 @@ const val KDF_PARAMS_INVALID = "Parámetros de cifrado no válidos"
 /**
  * Shown when Argon2id runs out of memory instead of crashing the app, for a cost above the default (branch review, row
  * 38: «Alto», or a header with between 64 and 128 MiB; [KdfParams.checkSane]'s «cannot fit» is always above it). With the
- * default or less it is [KDF_NO_MEMORY_NOW]. No «close other apps»: the text is of when Argon2id
- * took Clavero's own heap. Since 3.0 its memory is native; the Abogado looks at the text again at the end of 3.0.
+ * default or less it is [KDF_NO_MEMORY_NOW]. No «close other apps»: decided by the Abogado Digital (§4.1 of
+ * abogado-parte-1-textos.md). The text also comes from a cap of the app itself (three quarters of the heap), which closing
+ * other apps does not change, and nothing measured says it helps with the native memory Argon2id takes since 3.0.
  */
 const val KDF_OUT_OF_MEMORY =
     "No hay memoria suficiente para este coste de Argon2id, más alto que «Estándar». Cierra Clavero del todo, vuelve a " +
