@@ -96,7 +96,7 @@
 - Sin aleatorio del sistema en la `.so`: `nucleo/Cargo.toml:60` y `CrateLicensesTest.losCratesDeLaClavePublicaYDelNfc`, que exige que `getrandom` y `rand` no estén en la lista.
 - `curve25519-dalek` no puede bajar a la 5.0.0: mínimo 5.1.0 (`nucleo/Cargo.toml:58`) y una sola versión (`nucleo/deny.toml:81`).
 - `ml-kem`, fija en la 0.3.7 (`nucleo/Cargo.toml:55`); una subida es un cambio a mano, con su revisión.
-- `hazmat` de `ml-kem` y `x-wing` queda activa por `hpke`. Abre funciones de bajo nivel que el código del núcleo no debe usar: a mirar en la revisión de la 2.8 y la 2.11.
+- `hazmat` de `ml-kem` y `x-wing` queda activa por `hpke`, y en estas versiones solo cambia si `encapsulate_deterministic` sale en la documentación. Esa función es pública **siempre**, y también lo es `hpke::danger::streaming_enc`: quitar `hazmat` no protegería nada. Lo que protege es `nucleo/clippy.toml` (corregido en la ronda, M-1).
 - No se ha leído el código de los crates en busca de fallos. Sigue el riesgo con nombre R-4 del plan.
 
 ## Revisión Ingeniero Móvil Senior
@@ -116,3 +116,32 @@
 - La tabla de arriba es lo que entró de verdad: los 17 de O-1.
 - El desvío 1, en el README.
 - `curve25519-dalek` `src/constants.rs:96` dice «Table adapted from <https://cr.yp.to/ecdh.html>». Son los puntos de orden pequeño, una lista pública de números. Su barrido no lo nombra: está en `avisos-revisados.txt` sin atribución, a confirmar.
+
+## La ronda (22-12-2026)
+
+Tras `tarea-2.1-revision.md` (aprobada, M-1 y M-2) y `abogado-2.1-puerta.md` (visto bueno). El desvío 1 y `constants.rs:96` quedan confirmados por el Abogado.
+
+**M-1, el aleatorio elegido.**
+- `nucleo/clippy.toml` prohíbe las tres funciones. Comprobado en una copia que llama a las tres, con la orden de la CI: salen tres errores, los dos de `hpke` incluidos, cada uno con su motivo. Sin el archivo, la misma copia pasa.
+- La CI lo lee sin cambiar nada: su paso «Format and clippy» corre en `nucleo/`, donde está el archivo, y con `-D warnings` el aviso es un error.
+- `NucleoFuenteTest.nadieUsaElAleatorioElegidoDeLosCrates`: `nucleo/src` no nombra esas funciones ni `hpke::danger`, y no apaga el aviso, tampoco por su grupo. Hace falta porque `clippy` en linux no mira el código que solo se compila en Android.
+- Corregida la frase del informe sobre `hazmat`.
+
+**M-2, las funciones activas.**
+- `scripts/nucleo/funciones-crates.sh` saca de `cargo tree` las funciones de cada crate en las tres ABI y las compara con `funciones-revisadas.txt` (70 líneas: los 69 crates y el núcleo). `checkCrateLicenses` lo ejecuta y tiene los dos archivos como entrada.
+- `CrateLicensesTest.lasFuncionesActivasSonLasRevisadas` lo ejecuta sobre copias de `nucleo/`: la copia sin cambios pasa, y rechaza `lizard` en `[target."cfg(unix)".dependencies]`, `legacy_compatibility` solo en armv7 y `getrandom` en `hpke`.
+- Las tres ABI dan la misma lista, salvo `cpufeatures`, que no está en armv7.
+- La lista de hoy se ha generado y leído. En los crates que ya estaban, `std` sigue activo en seis (`bytes`, `combine`, `memchr`, `simd_cesu8`, `simdutf8` y `thiserror`), todos por `jni`.
+
+**Los textos y los planes.**
+- La R-1 del Abogado, en `README.md:223`, y su línea, en `avisos-revisados.txt`.
+- Su O-1, en la tarea 2.12, en lugar del párrafo anterior y de la frase pendiente. Su O-2, en los pendientes de la parte 7 del plan general, con las dos condiciones.
+- N-1: pasos nuevos en la 2.8 (2 ter y 2 quáter) y en la 2.11 (1 ter). La pasada con `curve25519_dalek_backend="serial"` se escribe en la CI en la 2.8, cuando haya algo que probar. Aquí no se ha tocado `build-apk.yml`.
+
+**Pruebas.**
+- Rojo: los dos tests nuevos, antes de que existieran los archivos. Control: `checkCrateLicenses` falla con una función quitada de la lista.
+- Verde: `checkCrateLicenses`, `checkLicense`, `checkAssets` y 209 tests; `cargo fmt`, `clippy` con *pedantic*, `cargo test --locked` y `cargo deny`. Sin pasar la suite entera, `jvm-check`, `lint` ni la CI.
+
+**Fuera de la lista del encargo:** `clippy.toml` entra en los archivos que declaran como entrada los tests (`app/build.gradle.kts` y `jvm-check/build.gradle.kts`, una palabra en cada uno), para que un cambio suyo los vuelva a ejecutar. La 0b.3 también toca `app/build.gradle.kts`.
+
+**Revisión experto-seguridad-cripto:** el único camino para el aleatorio elegido queda en `ikmE`, y cerrado por dos sitios (`nucleo/clippy.toml:7-11` y el test de fuente). **Ingeniero Móvil Senior:** la `.so` no cambia, porque no cambian ni `Cargo.toml`, ni `Cargo.lock`, ni `src`. **Doctor Rust PhD:** sin `unsafe` ni dependencias nuevas. **Textos para el Abogado:** ninguno nuevo; todos son literales suyos.
