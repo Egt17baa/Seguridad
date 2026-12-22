@@ -71,6 +71,9 @@ canario = []
 # Solo en la variante pruebaAbort de la app (tarea 1.6, la puerta FA0-10), que no se publica: registra
 # NucleoNativo.probarAbort(). Nunca en la .so de release; la CI lo comprueba con su marcador.
 prueba-abort = []
+# Solo en la variante pruebaCampo de la app (parte 0 bis: el prototipo del campo de contraseña propio), que no se publica:
+# compila src/campo.rs y dos funciones de `BufferUtf16`. Nunca en la .so de release.
+prueba-campo = []
 
 [profile.release]
 panic = "unwind"
