@@ -322,7 +322,7 @@ fn medir_cascada() {
         ),
     ];
     for (nombre, alg, info) in capas {
-        // La clave de la capa, porque Twofish tarda distinto según la clave (R-14).
+        // La clave que la Cascada deriva para esta capa: se mide el mismo trabajo que hace ella.
         let mut clave = [0u8; 32];
         hkdf_sha256(&CLAVE, None, info, &mut clave).expect("deriva");
         let m = medir(|| sellar(alg, &clave, &NONCE, AAD, &claro).expect("sella"));
