@@ -24,8 +24,10 @@ import java.io.File
  *   here, each with the lock it runs under; a new one makes this test fail until it is listed.
  *
  * Both list whole lines and how many times each appears, in every folder, and find the calls also qualified, as a function
- * reference or through [Nucleo]; an import with another name is refused (M-1 of the review of task 1.8).
- * [lasSieteFormasDeEsquivarloSeVen] tries the ways round it that the review found.
+ * reference or through [Nucleo]; an import with another name is refused (M-1 of the review of task 1.8). They read the
+ * code without comments and with a chain of calls in one line (RR-2 of the re-review), so neither hides a call.
+ * [lasSieteFormasDeEsquivarloSeVen] and [lasFormasDelRepasoSeVen] try the ways round it that the two reviews found. A source
+ * check does not see reflection nor a derivation written by hand.
  */
 class CryptoInventarioTest {
     private val repo: File = generateSequence(File(".").absoluteFile) { it.parentFile }.first { File(it, "nucleo/Cargo.toml").isFile }
@@ -35,9 +37,99 @@ class CryptoInventarioTest {
     private val fuentes: Map<String, String> =
         main.walk().filter { it.isFile && it.extension == "kt" }.sortedBy { it.path }.associate { it.relativeTo(main).path to it.readText() }
 
-    /** Code lines of every main source (comments dropped), as `path:trimmed line`, in file order. */
+    private val leidos = HashMap<String, List<String>>()
+
+    /**
+     * Code lines of every main source, as `path:trimmed line`, in file order: without comments ([SinComentarios]) nor
+     * blank lines, one statement a line, and a line that goes on with the member access of the one before joined to it.
+     */
     private fun lineasDeCodigo(de: Map<String, String> = fuentes): List<Pair<String, String>> = de.flatMap { (ruta, texto) ->
-        texto.lines().map { it.trim() }.filterNot { it.startsWith("*") || it.startsWith("/*") || it.startsWith("//") }.map { ruta to it }
+        leidos.getOrPut(texto) {
+            val lineas = mutableListOf<String>()
+            for (l in SinComentarios(texto).leer().lines().map { it.trim() }.filter { it.isNotEmpty() }) {
+                val sigue = lineas.isNotEmpty() && (Regex("""^(\?\.|\.|::)""").containsMatchIn(l) || Regex("""(\.|::)$""").containsMatchIn(lineas.last()))
+                if (sigue) lineas[lineas.lastIndex] += l else lineas += l
+            }
+            lineas
+        }.map { ruta to it }
+    }
+
+    /**
+     * Kotlin source without its comments (nested ones too) nor backticks, and with each «;» as a line end. Strings and
+     * characters stay as they are, with the code of their templates read as code: a «//» inside one is not a comment.
+     */
+    private class SinComentarios(private val t: String) {
+        private var i = 0
+        private val out = StringBuilder()
+
+        fun leer(): String {
+            codigo(enPlantilla = false)
+            return out.toString()
+        }
+
+        private fun copia(n: Int = 1) {
+            out.append(t, i, minOf(i + n, t.length))
+            i = minOf(i + n, t.length)
+        }
+
+        /** Up to the end or, in a template, up to its «}» (not copied). */
+        private fun codigo(enPlantilla: Boolean) {
+            var abiertas = 0
+            while (i < t.length) {
+                when {
+                    t.startsWith("//", i) -> while (i < t.length && t[i] != '\n') i++
+                    t.startsWith("/*", i) -> comentario()
+                    t.startsWith("\"\"\"", i) -> cadena("\"\"\"")
+                    t[i] == '"' -> cadena("\"")
+                    t[i] == '\'' -> {
+                        copia(if (t.startsWith("\\", i + 1)) 3 else 2)
+                        while (i < t.length && t[i] != '\'') copia()
+                        copia()
+                    }
+                    t[i] == '`' -> i++
+                    t[i] == ';' -> {
+                        out.append('\n')
+                        i++
+                    }
+                    t[i] == '}' && enPlantilla && abiertas == 0 -> return
+                    else -> {
+                        if (t[i] == '{') abiertas++
+                        if (t[i] == '}') abiertas--
+                        copia()
+                    }
+                }
+            }
+        }
+
+        private fun comentario() {
+            var dentro = 0
+            do {
+                when {
+                    t.startsWith("/*", i) -> { dentro++; i += 2 }
+                    t.startsWith("*/", i) -> { dentro--; i += 2 }
+                    else -> i++
+                }
+            } while (dentro > 0 && i < t.length)
+            out.append(' ')
+        }
+
+        private fun cadena(comilla: String) {
+            copia(comilla.length)
+            while (i < t.length && !t.startsWith(comilla, i)) {
+                when {
+                    comilla.length == 1 && t[i] == '\\' -> copia(2)
+                    t.startsWith("\${", i) -> {
+                        copia(2)
+                        codigo(enPlantilla = true)
+                        copia()
+                    }
+                    else -> copia()
+                }
+            }
+            copia(comilla.length)
+            // A raw string may end in quotes of its own: «""""» is one and the end.
+            while (comilla.length == 3 && i < t.length && t[i] == '"') copia()
+        }
     }
 
     /** The core's own two files declare the calls; what goes through them is looked for everywhere else. */
@@ -45,16 +137,32 @@ class CryptoInventarioTest {
 
     /**
      * The ways a call could hide from a search by its name: an import with another name of anything an inventory looks for,
-     * a member of [Nucleo] imported by itself, and [Nucleo]'s AEAD and derivations, or the bridge, used past `crypto/`.
+     * a member of [Nucleo] or of VaultCrypto imported by itself, VaultCrypto as a value (`with`, `apply`, a typealias, an
+     * extension…: anything but the name of one of its members after it), and [Nucleo]'s AEAD and derivations, or the bridge,
+     * used past `crypto/`.
      */
-    private fun escondites(de: Map<String, String>): List<String> = lineasDeCodigo(de).filter { it.first !in delNucleo }.mapNotNull { (ruta, l) ->
+    private fun escondites(de: Map<String, String>): List<String> {
+        val suelto = Regex("""(?<!\bobject )\bVaultCrypto\b(?!\s*(\.|::)\s*(${miembrosDeVaultCrypto(de).joinToString("|")})\b)""")
+        return lineasDeCodigo(de).filter { it.first !in delNucleo }.mapNotNull { (ruta, l) -> escondite(ruta, l, suelto) }
+    }
+
+    private fun escondite(ruta: String, l: String, suelto: Regex): String? =
         when {
+            Regex("""^import\s.*\bVaultCrypto\s*\.""").containsMatchIn(l) -> "$ruta: a member of VaultCrypto: $l"
+            !l.startsWith("import ") && suelto.containsMatchIn(l) -> "$ruta: VaultCrypto as a value: $l"
             Regex("""^import\s+app\.seguridad\.\S*\.($NOMBRES|VaultCrypto|KdfLock|Nucleo|NucleoNativo)\s+as\s""").containsMatchIn(l) -> "$ruta: another name: $l"
             Regex("""^import\s+app\.seguridad\.nucleo\.Nucleo(Nativo)?\.""").containsMatchIn(l) -> "$ruta: a member of the core: $l"
             Regex("""\bNucleoNativo\b""").containsMatchIn(l) -> "$ruta: the bridge: $l"
             !ruta.startsWith("crypto/") && Regex("""\bNucleo\s*(\.|::)\s*(aead|argon2id\w*|scrypt|pbkdf2)\b""").containsMatchIn(l) -> "$ruta: past crypto/: $l"
             else -> null
         }
+
+    /** The names declared in `object VaultCrypto`. */
+    private fun miembrosDeVaultCrypto(de: Map<String, String>): List<String> {
+        val codigo = lineasDeCodigo(de).filter { it.first == "vault/Vault.kt" }.joinToString("\n") { it.second }
+        val miembros = Regex("""\b(?:fun|val|var) (\w+)""").findAll(bloque(codigo, "\nobject VaultCrypto {")).map { it.groupValues[1] }.distinct().toList()
+        assertTrue("the members of VaultCrypto are read", miembros.containsAll(DE_LA_BOVEDA.split("|") - "afterMasterUnlock\\w*"))
+        return miembros
     }
 
     /** The lines of [de] with a call that [busca] finds, neither an import nor the start of a declaration, and how many times each. */
@@ -199,6 +307,7 @@ class CryptoInventarioTest {
         Derivacion("vault/Vault.kt", "derive: KekDerive = { m, s, p -> argon2id(m, s, p, use = use) },", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("vault/Vault.kt", "val kek = argon2id(master, salt, kdf, use = PasswordUse.EXISTING)", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("vault/Vault.kt", "derive: KekDerive = EXISTING_DERIVE,", Guarda.EN_QUIEN_LA_LLAMA, veces = 2),
+        Derivacion("vault/Vault.kt", "): VaultFile = afterMasterUnlockWithData(file, dek, master, now, kdf, random, prepare, derive, onCostKept).file", Guarda.EN_QUIEN_LA_LLAMA),
         // The two defaults that only tests change: the Argon2id of VaultStore's wrap again, run inside its derive.
         Derivacion("vault/VaultStore.kt", "private val kekDerive: KekDerive = EXISTING_DERIVE,", Guarda.EN_EL_ARCHIVO, "val unlocked = derive {"),
         Derivacion("AppContainer.kt", "private val vaultKekDerive: app.seguridad.vault.KekDerive = app.seguridad.vault.EXISTING_DERIVE,", Guarda.EN_QUIEN_LA_LLAMA),
@@ -242,12 +351,18 @@ class CryptoInventarioTest {
 
     /** Where a derivation can start, or its lock is taken: qualified or not, called or as a reference. */
     private val inicioDeDerivacion = Regex(
-        """\bVaultCrypto\s*(\.|::)\s*(create|unlock|changeMaster|afterMasterUnlock\w*)\b|\b($DERIVAN)\s*\(|::\s*($DERIVAN)\b|\bEXISTING_DERIVE\b|\bKdfLock\s*(\.|::)\s*(derive|deriveBlocking)\b""",
+        """\bVaultCrypto\s*(\.|::)\s*($DE_LA_BOVEDA)\b|\b($DERIVAN)\s*\(|::\s*($DERIVAN)\b|\bEXISTING_DERIVE\b|\bKdfLock\s*(\.|::)\s*(derive|deriveBlocking)\b""",
     )
+
+    /** The same inside vault/Vault.kt, where VaultCrypto calls its own without its name. */
+    private val inicioEnLaBoveda = Regex("""${inicioDeDerivacion.pattern}|\b($DE_LA_BOVEDA)\s*\(""")
+
+    private fun derivacionesDe(de: Map<String, String>): Map<Pair<String, String>, Int> =
+        llamadas(de - "vault/Vault.kt", inicioDeDerivacion) + llamadas(de.filterKeys { it == "vault/Vault.kt" }, inicioEnLaBoveda)
 
     /** What is wrong with the derivations in [de]: one not listed, gone or repeated, one without its lock, or a way to hide one. */
     private fun problemasDeDerivacion(de: Map<String, String>): List<String> {
-        val problemas = (escondites(de) + diferencias(llamadas(de, inicioDeDerivacion), derivaciones.associate { (it.ruta to it.linea) to it.veces })).toMutableList()
+        val problemas = (escondites(de) + diferencias(derivacionesDe(de), derivaciones.associate { (it.ruta to it.linea) to it.veces })).toMutableList()
         for (d in derivaciones) {
             val lineas = lineasDeCodigo(de).filter { it.first == d.ruta }.map { it.second }
             for (i in lineas.indices.filter { lineas[it] == d.linea }) {
@@ -260,9 +375,12 @@ class CryptoInventarioTest {
                 if (!conGuarda) problemas += "${d.ruta}: «${d.linea}» does not run under «${d.guarda}»"
             }
         }
-        // The engines of Bouncy Castle, only behind the functions listed above.
-        val motores = lineasDeCodigo(de).filter { (_, l) -> Regex("""\b(Argon2BytesGenerator|PKCS5S2ParametersGenerator|SCrypt)\b""").containsMatchIn(l) }.map { it.first }.toSet()
-        if (motores != setOf("imports/ImportKdf.kt", "tools/slip39/Slip39.kt")) problemas += "the files with a derivation of Bouncy Castle: $motores"
+        // The engines of Bouncy Castle, only behind the functions listed above, and those of javax, nowhere: the only
+        // SecretKeyFactory of the app reads what the Keystore says of a key (its plain import derives nothing).
+        val motor = Regex("""\b(Argon2BytesGenerator|PKCS\w+ParametersGenerator|SCrypt|BCrypt|PBEKeySpec|SecretKeyFactory)\b""")
+        val delKeystore = Regex("""^import javax\.crypto\.SecretKeyFactory$|\bSecretKeyFactory\.getInstance\(key\.algorithm, "AndroidKeyStore"\)""")
+        val motores = lineasDeCodigo(de).filter { (_, l) -> motor.containsMatchIn(l) && !delKeystore.containsMatchIn(l) }.map { it.first }.toSet()
+        if (motores != setOf("imports/ImportKdf.kt", "tools/slip39/Slip39.kt")) problemas += "the files with a key derivation engine: $motores"
         return problemas
     }
 
@@ -280,18 +398,20 @@ class CryptoInventarioTest {
         assertTrue("check(!isMainThread()) { \"A key derivation must not wait on the main thread\" }" in kdfLock)
     }
 
+    /** A copy of the sources with a new function in [ruta] that has [codigo], and [import] if any. */
+    private fun con(ruta: String, codigo: String, import: String = ""): Map<String, String> {
+        val texto = fuentes.getValue(ruta)
+        val conImport = if (import.isEmpty()) texto else texto.replaceFirst("\nimport ", "\n$import\nimport ")
+        assertTrue("the import goes in", import.isEmpty() || conImport != texto)
+        return fuentes + (ruta to "$conImport\nprivate fun nueva() {\n    $codigo\n}\n")
+    }
+
     /**
      * M-1 of the review of task 1.8: the seven ways it found to add a call without either inventory seeing it, each on a
      * copy of the sources, and three more of the same kind.
      */
     @Test
     fun lasSieteFormasDeEsquivarloSeVen() {
-        fun con(ruta: String, linea: String, import: String = ""): Map<String, String> {
-            val texto = fuentes.getValue(ruta)
-            val conImport = if (import.isEmpty()) texto else texto.replaceFirst("\nimport ", "\n$import\nimport ")
-            assertTrue("the import goes in", import.isEmpty() || conImport != texto)
-            return fuentes + (ruta to "$conImport\nprivate fun nueva() {\n    $linea\n}\n")
-        }
         val aead = mapOf(
             "1, qualified" to con("vault/Trash.kt", "app.seguridad.crypto.aead(alg, true, key, ByteArray(8), aad, plain)"),
             "2, the core's" to con("vault/Trash.kt", "Nucleo.aead(1, true, key, ByteArray(8), aad, plain)"),
@@ -314,10 +434,77 @@ class CryptoInventarioTest {
         assertTrue("without its lock", problemasDeDerivacion(sinCerrojo).any { "does not run under" in it })
     }
 
+    /** RR-2 of the re-review of task 1.8: the ways round it that were left, each on a copy of the sources, and some of the same kind. */
+    @Test
+    fun lasFormasDelRepasoSeVen() {
+        val import = "import app.seguridad.vault.VaultCrypto"
+        val derivacion = mapOf(
+            "1, a member imported" to con("ui/screens/ImportScreen.kt", "unlock(v, m)", "$import.unlock"),
+            "1, a member imported with another name" to con("ui/screens/ImportScreen.kt", "abre(v, m)", "$import.unlock as abre"),
+            "2, in two lines" to con("vault/Trash.kt", "VaultCrypto\n        .unlock(v, m)"),
+            "2, in two lines, after the dot" to con("vault/Trash.kt", "VaultCrypto.\n        unlock(v, m)"),
+            "2, in two lines, in VaultStore" to con("vault/VaultStore.kt", "VaultCrypto\n        .changeMaster(v, key, m, 0L)"),
+            "2, with a comment between" to con("vault/Trash.kt", "VaultCrypto // the vault's\n        .unlock(v, m)"),
+            "3, with" to con("vault/Trash.kt", "with(VaultCrypto) { unlock(v, m) }"),
+            "3, apply" to con("vault/Trash.kt", "VaultCrypto.apply { unlock(v, m) }"),
+            "3, let" to con("vault/Trash.kt", "VaultCrypto.let { it.unlock(v, m) }"),
+            "3, an extension" to con("vault/Trash.kt", "fun VaultCrypto.abre() = unlock(v, m)"),
+            "3, a value" to con("vault/Trash.kt", "val c = VaultCrypto\n    c.unlock(v, m)"),
+            "4, a typealias" to fuentes + ("vault/Trash.kt" to fuentes.getValue("vault/Trash.kt") + "\ntypealias Caja = app.seguridad.vault.VaultCrypto\n"),
+            "5, after a comment" to con("vault/Trash.kt", "/* x */ argon2id(pw, salt, p, use = PasswordUse.EXISTING)"),
+            "5, a comment inside the call" to con("vault/Trash.kt", "argon2id /* x */ (pw, salt, p)"),
+            "5, a line that starts with *" to con("vault/Trash.kt", "val n = 2\n        * argon2id(pw, salt, p).size"),
+            "5, after the end of a long comment" to con("vault/Trash.kt", "/*\n     * x\n     */ argon2id(pw, salt, p)"),
+            "5, after a string with //" to con("vault/Trash.kt", "val u = \"https://x\"; argon2id(pw, salt, p)"),
+            "6, SecretKeyFactory" to con("vault/Trash.kt", "javax.crypto.SecretKeyFactory.getInstance(\"PBKDF2WithHmacSHA256\")"),
+            "6, SecretKeyFactory where the Keystore's is" to con("android/BiometricVault.kt", "SecretKeyFactory.getInstance(\"PBKDF2WithHmacSHA256\")"),
+            "6, SecretKeyFactory with another name" to con("vault/Trash.kt", "F.getInstance(alg)", "import javax.crypto.SecretKeyFactory as F"),
+            "a name in backticks" to con("vault/Trash.kt", "`argon2id`(pw, salt, p)"),
+            "a new member of VaultCrypto" to fuentes + ("vault/Vault.kt" to fuentes.getValue("vault/Vault.kt").replaceFirst("object VaultCrypto {\n", "object VaultCrypto {\n    fun abre(v: VaultFile, m: CharArray) = unlock(v, m)\n")),
+        )
+        assertEquals("not seen", emptyList<String>(), derivacion.filter { (_, copia) -> problemasDeDerivacion(copia).isEmpty() }.keys.toList())
+        val aead = mapOf(
+            "5, after a comment" to con("vault/Trash.kt", "/* x */ aead(alg, true, key, ByteArray(8), aad, plain)"),
+            "5, a line that starts with *" to con("vault/Trash.kt", "val n = 2\n        * aead(alg, true, key, ByteArray(8), aad, plain).size"),
+            "the core's, in two lines" to con("vault/Trash.kt", "Nucleo\n        .aead(1, true, key, ByteArray(8), aad, plain)"),
+        )
+        assertEquals("not seen", emptyList<String>(), aead.filter { (_, copia) -> problemasDeAead(copia).isEmpty() }.keys.toList())
+    }
+
+    /** What is not a call stays out: a comment that names one, and a listed call with a comment or in two lines. */
+    @Test
+    fun unComentarioNoEsUnaLlamada() {
+        for (c in listOf("// argon2id(pw)", "/* VaultCrypto */", "/* a /* nested */ argon2id(pw) */", "val x = 1 // aead(alg)", "/**\n     * [VaultCrypto] and aead(alg)\n     */")) {
+            assertEquals(c, emptyList<String>(), problemasDeDerivacion(con("vault/Trash.kt", c)) + problemasDeAead(con("vault/Trash.kt", c)))
+        }
+        val store = fuentes.getValue("vault/VaultStore.kt")
+        val partida = store.replaceFirst("derive { VaultCrypto.unlock(v, master) }", "derive { VaultCrypto // the same call\n                .unlock(v, master) }")
+        assertTrue("the call is split", partida != store)
+        assertEquals(emptyList<String>(), problemasDeDerivacion(fuentes + ("vault/VaultStore.kt" to partida)))
+    }
+
+    /** The reader of the sources itself: strings stay whole, with their templates, and what looks like a comment in them. */
+    @Test
+    fun elCodigoSeLeeSinComentariosYConLasLineasUnidas() {
+        val q = "\"\"\""
+        val casos = mapOf(
+            "a /* b /* c */ d */ e // f" to listOf("a   e"),
+            "val u = \"http://x/*\" // y" to listOf("val u = \"http://x/*\""),
+            "\"\\\"//\" + '\"' + '\\'' // z" to listOf("\"\\\"//\" + '\"' + '\\''"),
+            "\"\${if (a) \"//\" else f(\"}\") /* c */}//\" // z" to listOf("\"\${if (a) \"//\" else f(\"}\")  }//\""),
+            "$q//\"\n/*$q; g()" to listOf("$q//\"", "/*$q", "g()"),
+            "a\n\n  // x\n  .b()\n  ?.c()\nd.\n  e()" to listOf("a.b()?.c()", "d.e()"),
+        )
+        for ((texto, lineas) in casos) assertEquals(texto, lineas, lineasDeCodigo(mapOf("x.kt" to texto)).map { it.second })
+    }
+
     private companion object {
         /** The functions that derive a key from a password, or call one that does. */
         const val DERIVAN = "encryptText|decryptText|encryptStream|decryptStream|keyForHeader|fileKey|argon2id\\w*|scrypt\\w*|pbkdf2\\w*|" +
             "readImport|openAegis|openTwoFas|openBitwarden|splitSecret|combineShares|feistel"
+
+        /** The members of VaultCrypto that derive. */
+        const val DE_LA_BOVEDA = "create|unlock|changeMaster|afterMasterUnlock\\w*"
         const val NOMBRES = "aead|$DERIVAN|EXISTING_DERIVE"
         const val FILE_KEY = "if (secret is Secret.Password) KdfLock.deriveBlocking { keyForHeader(secret, header, use) } else keyForHeader(secret, header, use)"
         const val IMPORTAR = "if (pw == null) withContext(Dispatchers.Default) { read() } else KdfLock.derive(Dispatchers.Default, read)"
