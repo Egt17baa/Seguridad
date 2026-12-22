@@ -21,6 +21,8 @@
 #    BSD-3-Clause, in bsd-3-clause-curve25519-dalek.txt; the text is in the ACKNOWLEDGEMENTS.md of the crate, which this
 #    sweep does not read: look at that file too when a crate is reviewed). curve25519-dalek src/scalar.rs (Brian Smith) and
 #    pippenger.rs (Oleg Andreev) refer to the LICENSE of the crate. The others are the crate's own notice or describe an algorithm.
+#  - curve25519-dalek src/constants.rs («Table adapted from cr.yp.to/ecdh.html»): the seven low order points of X25519,
+#    mathematical values; no attribution.
 aes-0.9.4 src/backends/fixslice/mix_columns.rs
 aes-0.9.4 src/backends/fixslice/mod.rs
 aes-0.9.4 src/backends/fixslice/sbox.rs
