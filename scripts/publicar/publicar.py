@@ -17,7 +17,7 @@
 #
 # - Before 8, any failure or cancellation deletes the draft this run made, and only that one (by its id, after reading
 #   that it is still a draft), so the job can be run again. From 8 on, nothing is ever deleted or sent again.
-# - Only reads are tried again. What is uploaded is what was checked: each file is read once.
+# - Only reads, and deleting that draft, are tried again. What is uploaded is what was checked: each file is read once.
 # - The token comes only in GITHUB_TOKEN, goes only to the API's own server (no redirect is followed) and is never
 #   printed. The bloque takes {etiqueta}, {version} and {sumas} (lines «sha256  name», as sha256sum writes them).
 # Exit 0 only if it ended published, whole and immutable (with --solo-mirar, if there is no release); 1 otherwise.
