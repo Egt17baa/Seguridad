@@ -131,3 +131,124 @@ No he encontrado ningún byte, error, límite ni comprobación distintos de los 
 - `NUCLEO_NO_CARGA` («Esta copia de Clavero está incompleta o dañada. Vuelve a instalarla…»): puede salir también por falta de memoria (M-4) o por un procesador que calcula mal, casos en que no sería cierto. Conviene que avise de que desinstalar borra la bóveda y proponga antes cerrar y volver a abrir.
 - `NUCLEO_INTERNO`: hoy no se enseña en ningún sitio (N-3).
 - No conviene publicar que «la app comprueba su cifrado en tu móvil» sin matizar, al menos hasta cerrar I-1.
+
+## Repaso de la ronda
+
+Alcance: `cd423a4a..05edb8d9`, 22-12-2026. `tarea-1.8-ronda-informe.md` se ha tratado como afirmaciones por comprobar. Las pruebas se hicieron en un *worktree* aparte sobre `05edb8d9`, ya borrado; no se ha tocado código.
+
+### Veredicto
+
+**Aprobada con cambios menores.** 0 Críticos, 0 Importantes, 3 Menores, 2 Info. No hace falta volver al director (R8-22), si la CI sobre el último commit sale en verde. No he visto ninguna regresión de comportamiento. Lo que hay que corregir antes de seguir es una afirmación falsa: la clave de Poly1305 **sigue** quedando en la pila (RR-1).
+
+### Hallazgos
+
+| Id | Severidad | Resumen |
+|---|---|---|
+| RR-1 | Menor | M-2 está resuelto a medias: en arm64, la clave de un solo uso de Poly1305 sigue en la pila tras cifrar, y cuatro sitios dicen que se borra |
+| RR-2 | Menor | El inventario de derivaciones se esquiva todavía de otras formas, algunas corrientes |
+| RR-3 | Menor | Una versión nueva de `chacha20poly1305` puede dejar sin efecto la *feature* `zeroize`, con el test en verde |
+| RR-4 | Info | Un cambio de bóveda que coincide con una falta de memoria en la comprobación de la huella sí enseña un error |
+| RR-5 | Info | El comentario de `MainActivity.kt:55` solo nombra `NUCLEO_ABI` |
+
+#### RR-1 (Menor). La clave de Poly1305 sigue en la pila
+
+- **Dónde:** `nucleo/Cargo.toml:26-28` («se borra de la pila al soltarse»); `nucleo/src/prim/aead.rs:731-744`; `tarea-1.8-ronda-informe.md`, §3 (M-2), §5 y «CRY-A03»; `tarea-1.8-informe.md:69`.
+- **Qué pasa:** el `Drop` de `Poly1305` borra **el objeto que suelta**, y eso es lo único que mira el test. En el camino real, `chacha20poly1305` pasa ese estado por valor (`Cipher::new`, `mac.finalize()`, `mac.verify()`), y quedan copias que ningún `Drop` toca.
+- **Medida:** con `sellar` de ChaCha20-Poly1305 en *release* y la pila ya abandonada recorrida justo después, buscando los 16 bytes de `s` y los dos primeros limbos de `r`:
+
+| Compilación | `s` entera | Limbos de `r` |
+|---|---|---|
+| arm64 bajo qemu, con la *feature* | **2 veces** | 1 |
+| x86_64, *backends* por software, con la *feature* | **2 veces** | 1 |
+| Igual, sin la *feature* (4 099 bytes) | 3 | 2 |
+| x86_64 con AVX2, con la *feature* | 0 | 9 |
+| Control: otra clave de ChaCha20 | 0 | 0 |
+
+- **Escenario:** el mismo que M-2: quien lea la memoria del proceso obtiene la clave de **un** mensaje y puede falsificar otro con el mismo nonce. No da la clave de cifrado ni el texto. La *feature* mejora algo y debe quedarse, pero el borrado no es completo, y ARM es el caso de casi todos los móviles.
+- **Arreglo:** corregir las frases y apuntarlo como límite con nombre, como el de `hmac` y `hkdf` (`nucleo/Cargo.toml`, m-1 de la 1.3): «se borra el estado al soltarlo; las copias que el crate deja en la pila al moverlo, no». Decir lo mismo en el KDoc del test. Limpiar la pila después de cada llamada sería de mejor esfuerzo; no lo pido.
+
+#### RR-2 (Menor). El inventario de derivaciones aún se esquiva
+
+- **Dónde:** `app/src/test/java/app/seguridad/nucleo/CryptoInventarioTest.kt:40` (los comentarios), `:52` (los alias) y `:244` (`inicioDeDerivacion`).
+- **Demostración:** cada una de estas líneas, añadida a una copia de los fuentes, da **cero** problemas:
+  1. `import app.seguridad.vault.VaultCrypto.unlock` y `unlock(v, m)`, con alias o sin él;
+  2. `VaultCrypto` en una línea y `.unlock(v, m)` en la siguiente (también `.changeMaster` dentro de `VaultStore.kt`);
+  3. `with(VaultCrypto) { unlock(v, m) }` o `VaultCrypto.apply { … }`;
+  4. un `typealias` de `VaultCrypto`;
+  5. `/* x */ argon2id(…)` o `/* x */ aead(…, ByteArray(8), …)`: la línea entera se toma por comentario; igual con una que empieza por `*`;
+  6. `SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")`, fuera de los motores que se buscan.
+- **Escenario:** la segunda sale sola al partir una línea larga. Una derivación de la bóveda sin `KdfLock` entra sin ningún test en rojo: dos Argon2id a la vez. Las siete formas del primer repaso sí se ven, y `aead` a través de `Nucleo` se ve también en dos líneas.
+- **Arreglo:** quitar los comentarios antes de partir en líneas (`/*…*/` y `//`), unir las líneas que empiezan por `.` con la anterior, rechazar `import …VaultCrypto.`, `typealias … = VaultCrypto` y `VaultCrypto` sin un punto y uno de sus miembros detrás (salvo importaciones y la propia clase), y añadir `SecretKeyFactory` a los motores. La lista de líneas enteras es frágil al reformatear, pero el mensaje dice qué línea falta o sobra: no estorba demasiado.
+
+#### RR-3 (Menor). La *feature* puede perder su efecto en silencio
+
+- **Dónde:** `nucleo/Cargo.toml:28`; `nucleo/deny.toml` (`multiple-versions = "warn"`).
+- **Escenario:** `chacha20poly1305` pasa a `poly1305` 0.10 y nuestra línea se queda en 0.9. Cargo enlaza las dos: `zeroize` se activa en la que nadie usa, `poly1305_borra_su_clave_al_soltarse` prueba esa misma y sigue en verde, y `cargo deny` solo avisa.
+- **Arreglo:** un test que exija un único `name = "poly1305"` en `Cargo.lock`, o una entrada en `[bans]` con `deny-multiple-versions = true` para ese crate.
+
+#### RR-4 y RR-5 (Info)
+
+- **RR-4:** `VaultStore.kt:922-925` lanza `VAULT_NO_MEMORY` sin mirar antes `active()`, y el KDoc dice que con otra bóveda activa vuelve «without throwing». La lectura de más abajo ya hacía lo mismo. La clave se borra, la huella no se apaga y no se escribe nada: solo sale un texto de más. Basta con mirar `active()` también en el `catch`, o decirlo en el KDoc.
+- **RR-5:** hoy son tres los textos posibles.
+
+### Estado de cada Ruling
+
+| Ruling | Estado |
+|---|---|
+| R8-1 | **Resuelto.** Orden de los rechazos igual; `active()` antes del veredicto. La clave se borra en cada salida, y la excepción que no se espera (por ejemplo `INTERNO`) la borra `unlockWithKey` (`VaultStore.kt:883-888`). Una cancelación no corta el salto (`NonCancellable`) ni deja la clave. `StaleBiometricKey` solo sale si la clave no autentica y la bóveda sigue activa. RR-4, Info |
+| R8-2 | **Resuelto.** El resumen nace, se usa y se borra en el mismo bloque; `withContext` no vuelve antes de que acabe, así que el llamante no borra `pw` a mitad |
+| R8-3 | **Resuelto.** Los dos tests de fuente, sin guarda en ejecución |
+| R8-4 | Aprobado; sus condiciones son de la 1.9 y del emulador |
+| R8-5 | **Resuelto.** Estado y texto propios; el fallo sigue cerrado y vale para todo el proceso; la pantalla solo lee el estado |
+| R8-6, R8-7, R8-8, R8-12, R8-13 | Sin nada que hacer |
+| R8-9 | **Resuelto** (`kdf.rs:279-282`) |
+| R8-10 | **Resuelto.** El test ata la fórmula al núcleo en los dos sentidos, hasta 5 000 bytes |
+| R8-11 | **Resuelto.** Falla antes de llamar al núcleo |
+| R8-14 | **Resuelto.** Los dos valores de la autoprueba, recalculados aquí con otra implementación (OpenSSL): iguales. Acortar `LARGO` no compila; quitar esa aserción cambia los seis valores, y `VectoresLargosTest` los ata al oráculo con sus propios 4 099 bytes |
+| R8-15, R8-16 | **Resueltos** |
+| R8-17 | **Cumplido** para AD-16, salvo el comentario delante de la llamada (RR-2, 5) |
+| R8-18 | **Resuelto.** Bóveda y copia descifradas y leídas enteras: datos inventados, nada personal, tampoco en los metadatos del zip. Coste 64 MiB y 3 pasadas. El README dice la verdad. R-22 sigue abierto |
+
+### Estado de cada hallazgo del primer repaso
+
+| Hallazgo | Estado |
+|---|---|
+| I-1 | **Resuelto** (R8-14). No he repetido las mutaciones de los crates |
+| M-1 | **Resuelto** en sus siete formas; quedan otras (RR-2) |
+| M-2 | **A medias** (RR-1, RR-3) |
+| M-3, N-1 | **Resueltos** (R8-1, R8-2) |
+| M-4 | **Resuelto** con el texto; el resultado sigue fijo hasta cerrar el proceso, y el texto lo dice |
+| M-5 | **Resuelto:** la lista de líneas del paso es cerrada, y también se miran el trabajo y el flujo |
+| M-6 | **Resuelto en la JVM;** en ART queda para FA0-08 |
+| N-2 | **Resuelto** |
+| N-3, N-4, N-5 | Abiertos, declarados |
+
+`Arranque.kt`: el cuerpo de `borrarRestos` es el mismo y se llama en los mismos dos sitios. El desvío es correcto.
+
+### Qué se ha ejecutado
+
+- `CryptoInventarioTest` (con un test de sondas añadido), `DatosAnterioresPorRustTest`, `ActiveGateTest`, `AutopruebaTest`, `VectoresLargosTest`, `NucleoFuenteTest`, `WorkflowHardeningTest` y `SeedCryptoTest`: 63 tests, 0 fallos.
+- La medida de RR-1, en *release*, en x86_64 (normal y por software) y en arm64 bajo qemu.
+
+**No comprobado:** las suites enteras y la CI sobre `05edb8d9`; ningún móvil ni emulador; armv7 en RR-1; los valores largos de Twofish, Serpent, Camellia y la cascada fuera del oráculo; los dos de BLAKE3 contra el archivo oficial; `cargo deny` y Miri.
+
+### Revisión experto-seguridad-cripto
+
+- Ningún formato, primitiva ni etiqueta cambia. `Cargo.lock` solo gana dos líneas de dependencias, ningún crate.
+- CRY-A02 se conserva (`VaultStore.kt:919-931`). CRY-A03 no se cumple del todo para Poly1305: RR-1.
+- Fallo cerrado con un dialecto desconocido (`Crypto.kt:267`) y con la autoprueba fallida (`Nucleo.kt:57-82`).
+
+### Revisión Ingeniero Móvil Senior
+
+- Las dos llamadas nativas salen del hilo principal, dentro del mismo mutex y del mismo `NonCancellable` (`VaultStore.kt:919`), y en un solo bloque (`PwnedPasswords.kt:33`).
+- Sin cambios de manifiesto, permisos ni componentes. `NucleoAbiScreen` no carga nada: el estado ya está fijado cuando se pinta.
+
+### Revisión Doctor Rust PhD
+
+- `unsafe` nuevo solo en un test (`aead.rs:717-729`), con su `SAFETY`; correcto mientras el `Drop` borre también el relleno, como dice.
+- `LARGO` se comprueba al compilar y `entrada_larga` reserva sin *panic* (`autoprueba.rs:63-79`).
+- RR-1: un `Drop` que borra no cubre los valores movidos. RR-3: unir *features* por una dependencia directa solo vale con una única versión del crate.
+
+### Textos para el Abogado Digital (revisión final)
+
+Sin textos nuevos además de los del informe de la ronda. `NUCLEO_AUTOPRUEBA` y `NUCLEO_NO_CARGA` son ciertos según el código: sin núcleo solo se borran restos de `cacheDir`, y `allowBackup` es `false`.
