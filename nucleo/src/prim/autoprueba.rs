@@ -11,6 +11,10 @@
 //!
 //! - Cada AEAD se comprueba en los dos sentidos: sella el vector, abre lo sellado y rechaza lo sellado con un bit
 //!   cambiado en la etiqueta ([`Codigo::Autenticacion`]).
+//! - AES-256-GCM y ChaCha20-Poly1305, los dos que tienen un *backend* por procesador en su cifrado, llevan además un
+//!   caso de [`LARGO`] bytes (R8-14): esos *backends* cifran varios bloques a la vez con funciones distintas de las de un
+//!   bloque, y son las que cifran casi todos los bytes de un archivo. Los otros cuatro cifrados corren con la misma
+//!   entrada en los tests de `prim::aead` (también en *release*, por software y en ARM bajo qemu, en la CI).
 //! - Los vectores son públicos o inventados: ningún secreto.
 //! - Cualquier fallo, también uno de una primitiva, es [`Codigo::Interno`].
 
@@ -18,6 +22,7 @@ use crate::error::Codigo;
 use crate::prim::aead::{Alg, abrir, sellar};
 use crate::prim::contrasena::{Uso, codificar};
 use crate::prim::kdf::{Coste, argon2id_crudo, pbkdf2, scrypt};
+use crate::prim::reservar;
 use crate::prim::resumen::{Resumen, hkdf_sha256, hmac_sha256, hmac_sha512, resumir};
 
 /// Lo que calcula un caso con su entrada fija.
@@ -32,7 +37,7 @@ struct Caso {
 }
 
 /// Cuántos casos tiene la autoprueba (`AutopruebaTest` de Kotlin repite el número).
-pub(crate) const CASOS: usize = 19;
+pub(crate) const CASOS: usize = 21;
 
 /// `desde`, `desde + 1`, …: las claves y los *nonces* de los vectores que son una secuencia.
 const fn secuencia<const N: usize>(desde: u8) -> [u8; N] {
@@ -54,6 +59,34 @@ const KAT_CLAVE: [u8; 32] = secuencia(0x00);
 const KAT_NONCE: [u8; 12] = secuencia(0xA0);
 const KAT_AAD: &[u8] = b"SG1-cabecera-13";
 const KAT_TEXTO: &[u8] = b"Texto fijo de Clavero para probar CRY-A03";
+
+/// Los bytes de la entrada de los vectores largos (R8-14). Un *backend* cifra por lotes desde 128 bytes (AES en `ARMv8`,
+/// 8 bloques), 512 (`ChaCha20` con NEON, 8 bloques de 64) o 1 024 (AES con VAES y AVX-512, 64 bloques), y el resto, bloque a
+/// bloque: 4 099 da varios lotes de todos y un final que no llena un bloque de 16 ni de 64.
+pub(crate) const LARGO: usize = 4099;
+
+/// Nadie los acorta: menos de cuatro lotes del mayor, o un final que cae justo en un bloque, no compila.
+const _: () = assert!(LARGO >= 4 * 1024 && !LARGO.is_multiple_of(16));
+
+/// La entrada larga: `(31·i + 7) mod 251`. 251 es primo, así que los bloques de un lote son distintos y uno en el
+/// sitio de otro se nota.
+fn entrada_larga() -> Result<Vec<u8>, Codigo> {
+    let mut v = Vec::new();
+    reservar(&mut v, LARGO)?;
+    v.extend((0..LARGO).map(|i| u8::try_from((i * 31 + 7) % 251).unwrap_or(0)));
+    Ok(v)
+}
+
+/// El vector largo de `alg`, con la clave, el *nonce* y la AAD del corto ([`kat`]), en los dos sentidos: el SHA-256 de lo
+/// sellado seguido de su última etiqueta. La etiqueta va aparte para que el resultado no dependa solo de un resumen que
+/// calcula este mismo núcleo.
+pub(crate) fn largo(alg: Alg) -> Result<Vec<u8>, Codigo> {
+    let sellado = aead_ida_y_vuelta(alg, &KAT_CLAVE, &KAT_NONCE, KAT_AAD, &entrada_larga()?)?;
+    let etiqueta = sellado.last_chunk::<16>().ok_or(Codigo::Interno)?;
+    let mut v = resumen(Resumen::Sha256, &sellado)?;
+    v.extend_from_slice(etiqueta);
+    Ok(v)
+}
 
 /// Hex a bytes, sin *panic*: un carácter que no es hex es [`Codigo::Interno`] (los vectores son constantes).
 fn hex(texto: &str) -> Result<Vec<u8>, Codigo> {
@@ -304,6 +337,18 @@ static TABLA: [Caso; CASOS] = [
         esperado: "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc\
                    49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783",
     },
+    // Los largos (R8-14): los da el código de la v2.1.2 (`VectoresLargosTest`) y se comprobaron aparte con libgcrypt 1.10.3
+    // y con `cryptography` (OpenSSL).
+    Caso {
+        nombre: "Largo: AES-256-GCM (oráculo, 4 099 bytes)",
+        calcular: || largo(Alg::Aes256Gcm),
+        esperado: "bf025fdb0e779789fc07102c9cf25f9710f510271aaa95cc2c2325faac6a98acafb1fcad3f18935de52ea6dca8bd2991",
+    },
+    Caso {
+        nombre: "Largo: ChaCha20-Poly1305 (oráculo, 4 099 bytes)",
+        calcular: || largo(Alg::ChaCha20Poly1305),
+        esperado: "4547db6a1c8f09432e9e4e12fe3f181c77b3d23da4e5d4934bb9ae3d5ec18f6af86328ada4743b802db24b67ad1904aa",
+    },
 ];
 
 /// La autoprueba: todos los casos, en orden. El primero que no da lo esperado, o cuya primitiva falla, es
@@ -346,7 +391,7 @@ pub(crate) mod romper {
 
 #[cfg(test)]
 mod tests {
-    use super::{CASOS, TABLA, autoprueba, hex};
+    use super::{CASOS, TABLA, autoprueba, entrada_larga, hex};
     use crate::error::Codigo;
 
     #[test]
@@ -370,7 +415,7 @@ mod tests {
     }
 
     /// Un caso por primitiva: los nombres no se repiten y cubren las seis variantes de AEAD, los seis resúmenes, los
-    /// dos HMAC, HKDF, las tres derivaciones y la codificación de las contraseñas.
+    /// dos HMAC, HKDF, las tres derivaciones y la codificación de las contraseñas; y los dos largos.
     #[test]
     fn un_caso_por_primitiva() {
         let nombres: Vec<&str> = TABLA.iter().map(|c| c.nombre).collect();
@@ -394,6 +439,8 @@ mod tests {
             "Argon2id",
             "scrypt",
             "PBKDF2-HMAC-SHA256",
+            "Largo: AES-256-GCM",
+            "Largo: ChaCha20-Poly1305",
         ] {
             assert_eq!(
                 nombres.iter().filter(|n| n.starts_with(parte)).count(),
@@ -401,6 +448,16 @@ mod tests {
                 "{parte}"
             );
         }
+    }
+
+    /// R8-14: la entrada de los vectores largos llena varios lotes de cualquier *backend* y acaba a medio bloque.
+    #[test]
+    fn los_vectores_largos_son_largos() {
+        let v = entrada_larga().unwrap_or_default();
+        assert_eq!(v.len(), 4099);
+        assert_eq!(v[..4], [7, 38, 69, 100]);
+        let bloques: std::collections::HashSet<&[u8]> = v.chunks(16).collect();
+        assert!(bloques.len() > 128, "los bloques de un lote son distintos");
     }
 
     #[test]

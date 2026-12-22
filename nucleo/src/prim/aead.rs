@@ -251,6 +251,7 @@ pub(crate) fn abrir(
 mod tests {
     use super::{Alg, CASCADA, Capa, abrir, abrir_en, sellar, sellar_en};
     use crate::error::Codigo;
+    use crate::prim::autoprueba::largo;
     use crate::prim::fallos;
     use crate::prim::hex as h;
     use aes_gcm::aes::cipher::{Block, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
@@ -463,6 +464,42 @@ mod tests {
             abierto(abrir(Alg::ChaCha20Poly1305, &cl, &nc, &aad, &esperado)),
             Ok(datos.to_vec())
         );
+    }
+
+    /// R8-14 (I-1 de la revisión de la 1.8): una entrada de 4 099 bytes por cifrado, en los dos sentidos, para que corra el
+    /// código por lotes de cada *backend*, distinto del de un bloque: el SHA-256 de lo sellado seguido de la última
+    /// etiqueta. Los valores son los del código de la v2.1.2 (`VectoresLargosTest`, en Kotlin) y se comprobaron aparte con
+    /// libgcrypt 1.10.3, los seis, y con `cryptography` (OpenSSL), AES y ChaCha20.
+    #[test]
+    fn vectores_largos() {
+        for (alg, esperado) in [
+            (
+                Alg::Aes256Gcm,
+                "bf025fdb0e779789fc07102c9cf25f9710f510271aaa95cc2c2325faac6a98acafb1fcad3f18935de52ea6dca8bd2991",
+            ),
+            (
+                Alg::ChaCha20Poly1305,
+                "4547db6a1c8f09432e9e4e12fe3f181c77b3d23da4e5d4934bb9ae3d5ec18f6af86328ada4743b802db24b67ad1904aa",
+            ),
+            (
+                Alg::Twofish256Gcm,
+                "cf1ce1758d8e2b3326f5b849ca22dafd3295012dd4a0b303ef79a81be72ffef96a74a5733561f4f796cc61b2ca8d5a0b",
+            ),
+            (
+                Alg::Serpent256Gcm,
+                "ef10505c3cd96dde6e5389fe952fb3eff2022b2d1034f18fd9e41d9ad0e9284443991579d9bf7733e0afe7babf4065ed",
+            ),
+            (
+                Alg::Camellia256Gcm,
+                "98a0271623ce0a84893c44e2ac587141f58176fb0d03a9495ecfad1ad612f0e3d7ca8516e589471aad9df9ec1354a92c",
+            ),
+            (
+                Alg::Cascada,
+                "8fc611699b6aa57fa4b8bf063518e9894f5398a0bfd4d902a030d67a0835dbb44a28b825a1bbd9ebdfac9537b2a5a6f9",
+            ),
+        ] {
+            assert_eq!(largo(alg), Ok(h(esperado)), "{alg:?}");
+        }
     }
 
     #[test]

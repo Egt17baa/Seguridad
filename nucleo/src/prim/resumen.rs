@@ -280,7 +280,8 @@ mod tests {
     }
 
     /// `test_vectors/test_vectors.json` del repositorio de BLAKE3 (modo `hash`, los 32 primeros bytes): la entrada son
-    /// los bytes 0, 1, …, 250, 0, 1, … de 0, 1 y 1023 bytes.
+    /// los bytes 0, 1, …, 250, 0, 1, … de 0, 1 y 1023 bytes, y de 2049 y 8193 (R8-14): más de un trozo de 1 024, que se
+    /// resumen en árbol y, con SIMD, varios a la vez. Los dos últimos, además, con el paquete `blake3` de Python.
     #[test]
     fn blake3_vectores_oficiales() {
         let entrada =
@@ -297,6 +298,14 @@ mod tests {
             (
                 1023,
                 "10108970eeda3eb932baac1428c7a2163b0e924c9a9e25b35bba72b28f70bd11",
+            ),
+            (
+                2049,
+                "5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b6879522563030",
+            ),
+            (
+                8193,
+                "bab6c09cb8ce8cf459261398d2e7aef35700bf488116ceb94a36d0f5f1b7bc3b",
             ),
         ] {
             assert_eq!(

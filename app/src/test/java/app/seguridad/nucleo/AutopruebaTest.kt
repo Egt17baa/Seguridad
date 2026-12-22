@@ -27,8 +27,8 @@ class AutopruebaTest {
     private val repo: File = generateSequence(File(".").absoluteFile) { it.parentFile }
         .first { File(it, "nucleo/Cargo.toml").isFile }
 
-    /** The number of cases of the self-test (`CASOS` in `nucleo/src/prim/autoprueba.rs`): one per primitive. */
-    private val casos = 19
+    /** The number of cases of the self-test (`CASOS` in `nucleo/src/prim/autoprueba.rs`): one per primitive and two long ones (R8-14). */
+    private val casos = 21
 
     @Test
     fun pasaConElNucleoDeVerdad() {
