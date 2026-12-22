@@ -229,6 +229,9 @@ private class PhotoCleanViewModel(private val appContext: Context, private val s
                 withContext(NonCancellable + Dispatchers.IO) { discardDocument(appContext, dest) } // Never a half-made copy.
                 done = null
                 error = PHOTO_SAVE_FAILED
+            } catch (e: Throwable) { // An Error too (AU2-2).
+                if (!written) withContext(NonCancellable + Dispatchers.IO) { discardDocument(appContext, dest) }
+                throw e
             } finally {
                 working = false
                 releaseIfLeft()

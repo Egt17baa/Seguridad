@@ -490,4 +490,23 @@ class BackupTest {
             // expected
         }
     }
+
+    /** AU2-2: without memory half way, what was written goes too, as with any failure, and the [Error] goes on as it is. */
+    @Test fun aCopyThatRunsOutOfMemoryHalfWayLeavesNothing() {
+        val id = "a".repeat(32)
+        val zip = zipOf(listOf(marker, BACKUP_VAULT to "{}".toByteArray(), "att/$id.bin" to bytes(100), "att/${"b".repeat(32)}.bin" to bytes(200_000)))
+        val dir = File(tmp.root, "temp").apply { mkdirs() }
+        var written = false
+        val e = runCatching {
+            BackupReader().read(ByteArrayInputStream(zip), dir) {
+                if (File(dir, "$id.bin").exists()) {
+                    written = true
+                    throw OutOfMemoryError("test")
+                }
+            }
+        }.exceptionOrNull()
+        assertTrue("$e", e is OutOfMemoryError)
+        assertTrue("an attachment was there", written)
+        assertTrue(dir.listFiles().isNullOrEmpty())
+    }
 }

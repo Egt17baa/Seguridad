@@ -272,7 +272,7 @@ class BackupReader {
         val written = ArrayList<File>()
         try {
             return readInto(ZipInputStream(BoundedInput(input, BACKUP_MAX_READ_BYTES, check)), tempDir, written)
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // An [Error] too, which goes on as it is (AU2-2).
             written.forEach { it.delete() }
             throw when (e) {
                 is CryptoFailure -> e

@@ -354,6 +354,9 @@ private class TextCryptoViewModel(
             } catch (e: Exception) {
                 discardDocumentNow(appContext, dest)
                 false to "No se pudo guardar el archivo."
+            } catch (e: Throwable) { // An Error too (AU2-2).
+                discardDocumentNow(appContext, dest)
+                throw e
             }
         }
     }
@@ -684,6 +687,9 @@ private class FileCryptoViewModel(
             } catch (e: Exception) {
                 discardDocumentNow(appContext, dest)
                 false to newPasswordFailureMessage(e, "No se pudo cifrar el archivo.") // Review F5, M2.
+            } catch (e: Throwable) { // An Error too (AU2-2).
+                discardDocumentNow(appContext, dest)
+                throw e
             } finally {
                 secret.wipe()
                 if (clearPasswordAfterUse) s.password = ""
@@ -727,6 +733,9 @@ private class FileCryptoViewModel(
             } catch (e: Exception) {
                 deleteNow(tmp)
                 if (s.isCurrent(run)) s.message = false to "No se pudo leer el archivo."
+            } catch (e: Throwable) { // An Error too (AU2-2).
+                deleteNow(tmp)
+                throw e
             } finally {
                 secret.wipe()
                 if (clearPasswordAfterUse) s.password = ""
@@ -767,6 +776,9 @@ private class FileCryptoViewModel(
             } catch (e: Exception) {
                 dest?.let { discardDocumentNow(appContext, it) }
                 false to "No se pudo guardar el archivo."
+            } catch (e: Throwable) { // An Error too (AU2-2).
+                dest?.let { discardDocumentNow(appContext, it) }
+                throw e
             } finally {
                 deleteNow(tmp)
             }

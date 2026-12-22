@@ -1155,4 +1155,78 @@ class CopiaAntesDe30Test {
         s.create(master.toCharArray())
         assertTrue(s.state.value is VaultState.Unlocked)
     }
+
+    // ---- AU2-1 (audit of part 1, zone 2): no attachment goes while the file on disk still names it ----
+
+    /** The vault of the 2.1.x with an expired entry of the trash that has an attachment, open with the copy before 3.0 waiting. */
+    private suspend fun TestScope.caducadaEsperandoLaCopia(): VaultStore {
+        oldVault(attachment = true, trashed = true)
+        clock += 31 * DAY_MS
+        val s = open(null)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertTrue(s.coreCopyPending.value)
+        assertEquals(1, attSnapshot().size)
+        return s
+    }
+
+    /** The mark and the bookkeeping save fail: next time the copy is asked for again, and it can still be made, whole. */
+    @Test fun siElApunteNoSeGuardaLosAdjuntosDelArchivoSeQuedan() = runTest {
+        for (fallo in listOf<() -> Throwable>({ IOException("disco lleno") }, { OutOfMemoryError("test") })) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val s = caducadaEsperandoLaCopia()
+            val antes = attSnapshot()
+            val disco = vaultFile.readBytes()
+            markHook = { marked = false; throw fallo() }
+            saveHook = { throw fallo() }
+            assertTrue(s.completeCoreCopy(s.lockEpoch))
+            assertTrue("open all the same", s.state.value is VaultState.Unlocked)
+            assertArrayEquals(disco, vaultFile.readBytes())
+            assertEquals("the file on disk still names it", antes, attSnapshot())
+            markHook = {}
+            saveHook = {}
+            // Another start of the app: the choice again, and «Exportar una copia antes» holds the attachment.
+            val otra = open(null)
+            otra.unlock(master.toCharArray())
+            runCurrent()
+            assertTrue(otra.coreCopyPending.value)
+            val out = ByteArrayOutputStream()
+            assertTrue(otra.exportBeforeCore(out))
+            assertEquals(1, entriesOf(out.toByteArray()).count { it.startsWith("att/") })
+            assertEquals(listOf("Nota de prueba"), oracleImports(out.toByteArray()).trash.map { it.title })
+            // Saved now: the file no longer names it, and it goes.
+            assertTrue(otra.completeCoreCopy(otra.lockEpoch))
+            assertTrue(attSnapshot().isEmpty())
+            marked = false
+        }
+    }
+
+    /** The same rule in any opening ([VaultStore] `commit` with mustSave false), with the master password and with the fingerprint. */
+    @Test fun siElDesbloqueoNoSeGuardaLosAdjuntosDelArchivoSeQuedan() = runTest {
+        for (huella in listOf(false, true)) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val key = oldVault(attachment = true, trashed = true)
+            marked = true // The copy before 3.0 does not wait.
+            val s = open(null)
+            if (huella) {
+                // Within the 7 days of the master password: opened with it at the 28th day, and with the fingerprint at the 31st.
+                clock += 28 * DAY_MS
+                s.unlock(master.toCharArray())
+                s.lock()
+                clock += 3 * DAY_MS
+            } else {
+                clock += 31 * DAY_MS
+            }
+            val antes = attSnapshot()
+            assertEquals(1, antes.size)
+            saveHook = { throw IOException("disco lleno") }
+            if (huella) s.unlockWithKey(key) else s.unlock(master.toCharArray())
+            assertTrue((s.state.value as VaultState.Unlocked).trash.isEmpty())
+            assertEquals("the file on disk still names it (fingerprint: $huella)", antes, attSnapshot())
+            saveHook = {}
+            // The next save writes the vault without the entry, and its attachment goes.
+            assertTrue(s.upsert(note("n1")))
+            assertTrue(attSnapshot().isEmpty())
+        }
+    }
 }

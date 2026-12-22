@@ -1207,8 +1207,9 @@ class AutoBackup(
             val renamed = try {
                 temp.rename(name)
                 true
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 discard(temp) // Refused (some providers cannot rename): written again below.
+                if (e !is Exception) throw e // An [Error] leaves no temporary copy either (AU2-2).
                 false
             }
             // Outside the try: once renamed, the complete copy is never discarded, whatever reading its id does.

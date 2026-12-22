@@ -61,7 +61,7 @@ class ShareTemp(
         val file = File(folder, name)
         try {
             file.writeBytes(bytes)
-        } catch (e: IOException) {
+        } catch (e: Throwable) { // An Error too (AU2-2).
             folder.deleteRecursively()
             throw e
         }

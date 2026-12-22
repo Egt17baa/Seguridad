@@ -656,7 +656,7 @@ object VaultCrypto {
         val newDek = randomBytes(KEY_BYTES, random)
         try {
             return wrap(newDek, data, newMaster, PasswordUse.NEW, now, kdf, random, file.revision + 1) to newDek
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // An [Error] too (AU2-2).
             newDek.fill(0)
             throw e
         }

@@ -128,6 +128,7 @@ Todo en `vault/VaultStore.kt` e `InternoTest`. Esta sección sustituye a lo ante
 - Si un adjunto antiguo no se puede devolver ni al segundo intento, se pierde con la carpeta temporal. Es «lo que se pueda», como ya era.
 - El borrado de esa carpeta, fuera de `replace`: si falla por memoria, sale ese error aunque la importación esté hecha. La carpeta se borra en el siguiente arranque.
 - El `renameTo` de `keepAside`, que va a la parte 3.
+- **CR-6 (Info, solo teórico; repaso de esta ronda):** un `Error` entre el renombrado de `Files.move` y la vuelta de `writeFile`. `written` sigue en `false`, así que se deshace la importación con el archivo nuevo ya en el disco. En un hueco vacío queda `NoVault`, y al reiniciar aparece la bóveda importada sin sus adjuntos. Solo se ha reproducido con un `writeFile` de prueba que escribe y después lanza; en producción no se ve nada tras el renombrado que reserve memoria. No se arregla.
 
 ### Rojo primero
 

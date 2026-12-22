@@ -319,6 +319,9 @@ private fun EncryptForContent(store: VaultStore, entries: List<VaultEntry>) {
             } catch (e: Exception) {
                 discardDocumentNow(context, dest)
                 tagged = PkMessage(jobInputs, false, actionErrorMessage(e, "No se ha podido cifrar el archivo."))
+            } catch (e: Throwable) { // An Error too (AU2-2).
+                discardDocumentNow(context, dest)
+                throw e
             }
         }
     }
@@ -500,6 +503,9 @@ private fun SignContent(store: VaultStore, entries: List<VaultEntry>) {
             } catch (e: Exception) {
                 discardDocumentNow(context, dest)
                 tagged = PkMessage(jobInputs, false, actionErrorMessage(e, "No se ha podido firmar el archivo."))
+            } catch (e: Throwable) { // An Error too (AU2-2).
+                discardDocumentNow(context, dest)
+                throw e
             }
         }
     }
@@ -695,6 +701,9 @@ private fun OpenReceivedContent(store: VaultStore, entries: List<VaultEntry>, sn
             } catch (e: Exception) {
                 discardDocumentNow(context, dest)
                 message = false to actionErrorMessage(e, "No se ha podido guardar el archivo.")
+            } catch (e: Throwable) { // An Error too (AU2-2).
+                discardDocumentNow(context, dest)
+                throw e
             } finally {
                 discardInBackground(context, received)
                 pending = null
@@ -888,6 +897,10 @@ private fun OpenReceivedContent(store: VaultStore, entries: List<VaultEntry>, sn
                             discardInBackground(context, pending)
                             pending = null
                             message = false to openErrorMessage(e)
+                        } catch (e: Throwable) { // An Error too (AU2-2).
+                            discardInBackground(context, pending)
+                            pending = null
+                            throw e
                         }
                     }
                 },

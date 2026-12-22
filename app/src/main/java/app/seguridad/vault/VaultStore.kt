@@ -594,12 +594,15 @@ class VaultStore(
      * Writes [next] and makes it the vault in memory, as one step that leaving the screen cannot cut in half
      * (otherwise disk and memory could disagree, and the next save would write the old file and key back).
      * With [mustSave] false a failed write still opens the vault: [next] then only differs from the disk by
-     * bookkeeping (the last master check, the format upgrade), which the next successful save writes out.
+     * bookkeeping (the last master check, the format upgrade, what the opening took out of the trash), which the next
+     * successful save writes out. Until then the file on disk still names the attachments of that trash, so their files stay
+     * (AU2-1 of the audit of part 1): the next successful save or opening collects them.
      * [read] is what [next] holds, sorted for the screens; null only when a lock since [since] keeps it closed. Nothing is
      * read back here (3.0, RBB-2 of the branch review), so with [mustSave] this only fails when the save does. Whatever
      * makes it fail, an [Error] too (RBB-7), wipes [key]: it is the caller's own (for an open vault, a copy of its key).
      */
     private suspend fun commit(next: VaultFile, key: ByteArray, since: Int, mustSave: Boolean = true, read: VaultData?) = withContext(NonCancellable) {
+        var saved = false
         try {
             if (mustSave) {
                 save(next)
@@ -607,6 +610,7 @@ class VaultStore(
             } else {
                 saveBookkeeping(next)
             }
+            saved = true
         } catch (e: Throwable) {
             if (mustSave || (e !is Exception && e !is OutOfMemoryError)) {
                 key.fill(0)
@@ -614,8 +618,7 @@ class VaultStore(
             }
         }
         opened(next, key, since, read = read)
-        // After a failed save that did not have to succeed, the disk differs only by bookkeeping: same attachments.
-        collectGarbage()
+        if (saved) collectGarbage()
     }
 
     /**
@@ -818,7 +821,7 @@ class VaultStore(
         } catch (e: OutOfMemoryError) {
             key.fill(0)
             throw CryptoFailure(VAULT_NO_MEMORY)
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // Any other [Error] too (AU2-2).
             key.fill(0)
             throw e
         }
@@ -1180,7 +1183,7 @@ class VaultStore(
                     VaultCrypto.write(v, key, data).also { saved = data.sortedForShow() }
                 }?.takeIf { accept(it) }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // An [Error] too (AU2-2): the core's lack of memory is one.
             key.fill(0)
             throw e
         }
@@ -1700,7 +1703,7 @@ class VaultStore(
         var plain: ByteArray? = null
         try {
             withContext(io) { attachments.open(ref).also { plain = it } }
-        } catch (e: CancellationException) {
+        } catch (e: Throwable) { // Cancelled, or any failure on the way back (AU2-2).
             plain?.fill(0)
             throw e
         }
@@ -1856,10 +1859,12 @@ class VaultStore(
             // A lock since the choice: nothing is saved after it; what was held back is done again at the next opening
             // (the file on disk is the one of before, which opens with the master password).
             if (epoch != since) return@withContext true
+            var saved = held == null
             if (held != null) {
                 // As [commit] with mustSave false: a failed bookkeeping save leaves it in memory, and the next save writes it.
                 try {
                     saveBookkeeping(held)
+                    saved = true
                 } catch (e: Exception) {
                     // The file on disk is the one of before, which opens with the master password.
                 } catch (e: OutOfMemoryError) {
@@ -1867,8 +1872,9 @@ class VaultStore(
                 }
                 synchronized(opening) { vault = held }
             }
-            // The attachments' files no entry uses (the trash emptied at the opening): only now, after the copy.
-            collectGarbage()
+            // The attachments' files no entry uses (the trash emptied at the opening): only now, after the copy, and only if
+            // the file on disk no longer names them (AU2-1): else the copy asked for again at the next opening could not be made.
+            if (saved) collectGarbage()
             true
         }
     }
@@ -2199,6 +2205,8 @@ class VaultStore(
             withContext(io) { attachments.collectGarbage(emptySet()) }
         } catch (e: Exception) {
             // Never affects the vault.
+        } catch (e: OutOfMemoryError) {
+            // Nor this one (AU2-2): its file is gone, and the state must say so.
         }
         vault = null
         _state.value = VaultState.NoVault

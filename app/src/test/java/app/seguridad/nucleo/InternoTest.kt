@@ -15,7 +15,9 @@ import app.seguridad.vault.AttachmentStore
 import app.seguridad.vault.EntryType
 import app.seguridad.vault.ReplacePrepared
 import app.seguridad.vault.VaultCrypto
+import app.seguridad.vault.VaultData
 import app.seguridad.vault.VaultEntry
+import app.seguridad.vault.VaultFile
 import app.seguridad.vault.VaultState
 import app.seguridad.vault.VaultStore
 import app.seguridad.vault.decryptReceivedFileToTemp
@@ -662,5 +664,49 @@ class InternoTest {
         s.create(otraMaestra)
         assertTrue(s.state.value is VaultState.Unlocked)
         assertArrayEquals(primera, File(tmp.root, "vault.bin.bad-5000").readBytes())
+    }
+
+    // ---- AU2-2 (audit of part 1, zone 2): an [Error] wipes the key too, as any failure ----
+
+    /** `VaultStore.modifyData`, private, with [change]: every save of the open vault goes through it. */
+    private suspend fun VaultStore.modifica(change: suspend (VaultData) -> VaultData?): Any? {
+        val m = VaultStore::class.java.declaredMethods.single { it.name == "modifyData" }.apply { isAccessible = true }
+        val accept: suspend (VaultFile) -> Boolean = { true }
+        return suspendCoroutineUninterceptedOrReturn { c ->
+            try {
+                m.invoke(this, accept, false, lockEpoch, change, c)
+            } catch (e: java.lang.reflect.InvocationTargetException) {
+                throw e.targetException
+            }
+        }
+    }
+
+    @Test fun unCambioQueFallaBorraSuCopiaDeLaClave() = runTest {
+        val s = store()
+        s.create(maestra)
+        val abierta = s.dataKeyCopy()!!
+        for (fallo in listOf(IllegalStateException("test"), OutOfMemoryError("test"), StackOverflowError("test"))) {
+            var claves = emptyList<ByteArray>()
+            val e = runCatching {
+                s.modifica {
+                    claves = clavesDeQuienLlama().filter { it !== abierta } // Not the array of this test.
+                    assertTrue("the copy of the key was seen", claves.any { it.contentEquals(abierta) })
+                    throw fallo
+                }
+            }.exceptionOrNull()
+            assertEquals(fallo.javaClass, e?.javaClass)
+            for (k in claves) assertArrayEquals("$fallo", ByteArray(32), k)
+            assertArrayEquals("the open vault keeps its own", abierta, s.dataKeyCopy())
+        }
+        assertTrue(s.upsert(VaultEntry("a", EntryType.NOTE, "A", createdAt = 0, updatedAt = 0)))
+    }
+
+    @Test fun siCambiarLaMaestraFallaLaClaveNuevaQuedaACero() {
+        val (file, dek) = VaultCrypto.create(maestra, 0, KdfParams(1024, 1, 1))
+        for (fallo in listOf(IllegalStateException("test"), OutOfMemoryError("test"))) {
+            val capta = Capta { throw fallo }
+            assertThrows(fallo.javaClass) { VaultCrypto.changeMaster(file, dek, "otra-maestra-de-prueba".toCharArray(), 0, KdfParams(1024, 1, 1), capta) }
+            assertArrayEquals("$fallo", ByteArray(32), capta.clave)
+        }
     }
 }

@@ -109,6 +109,9 @@ internal fun AttachmentsSection(store: VaultStore, entryId: String, attachments:
             } catch (e: Exception) {
                 discardDocumentNow(context, dest)
                 false to "No se pudo guardar el adjunto."
+            } catch (e: Throwable) { // An Error too (AU2-2).
+                discardDocumentNow(context, dest)
+                throw e
             } finally {
                 busy = false
             }

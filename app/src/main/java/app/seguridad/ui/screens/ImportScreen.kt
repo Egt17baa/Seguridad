@@ -265,6 +265,9 @@ private class ImportViewModel(
                 throw e
             } catch (e: Exception) {
                 false
+            } catch (e: Throwable) { // An Error too (AU2-2).
+                box[0]?.fill(0)
+                throw e
             }
             val bytes = box[0]
             when {
@@ -412,6 +415,9 @@ private class ImportViewModel(
             IMPORT_COPY_VAULT_PROBLEM
         } catch (e: Exception) {
             IMPORT_COPY_DOCUMENT_FAILED
+        } catch (e: Throwable) { // An Error too (AU2-2).
+            discardDocumentNow(appContext, uri)
+            throw e
         }
         if (failure != null) {
             discardDocumentNow(appContext, uri)

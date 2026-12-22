@@ -350,6 +350,9 @@ private class RedactViewModel(private val appContext: Context, private val share
                 withContext(NonCancellable + Dispatchers.IO) { discardDocument(appContext, dest) }
                 done = null
                 error = imageCopyFailureText(e, copyFailed = REDACT_COPY_FAILED, other = PHOTO_SAVE_FAILED)
+            } catch (e: Throwable) { // An Error too (AU2-2).
+                if (!written) withContext(NonCancellable + Dispatchers.IO) { discardDocument(appContext, dest) }
+                throw e
             } finally {
                 busy = null
                 releaseIfLeft()
