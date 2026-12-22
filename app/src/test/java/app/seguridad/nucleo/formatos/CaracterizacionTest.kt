@@ -61,6 +61,22 @@ class CaracterizacionTest {
     private fun datos(n: Int) = ByteArray(n) { (it * 31 + it / 251).toByte() }
     private fun be32(n: Int) = ByteBuffer.allocate(4).putInt(n).array()
 
+    /**
+     * Bytes que no son UTF-8 y con cuántos U+FFFD los lee la 2.1.2 (los de Java, que no son los de `from_utf8_lossy`), y al
+     * final algunos que sí lo son y se confunden (la marca de orden, un no carácter y el último punto de código).
+     */
+    private val utf8Raro = listOf(
+        "eda080" to 1, "edb080" to 1, "eda080edb080" to 2, "edbfbf" to 1, "e0a0" to 1, "e080" to 2, "f0808080" to 4, "f4908080" to 4, "c0af" to 2, "c1bf" to 2, "f09f98" to 1, "f09f" to 1,
+        "f8888080" to 4, "fc8080808080" to 6, "fe" to 1, "80" to 1, "bfbf" to 2, "c3" to 1, "c3c3a9" to 1, "e282" to 1, "e2e282ac" to 1, "61ff" to 1, "efbbbf" to 0, "efbfbe" to 0, "f48fbfbf" to 0, "00" to 0,
+    ).map { (hex, n) -> hex.hexToByteArray() to n }
+
+    /** Los bytes de [utf8Raro] al principio, en medio y al final de un texto, y cuántos U+FFFD hay que leer. */
+    private fun utf8RaroEnUnTexto(): List<Triple<String, ByteArray, Int>> = utf8Raro.flatMap { (b, n) ->
+        listOf(Triple("${b.toHexString()} al principio", b + "z".toByteArray(), n), Triple("${b.toHexString()} al final", "a".toByteArray() + b, n), Triple("${b.toHexString()} en medio", "a".toByteArray() + b + "z".toByteArray(), n))
+    }
+
+    private fun reemplazos(s: String) = s.count { it == '\uFFFD' }
+
     // ---------------------------------------------------------------- SG1
 
     private fun sg1(crudo: ByteArray) = "SG1:" + b64u(crudo)
@@ -119,6 +135,14 @@ class CaracterizacionTest {
             assertTrue("$kib: $d", d is Desenlace.Mal && (d.texto == GENERICO) == (kib == 65_536) && d.texto != fueraDeRango)
         }
         foto.mal("memoria 65537 en el límite del montón", GENERICO) { it.sg1Abrir(sg1(memoria(65_537)), conContrasena, 87_384) }
+
+        // El claro que no es UTF-8 no se rechaza: se lee con los reemplazos de Java, punto de código a punto de código.
+        val cabeza = porClave[0].copyOf(40)
+        val k = hkdf(clave, cabeza.copyOfRange(12, 28), "seguridad-raw-key".toByteArray())
+        for ((nombre, b, n) in utf8RaroEnUnTexto()) {
+            val leido = foto.bien("no es UTF-8, $nombre") { it.sg1Abrir(sg1(cabeza + gcm(k, cabeza.copyOfRange(28, 40), cabeza, b)), conClave) } as String
+            assertEquals(nombre, n, reemplazos(leido))
+        }
 
         // El orden: dos fallos a la vez, y sale el del primero que se mira.
         val c = porContrasena
@@ -219,6 +243,13 @@ class CaracterizacionTest {
         }
         val porContrasena = DeLa212.sgencCifrar(ByteArrayInputStream(datos(20)), "a.txt", conContrasena, 1, barata, AleatorioFijo(3))
         for (byte in listOf(2, 3, 4, 5, 10, 11)) for (valor in 0..255) foto.igual("byte $byte = $valor") { abrirSgenc(it, porContrasena.con(byte to valor), datos(20), conContrasena) }
+        // El coste fuera de rango dice lo mismo que en un SG1, y con la clave se ve que va antes que el secreto (B-3).
+        for ((nombre, v) in listOf(0, 7, 131_073, Int.MAX_VALUE, Int.MIN_VALUE, -1).map { "memoria $it" to porContrasena.con(6, be32(it)) } + listOf(
+            "15 KiB y 2 carriles" to porContrasena.con(6, be32(15)).con(11 to 2), "0 pasadas" to porContrasena.con(10 to 0), "11 pasadas" to porContrasena.con(10 to 11), "5 carriles" to porContrasena.con(11 to 5),
+        )) for (secreto in listOf(conContrasena, conClave)) foto.mal(nombre, "Parámetros de cifrado no válidos") { abrirSgenc(it, v, datos(20), secreto) }
+        for (c in listOf(Coste(7, 1, 1), Coste(131_073, 1, 1), Coste(1024, 0, 1), Coste(1024, 1, 5))) {
+            foto.igual("cifrar con $c") { it.sgencCifrar(ByteArrayInputStream(datos(3)), "a", conContrasena, 1, c, AleatorioFijo(1)) }
+        }
 
         // Los registros: cortados en sus bordes, repetidos, cambiados de sitio, quitados y de otro archivo.
         val claro = datos(3 * registro + 100)
@@ -247,7 +278,10 @@ class CaracterizacionTest {
         }
         for (n in listOf(0, 1, 255, 256, 1023, 1024)) foto.bien("nombre sellado de $n bytes") { abrirSgenc(it, conNombre(ByteArray(n) { 'n'.code.toByte() }), "x".toByteArray()) }
         foto.mal("nombre sellado de 1025 bytes", GENERICO) { abrirSgenc(it, conNombre(ByteArray(1025) { 'n'.code.toByte() }), ByteArray(0)) }
-        foto.bien("nombre que no es UTF-8") { abrirSgenc(it, conNombre(byteArrayOf(0x61, 0xFF.toByte(), 0xC0.toByte())), "x".toByteArray()) }
+        for ((nombre, b, n) in utf8RaroEnUnTexto()) {
+            val leido = foto.bien("nombre que no es UTF-8, $nombre") { abrirSgenc(it, conNombre(b), "x".toByteArray()) } as List<*>
+            assertEquals(nombre, n, reemplazos(leido[0] as String))
+        }
         foto.bien("nombre hostil") { abrirSgenc(it, conNombre("../../\u202Ex\u0000".toByteArray()), "x".toByteArray()) }
 
         // El orden.
@@ -281,15 +315,18 @@ class CaracterizacionTest {
     /** Una bóveda sellada a mano con `javax.crypto` (y la Argon2id del oráculo), con los datos y los campos que se quieran. */
     private fun bovedaAMano(
         datos: String, version: Int = 4, versionEscrita: Int? = version, dek: ByteArray = clave, sal: ByteArray = ByteArray(16) { (it + 7).toByte() },
-        revision: Long = 5, mirada: Long = ahora, maestra: String = "m",
-    ): String {
+        revision: Long = 5, mirada: Long = ahora, maestra: String = "m", salTexto: String = b64(sal),
+    ) = bovedaAMano(datos.toByteArray(), version, versionEscrita, dek, sal, revision, mirada, maestra, salTexto)
+
+    /** La de arriba, con los datos en bytes (que pueden no ser UTF-8) y la sal escrita como se quiera: así va en los datos asociados. */
+    private fun bovedaAMano(datos: ByteArray, version: Int = 4, versionEscrita: Int? = version, dek: ByteArray = clave, sal: ByteArray = ByteArray(16) { (it + 7).toByte() }, revision: Long = 5, mirada: Long = ahora, maestra: String = "m", salTexto: String = b64(sal)): String {
         val nonce = ByteArray(12) { 3 }
-        val f = mapOf("version" to version, "memoria" to 1024, "pasadas" to 1, "carriles" to 1, "sal" to b64(sal))
+        val f = mapOf("version" to version, "memoria" to 1024, "pasadas" to 1, "carriles" to 1, "sal" to salTexto)
         val kek = if (sal.size == 16) argon2idDeLa212(maestra.toCharArray(), sal, KdfDeLa212(1024, 1, 1), use = UsoDeLa212.EXISTING) else ByteArray(32)
         val envuelta = b64(nonce + gcm(kek, nonce, aad("key", f), dek))
-        val sellados = if (dek.size in listOf(16, 24, 32)) b64(nonce + gcm(dek, nonce, aad("data", f, revision, mirada), datos.toByteArray())) else ""
+        val sellados = if (dek.size in listOf(16, 24, 32)) b64(nonce + gcm(dek, nonce, aad("data", f, revision, mirada), datos)) else ""
         val v = versionEscrita?.let { "\"version\":$it," }.orEmpty()
-        return """{"format":"seguridad-vault",$v"kdf":{"memoryKiB":1024,"iterations":1,"parallelism":1},"salt":"${b64(sal)}","wrappedKey":"$envuelta","data":"$sellados","masterCheckedAt":$mirada,"revision":$revision}"""
+        return """{"format":"seguridad-vault",$v"kdf":{"memoryKiB":1024,"iterations":1,"parallelism":1},"salt":"$salTexto","wrappedKey":"$envuelta","data":"$sellados","masterCheckedAt":$mirada,"revision":$revision}"""
     }
 
     private fun entrada(id: String, mas: String = "") = """{"id":"$id","type":"NOTE","title":"t$id","createdAt":1,"updatedAt":2$mas}"""
@@ -400,6 +437,170 @@ class CaracterizacionTest {
             for (f in listOf(b, con(b, "version", "9"), con(b, "masterCheckedAt", "0"), bovedaAMano(lista, 3, null))) foto.igual("la huella en $cuando con la marca $marca") { it.bovedaHuella(f, cuando, marca) }
         }
         foto.vistos(noEsBoveda, coste, GENERICO)
+    }
+
+    /** Lo que va en los datos asociados tal cual: el texto de la sal, los números de 64 bits, la versión y el formato. */
+    @Test fun bovedaDatosAsociados() {
+        val foto = Foto("los datos asociados de la bóveda")
+        val datos = """{"entries":[${entrada("a")}],"name":"Casa"}"""
+
+        // El Base64 se lee sin relleno y con bits de sobra, y la sal va en los datos asociados con el texto que trae.
+        val sal = ByteArray(16) { (it + 7).toByte() }
+        val texto = b64(sal)
+        fun conBits(t: String): String {
+            val sinRelleno = t.trimEnd('=')
+            val abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+            return sinRelleno.dropLast(1) + abc[abc.indexOf(sinRelleno.last()) + 1] + t.drop(sinRelleno.length)
+        }
+        val salesQueValen = listOf(texto, texto.trimEnd('='), conBits(texto), conBits(texto).trimEnd('='))
+        assertEquals(4, salesQueValen.distinct().size)
+        for (t in salesQueValen) {
+            val b = bovedaAMano(datos, salTexto = t)
+            assertEquals(clave.toHexString(), foto.bien("la sal «$t», la clave") { it.bovedaClave(b, "m") })
+            foto.bien("la sal «$t», los datos") { it.bovedaLeer(b, clave) }
+            val guardada = foto.escribe("la sal «$t», guardar", listOf(12)) { l, azar -> l.bovedaGuardar(b, clave, datos, azar).toByteArray() }.decodeToString()
+            assertEquals("la sal no se vuelve a escribir", t, campo(guardada, "salt"))
+            foto.bien("la sal «$t», leer lo guardado") { it.bovedaLeer(guardada, clave) }
+            foto.escribe("la sal «$t», tras la maestra", listOf(16, 12)) { l, azar -> l.bovedaTrasLaMaestra(b, clave, "m", ahora + 9, barata, azar).toByteArray() }
+            for (otro in salesQueValen - t) {
+                foto.mal("la sal «$t» escrita «$otro», la clave", GENERICO) { it.bovedaClave(con(b, "salt", "\"$otro\""), "m") }
+                foto.mal("la sal «$t» escrita «$otro», los datos", GENERICO) { it.bovedaLeer(con(b, "salt", "\"$otro\""), clave) }
+            }
+        }
+        for (t in listOf("$texto=", texto.dropLast(1), " $texto", "$texto\\n", texto.replaceRange(3, 4, "-"), texto.replaceRange(3, 4, "é"))) foto.mal("la sal «$t»", GENERICO) { it.bovedaClave(bovedaAMano(datos, salTexto = t), "m") }
+        // Lo sellado no va en los datos asociados: las mismas formas, con los tres restos de tres (la clave envuelta, de 60 bytes, no lleva relleno).
+        for (n in 0..2) {
+            val b = bovedaAMano(datos + " ".repeat(n))
+            val t = campo(b, "data")
+            val formas = if (t.endsWith("=")) listOf(t.trimEnd('='), conBits(t), conBits(t).trimEnd('=')) else listOf(t)
+            for (forma in formas) foto.bien("los datos «…${forma.takeLast(6)}»") { it.bovedaLeer(con(b, "data", "\"$forma\""), clave) }
+            foto.mal("los datos con un relleno de más", GENERICO) { it.bovedaLeer(con(b, "data", "\"$t=\""), clave) }
+        }
+        foto.mal("la clave envuelta con relleno de más", GENERICO) { l -> bovedaAMano(datos).let { l.bovedaClave(con(it, "wrappedKey", "\"${campo(it, "wrappedKey")}=\""), "m") } }
+
+        // La revisión y la fecha, de 64 bits y con signo.
+        val dosA32 = 1L shl 32
+        for (n in listOf(0, -1, -7, Int.MAX_VALUE + 1L, dosA32, dosA32 + 5, (1L shl 53) + 1, Long.MAX_VALUE, Long.MIN_VALUE)) {
+            for ((nombre, b) in listOf("la revisión" to bovedaAMano(datos, revision = n), "la fecha" to bovedaAMano(datos, mirada = n), "la revisión de una 3" to bovedaAMano("[${entrada("a")}]", 3, null, revision = n))) {
+                foto.bien("$nombre $n") { it.bovedaLeer(b, clave) }
+                foto.bien("$nombre $n, la clave") { it.bovedaClave(b, "m") }
+                foto.igual("$nombre $n, guardar") { it.bovedaGuardar(b, clave, datos, AleatorioFijo(1)) }
+                foto.bien("$nombre $n, tras la maestra") { it.bovedaTrasLaMaestra(b, clave, "m", n, barata, AleatorioFijo(1)) }
+            }
+            foto.mal("la revisión, a 32 bits de $n", GENERICO) { it.bovedaLeer(con(bovedaAMano(datos, revision = n), "revision", "${n xor dosA32}"), clave) }
+            foto.mal("la fecha, a 32 bits de $n", GENERICO) { it.bovedaLeer(con(bovedaAMano(datos, mirada = n), "masterCheckedAt", "${n xor dosA32}"), clave) }
+        }
+
+        // Leer no mira si la versión o el formato se conocen (lo mira antes la clave): solo cuenta lo que autentica (B-2).
+        val formato = "\"format\":\"seguridad-vault\""
+        for (v in listOf(-1, 1, 5, 99)) {
+            val b = bovedaAMano("[${entrada("a")}]", v)
+            foto.bien("los datos de una versión $v bien sellada") { it.bovedaLeer(b, clave) }
+            foto.mal("la clave de una versión $v bien sellada", "No es una bóveda compatible") { it.bovedaClave(b, "m") }
+        }
+        foto.mal("los datos de una versión 5 con la forma de una 4", GENERICO) { it.bovedaLeer(bovedaAMano(datos, 5), clave) }
+        val otro = bovedaAMano(datos).replace(formato, "\"format\":\"otro\"")
+        foto.mal("los datos con otro formato escrito", GENERICO) { it.bovedaLeer(otro, clave) }
+        foto.mal("la clave con otro formato escrito", "No es una bóveda compatible") { it.bovedaClave(otro, "m") }
+        // El formato va dos veces en los datos asociados: en la etiqueta y como primer campo.
+        val nonce = ByteArray(12) { 3 }
+        fun selladosCon(etiqueta: String, f: String) =
+            con(otro, "data", "\"${b64(nonce + gcm(clave, nonce, listOf(etiqueta, f, 4, 1024, 1, 1, texto, 5, ahora).joinToString("\u0000").toByteArray(), datos.toByteArray()))}\"")
+        foto.bien("sellados con el otro formato") { it.bovedaLeer(selladosCon("otro-data-v2", "otro"), clave) }
+        foto.mal("sellados con la etiqueta de siempre y el otro formato", GENERICO) { it.bovedaLeer(selladosCon("seguridad-vault-data-v2", "otro"), clave) }
+
+        // Cambiar la maestra de una 2 o una 3: pasa a la 4 y su etiqueta (16) se pide antes que la clave nueva (32).
+        val lista = "[${entrada("a", ",\"tags\":[\"x\"]")},${entrada("b", ",\"seedWords\":\"abandon about\"")}]"
+        for ((v, dice) in listOf(2 to 2, 3 to 3, 2 to null, 3 to null)) {
+            val b = bovedaAMano(lista, v, dice)
+            val salida = foto.escribe("cambiar la maestra de una $v (dice $dice)", listOf(16, 32, 16, 12, 12)) { l, azar ->
+                l.bovedaCambiarMaestra(b, clave, "otra maestra", ahora + 9, barata, azar).let { it.texto + "\n" + it.dek.toHexString() }.toByteArray()
+            }.decodeToString()
+            val (nueva, dek) = salida.split("\n")
+            assertEquals("4", campo(nueva, "version"))
+            assertEquals("6", campo(nueva, "revision"))
+            val leida = foto.bien("leerla con la clave nueva") { it.bovedaLeer(nueva, dek.hexToByteArray()) } as String
+            assertTrue(leida, Regex("\"vaultTag\":\"[0-9a-f]{32}\"").containsMatchIn(leida) && "abandon about" in leida)
+            assertEquals(dek, foto.bien("abrirla con la maestra nueva") { it.bovedaClave(nueva, "otra maestra") })
+            foto.mal("abrirla con la de antes", GENERICO) { it.bovedaClave(nueva, "m") }
+        }
+        foto.mal("cambiar la maestra con otra clave", GENERICO) { it.bovedaCambiarMaestra(bovedaAMano(lista, 3), ByteArray(32), "otra", ahora, barata, AleatorioFijo(1)) }
+        foto.igual("cambiar la maestra a una con un sustituto suelto") { it.bovedaCambiarMaestra(bovedaAMano(lista, 3), clave, "a\uD800", ahora, barata, AleatorioFijo(1)) }
+    }
+
+    /** Lo que acepta y rechaza hoy el lector del JSON, que es menos estricto que otros: en el archivo y en los datos. */
+    @Test fun bovedaJson() {
+        val foto = Foto("el JSON de la bóveda")
+        val noEsBoveda = "No es una bóveda compatible"
+        val b = bovedaAMano("""{"entries":[${entrada("a")}]}""")
+        // [con] solo cambia el valor: el campo que se prueba lleva en los datos asociados su número de verdad.
+        for ((nombre, valores) in listOf(
+            "version" to listOf("\"4\"", "4e0", "04", "0004", "40e-1", "4E0", "4e+0", "\"4e0\"", "\"04\""),
+            "revision" to listOf("\"5\"", "50e-1", "5e0", "05", "500e-2"),
+            "masterCheckedAt" to listOf("\"$ahora\"", "18e11", "0$ahora"),
+            "memoryKiB" to listOf("\"1024\"", "1024e0", "01024"), "iterations" to listOf("\"1\"", "1e0", "10e-1"), "parallelism" to listOf("\"1\"", "01"),
+        )) for (v in valores) {
+            foto.bien("$nombre $v, la clave") { it.bovedaClave(con(b, nombre, v), "m") }
+            foto.bien("$nombre $v, los datos") { it.bovedaLeer(con(b, nombre, v), clave) }
+        }
+        for ((nombre, valores) in listOf(
+            "version" to listOf("4.0", "0.4e1", "+4", "\"+4\"", "\" 4\"", "2147483648", "4294967300", "-4294967292", "4e10", "4e-1", "0x4", "4f", "true", "\"\"", "[4]", "{}", "-", "NaN", "1e999"),
+            "revision" to listOf("5.0", "0.5e1", "+5", "9223372036854775808", "-9223372036854775809", "5e19", "5e-1", "5L", "5_0"),
+            "masterCheckedAt" to listOf("9223372036854775808", "1.8e12"), "memoryKiB" to listOf("4294968320", "1024.0"), "parallelism" to listOf("4294967297"),
+        )) for (v in valores) for (que in listOf("la clave", "los datos")) {
+            foto.mal("$nombre $v, $que", noEsBoveda) { if (que == "la clave") it.bovedaClave(con(b, nombre, v), "m") else it.bovedaLeer(con(b, nombre, v), clave) }
+        }
+        // Un número que se pasa de 64 bits en más de una vuelta no se rechaza: da la vuelta (es del lector de JSON; la app nunca lo escribe).
+        for ((nombre, v) in listOf("revision" to "18446744073709551621", "version" to "18446744073709551620")) foto.bien("$nombre $v") { it.bovedaLeer(con(b, nombre, v), clave) }
+        for ((nombre, t) in listOf(
+            "la revisión repetida, vale la última" to b.replace("\"revision\":5", "\"revision\":6,\"revision\":5"), "la versión repetida" to b.replace("\"version\":4", "\"version\":9,\"version\":4"),
+            "un campo que sobra, con de todo dentro" to b.dropLast(1) + ",\"nuevo\":{\"a\":[1.5e400,null,\"\\ud800\"]}}", "espacios" to " \t\r\n" + b.replace(",", " ,\n ") + "\n ",
+            "con escapes" to b.replace("seguridad-vault", "seguridad\\u002dvault"), "una clave con escapes" to b.replace("\"revision\"", "\"rev\\u0069sion\""), "la barra escapada" to b.replace("/", "\\/"),
+        )) {
+            foto.bien("$nombre, la clave") { it.bovedaClave(t, "m") }
+            foto.bien("$nombre, los datos") { it.bovedaLeer(t, clave) }
+        }
+        for ((nombre, t) in listOf(
+            "la revisión a null" to con(b, "revision", "null"), "la versión a null" to con(b, "version", "null"), "la sal a null" to con(b, "salt", "null"), "sin la revisión" to b.replace(",\"revision\":5", ""), "sin la fecha" to b.replace(",\"masterCheckedAt\":$ahora", ""),
+            "sin el coste" to b.replace(Regex("\"kdf\":\\{[^}]*\\},"), ""), "el coste vacío" to b.replace(Regex("\"kdf\":\\{[^}]*\\}"), "\"kdf\":{}"), "coma final" to b.dropLast(1) + ",}", "dos comas" to b.replaceFirst(",", ",,"), "un comentario" to b.dropLast(1) + "/**/}", "comillas simples" to b.replace('"', '\''),
+            "claves sin comillas" to b.replace("\"revision\"", "revision"), "la sal sin comillas" to con(b, "salt", campo(b, "salt").trimEnd('=')), "un escape que no existe" to b.replace("seguridad-vault", "seguridad\\x2dvault"), "un salto crudo en el formato" to b.replace("seguridad-vault", "seguridad-\nvault"), "algo detrás" to "$b}", "otra detrás" to b + b,
+        )) {
+            foto.igual("$nombre, la clave") { it.bovedaClave(t, "m") }
+            foto.igual("$nombre, los datos") { it.bovedaLeer(t, clave) }
+        }
+
+        // Dentro, en los datos.
+        fun leer(que: String, datos: ByteArray) = foto.igual(que) { it.bovedaLeer(bovedaAMano(datos), clave) }
+        fun lee(datos: String, dentro: String) = (leer(datos, datos.toByteArray()) as? Desenlace.Bien ?: throw AssertionError("no se lee $datos")).let { assertTrue("$datos da ${it.v}", dentro in it.v as String) }
+        fun noLee(datos: String) = assertEquals(datos, Desenlace.Mal("CryptoFailure", GENERICO), leer(datos, datos.toByteArray()))
+        fun uno(campos: String) = """{"entries":[{"id":"a","type":"NOTE","title":"t",$campos}]}"""
+        lee(uno(""""createdAt":"1","updatedAt":2"""), "\"createdAt\":1,")
+        lee(uno(""""createdAt":1e3,"updatedAt":002"""), "\"createdAt\":1000,\"updatedAt\":2")
+        lee(uno(""""createdAt":1,"updatedAt":2,"favorite":"true""""), "\"favorite\":true")
+        lee(uno(""""createdAt":-0,"updatedAt":${Long.MIN_VALUE}"""), "\"updatedAt\":${Long.MIN_VALUE}")
+        lee(uno(""""createdAt":1,"createdAt":3,"updatedAt":2,"title":"u""""), "\"title\":\"u\",\"createdAt\":3")
+        lee("""{"name":"uno","name":"dos"}""", "\"name\":\"dos\"")
+        lee("""{"entries":null,"name":"x"}""", "\"name\":\"x\"")
+        lee(uno(""""createdAt":1,"updatedAt":2,"notesFormat":"OTRO""""), "\"title\":\"t\"")
+        lee("{\"name\":\"a\nb\tc\u0000d\"}", "a\\nb\\tc\\u0000d")
+        lee("""{"name":"\ud800x"}""", "\uD800x")
+        lee("""{"name":"\ud83d\udd10\/\u00e9"}""", "🔐/é")
+        lee("""{"nuevo":[1.50,{"a":nada}],"name":"x"}""", "\"name\":\"x\"")
+        for (campos in listOf("1.5", "1.0", "+1", "9223372036854775808", "1e19", "1e-1", "true", "null", "[]", "\"\"")) noLee(uno("\"createdAt\":$campos,\"updatedAt\":2"))
+        noLee("""{"name":"x",}""")
+        noLee("\uFEFF{\"name\":\"x\"}")
+        for (d in listOf(
+            """{"name":"\x"}""", """{"name":"\u12"}""", """{"name":"\u+123"}""", """{"name":x}""", """{name:"x"}""", """{"name":7}""", """{"name":true}""", """{"name":null}""", """{"name":"x"}/**/""", """{"name":"x"}//""", """{"name" "x"}""", """{"name":"x" "vaultTag":""}""",
+            """{"name":"x"""", """{"name":"x}""", "{'name':'x'}", " \n{\"name\":\"x\"}\t ", "\u00A0{\"name\":\"x\"}", """{"name":"x"}{}""", """{"entries":[,]}""", """{"entries":{}}""", """{"entries":[null]}""", """{"NAME":"x"}""", """{"entries":[],"entries":null}""",
+            uno(""""createdAt":1,"updatedAt":2,"favorite":TRUE"""), uno(""""createdAt":1,"updatedAt":2,"favorite":1"""), uno(""""createdAt":1,"updatedAt":2,"favorite":null"""), uno(""""createdAt":1,"updatedAt":2,"type":"note""""), uno(""""createdAt":1,"updatedAt":2,"type":null"""),
+            uno(""""createdAt":1,"updatedAt":2,"tags":null"""), uno(""""createdAt":1,"updatedAt":2,"tags":[1,true]"""), uno(""""createdAt":1,"updatedAt":2,"tags":"x""""),
+        )) leer(d, d.toByteArray())
+        // El JSON que no es UTF-8 también se lee con los reemplazos de Java.
+        for ((nombre, t, n) in utf8RaroEnUnTexto()) {
+            val d = leer("no es UTF-8, $nombre", "{\"name\":\"".toByteArray() + t + "\"}".toByteArray())
+            assertEquals(nombre, n, reemplazos((d as Desenlace.Bien).v as String))
+        }
+        foto.vistos(noEsBoveda, GENERICO)
     }
 
     /**
@@ -738,6 +939,9 @@ class CaracterizacionTest {
 
     private val cabeceraMensaje by lazy { deB64u(DeLa212.mensajeCifrar("a", tarjetaDeAna, null, AleatorioFijo(1)).drop(5)).copyOf(5) }
 
+    /** Una clave Ed25519 de 32 bytes que no es un punto de la curva. */
+    private val noEsPunto = ByteArray(32).con(0 to 2)
+
     private fun firmado(m: ByteArray, malo: Boolean = false): (ByteArray) -> ByteArray = { aad ->
         val firma = firmante.sign("seguridad-msg-sig-v1", aad + destino.edPublic + destino.kemPublic + m)
         byteArrayOf(1) + firmante.edPublic + (if (malo) firma.con(0 to firma[0] + 1) else firma) + m
@@ -787,6 +991,22 @@ class CaracterizacionTest {
         foto.mal("firmado con otra etiqueta", firmaMala) { l ->
             l.mensajeAbrir(mensajeAMano { aad -> byteArrayOf(1) + firmante.edPublic + firmante.sign("seguridad-text-sig-v1", aad + destino.edPublic + destino.kemPublic + a) + a }, ana)
         }
+
+        // La clave de quien firma que no es un punto: en un mensaje es una firma mala (en un archivo tiene su propio error).
+        foto.mal("la clave de quien firma no es un punto", firmaMala) { it.mensajeAbrir(mensajeAMano { byteArrayOf(1) + noEsPunto + ByteArray(64) + noUtf8 }, ana) }
+        foto.mal("la clave de quien firma no es un punto, y corto", danado) { it.mensajeAbrir(mensajeAMano { byteArrayOf(1) + noEsPunto + ByteArray(63) }, ana) }
+        foto.mal("la clave de quien firma no es un punto, y largo", noEsParaTi) { it.mensajeAbrir(mensajeAMano { byteArrayOf(1) + noEsPunto + ByteArray(64 + 65_537) }, ana) }
+        // Aquí el texto sí tiene que ser UTF-8, sin reemplazos.
+        for ((nombre, b, n) in utf8RaroEnUnTexto()) {
+            val d = foto.igual("no es UTF-8, $nombre") { it.mensajeAbrir(mensajeAMano { byteArrayOf(0) + b }, ana) }
+            assertEquals(nombre, n > 0, d == Desenlace.Mal("CryptoFailure", noTexto))
+        }
+        // El tope de lo pegado son unidades de UTF-16, no bytes; el del texto, bytes.
+        foto.mal("700 000 eñes", "El texto debe empezar por SGM1:") { it.mensajeAbrir("ñ".repeat(700_000), ana) }
+        foto.mal("524 288 candados", "El texto debe empezar por SGM1:") { it.mensajeAbrir("🔐".repeat(524_288), ana) }
+        foto.mal("524 289 candados", "El mensaje cifrado es demasiado grande") { it.mensajeAbrir("🔐".repeat(524_289), ana) }
+        foto.bien("32 768 eñes") { it.mensajeCifrar("ñ".repeat(32_768), tarjetaDeAna, null, AleatorioFijo(1)) }
+        foto.mal("32 769 eñes", largo) { it.mensajeCifrar("ñ".repeat(32_769), tarjetaDeAna, null, AleatorioFijo(1)) }
 
         // Lo que hace un chat: partirlo, meter espacios y ponerle texto delante y detrás. Como mucho, 8 intentos.
         val m = DeLa212.mensajeCifrar("Hola", tarjetaDeAna, yo, AleatorioFijo(2))
@@ -896,6 +1116,20 @@ class CaracterizacionTest {
         for (m in listOf(2, 3, 0x80, 0xFF)) foto.mal("marcas $m y nombre que no es UTF-8", marcas) { abre(it, archivoAMano(byteArrayOf(m.toByte(), -1), d, ByteArray(0))) }
         for (n in listOf(0, 31)) foto.mal("firmado, con $n bytes de clave", danado) { abre(it, archivoAMano(byteArrayOf(1) + ByteArray(n), d, ByteArray(64))) }
         foto.mal("nombre que no es UTF-8 y firma mala", danado) { abre(it, archivoAMano(byteArrayOf(1) + ed + -1, d, ByteArray(64))) }
+        for ((nombre, b, n) in utf8RaroEnUnTexto()) {
+            val e = foto.igual("nombre que no es UTF-8, $nombre") { abre(it, archivoAMano(byteArrayOf(0) + b, d, ByteArray(0))) }
+            assertEquals(nombre, n > 0, e == Desenlace.Mal("CryptoFailure", danado))
+        }
+        // La clave del remitente que no es un punto: su propio error, tras el nombre y antes de escribir nada.
+        foto.mal("la clave del remitente no es un punto", "La clave pública no es válida") { l ->
+            val salida = Salida()
+            try {
+                l.archivoAbrir(ByteArrayInputStream(archivoAMano(byteArrayOf(1) + noEsPunto + "a.txt".toByteArray(), listOf(datos(registro), datos(50)), ByteArray(64))), salida, ana)
+            } finally {
+                assertEquals("lo escrito", 0, salida.size())
+            }
+        }
+        foto.mal("la clave del remitente no es un punto y el nombre no es UTF-8", danado) { abre(it, archivoAMano(byteArrayOf(1) + noEsPunto + -1, d, ByteArray(64))) }
         foto.bien("nombre hostil") { abre(it, archivoAMano(byteArrayOf(0) + "../\u202Ex\u0000".toByteArray(), d, ByteArray(0))) }
         for (n in listOf(0, 1023, 1024)) foto.bien("nombre de $n bytes, firmado") { abre(it, archivoAMano(byteArrayOf(1) + ed + ByteArray(n) { 97 }, d, null)) }
         foto.mal("nombre de 1 025 bytes, firmado", danado) { abre(it, archivoAMano(byteArrayOf(1) + ed + ByteArray(1_025) { 97 }, d, null)) }
@@ -914,7 +1148,7 @@ class CaracterizacionTest {
         foto.mal("registro 0 cortado, para otra persona", danado) { abrirArchivo(it, f.copyOf(1140), d[0], otra) }
         foto.mal("registro 0 tocado y sin final", noEsParaTi) { abre(it, f.con(1140 to f[1140] + 1).copyOf(1300)) }
 
-        foto.vistos(noEsParaTi, danado, marcas, firmaMala, noCompatible, otroTipo)
+        foto.vistos(noEsParaTi, danado, marcas, firmaMala, noCompatible, otroTipo, "La clave pública no es válida")
     }
 
     // ---------------------------------------------------------------- Firmas
@@ -952,6 +1186,14 @@ class CaracterizacionTest {
         fun aMano(etiqueta: String, t: String) = "$t\nSGS1:" + b64u(crudo.copyOf(5) + firmante.edPublic + firmante.sign(etiqueta, t.toByteArray()))
         foto.bien("a mano") { it.textoVerificar(aMano("seguridad-text-sig-v1", texto)) }
         foto.mal("con la etiqueta de un mensaje", mala) { it.textoVerificar(aMano("seguridad-msg-sig-v1", texto)) }
+
+        // El tope de lo pegado son unidades de UTF-16; el de lo que se firma, bytes, y antes se mira si es texto.
+        foto.mal("700 000 eñes y sin firma", sinFirma) { it.textoVerificar("ñ".repeat(700_000)) }
+        foto.mal("524 289 candados y sin firma", "El texto es demasiado grande") { it.textoVerificar("🔐".repeat(524_289)) }
+        for (n in tope / 2 - 100..tope / 2 - 50) foto.igual("firmar $n eñes") { l -> resumen(l.textoFirmar("ñ".repeat(n), yo).toByteArray()) }
+        foto.mal("firmar un sustituto suelto y más de 1 MiB", noTexto) { it.textoFirmar("a".repeat(2 * tope) + "\uD800", yo) }
+        foto.mal("firmar un sustituto suelto delante y más de 1 MiB", noTexto) { it.textoFirmar("\uD800" + "a".repeat(2 * tope), yo) }
+        foto.mal("la clave de quien firma no es un punto", mala) { it.textoVerificar("$texto\nSGS1:" + b64u(crudo.con(5, noEsPunto))) }
 
         // El orden.
         foto.mal("más de 1 MiB y sin firma", "El texto es demasiado grande") { it.textoVerificar("x".repeat(tope + 1)) }

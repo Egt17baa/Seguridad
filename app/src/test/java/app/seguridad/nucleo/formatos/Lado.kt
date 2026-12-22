@@ -23,8 +23,67 @@ class Abierta(val texto: String, val dek: ByteArray)
 /** Lo que mide y dice un `ByteArray`, para comparar sin guardarlo entero. */
 fun resumen(b: ByteArray): String = "${b.size}:" + MessageDigest.getInstance("SHA-256").digest(b).toHexString()
 
-/** Lo que un lado ha escrito en una salida que quien llama borra si falla. */
-class Salida : ByteArrayOutputStream()
+/**
+ * Presta [bytes] a [f] y exige que al volver, bien o mal, sigan igual: un secreto es de quien llama, y es él quien lo borra.
+ * Un `AssertionError` no es el desenlace de un dato ([desenlace]), así que el test falla.
+ */
+fun <T> prestados(bytes: ByteArray, f: (ByteArray) -> T): T {
+    val copia = bytes.copyOf()
+    try {
+        return f(copia)
+    } finally {
+        if (!copia.contentEquals(bytes)) throw AssertionError("ha cambiado un array de quien llama")
+    }
+}
+
+/** [prestados], con una contraseña. */
+fun <T> prestada(contrasena: String, f: (CharArray) -> T): T {
+    val copia = contrasena.toCharArray()
+    try {
+        return f(copia)
+    } finally {
+        if (!copia.contentEquals(contrasena.toCharArray())) throw AssertionError("ha cambiado la contraseña de quien llama")
+    }
+}
+
+/**
+ * Lo que un lado ha escrito en una salida que quien llama borra si falla. Apunta cuándo se vacía y si se cierra, y con
+ * [lanza] falla al llegar al byte [fallaEn], después de quedarse con los de antes, como un disco lleno.
+ */
+class Salida(private val fallaEn: Int = Int.MAX_VALUE, private val lanza: Exception? = null) : ByteArrayOutputStream() {
+    /** Cuántos bytes había en cada `flush`. */
+    val vaciada = mutableListOf<Int>()
+    var cerrada = 0
+
+    override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        val caben = if (lanza == null) len else minOf(len, fallaEn - count)
+        super.write(b, off, caben)
+        if (caben < len) throw lanza!!
+    }
+
+    override fun flush() { vaciada += count }
+    override fun close() { cerrada++ }
+}
+
+/** Una entrada que da como mucho [trozo] bytes por lectura, apunta si se cierra y, con [lanza], falla al llegar al byte [fallaEn]. */
+class Entrada(private val bytes: ByteArray, private val fallaEn: Int = Int.MAX_VALUE, private val lanza: Exception? = null, private val trozo: Int = 40_000) : InputStream() {
+    private var en = 0
+    var cerrada = 0
+
+    override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xFF }
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (len == 0) return 0
+        if (lanza != null && en >= fallaEn) throw lanza
+        val n = minOf(len, trozo, (if (lanza == null) bytes.size else minOf(fallaEn, bytes.size)) - en)
+        if (n <= 0) return -1
+        bytes.copyInto(b, off, en, en + n)
+        en += n
+        return n
+    }
+
+    override fun close() { cerrada++ }
+}
 
 /**
  * Los formatos de Clavero, vistos igual desde los dos lados: [Hoy] (el código de `app/src/main`) y [DeLa212] (el oráculo,
@@ -36,7 +95,7 @@ interface Lado {
     fun sg1Cifrar(claro: String, secreto: Secreto, alg: Int, coste: Coste, azar: SecureRandom): String
     fun sg1Abrir(token: String, secreto: Secreto, montonKiB: Long = MONTON): String
     fun sg1Mirar(token: String): String?
-    fun sgencCifrar(datos: InputStream, nombre: String, secreto: Secreto, alg: Int, coste: Coste, azar: SecureRandom): ByteArray
+    fun sgencCifrar(datos: InputStream, nombre: String, secreto: Secreto, alg: Int, coste: Coste, azar: SecureRandom, salida: Salida = Salida()): ByteArray
     fun sgencAbrir(archivo: InputStream, salida: Salida, secreto: Secreto): String
 
     // La bóveda y sus copias
@@ -64,7 +123,7 @@ interface Lado {
     fun tarjetaTextos(bytes: ByteArray): List<String>
     fun mensajeCifrar(texto: String, para: ByteArray, de: ByteArray?, azar: SecureRandom): String
     fun mensajeAbrir(token: String, yo: ByteArray): List<String?>
-    fun archivoCifrar(datos: InputStream, nombre: String, para: ByteArray, de: ByteArray?, azar: SecureRandom): ByteArray
+    fun archivoCifrar(datos: InputStream, nombre: String, para: ByteArray, de: ByteArray?, azar: SecureRandom, salida: Salida = Salida()): ByteArray
     fun archivoAbrir(archivo: InputStream, salida: Salida, yo: ByteArray): List<String?>
     fun textoFirmar(texto: String, yo: ByteArray): String
     fun textoVerificar(bloque: String): List<String>

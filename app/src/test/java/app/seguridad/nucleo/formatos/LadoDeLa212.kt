@@ -48,47 +48,50 @@ import java.security.SecureRandom
 
 /** El oráculo: el código de la v2.1.2 (`app.seguridad.oraculo`). El mismo cuerpo que [Hoy]; solo cambian los `import`. */
 object DeLa212 : Lado {
-    private fun Secreto.de(): Secret = when (this) {
-        is Secreto.Contrasena -> Secret.Password(texto.toCharArray())
-        is Secreto.Clave -> Secret.RawKey(bytes.copyOf())
+    private fun <T> Secreto.presta(f: (Secret) -> T): T = when (this) {
+        is Secreto.Contrasena -> prestada(texto) { f(Secret.Password(it)) }
+        is Secreto.Clave -> prestados(bytes) { f(Secret.RawKey(it)) }
     }
 
     private fun Coste.de() = KdfParams(memoriaKiB, pasadas, carriles)
     private fun alg(id: Int) = Aead.of(id.toByte())
     private fun json(d: VaultData) = appJson.encodeToString(VaultData.serializer(), d)
     private fun datos(texto: String) = appJson.decodeFromString(VaultData.serializer(), texto)
+    private fun <T> conIdentidad(semilla: ByteArray, f: (Identity) -> T): T = prestados(semilla) { s -> Identity(s).use(f) }
     private fun dice(c: Card) = listOf(c.edPublic.toHexString(), c.kemPublic.toHexString(), c.name)
 
     override fun sg1Cifrar(claro: String, secreto: Secreto, alg: Int, coste: Coste, azar: SecureRandom) =
-        encryptText(claro, secreto.de(), alg(alg), coste.de(), azar)
+        secreto.presta { encryptText(claro, it, alg(alg), coste.de(), azar) }
 
-    override fun sg1Abrir(token: String, secreto: Secreto, montonKiB: Long) = decryptText(token, secreto.de(), montonKiB)
+    override fun sg1Abrir(token: String, secreto: Secreto, montonKiB: Long) = secreto.presta { decryptText(token, it, montonKiB) }
     override fun sg1Mirar(token: String) = inspectText(token)?.toString()
 
-    override fun sgencCifrar(datos: InputStream, nombre: String, secreto: Secreto, alg: Int, coste: Coste, azar: SecureRandom): ByteArray =
-        ByteArrayOutputStream().also { encryptStream(datos, it, nombre, secreto.de(), alg(alg), coste.de(), azar) }.toByteArray()
+    override fun sgencCifrar(datos: InputStream, nombre: String, secreto: Secreto, alg: Int, coste: Coste, azar: SecureRandom, salida: Salida): ByteArray {
+        secreto.presta { encryptStream(datos, salida, nombre, it, alg(alg), coste.de(), azar) }
+        return salida.toByteArray()
+    }
 
-    override fun sgencAbrir(archivo: InputStream, salida: Salida, secreto: Secreto) = decryptStream(archivo, salida, secreto.de())
+    override fun sgencAbrir(archivo: InputStream, salida: Salida, secreto: Secreto) = secreto.presta { decryptStream(archivo, salida, it) }
 
     override fun bovedaCrear(maestra: String, ahora: Long, coste: Coste, azar: SecureRandom, nombre: String): Abierta =
-        VaultCrypto.create(maestra.toCharArray(), ahora, coste.de(), azar, nombre).let { (f, dek) -> Abierta(VaultCrypto.encodeFile(f), dek) }
+        prestada(maestra) { VaultCrypto.create(it, ahora, coste.de(), azar, nombre) }.let { (f, dek) -> Abierta(VaultCrypto.encodeFile(f), dek) }
 
     override fun bovedaClave(texto: String, maestra: String, montonKiB: Long): ByteArray =
-        VaultCrypto.unlock(VaultCrypto.decodeFile(texto), maestra.toCharArray(), montonKiB)
+        prestada(maestra) { VaultCrypto.unlock(VaultCrypto.decodeFile(texto), it, montonKiB) }
 
-    override fun bovedaLeer(texto: String, dek: ByteArray, copia: Boolean) = json(VaultCrypto.read(VaultCrypto.decodeFile(texto), dek, copia))
+    override fun bovedaLeer(texto: String, dek: ByteArray, copia: Boolean) = json(prestados(dek) { VaultCrypto.read(VaultCrypto.decodeFile(texto), it, copia) })
 
     override fun bovedaGuardar(texto: String, dek: ByteArray, datos: String, azar: SecureRandom) =
-        VaultCrypto.encodeFile(VaultCrypto.write(VaultCrypto.decodeFile(texto), dek, datos(datos), azar))
+        VaultCrypto.encodeFile(prestados(dek) { VaultCrypto.write(VaultCrypto.decodeFile(texto), it, datos(datos), azar) })
 
     override fun bovedaTrasLaMaestra(texto: String, dek: ByteArray, maestra: String, ahora: Long, coste: Coste, azar: SecureRandom) =
-        VaultCrypto.encodeFile(VaultCrypto.afterMasterUnlock(VaultCrypto.decodeFile(texto), dek, maestra.toCharArray(), ahora, coste.de(), azar))
+        VaultCrypto.encodeFile(prestados(dek) { d -> prestada(maestra) { VaultCrypto.afterMasterUnlock(VaultCrypto.decodeFile(texto), d, it, ahora, coste.de(), azar) } })
 
     override fun bovedaCambiarMaestra(texto: String, dek: ByteArray, nueva: String, ahora: Long, coste: Coste, azar: SecureRandom): Abierta =
-        VaultCrypto.changeMaster(VaultCrypto.decodeFile(texto), dek, nueva.toCharArray(), ahora, coste.de(), azar)
+        prestados(dek) { d -> prestada(nueva) { VaultCrypto.changeMaster(VaultCrypto.decodeFile(texto), d, it, ahora, coste.de(), azar) } }
             .let { (f, d) -> Abierta(VaultCrypto.encodeFile(f), d) }
 
-    override fun bovedaVersionQueAutentica(texto: String, dek: ByteArray) = VaultCrypto.authenticated(VaultCrypto.decodeFile(texto), dek)?.version
+    override fun bovedaVersionQueAutentica(texto: String, dek: ByteArray) = prestados(dek) { VaultCrypto.authenticated(VaultCrypto.decodeFile(texto), it)?.version }
     override fun bovedaHuella(texto: String, ahora: Long, marca: Long) = VaultCrypto.biometricRefusal(VaultCrypto.decodeFile(texto), ahora, marca)?.name
 
     override fun copiaEscribir(boveda: String, adjuntos: Map<String, File>, sumas: Map<String, String>): ByteArray =
@@ -113,35 +116,36 @@ object DeLa212 : Lado {
     override fun adjuntoAbrir(carpeta: File, referencia: String) =
         AttachmentStore(carpeta).open(appJson.decodeFromString(AttachmentRef.serializer(), referencia))
 
-    override fun publicas(semilla: ByteArray) = Identity(semilla).use {
+    override fun publicas(semilla: ByteArray) = conIdentidad(semilla) {
         listOf(it.edPublic.toHexString(), it.kemPublic.toHexString(), fingerprint(it.edPublic, it.kemPublic))
     }
 
-    override fun tarjetaEscribir(semilla: ByteArray, nombre: String) = Identity(semilla).use { it.cardBytes(nombre) }
+    override fun tarjetaEscribir(semilla: ByteArray, nombre: String) = conIdentidad(semilla) { it.cardBytes(nombre) }
     override fun tarjetaLeer(bytes: ByteArray) = dice(parseCard(bytes))
     override fun tarjetaDeTexto(texto: String) = cardAndBytesFromAnyText(texto).let { (c, b) -> dice(c) + b.toHexString() }
     override fun nombrePermitido(cp: Int) = !isForbiddenNameCodePoint(cp)
     override fun tarjetaTextos(bytes: ByteArray) = listOf(cardText(bytes), cardQr(bytes))
 
     override fun mensajeCifrar(texto: String, para: ByteArray, de: ByteArray?, azar: SecureRandom): String {
-        val yo = de?.let { Identity(it) }
-        return yo.use { encryptMessage(texto, parseCard(para), it, azar) }
+        val tarjeta = parseCard(para)
+        return if (de == null) encryptMessage(texto, tarjeta, null, azar) else conIdentidad(de) { encryptMessage(texto, tarjeta, it, azar) }
     }
 
     override fun mensajeAbrir(token: String, yo: ByteArray) =
-        Identity(yo).use { decryptMessage(token, it) }.let { listOf(it.text, it.senderEd?.toHexString()) }
+        conIdentidad(yo) { decryptMessage(token, it) }.let { listOf(it.text, it.senderEd?.toHexString()) }
 
-    override fun archivoCifrar(datos: InputStream, nombre: String, para: ByteArray, de: ByteArray?, azar: SecureRandom): ByteArray {
-        val yo = de?.let { Identity(it) }
-        return ByteArrayOutputStream().also { out -> yo.use { encryptFileFor(datos, out, nombre, parseCard(para), it, azar) } }.toByteArray()
+    override fun archivoCifrar(datos: InputStream, nombre: String, para: ByteArray, de: ByteArray?, azar: SecureRandom, salida: Salida): ByteArray {
+        val tarjeta = parseCard(para)
+        if (de == null) encryptFileFor(datos, salida, nombre, tarjeta, null, azar) else conIdentidad(de) { encryptFileFor(datos, salida, nombre, tarjeta, it, azar) }
+        return salida.toByteArray()
     }
 
     override fun archivoAbrir(archivo: InputStream, salida: Salida, yo: ByteArray) =
-        Identity(yo).use { decryptFileFor(archivo, salida, it, rawName = true) }.let { listOf(it.name, it.senderEd?.toHexString()) }
+        conIdentidad(yo) { decryptFileFor(archivo, salida, it, rawName = true) }.let { listOf(it.name, it.senderEd?.toHexString()) }
 
-    override fun textoFirmar(texto: String, yo: ByteArray) = Identity(yo).use { signText(texto, it) }
+    override fun textoFirmar(texto: String, yo: ByteArray) = conIdentidad(yo) { signText(texto, it) }
     override fun textoVerificar(bloque: String) = verifySignedText(bloque).let { listOf(it.text, it.signerEd.toHexString()) }
-    override fun archivoFirmar(datos: InputStream, yo: ByteArray) = Identity(yo).use { signFile(datos, it) }
+    override fun archivoFirmar(datos: InputStream, yo: ByteArray) = conIdentidad(yo) { signFile(datos, it) }
     override fun archivoVerificar(datos: InputStream, firma: ByteArray) = verifyFileSignature(datos, firma).toHexString()
 
     override fun identidadYContactos(datos: String): List<Any?> {

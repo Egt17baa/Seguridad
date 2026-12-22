@@ -131,6 +131,15 @@ class DatosFijosTest {
         assertEquals(de("file_signature"), foto.bien("firmar el archivo") { it.archivoFirmar(ByteArrayInputStream(claro), yo) })
     }
 
+    /** Cada archivo de `resources/formatos` tiene quien lo lea: uno nuevo sin su test, o uno que falte, hace fallar este. */
+    @Test fun cadaArchivoTieneSuTest() {
+        val carpeta = File(DatosFijosTest::class.java.getResource(BOVEDA)!!.toURI()).parentFile
+        assertEquals(setOf("README.txt", BOVEDA.substringAfterLast('/'), COPIA.substringAfterLast('/')), carpeta.list()!!.toSet())
+        assertTrue("la bóveda", bovedas.any { it.first == BOVEDA })
+        val dice = recurso("/formatos/README.txt").decodeToString()
+        for (f in listOf(BOVEDA, COPIA)) assertTrue("el README no habla de $f", f.substringAfterLast('/') in dice)
+    }
+
     // ---------------------------------------------------------------- La bóveda con identidad y contactos (R16-1)
 
     /**
