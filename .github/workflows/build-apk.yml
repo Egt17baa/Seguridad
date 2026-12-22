@@ -178,6 +178,10 @@ jobs:
             exit 1
           fi
 
+      # 3.0, part 0 bis (H-4 of the review of task 0b.3): no class of the test variant pruebaCampo, renamed by R8 or not.
+      - name: No code of the test field in the APK
+        run: bash scripts/comprobar-dex.sh app/build/outputs/apk/release/app-release.apk app/build/outputs/mapping/release/mapping.txt
+
       # Task 1.1 bis (the director's ruling of 9-12-2026): the blake3 of the .so this APK carries, the one Gradle built
       # (cargoAndroid, gradle/nucleo.gradle.kts: nucleo/target/android), has no C code either.
       - name: blake3 has no C code in the APK's core
@@ -1103,6 +1107,10 @@ jobs:
           bash scripts/check-manifest.sh "$apk"
           if salida="$(bash scripts/check-manifest.sh --release "$apk" 2>&1)" || ! grep -q "variante de prueba pruebaCampo" <<< "$salida"; then
             echo "::error::check-manifest.sh --release no ha rechazado la app de prueba, o no por ser la de prueba: $salida"
+            exit 1
+          fi
+          if salida="$(bash scripts/comprobar-dex.sh "$apk" 2>&1)" || ! grep -q "lleva código de la variante de prueba pruebaCampo" <<< "$salida"; then
+            echo "::error::comprobar-dex.sh no ha visto el código de prueba en la app de prueba: $salida"
             exit 1
           fi
           certs="$("${build_tools}apksigner" verify --print-certs "$apk")"

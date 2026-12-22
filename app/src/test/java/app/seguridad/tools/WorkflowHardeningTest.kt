@@ -436,6 +436,9 @@ class WorkflowHardeningTest {
                 exit 1
                 fi
             """,
+            "No code of the test field in the APK" to """
+                run: bash scripts/comprobar-dex.sh app/build/outputs/apk/release/app-release.apk app/build/outputs/mapping/release/mapping.txt
+            """,
         ),
         "prueba-campo" to mapOf(
             "Check the Gradle wrapper (see the build job)" to """
@@ -464,6 +467,10 @@ class WorkflowHardeningTest {
                 bash scripts/check-manifest.sh "@apk"
                 if salida="@(bash scripts/check-manifest.sh --release "@apk" 2>&1)" || ! grep -q "variante de prueba pruebaCampo" <<< "@salida"; then
                 echo "::error::check-manifest.sh --release no ha rechazado la app de prueba, o no por ser la de prueba: @salida"
+                exit 1
+                fi
+                if salida="@(bash scripts/comprobar-dex.sh "@apk" 2>&1)" || ! grep -q "lleva código de la variante de prueba pruebaCampo" <<< "@salida"; then
+                echo "::error::comprobar-dex.sh no ha visto el código de prueba en la app de prueba: @salida"
                 exit 1
                 fi
                 certs="@("@{build_tools}apksigner" verify --print-certs "@apk")"
@@ -518,6 +525,8 @@ class WorkflowHardeningTest {
             Triple("nucleo", accepted, accepted.replace("              exit 1\n", "")),
             Triple("nucleo", " prueba-campo:CLAVERO_FEATURE_PRUEBA_CAMPO; do", "; do"),
             Triple("build", "; do bash scripts/nucleo/comprobar-so.sh \"\$so\"; done", "; do :; done"),
+            Triple("build", "app-release.apk app/build/outputs/mapping/release/mapping.txt\n", "app-release.apk\n"),
+            Triple("prueba-campo", "scripts/comprobar-dex.sh \"\$apk\"", "true"),
             Triple("build", "      - name: Check the core's .so in the APK\n", "      - name: Check the core's .so in the APK\n        if: false\n"),
         )) assertTrue("$job: $from", fixedStepProblems(altered(job, from, to)).isNotEmpty())
     }
