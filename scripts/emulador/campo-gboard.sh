@@ -467,7 +467,10 @@ if [ "$modo" = todo ]; then
         di "B5, Gboard: $(bien_en B5)."
         di "R-24, el campo pide a Gboard: ${lo_que_pide:-sin medir}."
         di "R16-15, Gboard en «Propio»: escribe en composición $compone veces, y con una composición abierta borra $borra veces y manda $retrocede retrocesos. Pide otro sitio del cursor, que el campo rechaza, $rechaza veces."
-        if [ $((borra + retrocede)) -gt 0 ]; then di "**VUELVE AL DIRECTOR (R16-15):** Gboard borra a mitad de una composición en un campo de contraseña."; fi
+        if [ $((borra + retrocede)) -gt 0 ]; then
+            di "**VUELVE AL DIRECTOR (R16-15):** Gboard borra a mitad de una composición en un campo de contraseña."
+            echo "::warning::VUELVE AL DIRECTOR (R16-15): Gboard borra a mitad de una composición en un campo de contraseña."
+        fi
     else di "B5, Gboard: SIN MEDIR."; fi
     di "H-8, una tecla por una conexión vieja: $(bien_en H-8)."
 fi

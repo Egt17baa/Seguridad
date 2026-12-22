@@ -694,7 +694,7 @@ class WorkflowHardeningTest {
             "campo-gboard.sh", "\ncomienza \"\$apk\"\n", "|| falla \"Control: ninguna orden de copiar", "su control no escribe con la conexión todavía en uso", "\ncuenta_fallos \"El campo no se porta como se espera\"\n",
             "[ \"\$opciones_del_menu\" = \"Pegar, Vaciar\" ] || fallo", "[ \"\$dicho\" = prueba ] || fallo",
             // R16-15 goes back to the director: it is said even if everything else is right.
-            "**VUELVE AL DIRECTOR (R16-15):**",
+            "**VUELVE AL DIRECTOR (R16-15):**", "echo \"::warning::VUELVE AL DIRECTOR (R16-15): ",
         )
         val gboard = code.getValue("campo-gboard.sh")
         if (Regex("for vez in 1 2 3; do").findAll(gboard).count() != 2) problems += "campo-gboard.sh does not repeat the keys and Gboard three times"
