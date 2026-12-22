@@ -228,8 +228,9 @@ jobs:
   build-firma:
     if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
     environment: firma
-    # FA0-02 of the audit of part 0: no signing before cargo-deny, cargo-audit and the checks of the core pass.
-    needs: [nucleo]
+    # FA0-02 of the audit of part 0: no signing before cargo-deny, cargo-audit and the checks of the core pass. RA-5 of the
+    # branch review of part 1: nor before jvm-check, which checks the licence headers and the tag apache-2.0-final.
+    needs: [nucleo, jvm-check]
     runs-on: ubuntu-latest
     steps: *build-steps
 
@@ -519,12 +520,19 @@ jobs:
         working-directory: nucleo
         run: cargo audit
 
-      - name: Miri (the allocator, the secrets and the key derivations)
+      # RA-3 and RA-4 of the branch review of part 1: also the tests that read the memory of a cipher after it is dropped,
+      # and a filter that finds no test (a module renamed) fails instead of passing.
+      - name: Miri (the allocator, the secrets, the key derivations and the wiping)
         working-directory: nucleo
         run: |
-          cargo +nightly-2026-11-15 miri test --locked --test asignador
-          cargo +nightly-2026-11-15 miri test --locked --lib secreto
-          cargo +nightly-2026-11-15 miri test --locked --lib prim::kdf
+          set -o pipefail
+          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra"; do
+            cargo +nightly-2026-11-15 miri test --locked $tests | tee "$RUNNER_TEMP/miri.txt"
+            if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "$RUNNER_TEMP/miri.txt"; then
+              echo "::error::Miri ran no test with «$tests»"
+              exit 1
+            fi
+          done
 
       # The same flags as cargoAndroid (gradle/nucleo.gradle.kts): 16 KB pages, and no path of the runner in the .so.
       - name: Release .so of the three ABIs, checked

@@ -46,7 +46,8 @@ class WorkflowHardeningTest {
         return uses.filterNot { Regex("""^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$""").matches(it) }
     }
 
-    private fun readOnly(y: String): List<String> {
+    /** [writer]: the only job that may write; null for a workflow where none may. */
+    private fun readOnly(y: String, writer: String? = "release-apk"): List<String> {
         val problems = mutableListOf<String>()
         val code = lines(y)
         if (code.any { (_, l) -> "pull_request_target" in l }) problems += "pull_request_target"
@@ -58,7 +59,7 @@ class WorkflowHardeningTest {
             if (block.map { it.trim() } != listOf("contents: read")) problems += "top permissions: $block"
         }
         val writers = code.filter { (_, l) -> Regex(""":\s*write\b""").containsMatchIn(l) }.map { it.first }
-        if (writers != listOf("release-apk")) problems += "writers: $writers"
+        if (writers != listOfNotNull(writer)) problems += "writers: $writers"
         return problems
     }
 
@@ -80,7 +81,15 @@ class WorkflowHardeningTest {
         }
         val playNeeds = code.filter { (j, l) -> j == "play-bundle" && l.startsWith("    needs:") }.map { it.second.trim() }
         if (playNeeds.size != 1 || !Regex("""\bbuild-firma\b""").containsMatchIn(playNeeds.single())) problems += "play-bundle needs: $playNeeds"
+        // RA-5 (branch review of part 1 of 3.0): nothing is signed before the core and the JVM checks pass.
+        val firmaNeeds = code.filter { (j, l) -> j == "build-firma" && l.startsWith("    needs:") }.map { it.second.trim() }
+        if (firmaNeeds != listOf("needs: [nucleo, jvm-check]")) problems += "build-firma needs: $firmaNeeds"
         if (code.any { (_, l) -> Regex("""secrets\[|toJSON\(secrets""").containsMatchIn(l) }) problems += "all secrets"
+        return problems + checkouts(y)
+    }
+
+    private fun checkouts(y: String): List<String> {
+        val problems = mutableListOf<String>()
         val all = y.lines()
         all.withIndex().filter { (_, l) -> Regex("""uses:\s*actions/checkout@""").containsMatchIn(l) && !l.trimStart().startsWith("#") }.forEach { (i, l) ->
             if (all.drop(i + 1).take(3).none { it.trim() == "persist-credentials: false" }) problems += "checkout without persist-credentials: false (${i + 1}: ${l.trim()})"
@@ -273,7 +282,8 @@ class WorkflowHardeningTest {
     /**
      * 3.0, end of part 1: two steps of the nucleo job, these lines and no other. Info-1 of the review of task 1.7 ter: with
      * `panic = "abort"` the core does not build, and for that reason (NucleoFuenteTest only reads the guard). AD-06: Miri also
-     * runs on the key derivations, whose probe of the memory is `unsafe`.
+     * runs on the key derivations, whose probe of the memory is `unsafe`. RA-3 and RA-4 of the branch review of part 1: also
+     * on the tests that read the memory of a cipher after it is dropped, and a filter that finds no test fails.
      */
     private val nucleoSteps = mapOf(
         "With panic = \"abort\" the core does not build" to """
@@ -285,14 +295,19 @@ class WorkflowHardeningTest {
             fi
             grep -F 'must be built with panic = "unwind"' "@RUNNER_TEMP/abort.txt"
         """,
-        "Miri (the allocator, the secrets and the key derivations)" to """
+        "Miri (the allocator, the secrets, the key derivations and the wiping)" to """
             working-directory: nucleo
             run: |
-            cargo +nightly-2026-11-15 miri test --locked --test asignador
-            cargo +nightly-2026-11-15 miri test --locked --lib secreto
-            cargo +nightly-2026-11-15 miri test --locked --lib prim::kdf
+            set -o pipefail
+            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra"; do
+            cargo +nightly-2026-11-15 miri test --locked @tests | tee "@RUNNER_TEMP/miri.txt"
+            if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "@RUNNER_TEMP/miri.txt"; then
+            echo "::error::Miri ran no test with «@tests»"
+            exit 1
+            fi
+            done
         """,
-    ).mapValues { (_, v) -> v.trimIndent().replace("@R", "${'$'}R").lines() }.mapValues { (_, v) -> v.map { it.trim() } }
+    ).mapValues { (_, v) -> v.trimIndent().replace("@R", "${'$'}R").replace("@tests", "${'$'}tests").lines() }.mapValues { (_, v) -> v.map { it.trim() } }
 
     private fun nucleoStepProblems(y: String): List<String> = nucleoSteps.mapNotNull { (name, expected) ->
         val found = step(y, "nucleo", name)?.drop(1)?.map { it.trim() }?.filter { it.isNotEmpty() }
@@ -304,7 +319,10 @@ class WorkflowHardeningTest {
         for ((from, to) in listOf(
             "if CARGO_PROFILE_DEV_PANIC=abort cargo check" to "if cargo check",
             "            exit 1\n          fi\n          grep -F 'must be built" to "          fi\n          grep -F 'must be built",
-            "miri test --locked --lib prim::kdf\n" to "miri test --locked --lib prim::kdf || true\n",
+            " \"--lib borra\"; do" to "; do",
+            "          set -o pipefail\n          for tests" to "          for tests",
+            "[1-9][0-9]* passed" to "[0-9]* passed",
+            "miri test --locked \$tests | tee" to "miri test --locked \$tests || true | tee",
         )) {
             assertTrue(from, from in yaml)
             assertTrue(from, nucleoStepProblems(yaml.replaceFirst(from, to)).isNotEmpty())
@@ -460,6 +478,74 @@ class WorkflowHardeningTest {
 
     @Test fun noPullRequestTargetAndReadOnlyByDefault() = assertEquals(emptyList<String>(), readOnly(yaml))
 
+    private val workflows = File(repo, ".github/workflows").listFiles { f -> f.isFile }!!.associate { it.name to it.readText() }
+
+    /**
+     * RA-1 (branch review of part 1 of 3.0; R14-21): a workflow that is not build-apk.yml keeps its general rules (pinned
+     * actions, read-only, no credentials left by the checkout) and has no secret, environment, cache or artifact, and
+     * nothing that hides a failure.
+     */
+    private fun otherWorkflow(y: String): List<String> {
+        val code = lines(y).map { it.second }
+        val bad = listOf(
+            "secrets.", "secrets[", "github.token", "GITHUB_TOKEN", "environment:", "cache", "artifact", "continue-on-error", "|| true", "set +e", "if:", "pull_request",
+        )
+        return pinning(y) + readOnly(y, writer = null) + checkouts(y) + bad.filter { b -> code.any { b in it } }
+    }
+
+    /** The weekly workflow of the advisories: when it runs, and the same versions and commands as the job nucleo. */
+    private fun advisories(y: String): List<String> {
+        val problems = mutableListOf<String>()
+        val code = lines(y)
+        val on = code.map { it.second.trimEnd() }.dropWhile { it != "on:" }.drop(1).takeWhile { it.startsWith(" ") }
+        if (on.size != 3 || on[0] != "  schedule:" || on[2] != "  workflow_dispatch:") problems += "on: $on"
+        // Once a week, at a minute that is not the start of an hour (GitHub's documentation: high load).
+        if (!Regex("""    - cron: "([1-9]|[1-5][0-9]) ([0-9]|1[0-9]|2[0-3]) \* \* [0-6]"""").matches(on.getOrElse(1) { "" })) problems += "cron: ${on.getOrNull(1)}"
+        if (code.mapNotNull { it.first }.toSet() != setOf("avisos")) problems += "jobs"
+        fun commands(yy: String, job: String, name: String) = step(yy, job, name)?.drop(1)?.map { it.trim() }
+        val install = commands(y, "avisos", "Install the toolchain and the tools").orEmpty()
+        val ofNucleo = commands(yaml, "nucleo", "Install the toolchains, the tools and the NDK")!!
+        val wanted = ofNucleo.filter { it == "run: |" || it == "(cd nucleo && rustup toolchain install)" || "cargo-deny" in it || "cargo-audit" in it }
+        if (wanted.size != 4 || install != wanted) problems += "install: $install"
+        if (commands(y, "avisos", "Advisories (cargo-deny)") != listOf("working-directory: nucleo", "run: cargo deny --locked check advisories")) problems += "cargo-deny"
+        for (name in listOf("Advisories, with the development dependencies too (cargo-deny)", "Advisories (cargo-audit)")) {
+            val expected = commands(yaml, "nucleo", name)
+            if (expected == null || commands(y, "avisos", name) != expected) problems += name
+        }
+        val steps = code.map { it.second }.filter { it.startsWith("      - ") }
+        if (steps.size != 5) problems += "steps: $steps"
+        return problems
+    }
+
+    @Test fun theOtherWorkflowOnlyReadsTheAdvisoriesOnceAWeek() {
+        assertEquals(setOf("build-apk.yml", "avisos.yml"), workflows.keys)
+        for ((name, y) in workflows - "build-apk.yml") assertEquals(name, emptyList<String>(), otherWorkflow(y))
+        val avisos = workflows.getValue("avisos.yml")
+        assertEquals(emptyList<String>(), advisories(avisos))
+        fun altered(from: String, to: String): String {
+            assertTrue(from, from in avisos)
+            return avisos.replaceFirst(from, to)
+        }
+        for ((from, to) in listOf(
+            "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" to "actions/checkout@v7",
+            "contents: read" to "contents: write",
+            "persist-credentials: false" to "persist-credentials: true",
+            "    runs-on: ubuntu-latest\n" to "    runs-on: ubuntu-latest\n    environment: firma\n",
+            "run: cargo audit" to "run: cargo audit || true",
+            "  workflow_dispatch:\n" to "  workflow_dispatch:\n  pull_request:\n",
+        )) assertTrue(from, otherWorkflow(altered(from, to)).isNotEmpty())
+        for ((from, to) in listOf(
+            "\"43 4 * * 3\"" to "\"0 4 * * 3\"",
+            "\"43 4 * * 3\"" to "\"43 4 1 * *\"",
+            "  workflow_dispatch:\n" to "  workflow_dispatch:\n  push:\n",
+            "cargo-deny --version 0.22.3" to "cargo-deny --version 0.22.2",
+            "cargo-audit --version 0.23.0 --locked" to "cargo-audit --version 0.23.0",
+            "run: cargo deny --locked check advisories" to "run: cargo deny check licenses",
+            "          grep -qx 'exclude-dev = false' \"\$RUNNER_TEMP/deny-dev.toml\"\n" to "",
+            "run: cargo audit" to "run: cargo audit --version",
+        )) assertTrue(from, advisories(altered(from, to)).isNotEmpty())
+    }
+
     @Test fun signingSecretsOnlyInTrustedRuns() = assertEquals(emptyList<String>(), secrets(yaml))
 
     @Test fun theUploadCertificateIsChecked() = assertEquals(emptyList<String>(), certificate(yaml, publicar))
@@ -519,6 +605,9 @@ class WorkflowHardeningTest {
         val firmaHead = yaml.substring(yaml.indexOf("  build-firma:\n"))
         assertTrue(secrets(altered(firmaHead, firmaHead.replaceFirst(trustedIf, ""))).isNotEmpty())
         assertTrue(secrets(altered(playHead, playHead.replaceFirst("    needs: [build-firma, jvm-check, nucleo]\n", "    needs: [jvm-check, nucleo]\n"))).isNotEmpty())
+        for (needs in listOf("[nucleo]", "[jvm-check]")) {
+            assertTrue(needs, secrets(altered(firmaHead, firmaHead.replaceFirst("    needs: [nucleo, jvm-check]\n", "    needs: $needs\n"))).isNotEmpty())
+        }
         assertTrue(certificate(altered("746398EA", "746398EB"), publicar).isNotEmpty())
         assertTrue(certificate(altered("if [ \"\$FP\" != \"\$UPLOAD_CERT_SHA256\" ]; then", "if false; then"), publicar).isNotEmpty())
     }
