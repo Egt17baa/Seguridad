@@ -133,3 +133,78 @@ Esta revisión no añade textos. Los que he leído y tienen efecto en seguridad 
 - **A6** (`tools/ToolTexts.kt`, `PASSWORD_CHANGE_REPLACE_COPIES`), que ahora nombra las copias de antes de la 3.0. Es cierto para las automáticas.
 - **Cascada** (`tools/cipher/CipherSessions.kt`): «Más lenta que las demás opciones…». No afirma que sea más segura.
 - **Resultado de esta revisión:** es del propio proyecto. No se debe presentar como auditoría externa ni independiente.
+
+---
+
+## security-review como skill, parte 1
+
+**La skill cargó a la primera, sin errores. No hay ninguna vulnerabilidad Alta ni Media, ni ningún candidato que llegue a la confianza de 8 sobre 10 que pide.**
+
+- **Rango:** `0df4ac9f..dd966724` (`origin/HEAD...HEAD`), con el árbol limpio al empezar y al acabar.
+- **Desvío del método:** la skill pide subtareas para buscar y para refutar. Aquí no tengo herramienta de subagentes, así que hice yo las dos cosas. La refutación no es de un segundo revisor.
+- **Solo lectura:** no he ejecutado tests, Gradle, cargo ni scripts del proyecto, y no hice clon. No toqué el árbol principal ni la referencia, y borré mis temporales.
+
+## Qué he leído
+
+| Zona | Leído | Sin leer |
+|---|---|---|
+| Lo cambiado desde `07970ba2` | Entero en `app/src/main`, `nucleo/`, `.github/`, `scripts/` y Gradle | Sus tests (14 archivos) |
+| `nucleo/` | `src/` (de `aead.rs`, `kdf.rs`, `resumen.rs` y demás, el código de producción), `Cargo.toml`, `deny.toml` y el parche de Twofish | `benches/`, la copia de Twofish fuera del parche y el final de la tabla de `autoprueba.rs`. De `Cargo.lock` solo miré los orígenes |
+| `app/src/main` | Líneas cambiadas de `vault`, `crypto`, `net`, `imports`, `health`, `android`, `core`, `tools`, `settings` y `ui`; manifiesto y arranque | El final de `NucleoTexts.kt` y los textos de licencias |
+| `.github/` | `avisos.yml` entero y el diff de `build-apk.yml` | La configuración de GitHub (entorno `firma`, *rulesets*) |
+| `scripts/` | `comprobar-so`, `comprobar-twofish`, `comprobar-blake3`, `licencias-crates`, `barrido-cabeceras`, `check-etiqueta-licencia` y `emulador.py`; de `check-manifest`, su diff | `check-cabeceras.sh` (solo el principio) y los `.sh` de `scripts/emulador/` |
+| Gradle | `app/`, `jvm-check/`, `nucleo.gradle.kts`, versiones, *wrapper* y ProGuard | `verification-metadata.xml` |
+| Variante `pruebaAbort` | Su manifiesto | Su Kotlin (no se publica) |
+
+Fuera del foco: `docs/`, `oraculo/`, los demás tests y `.maestro/`.
+
+## Hallazgos
+
+Ninguno.
+
+## Candidatos descartados
+
+| Candidato | Por qué no |
+|---|---|
+| `onDiskStill` (CS-2, nuevo) devuelve a memoria una bóveda borrada | `destroyLocked` llama antes a `lock()`, que lo restaura y lo olvida, y después pone `vault = null` (`VaultStore.kt:1106-1108`, `:2205-2225`). Un guardado con éxito también lo olvida (`:549`, `:561`) |
+| Guardar o importar mientras espera la copia de antes de la 3.0 | Los guardados se rechazan. Importar lo mira otra vez justo antes de escribir y borra el documento vacío |
+| Elegir en el diálogo antes de un bloqueo y que se aplique después | Se compara la época del bloqueo (`VaultUpgrade.kt:228-231`) y se filtran los toques tapados (`:260`) |
+| Texto claro sin autenticar | Se descifra con la etiqueta aparte y el error no entrega datos (`nucleo/src/prim/aead.rs:131-134`). En la Cascada, si falla una capa no sale nada |
+| Largos o firmas JNI | Las claves, *nonces* y sales exigen su largo exacto (`copiar_fijo`, `nucleo/src/jni.rs:202`). Los descriptores coinciden con las funciones |
+| Argon2id hostil o rebajado desde un archivo | Tope en Kotlin (`Crypto.kt:49`, `:238`, `:382`) y otra vez en Rust (`kdf.rs:76`) |
+| Seguir con un núcleo que no carga o falla su autoprueba | Solo queda `LISTO` si pasa las dos (`Nucleo.kt:69`). Si no, no se crea el contenedor de la app |
+| La memoria de Twofish guarda datos entre claves | Las tablas se rellenan en cada `key_schedule` y se borran en `Drop`. Los accesos que dependen de la clave son R-14, ya decidido |
+| `prueba-abort` en el APK publicado | Bibliotecas separadas por variante (`app/build.gradle.kts:92-94`). `comprobar-so.sh` rechaza los marcadores en el APK (`build-apk.yml:172`) y en el AAB (`:993`) |
+| Secretos de firma al alcance de un PR o de los trabajos nuevos | No hay `pull_request_target`. En un PR las expresiones quedan vacías (`:124-127`). Los trabajos de ARM, `prueba-abort` y emulador son manuales y sin secretos |
+| Inyección en scripts o en la CI | No encontré ninguna entrada de un tercero que llegue a un comando, en lo leído |
+| Código ajeno en las dependencias | Las 86 entradas con origen de `Cargo.lock` son de crates.io. La suma del *wrapper* en disco es la que fija la CI (no la contrasté con Gradle) |
+| Restos de claves en la pila | Hace falta leer la memoria del proceso. Es endurecimiento, y ya es un límite con nombre |
+
+**Contraste, hecho después.** Leí `security-review-parte-1.md` y `complemento-revisiones-parte-1.md` casi enteros, y de `progress.md` solo los Rulings más recientes, recortados.
+- Nada de lo que he visto los contradice.
+- CS-1 y CS-2 están arreglados en el código (`nucleo/src/jni.rs:48`; `VaultStore.kt:383`, `:1885`).
+- La falta de memoria al guardar ya está asignada a la parte 3, y scrypt y PBKDF2 sin tope de tiempo, a la parte 5. No los repito.
+
+**No comprobado:** nada en ejecución, ni en un móvil ni en un emulador. No inspeccioné ninguna `.so` compilada ni el código interno de los crates.
+
+## Revisión experto-seguridad-cripto
+
+Leí su `SKILL.md`; no sus referencias. **Conforme.**
+- No he visto ningún cambio de formato. Twofish y Serpent dejan de ofrecerse, pero se siguen leyendo (`tools/cipher/CipherSessions.kt`, `OFFERED_CIPHERS`).
+- La autoprueba comprueba cada cifrado en los dos sentidos y con la etiqueta alterada (`nucleo/src/prim/autoprueba.rs`, `aead_ida_y_vuelta`).
+- «¿Filtrada?» sigue enviando solo el prefijo de la huella.
+
+## Revisión Ingeniero Móvil Senior
+
+Criterio propio; no cargué sus skills. **Conforme.**
+- El manifiesto no gana permisos ni componentes exportados, y quita las dos bibliotecas opcionales de `androidx.window`.
+- Una exportación que falla, también por un `Error`, borra el documento incompleto (`VaultUpgrade.kt:248` y los `catch` de AU2-2 en `ui/`).
+- Si falla el núcleo, «Cifrar texto» y «¿Filtrada?» dan un texto fijo y no cierran la app.
+
+## Revisión Doctor Rust PhD
+
+Criterio propio; no cargué sus skills. **Conforme.**
+- Por el puente solo cruzan copias, los métodos se registran con `RegisterNatives` (`jni.rs:778`) y el *panic* de la carga se captura (`:788`).
+- El manejador de señales solo llama a `_exit` (`cierre.rs:64`).
+- El `asm!` y los punteros de la prueba de cierre viven solo en `prueba_abort.rs`, tras su *feature*.
+- No he ejecutado `clippy`, `cargo test` ni Miri.
