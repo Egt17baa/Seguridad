@@ -104,6 +104,35 @@ Ningún llamante necesita un texto nuevo ni se queda sin `catch`.
 
 `cargo audit` y los tests de ARM bajo `qemu` no se han ejecutado aquí: el núcleo no cambia y los hace la CI. Tras las suites solo han cambiado textos de documentos.
 
+## 8. Los remates de los dos repasos (RBB-7, RBB-8, RA-7 a RA-9)
+
+| Id | Estado | Qué se hizo |
+|---|---|---|
+| RBB-7 | Hecho | `vault/VaultStore.kt`: un solo `try` en `createLocked`, desde que se ordenan los datos hasta el final, con `catch (e: Throwable)`. `creationFailed` borra la clave, salvo si la bóveda ya está abierta con ella |
+| RBB-8 | Hecho | `health/LeakResults.kt`: un solo KDoc en `End` |
+| RA-7 | Hecho | `WorkflowHardeningTest`: exactos en `avisos.yml` las claves de primer nivel, las líneas del trabajo (también después de los pasos) y el `checkout`. `write` se ve también entre comillas, en los dos flujos |
+| RA-8 | Hecho | `docs/PUBLICAR.md` §3.7: el correo puede no llegar, y qué hacer el día de la fusión. La documentación de GitHub, leída el 22-12-2026, dice lo que cita el repaso |
+| RA-9 | Hecho | `continue-on-error` y `defaults`, prohibidos en `nucleo` y `jvm-check` enteros y en el nivel del flujo. Las líneas del paso de `cargo deny`, fijadas |
+
+**RBB-7, el estado final:**
+- si falla antes de guardar, sigue en `NoVault`, sin archivo;
+- si falla al guardar, se mira el disco: sin un archivo que se pueda leer, `NoVault`; con él, `Locked`, y la maestra la abre;
+- la falta de memoria sale de `create` como `KDF_NO_MEMORY_NOW`, que ya existía y las dos pantallas de crear ya enseñan. No se usa `VAULT_NO_MEMORY` porque dice «La bóveda sigue guardada», que sería falso.
+
+**`commit` con un `Error`:** en un guardado obligatorio borra la clave que recibe y lo relanza. Esa clave es siempre de quien llama: al cambiar una bóveda abierta es una copia, así que la abierta conserva la suya. Al apuntar un desbloqueo, que no es un guardado obligatorio, la falta de memoria se trata como un disco lleno y la bóveda se abre. `collectGarbage` tampoco falla ya por memoria, porque corre con todo guardado.
+
+**Corrige el §2:** crear ya no «solo puede fallar al guardar»; con falta de memoria puede fallar en cualquier punto, y ahora está cubierto.
+
+**Rojo primero:**
+- `InternoTest`, seis casos nuevos. Fallaban cinco: ordenar, `beforeCreate`, guardar, guardar con el archivo ya escrito y apuntar el desbloqueo. El sexto, la clave de una bóveda abierta, ya se cumplía y queda como control;
+- `WorkflowHardeningTest`, cuatro tests con las mutaciones nuevas, antes de cambiar las reglas.
+
+**Desvíos:** los tests capturan la clave nueva cambiando por reflexión el generador de la app, sin ninguna puerta en el código. En RA-7 se comprueba también lo que va después de los pasos, que el repaso no pedía.
+
+**Abierto, de antes y fuera de RBB-7:** un `OutOfMemoryError` al guardar un cambio en una bóveda abierta, o al guardar una importación ya comprobada, sale como `Error`, y las pantallas solo capturan `Exception`. Por lectura, sin reproducirlo en pantalla. En la importación, además, no se deshacen los ajustes ni se devuelven los adjuntos movidos, y con adjuntos la clave queda sin borrar.
+
+**Comprobaciones, con todo aplicado:** la orden completa de la app de `CLAUDE.md`, 3 079 tests y 0 fallos; después, `jvm-check`, 2 945 tests y 0 fallos; `check-cabeceras.sh`, bien. `nucleo/` y `.github/` no cambian, así que no se han repetido sus comprobaciones.
+
 ## Revisión experto-seguridad-cripto
 
 - Un fallo interno ya no se cuenta como dato dañado ni como fallo de red: `vault/Attachments.kt:173`, `crypto/pk/FileMessage.kt:349`, `ui/screens/SecurityToolsScreen.kt:1056`, `health/LeakResults.kt:176`. Un dato manipulado de verdad sigue dando el mismo texto que antes, sin decir qué comprobación falló.
