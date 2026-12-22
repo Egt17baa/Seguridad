@@ -69,8 +69,8 @@ opt-level = 3
 
 # Perfil de los tests (la .so de `cargo build` que cargan los tests de la JVM, y `cargo test`): todo optimizado, con
 # `debug-assertions` y `overflow-checks` del perfil *dev* (no cambian con `opt-level`). Antes, solo `twofish` (Ruling
-# del director sobre m-2 de la revisión de la tarea 1.4) y `argon2` y `blake2` (Ruling de la tarea 1.5,
-# director-1.5.md §3). Tarea 1.8, paso 6 (regla del 25 % del plan): con `crypto/` en el núcleo, la suite de la app pasó
+# del director sobre m-2 de la revisión de la tarea 1.4) y `argon2` y `blake2` (Ruling de la tarea 1.5, en el
+# registro, `progress.md`). Tarea 1.8, paso 6 (regla del 25 % del plan): con `crypto/` en el núcleo, la suite de la app pasó
 # de 6,5-9,5 min (tareas 1.7 bis y 1.7 ter) a 20 min; con las dependencias optimizadas («*», lo que dice la regla),
 # a 13 min, porque lo lento era el crate propio sin optimizar (el asignador que pone a cero y las copias del puente):
 # `StreamingMemoryTest`, 227 s con «*» y 6 s con el crate propio también (Ruling propuesto de la tarea 1.8). Desvío de

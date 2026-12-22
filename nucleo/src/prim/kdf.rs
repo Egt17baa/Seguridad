@@ -276,7 +276,10 @@ fn sondear(bytes: usize) -> Result<(), Codigo> {
     //
     // `black_box` (tarea 1.8, R-C): sin él, con el perfil de *release* (el del APK) LLVM quita el par `alloc`/`dealloc`
     // de un bloque que nadie usa y la sonda siempre dice que sí; lo encontró `cargo test --release`
-    // (`la_sonda_dice_sin_memoria_si_el_sistema_no_la_da`). Con él, el puntero «se usa» y la reserva se hace.
+    // (`la_sonda_dice_sin_memoria_si_el_sistema_no_la_da`). Con él, el puntero «se usa» y la reserva se hace. No es una
+    // garantía (R8-9): la documentación de `black_box` solo promete el mejor esfuerzo. Lo que sostiene la sonda es ese test,
+    // que la CI corre en *release* en 64 bits, x86_64 y aarch64 (`build-apk.yml`, el paso de R-C): si un compilador nuevo
+    // la vuelve a quitar, falla.
     let bloque = core::hint::black_box(unsafe { System.alloc(layout) });
     if bloque.is_null() {
         return Err(Codigo::SinMemoria);
