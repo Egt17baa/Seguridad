@@ -18,7 +18,9 @@ class VaultOrganizeSourceTest {
      */
     @Test fun deleteFolderClearsTheRefusalAndWaits() {
         val body = source().substringAfter("private fun DeleteFolderDialog(").substringBefore("\n@Composable\n")
-        assertEquals("the row and its radio button", 2, Regex("""\{ to = option; error = null \}""").findAll(body).count())
+        // The row is the only control (RB-3): its radio button has no click of its own, so nothing chooses without clearing.
+        assertEquals("the row", 1, Regex("""\{ to = option; error = null \}""").findAll(body).count())
+        assertEquals("and nothing else chooses", 1, Regex("""\bto = option\b""").findAll(body).count())
         assertTrue("var busy by remember { mutableStateOf(false) }" in body)
         assertTrue(body, Regex("""TextButton\(enabled = !busy, onClick = \{\s*busy = true""").containsMatchIn(body))
         val launch = body.indexOf("scope.launch {", body.indexOf("enabled = !busy"))

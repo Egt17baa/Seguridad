@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -465,9 +467,13 @@ private fun NewVaultDialog(onDismiss: () -> Unit, onConfirm: (String, CharArray)
                     if (a.isNotEmpty()) problem?.let { Text(it, color = NegativeColor) }
                     PasswordField(b, { b = it }, label = "Repítela")
                     if (b.isNotEmpty() && a != b) Text("No coinciden", color = NegativeColor)
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { understood = !understood }) {
-                        Checkbox(checked = understood, onCheckedChange = { understood = it })
-                        Text("Entiendo que si olvido la contraseña maestra nadie puede recuperar lo que guarde.")
+                    // One control for TalkBack, the whole row (RB-3).
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.toggleable(value = understood, role = Role.Checkbox) { understood = it }.heightIn(min = 48.dp),
+                    ) {
+                        Checkbox(checked = understood, onCheckedChange = null)
+                        Text("Entiendo que si olvido la contraseña maestra nadie puede recuperar lo que guarde.", modifier = Modifier.padding(start = 8.dp))
                     }
                 }
             }

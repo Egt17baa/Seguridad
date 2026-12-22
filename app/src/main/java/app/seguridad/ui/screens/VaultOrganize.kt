@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -392,16 +394,23 @@ private fun DeleteFolderDialog(store: VaultStore, f: Folder, folders: List<Folde
         title = { Text(folderDeleteTitle(plainReportText(f.name))) },
         text = {
             FilterObscuredTouches()
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(FolderDeletion.PARENT, FolderDeletion.TRASH).forEach { option ->
                     // Audit D-4: a refusal is of the option it was for; choosing another clears it.
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable(role = Role.RadioButton) { to = option; error = null }) {
-                        RadioButton(selected = to == option, onClick = { to = option; error = null })
+                    // One control for TalkBack, the whole row (RB-3).
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                            .selectable(selected = to == option, role = Role.RadioButton) { to = option; error = null }
+                            .heightIn(min = 48.dp),
+                    ) {
+                        RadioButton(selected = to == option, onClick = null)
                         Text(
                             when (option) {
                                 FolderDeletion.PARENT -> parent?.let { folderDeleteToParent(plainReportText(it.name)) } ?: FOLDER_DELETE_TO_NONE
                                 FolderDeletion.TRASH -> FOLDER_DELETE_TO_TRASH
                             },
+                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                 }

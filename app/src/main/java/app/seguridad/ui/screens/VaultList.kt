@@ -11,6 +11,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import app.seguridad.android.copySensitive
 import app.seguridad.android.copySensitiveFor
@@ -52,7 +53,6 @@ import app.seguridad.vault.passwordForHealth
 import app.seguridad.vault.selectedCount
 import app.seguridad.vault.selectionFilterKey
 import kotlinx.coroutines.CancellationException
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,7 +64,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -574,9 +576,14 @@ internal fun EntryList(
                                 folderCrumb(folderPath(folders, id).map { plainReportText(it.name) }),
                                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { list.filter = f.copy(includeSubfolders = !f.includeSubfolders) }) {
-                                Checkbox(checked = f.includeSubfolders, onCheckedChange = { list.filter = f.copy(includeSubfolders = it) })
-                                Text(FOLDER_WITH_SUBFOLDERS, style = MaterialTheme.typography.bodySmall)
+                            // One control for TalkBack, the whole row (RB-3).
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.toggleable(value = f.includeSubfolders, role = Role.Checkbox) { list.filter = f.copy(includeSubfolders = it) }
+                                    .heightIn(min = 48.dp),
+                            ) {
+                                Checkbox(checked = f.includeSubfolders, onCheckedChange = null)
+                                Text(FOLDER_WITH_SUBFOLDERS, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp))
                             }
                             TextButton(onClick = { list.filter = f.copy(folderId = null, includeSubfolders = true) }) { Text(FOLDER_FILTER_OFF) }
                         }

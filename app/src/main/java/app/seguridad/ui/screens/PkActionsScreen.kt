@@ -5,15 +5,17 @@ package app.seguridad.ui.screens
 import android.content.Context
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -367,20 +369,24 @@ private fun EncryptForContent(store: VaultStore, entries: List<VaultEntry>) {
         Text("Para", style = MaterialTheme.typography.titleSmall)
         if (contacts.isEmpty()) {
             Text("Todavía no tienes contactos: añade uno en Contactos.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        contacts.forEach { c ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clickable { contactId = c.id; result = null }.padding(vertical = 2.dp),
-            ) {
-                RadioButton(selected = c.id == contactId, onClick = { contactId = c.id; result = null })
-                Column {
-                    Text(plainReportText(shownContactTitle(c.title)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        verificationMark(c),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (c.verified) PositiveColor else CautionColor,
-                    )
+        } else Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // As the picker of ciphers (RB-3): each contact is one control for TalkBack, the whole row, with its name and its state.
+            contacts.forEach { c ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .selectable(selected = c.id == contactId, role = Role.RadioButton) { contactId = c.id; result = null }
+                        .heightIn(min = 48.dp).padding(vertical = 2.dp),
+                ) {
+                    RadioButton(selected = c.id == contactId, onClick = null)
+                    Column(Modifier.padding(start = 8.dp)) {
+                        Text(plainReportText(shownContactTitle(c.title)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            verificationMark(c),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (c.verified) PositiveColor else CautionColor,
+                        )
+                    }
                 }
             }
         }

@@ -389,6 +389,33 @@ class PlatformSourcesTest {
         assertTrue(Regex("""withContext\(Dispatchers\.IO\) \{ runCatching \{ displayName\(appContext, uri\) \}""").findAll(src + code("ui/screens/HashLabScreen.kt")).count() >= 2)
     }
 
+    /**
+     * 3.0, end of part 1 (RB-3 of the review of task 1.8 bis, everywhere): a row that chooses or marks something is one control
+     * for TalkBack, with its name and its state. So no radio button has a click of its own, and no checkbox or switch has one
+     * inside a clickable row: the row is selectable or toggleable.
+     */
+    @Test fun `a row that chooses or marks is one control for TalkBack`() {
+        fun problems(src: String): List<String> {
+            val lines = src.lines()
+            return lines.indices.mapNotNull { i ->
+                val control = Regex("""(?<!\w)(RadioButton|Checkbox|Switch)\((?!\))""").find(lines[i])?.groupValues?.get(1) ?: return@mapNotNull null
+                val call = lines.drop(i).take(6).joinToString("\n")
+                if (Regex("""on(Click|CheckedChange) = null""").containsMatchIn(call.substringBefore("\n"))) return@mapNotNull null
+                val inClickableRow = lines.subList(maxOf(0, i - 4), i).any { ".clickable" in it }
+                if (control == "RadioButton" || inClickableRow) lines[i].trim() else null
+            }
+        }
+        val found = mainDir("ui/").flatMap { (path, _) -> problems(code(path.substringAfter("app/seguridad/"))).map { "$path: $it" } }
+        assertEquals(emptyList<String>(), found)
+        assertEquals("it sees one", 1, problems("Row(Modifier.clickable { a = !a }) {\n    Checkbox(checked = a, onCheckedChange = { a = it })").size)
+        for ((file, rows) in mapOf("PkActionsScreen.kt" to ".selectable(selected = c.id == contactId, role = Role.RadioButton)", "VaultOrganize.kt" to ".selectable(selected = to == option, role = Role.RadioButton)")) {
+            assertTrue(file, rows in code("ui/screens/$file") && ".selectableGroup()" in code("ui/screens/$file"))
+        }
+        for (file in listOf("VaultPickerScreen.kt", "VaultScreen.kt", "VaultList.kt")) {
+            assertTrue(file, Regex("""\.toggleable\(value = [\w.]+, role = Role\.Checkbox\)""").containsMatchIn(code("ui/screens/$file")))
+        }
+    }
+
     /** 3.0, task 1.8 bis: the picker shows only what is offered for new things, and what encrypts goes through the same rule. */
     @Test fun `the cipher picker offers the list for new things and both tools encrypt with one of it`() {
         val src = code("ui/screens/SecurityToolsScreen.kt")

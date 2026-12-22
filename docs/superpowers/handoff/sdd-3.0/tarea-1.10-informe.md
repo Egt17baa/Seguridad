@@ -39,8 +39,8 @@
 ## 3. Desvíos y lo abierto
 
 1. **N-3, para el director.** Conectar `NUCLEO_INTERNO` cambia lo que ven las pantallas, y quitarla borra un texto que aprobó el Abogado (O-7) y que fija un test. El encargo manda parar en esos casos. Propuesta: que se quede y lo decida la parte 3, cuyas pantallas llamarán al núcleo. Solo ha cambiado su KDoc, que ya lo dice así.
-2. **El mismo patrón de RB-3** sigue en `PkActionsScreen.kt:376` (elegir contacto) y en `VaultOrganize.kt:398` (borrar carpeta). No estaba en el encargo y no se ha tocado.
-3. **`README.md:554-564`** todavía llama a dos pruebas «puerta del PR de la parte 1» y habla del APK firmado desde `main` en la parte 1. Según R6-9 y R6-12 van en el PR final. Queda para el repaso de documentos (paso 5).
+2. **El mismo patrón de RB-3** en otras pantallas: cerrado en los remates (§5).
+3. **`README.md:554-564`**, con «puerta del PR de la parte 1»: cerrado en los remates (§5).
 4. **RB-4 está comprobado por el código, no en pantalla.** Ver la pantalla sin núcleo con tema claro cabe en FA0-08 o en la parte P.
 5. **FA0-10** sigue abierta hasta la CI.
 6. **`cargo audit` no está instalado en este contenedor.** Los avisos los ha mirado `cargo deny`; `cargo audit` corre en la CI y en el paso 3 del cierre.
@@ -70,6 +70,15 @@
 | `comprobar-twofish.sh --tests`, `check-cabeceras.sh`, `barrido-cabeceras.sh` | OK |
 
 No se han repetido el núcleo en *release*, los *backends* por software ni qemu: `nucleo/src` no cambia. Los da la CI. Los pasos nuevos de la CI se han ejecutado a mano, no en GitHub.
+
+## 5. Remates (22-12-2026, desde `62814cdd`)
+
+- **RB-3, en toda la app.** Cinco filas tenían el mismo defecto (la fila se pulsa y el control de dentro también): elegir contacto (`PkActionsScreen.kt`), borrar carpeta (`VaultOrganize.kt`) y tres casillas que ha encontrado la búsqueda: «Entiendo que si olvido…» al crear la bóveda (`VaultScreen.kt`) y al añadir otra (`VaultPickerScreen.kt`), y la de subcarpetas de la lista (`VaultList.kt`). Ahora la fila es el único control, con su papel y su estado, y mide al menos 48 dp. Ningún texto cambia; el texto queda a 8 dp del control.
+- **El test** (`PlatformSourcesTest`, «a row that chooses or marks is one control for TalkBack») recorre `ui/`. En rojo dio esas cinco y ninguna más.
+- **Un valor esperado que cambia:** `VaultOrganizeSourceTest.deleteFolderClearsTheRefusalAndWaits` contaba dos sitios que eligen y borran el error, la fila y su botón. Ahora hay uno, la fila, y el test exige además que nada más elija. Lo que protege (Audit D-4) sigue igual.
+- **Otro defecto distinto, sin tocar:** ocho interruptores y casillas llevan su texto al lado y no lo dicen a TalkBack, porque su fila no se pulsa: cuatro en `EntryFields.kt` (`:307`, `:353`, `:388`, `:417`), «Favorito» en `VaultEntryScreen.kt:861`, `CodesScreen.kt:376`, «Firmar con mi identidad» en `PkActionsScreen.kt` y `Option` en `SecurityToolsScreen.kt:1012`, que se usa en varios sitios. Arreglarlo hace pulsable la fila entera.
+- **README, «Pruebas de la 3.0, parte 1»** (R6-9 a R6-12): Gboard y copiar y cortar son puerta del PR de la 3.0, sobre los campos nuevos de la parte 4; abrir la bóveda de siempre con el APK firmado es puerta de la etiqueta y va después de ese PR. La introducción dice que ninguna bloquea la parte 1.
+- **Comprobado:** 840 tests de `ui`, `tools`, `PlatformSourcesTest`, `NucleoFuenteTest` y `PublishedFilesNameNoModelTest`, 0 fallos, y `lintDebug`. La suite entera la da la CI. Sin mirar en pantalla ni con TalkBack.
 
 ## Revisión experto-seguridad-cripto
 
