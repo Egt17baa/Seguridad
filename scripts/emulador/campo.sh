@@ -120,11 +120,20 @@ limpia() {
     fi
     return 1
 }
-# enfoca <field>: touched, empty and proved to be the one that gets what is typed.
+# recibe <field>: it gets what is typed, and is left empty. That it is empty proves nothing: one that has gone deaf is empty too.
+recibe() {
+    limpia && escribe confirma 0037 || return 1
+    hay_texto
+    [ "$quien" = "$1 1" ] && limpia
+}
+# enfoca <field>: touched, empty and proved to be the one that gets what is typed. If touching it is not enough, another field
+# is touched before, which makes Android give it a new connection; $recuperado says that it was needed.
 enfoca() {
-    local intento
-    motivo=""
+    local intento otro="De hoy"
+    if [ "$1" = "$otro" ]; then otro="Buscar"; fi
+    motivo="" recuperado=""
     for intento in 1 2 3; do
+        if [ "$intento" = 2 ]; then toca_campo "$otro" || true; recuperado=1; fi
         pantalla_dice vacia || true
         if toca_campo "$1"; then
             if escribe confirma 0037; then

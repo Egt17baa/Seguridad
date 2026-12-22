@@ -63,7 +63,7 @@ class CampoDePantallaTest {
     @Test
     fun loQueNoHaceSeRechaza() {
         val menu = conexion.substringAfter("override fun performContextMenuAction(id: Int): Boolean =", "").substringBefore("\n\n").trim()
-        assertEquals("(id == android.R.id.paste || id == android.R.id.pasteAsPlainText) && viva && pegar()", menu)
+        assertEquals("(id == android.R.id.paste || id == android.R.id.pasteAsPlainText) && turno.usa(pase) && pegar()", menu)
         for (nada in listOf(
             "override fun commitCompletion(text: CompletionInfo?): Boolean = false\n",
             "override fun commitCorrection(correctionInfo: CorrectionInfo?): Boolean = false\n",
@@ -110,13 +110,13 @@ class CampoDePantallaTest {
     @Test
     fun loQueArregloLaRevision() {
         val crea = vista.substringAfter("override fun onCreateInputConnection(").substringBefore("\n    }\n")
-        assertTrue("H-1: a new connection starts without a composition", crea.indexOf("logica.terminar()") in 0..<crea.indexOf("logica.largo()"))
-        assertTrue("H-1: the batch too", "lote.olvida()" in crea)
+        for (cambia in listOf("terminar", "olvida", "retira", "cierra", "turno.")) assertFalse("asking for a connection changes nothing: $cambia", cambia in crea.replace("lote, turno, ", ""))
+        assertTrue("H-1", "TurnoDelTeclado {\n        lote.olvida()\n        campo?.logica?.terminar()\n    }" in vista)
         val foco = vista.substringAfter("override fun onFocusChanged(").substringBefore("\n    }\n")
-        assertTrue("H-2", "if (gainFocus && conexion?.viva == false) teclado.restartInput(this)" in foco)
+        assertTrue("H-2", "if (gainFocus && turno.seQuedoSin) teclado.restartInput(this)" in foco)
         assertTrue("H-3", "KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> return true" in vista.replace(Regex("\\s+"), " "))
         assertTrue("H-4", "override fun beginBatchEdit(): Boolean" in conexion && "override fun endBatchEdit(): Boolean" in conexion)
-        assertTrue("H-8", "override fun sendKeyEvent(event: KeyEvent?): Boolean = viva && super.sendKeyEvent(event)\n" in conexion)
+        assertTrue("H-8", "override fun sendKeyEvent(event: KeyEvent?): Boolean = turno.usa(pase) && super.sendKeyEvent(event)\n" in conexion)
         // H-5: Android copies whole the array it is given to measure or paint, so it only ever gets one grapheme.
         assertEquals(setOf("measureText(trozo, 0, trozo.size)", "drawText(trozo, 0, trozo.size, x, base, pincelTexto)"), Regex("(measure|draw)Text\\(t[^)]*\\)").findAll(vista).map { it.value }.toSet())
         assertTrue("the small array is wiped", Regex("""finally \{\s*trozo\.fill\('\\u0000'\)""").containsMatchIn(vista))

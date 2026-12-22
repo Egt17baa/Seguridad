@@ -39,7 +39,6 @@ data class ColoresDelCampo(val texto: Int, val nombre: Int, val borde: Int, val 
  */
 class CampoSecretoView(context: Context) : View(context) {
     private var campo: CampoSecreto? = null
-    private var conexion: ConexionDelCampo? = null
     private var menu: ActionMode? = null
     private var acento = 0
     private var pulsacionLarga = false
@@ -106,8 +105,7 @@ class CampoSecretoView(context: Context) : View(context) {
 
     /** The view goes away: the late orders of its keyboard are ignored, and the text stays where it was. */
     fun quitar() {
-        conexion?.retirar()
-        conexion = null
+        turno.retiraTodos()
         menu?.finish()
         campo?.deja(alCambiar)
         campo = null
@@ -121,6 +119,12 @@ class CampoSecretoView(context: Context) : View(context) {
     /** The keyboard counts in UTF-16 units. */
     private val lote = LoteDeCambios { c ->
         teclado.updateSelection(this, c.despues, c.despues, c.composicionDesde, if (c.composicionDesde >= 0) c.despues else -1)
+    }
+
+    /** A connection that begins to write does it without the composition or the batch that the one before left open (H-1). */
+    private val turno = TurnoDelTeclado {
+        lote.olvida()
+        campo?.logica?.terminar()
     }
 
     private fun cambiado(c: Cambio) {
@@ -149,13 +153,9 @@ class CampoSecretoView(context: Context) : View(context) {
 
     override fun onCheckIsTextEditor(): Boolean = true
 
+    /** Changes nothing: Android may throw this one away and go on with the one it had ([TurnoDelTeclado]). */
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val logica = campo?.logica ?: return null
-        conexion?.retirar()
-        lote.olvida()
-        // Android asks for the new connection before it closes the old one, which then ends its composition too late: the first
-        // letter of the new one would take its place (H-1 of the review of task 0b.5). Also after a rotation.
-        logica.terminar()
         val n = logica.largo() ?: return null
         outAttrs.inputType = if (numerico) {
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
@@ -167,7 +167,7 @@ class CampoSecretoView(context: Context) : View(context) {
             if (siguiente) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE
         outAttrs.initialSelStart = n
         outAttrs.initialSelEnd = n
-        return ConexionDelCampo(this, logica, lote, ::pegar, ::accionar).also { conexion = it }
+        return ConexionDelCampo(this, logica, lote, turno, ::pegar, ::accionar)
     }
 
     private fun accionar(accion: Int) {
@@ -272,10 +272,10 @@ class CampoSecretoView(context: Context) : View(context) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         acento = 0
         // If no other view took the focus, Android still serves this one and does not ask for another connection.
-        if (gainFocus && conexion?.viva == false) teclado.restartInput(this)
+        if (gainFocus && turno.seQuedoSin) teclado.restartInput(this)
         if (!gainFocus) {
             menu?.finish()
-            conexion?.retirar()
+            turno.retiraTodos()
             campo?.logica?.terminar()
         }
         invalidate()

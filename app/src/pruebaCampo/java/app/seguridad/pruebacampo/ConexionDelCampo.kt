@@ -35,23 +35,18 @@ internal fun unidadesDe(texto: CharSequence): CharArray? {
 
 /**
  * What the keyboard gets of the password field: it writes, but it reads nothing back (B3) nor copies (B4). It keeps no text of
- * its own: [getEditable] is null, so nothing of the base class does either. Closed, or with the field released, every order is
- * ignored (focus 1 of the plan's review).
+ * its own: [getEditable] is null, so nothing of the base class does either. Closed, without its turn ([TurnoDelTeclado]) or with
+ * the field released, every order is ignored (focus 1 of the plan's review).
  */
 internal class ConexionDelCampo(
     vista: View,
     private val logica: LogicaDelCampo,
     private val lote: LoteDeCambios,
+    private val turno: TurnoDelTeclado,
     private val pegar: () -> Boolean,
     private val alAccionar: (Int) -> Unit,
 ) : BaseInputConnection(vista, false) {
-    /** Until Android closes it, or the view gives the keyboard another one. */
-    var viva = true
-        private set
-
-    fun retirar() {
-        viva = false
-    }
+    private val pase = turno.pide()
 
     override fun getEditable(): Editable? = null
 
@@ -69,39 +64,40 @@ internal class ConexionDelCampo(
     override fun getCursorCapsMode(reqModes: Int): Int = 0
 
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
-        viva && unidadesDe(text ?: "")?.let(logica::confirmar) ?: false
+        turno.usa(pase) && unidadesDe(text ?: "")?.let(logica::confirmar) ?: false
 
     override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
-        viva && unidadesDe(text ?: "")?.let(logica::componer) ?: false
+        turno.usa(pase) && unidadesDe(text ?: "")?.let(logica::componer) ?: false
 
-    override fun finishComposingText(): Boolean = viva && logica.terminar()
+    override fun finishComposingText(): Boolean = turno.manda(pase) && logica.terminar()
 
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
-        viva && logica.borrarAlrededor(beforeLength, afterLength, enPuntos = false)
+        turno.usa(pase) && logica.borrarAlrededor(beforeLength, afterLength, enPuntos = false)
 
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
-        viva && logica.borrarAlrededor(beforeLength, afterLength, enPuntos = true)
+        turno.usa(pase) && logica.borrarAlrededor(beforeLength, afterLength, enPuntos = true)
 
     override fun beginBatchEdit(): Boolean {
-        if (viva) lote.abre()
-        return viva
+        if (!turno.usa(pase)) return false
+        lote.abre()
+        return true
     }
 
-    override fun endBatchEdit(): Boolean = viva && lote.cierra()
+    override fun endBatchEdit(): Boolean = turno.manda(pase) && lote.cierra()
 
     /** The base class sends the key to the window, so a late one would be typed in whatever field has the focus by then. */
-    override fun sendKeyEvent(event: KeyEvent?): Boolean = viva && super.sendKeyEvent(event)
+    override fun sendKeyEvent(event: KeyEvent?): Boolean = turno.usa(pase) && super.sendKeyEvent(event)
 
-    override fun setSelection(start: Int, end: Int): Boolean = viva && logica.seleccionar(start, end)
+    override fun setSelection(start: Int, end: Int): Boolean = turno.usa(pase) && logica.seleccionar(start, end)
 
     override fun performEditorAction(actionCode: Int): Boolean {
-        if (!viva || !logica.lineaNueva()) return false
+        if (!turno.usa(pase) || !logica.lineaNueva()) return false
         alAccionar(actionCode)
         return true
     }
 
     override fun performContextMenuAction(id: Int): Boolean =
-        (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) && viva && pegar()
+        (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) && turno.usa(pase) && pegar()
 
     override fun commitCompletion(text: CompletionInfo?): Boolean = false
 
@@ -117,6 +113,6 @@ internal class ConexionDelCampo(
     override fun closeConnection() {
         // The base class ends the composition through finishComposingText, so it goes first.
         super.closeConnection()
-        viva = false
+        turno.cierra(pase)
     }
 }

@@ -66,15 +66,25 @@ paso() {
     esac
 }
 
+como_vuelve() { if [ -n "$recuperado" ]; then echo "vuelve al tocar otro campo"; else echo "vuelve al tocarlo"; fi; }
+# retoma <field>: after a row that failed, for the next one.
+retoma() {
+    if enfoca "$1"; then echo "«$1» $(como_vuelve)."; else echo "«$1» no vuelve: $motivo."; fi
+}
+
 # una_fila <field> <row>: its steps, one by one, with the field looked at after each one. 1 if the field cannot be used at all.
 una_fila() {
     local campo="$1" fila="$2" n_paso de orden hex n nombre
     nombre="Fila $fila en «$campo»"
-    if ! limpia && ! enfoca "$campo"; then fallo "«$campo»" "se deja en la fila $fila, que no puede empezar con el campo vacío: $motivo"; return 1; fi
+    # Each row begins with a field that writes, whatever the one before did to it.
+    if ! recibe "$campo"; then
+        if ! enfoca "$campo"; then fallo "«$campo»" "se deja en la fila $fila, que no puede empezar: $motivo"; return 1; fi
+        fallo "«$campo»" "al empezar la fila $fila no recibía lo que se escribe; $(como_vuelve)"
+    fi
     while read -r n_paso de orden hex n <&3; do
         if ! paso "$orden" "$hex" "$n"; then
             fallo "$nombre" "paso $n_paso de $de ($orden): $dicho"
-            enfoca "$campo" || true
+            retoma "$campo"
             return 0
         fi
         if [ "$orden" = lote ] && [ "$campo" = Propio ] && [ "$avisos" != 1 ]; then fallo "$nombre" "paso $n_paso de $de (lote): el teclado recibe $avisos avisos y tenía que recibir 1"; fi
@@ -87,7 +97,7 @@ una_fila() {
                 ;;
             *)
                 fallo "$nombre" "paso $n_paso de $de ($orden): ${juicio#distinto: }"
-                enfoca "$campo" || true
+                retoma "$campo"
                 return 0
                 ;;
         esac
