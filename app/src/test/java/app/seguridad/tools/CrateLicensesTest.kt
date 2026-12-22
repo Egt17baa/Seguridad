@@ -207,8 +207,8 @@ class CrateLicensesTest {
         }
         assertTrue("for its reason", "grep -qF \"\$2\" <<< \"\$salida\"" in step)
         // 19B-3: before anything of that job compiles the copy.
-        val steps = Regex("(?m)^      - name: (.*)$").findAll(ci.substringAfter("\n  nucleo:\n")).map { it.groupValues[1] }.take(3).toList()
-        assertEquals("the order of the job nucleo", listOf("Install the toolchains, the tools and the NDK", "The copy of twofish is the published crate plus its patch", "Format and clippy"), steps)
+        val steps = Regex("(?m)^      - name: (.*)$").findAll(ci.substringAfter("\n  nucleo:\n")).map { it.groupValues[1] }.take(4).toList()
+        assertEquals("the order of the job nucleo", listOf("Install the toolchains and the tools", "Install the Android SDK and NDK, each with its SHA-256", "The copy of twofish is the published crate plus its patch", "Format and clippy"), steps)
         // R14-13 (19B-2): the advisories of the development dependencies, twofish among them, fail too, and fail closed.
         val deny = ci.substringAfter("- name: Advisories, with the development dependencies too (cargo-deny)").substringBefore("\n      - name:")
         val copyOfDeny = "\"\$RUNNER_TEMP/deny-dev.toml\""

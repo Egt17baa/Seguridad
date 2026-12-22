@@ -579,7 +579,7 @@ class WorkflowHardeningTest {
         if (before != listOf(checkout, "        with:", "          persist-credentials: false")) problems += "checkout: $before"
         fun commands(yy: String, job: String, name: String) = step(yy, job, name)?.drop(1)?.map { it.trim() }
         val install = commands(y, "avisos", "Install the toolchain and the tools").orEmpty()
-        val ofNucleo = commands(yaml, "nucleo", "Install the toolchains, the tools and the NDK")!!
+        val ofNucleo = commands(yaml, "nucleo", "Install the toolchains and the tools")!!
         val wanted = ofNucleo.filter { it == "run: |" || it == "(cd nucleo && rustup toolchain install)" || "cargo-deny" in it || "cargo-audit" in it }
         if (wanted.size != 4 || install != wanted) problems += "install: $install"
         if (commands(y, "avisos", "Advisories (cargo-deny)") != listOf("working-directory: nucleo", "run: cargo deny --locked check advisories")) problems += "cargo-deny"
@@ -660,6 +660,76 @@ class WorkflowHardeningTest {
     @Test fun theUploadCertificateIsChecked() = assertEquals(emptyList<String>(), certificate(yaml, publicar))
 
     private val checkManifest = File(repo, "scripts/check-manifest.sh").readText()
+
+    /**
+     * 3.0, task P.3 (AD-11): what compiles the APK takes the SDK, the build-tools and the NDK from scripts/android-sdk.sh,
+     * which checks each SHA-256 of sdk-versions.properties, before any Gradle or cargo-ndk, and nothing after that points
+     * to another SDK. The runner brings ANDROID_SDK_ROOT set, and AGP refuses two different paths. sdkmanager is left only
+     * in scripts/emulador/arrancar.sh.
+     */
+    private val sdkJobs = listOf("build", "nucleo", "prueba-abort", "play-bundle")
+    private val sdkStepName = "Install the Android SDK and NDK, each with its SHA-256"
+    private val sdkStep = """
+        run: |
+        sdk="@RUNNER_TEMP/android-sdk"
+        bash scripts/android-sdk.sh "@sdk"
+        {
+        echo "ANDROID_HOME=@sdk"
+        echo "ANDROID_SDK_ROOT=@sdk"
+        echo "ANDROID_NDK_HOME=@sdk/ndk/@NDK@"
+        } >> "@GITHUB_ENV"
+    """.trimIndent()
+
+    private fun pinnedSdk(y: String): List<String> {
+        val problems = mutableListOf<String>()
+        val code = lines(y)
+        if (code.any { (_, l) -> "sdkmanager" in l }) problems += "sdkmanager in the workflow"
+        val ndk = Regex("""(?m)^ndk=(\S+)$""").find(File(repo, "sdk-versions.properties").takeIf { it.isFile }?.readText().orEmpty())?.groupValues?.get(1)
+        val buildTools = Regex("""(?m)^buildTools=(\S+)$""").find(File(repo, "sdk-versions.properties").takeIf { it.isFile }?.readText().orEmpty())?.groupValues?.get(1)
+        val used = code.flatMap { (_, l) -> Regex("""build-tools"?/([^/"\s]*)""").findAll(l).map { it.groupValues[1] } }.toSet()
+        if (used != setOf(buildTools)) problems += "build-tools used by the workflow: $used"
+        val expected = sdkStep.replace("@NDK@", ndk.orEmpty()).replace("@", "${'$'}").lines()
+        for (job in sdkJobs) {
+            val found = step(y, job, sdkStepName)?.drop(1)?.map { it.trim() }
+            if (found != expected) problems += "$job installs the SDK with: $found"
+            val steps = code.filter { it.first == job }.map { it.second.trim() }
+            val at = steps.indexOf("- name: $sdkStepName")
+            val first = steps.indexOfFirst { "./gradlew :app" in it || it.startsWith("cargo ndk") || " cargo ndk " in it }
+            if (first in 0 until at) problems += "$job builds before it installs the SDK"
+            val names = Regex("""\b(ANDROID_HOME|ANDROID_SDK_ROOT|ANDROID_NDK_HOME)[=:]""")
+            val sets = steps.count { names.containsMatchIn(it) }
+            if (sets != 3) problems += "$job sets the SDK or the NDK $sets times"
+        }
+        // A job that is not of the list and builds the app would do it with the runner's SDK.
+        val others = code.filter { (j, l) -> j !in sdkJobs && ("./gradlew :app" in l || "cargo ndk" in l) }.map { it.first }.toSet()
+        if (others.isNotEmpty()) problems += "jobs that build with the runner's SDK: $others"
+        if (code.any { (j, l) -> (j == null) && "ANDROID_" in l }) problems += "the whole workflow sets an ANDROID_ variable"
+        return problems
+    }
+
+    @Test fun whatCompilesTheAppUsesThePinnedSdk() {
+        assertEquals(emptyList<String>(), pinnedSdk(yaml))
+        for (job in sdkJobs) {
+            val at = yaml.indexOf("\n  $job:\n")
+            for ((from, to) in listOf(
+                "- name: $sdkStepName\n" to "- name: Other\n",
+                "bash scripts/android-sdk.sh \"\$sdk\"" to "bash scripts/android-sdk.sh \"\$sdk\" || true",
+                "bash scripts/android-sdk.sh \"\$sdk\"" to "yes | \"\$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager\" \"platforms;android-37.0\"",
+                "            echo \"ANDROID_SDK_ROOT=\$sdk\"\n" to "",
+                "- name: $sdkStepName\n" to "- name: Before\n        run: ./gradlew :app:cargoAndroid\n\n      - name: $sdkStepName\n",
+                "- name: $sdkStepName\n" to "- name: Before\n        run: echo \"ANDROID_HOME=/usr/local/lib/android/sdk\" >> \"\$GITHUB_ENV\"\n\n      - name: $sdkStepName\n",
+            )) {
+                assertTrue("$job: $from", yaml.indexOf(from, at) >= 0)
+                assertTrue("$job: $to", pinnedSdk(yaml.substring(0, at) + yaml.substring(at).replaceFirst(from, to)).isNotEmpty())
+            }
+        }
+        val apksigner = "\"\$ANDROID_HOME/build-tools/37.0.0/apksigner\""
+        assertTrue(apksigner in yaml)
+        assertTrue(pinnedSdk(yaml.replaceFirst(apksigner, "\"\$(ls -d \"\$ANDROID_HOME\"/build-tools/*/ | tail -n 1)apksigner\"")).isNotEmpty())
+        val jvm = "\n  jvm-check:\n"
+        assertTrue(jvm in yaml)
+        assertTrue(pinnedSdk(yaml.replaceFirst(jvm, "\n  otro:\n    steps:\n      - run: ./gradlew :app:assembleRelease\n$jvm")).isNotEmpty())
+    }
 
     @Test fun workflowChecksTheBundleManifestAndTagOrder() {
         assertEquals(emptyList<String>(), bundleAndTagOrder(yaml, checkManifest))

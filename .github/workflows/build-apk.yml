@@ -93,18 +93,24 @@ jobs:
           java-version: 17
 
       # 3.0, part 0: the Rust core. The toolchain is the one nucleo/rust-toolchain.toml pins (rustup reads it); cargo-ndk
-      # and the NDK are pinned here. No third-party action: rustup, cargo and sdkmanager are already on the runner.
-      - name: Install the Rust core's toolchain, cargo-ndk and the NDK
+      # is pinned here. No third-party action: rustup and cargo are already on the runner.
+      - name: Install the Rust core's toolchain and cargo-ndk
         run: |
           (cd nucleo && rustup toolchain install)
           cargo install cargo-ndk --version 4.1.2 --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
 
-      # 3.0, part 1 (task 1.1 bis, R-1): compileSdk 37 (targetSdk stays 36). Its platform is installed here, pinned,
-      # rather than left to whatever the runner image has.
-      - name: Install the Android 37 platform
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
+      # 3.0, task P.3 (AD-11): the platform (compileSdk 37), the build-tools and the NDK, from the zips of
+      # sdk-versions.properties, in a directory of its own: nothing of the runner's SDK compiles or checks the APK. Both
+      # variables: the runner brings ANDROID_SDK_ROOT set, and AGP refuses two different paths.
+      - name: Install the Android SDK and NDK, each with its SHA-256
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          bash scripts/android-sdk.sh "$sdk"
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
+          } >> "$GITHUB_ENV"
 
       # All the checks run first, with no signing secret in the environment (audit 1.3.0): the unit tests, lint and the
       # licence and asset checks cannot read the upload key.
@@ -193,11 +199,7 @@ jobs:
       - name: Signing certificate fingerprint
         run: |
           set -o pipefail # A failing apksigner fails the step, not only an empty fingerprint.
-          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          if [ ! -x "$APKSIGNER" ]; then
-            APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
-          fi
-          "$APKSIGNER" verify --print-certs Clavero.apk | tee certs.txt
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs Clavero.apk | tee certs.txt
           FP=$( { grep -m 1 'certificate SHA-256 digest' certs.txt || true; } | awk '{print toupper($NF)}')
           if [ -z "$FP" ]; then
             echo "::error::apksigner no ha dado la huella SHA-256 del certificado"
@@ -355,15 +357,24 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Install the toolchains, the tools and the NDK
+      - name: Install the toolchains and the tools
         run: |
           (cd nucleo && rustup toolchain install)
           rustup toolchain install nightly-2026-11-15 --profile minimal --component miri,rust-src
           cargo install cargo-ndk --version 4.1.2 --locked
           cargo install cargo-deny --version 0.22.3 --locked
           cargo install cargo-audit --version 0.23.0 --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      # See the build job (task P.3): here the NDK compiles the core and the tools that check it.
+      - name: Install the Android SDK and NDK, each with its SHA-256
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          bash scripts/android-sdk.sh "$sdk"
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
+          } >> "$GITHUB_ENV"
 
       # 3.0, part 1 (task 1.9 bis; R14-12 of the director): the copy of twofish is the published crate plus its patch, and
       # it is what the core compiles. First, before anything here compiles it (19B-3). Then, on copies of nucleo/, each
@@ -731,12 +742,21 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Install the Rust core's toolchain, cargo-ndk, the NDK and the Android 37 platform
+      - name: Install the Rust core's toolchain and cargo-ndk
         run: |
           (cd nucleo && rustup toolchain install)
           cargo install cargo-ndk --version 4.1.2 --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" "platforms;android-37.0" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      # See the build job (task P.3).
+      - name: Install the Android SDK and NDK, each with its SHA-256
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          bash scripts/android-sdk.sh "$sdk"
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
+          } >> "$GITHUB_ENV"
 
       - name: Test and build the test app
         run: ./gradlew :app:testPruebaAbortUnitTest --tests 'app.seguridad.pruebaabort.*' :app:assemblePruebaAbort --no-daemon
@@ -747,8 +767,8 @@ jobs:
         run: |
           set -o pipefail
           apk=app/build/outputs/apk/pruebaAbort/app-pruebaAbort.apk
-          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
-          badging="$("${build_tools}aapt2" dump badging "$apk")"
+          build_tools="$ANDROID_HOME/build-tools/37.0.0"
+          badging="$("$build_tools/aapt2" dump badging "$apk")"
           if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebaabort'" <<< "$badging"; then
             echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebaabort."
             exit 1
@@ -762,7 +782,7 @@ jobs:
             echo "::error::check-manifest.sh --release ha aceptado la app de prueba."
             exit 1
           fi
-          certs="$("${build_tools}apksigner" verify --print-certs "$apk")"
+          certs="$("$build_tools/apksigner" verify --print-certs "$apk")"
           fp="$(grep -m 1 'certificate SHA-256 digest' <<< "$certs" | awk '{print toupper($NF)}')"
           if [ "$fp" != "C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834" ]; then
             echo "::error::La app de prueba no está firmada con la clave pública de depuración ($fp)."
@@ -937,16 +957,22 @@ jobs:
           java-version: 17
 
       # 3.0, part 0: the Rust core. The toolchain is the one nucleo/rust-toolchain.toml pins (rustup reads it); cargo-ndk
-      # and the NDK are pinned here. No third-party action: rustup, cargo and sdkmanager are already on the runner.
-      - name: Install the Rust core's toolchain, cargo-ndk and the NDK
+      # is pinned here. No third-party action: rustup and cargo are already on the runner.
+      - name: Install the Rust core's toolchain and cargo-ndk
         run: |
           (cd nucleo && rustup toolchain install)
           cargo install cargo-ndk --version 4.1.2 --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
 
-      - name: Install the Android 37 platform (see the build job)
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
+      # See the build job (task P.3).
+      - name: Install the Android SDK and NDK, each with its SHA-256
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          bash scripts/android-sdk.sh "$sdk"
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
+          } >> "$GITHUB_ENV"
 
       # 3.0, part 0: the core's .so is built here, with no signing secret in the environment: its build scripts and
       # proc macros never run next to the key (the packaging step below finds cargoAndroid up to date).

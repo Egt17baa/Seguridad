@@ -35,7 +35,8 @@
 # app/build.gradle.kts), which is never published, is ignored: the script says so and exits 0 without its checks. With
 # --release it fails instead: that variant is never a release. Only that exact package; any other goes through every check.
 #
-# aapt2: $AAPT2, else the newest $ANDROID_HOME/build-tools/*/aapt2 (or /opt/android-sdk), else the one on PATH.
+# aapt2: $AAPT2, else the one of the build-tools pinned in sdk-versions.properties (task P.3), in $ANDROID_HOME (or
+# /opt/android-sdk). No other: another version may print the manifest in another way.
 set -euo pipefail
 
 # From `aapt2 dump permissions` on the Seguridad 1.2.2 release APK (commit 71c9964); its debug APK gives the same.
@@ -74,13 +75,12 @@ if [[ "$apk" == *.aab ]]; then file_kind="AAB"; else file_kind="APK"; fi
 
 find_aapt2() {
   if [ -n "${AAPT2:-}" ]; then echo "$AAPT2"; return; fi
-  local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}" newest
-  newest="$(ls -d "$sdk"/build-tools/*/ 2>/dev/null | sort -V | tail -n 1)"
-  if [ -n "$newest" ] && [ -x "${newest}aapt2" ]; then echo "${newest}aapt2"; return; fi
-  command -v aapt2 || true
+  local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}" pinned
+  pinned="$(sed -n 's/^buildTools=//p' "$(dirname "${BASH_SOURCE[0]}")/../sdk-versions.properties")"
+  echo "$sdk/build-tools/${pinned:?}/aapt2"
 }
 AAPT2_BIN="$(find_aapt2)"
-[ -n "$AAPT2_BIN" ] && [ -x "$AAPT2_BIN" ] || { echo "check-manifest: no se encuentra aapt2 (define AAPT2 o ANDROID_HOME)" >&2; exit 2; }
+[ -n "$AAPT2_BIN" ] && [ -x "$AAPT2_BIN" ] || { echo "check-manifest: no se encuentra ${AAPT2_BIN:-aapt2} (define AAPT2, o ANDROID_HOME con las build-tools fijadas: bash scripts/android-sdk.sh <carpeta> --solo build-tools)" >&2; exit 2; }
 
 # R-29: an AAB is checked through a proto APK with its base module's manifest and resource table.
 dumped="$apk"
