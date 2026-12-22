@@ -76,6 +76,12 @@ deny = [
     # RR-3 of the re-review of task 1.8: allowed, but only one version. Cargo.toml turns on its `zeroize`, which would
     # have no effect on a second version used by chacha20poly1305.
     { crate = "poly1305", deny-multiple-versions = true },
+    # 3.0, part 2 (task 2.1): the same for the public key. A second curve25519-dalek could be the 5.0.0 of
+    # RUSTSEC-2026-0620, and a second ml-kem would not be the one that Cargo.toml fixes (R16-3).
+    { crate = "curve25519-dalek", deny-multiple-versions = true },
+    { crate = "ml-kem", deny-multiple-versions = true },
+    { crate = "subtle", deny-multiple-versions = true },
+    { crate = "x-wing", deny-multiple-versions = true },
 ]
 
 [sources]
