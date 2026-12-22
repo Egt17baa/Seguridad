@@ -347,3 +347,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - Parte 2: los dos dictámenes, aplicados al plan (`c94749c1` a `b8d7d908`, en `local/parte-2`); 15 tareas. `ml-kem` `=0.3.7` resuelve, son 17 crates y `getrandom` queda fuera. Pendiente del Abogado, en la 2.12: la frase del nombre de una tarjeta.
 - Regla del controlador: el scratchpad es compartido; cada agente trabaja en un directorio propio de `mktemp` y no borra lo que no ha creado.
 - Revisión de P.2 y P.3: aprobadas, con tres Bajos y tres Info. Ruling del controlador: H-1 a H-5 se arreglan ya (`sdkDownload=false` incluido, que deja de ir en la P.4); H-6 (los trabajos del emulador usan las build-tools del *runner*, riesgo ya aceptado y sin secretos) se mira en la 0b.10, porque `comun.sh` es del 0 bis.
+- Repaso de P.7: **aprobada**. Queda N-1 (Baja, una línea) y dos casos más para el ensayo; los añade su autor, sin otro repaso.
