@@ -1,6 +1,6 @@
 # 3.0, parte P, tarea P.1: la subida desde la 2.1.2 publicada, en el emulador (R6-8)
 
-22-12-2026. Rama `local/parte-P`, commit `6bc205a7`. **Falta la CI:** la subida no se ha visto nunca en un Android real ni en el emulador; aquí no hay KVM. Todo lo que sigue se ha probado contra un `adb` falso o con archivos reales, y se dice cuál.
+22-12-2026. Rama `local/parte-P`, commit `6bc205a7` y la ronda de la revisión, al final. **La CI #180** (con `6bc205a7`) vio la actualización y la copia del caso A, y se paró en el botón «Añadir», que no tiene nombre: es un fallo de Clavero (véase «Ronda»). Lo demás se ha probado contra un `adb` falso o con archivos reales, y se dice cuál. **Las secciones hasta «Pendiente» cuentan lo que había antes de la ronda**, y sus líneas de `subida.sh` y `subida.py` son las de `6bc205a7`.
 
 ## Qué hay
 
@@ -68,7 +68,7 @@ El `adb` falso lo he escrito yo desde el código de las pantallas: prueba la ló
 - **Procedencia:** la suma fijada se comprueba antes de que nada lea el APK (`apk-2.1.2.sh:28`, `:41`). `curl -q` no lee ningún `.curlrc`, y solo admite HTTPS, también al redirigir. El test prohíbe credenciales y `--insecure`.
 - **Claves:** solo la de prueba, que es pública (`apk-2.1.2.sh:52`). La de subida solo se compara por su huella.
 - **La copia:** se compara `vault.json` con `vault.bin` byte a byte (`subida.py:74`), y lo que llega del emulador se comprueba con SHA-256 a los dos lados (`subida.sh:235`). No se descifra nada ni cambia ningún formato.
-- **Registro:** textos fijos, cuentas, versiones, paquetes e identificadores. En el ensayo, ninguna maestra ni título en la salida. Los volcados, la bóveda y la copia se borran al salir (`subida.sh:34`), y el trabajo no sube nada.
+- **Registro:** textos fijos, cuentas, versiones, paquetes e identificadores. En el ensayo, ninguna maestra en la salida. Los nombres y el texto inventados del guion sí pueden salir, como lo que se esperaba ver; nada leído de la bóveda. Los volcados, la bóveda y la copia se borran al salir (`subida.sh:34`), y el trabajo no sube nada.
 - **Límite:** la bóveda de prueba tiene una nota y ningún adjunto. Las copias con adjuntos las cubren los tests de la JVM, no esta prueba.
 
 ## Revisión Ingeniero Móvil Senior
@@ -81,8 +81,46 @@ El `adb` falso lo he escrito yo desde el código de las pantallas: prueba la ló
 
 ## Revisión Doctor Rust PhD
 
-No toca `nucleo/` ni el puente. `comprobar_apk` exige que el APK nuevo lleve `libclavero_nucleo.so` para x86_64, y el camino pasa por el núcleo: abre con Argon2id, rechaza otra maestra, guarda y vuelve a abrir la bóveda de la 2.1.2. No sustituye a sus tests con vectores.
+No toca `nucleo/` ni el puente. `comprobar_apk` exige que el APK nuevo lleve `libclavero_nucleo.so` para x86_64, y el camino pasa por el núcleo: abre con Argon2id, rechaza otra maestra, guarda y, desde la ronda, un proceso nuevo vuelve a leer del disco lo que ha escrito. No sustituye a sus tests con vectores.
 
 ## Textos para el Abogado Digital (revisión final)
 
 Ninguno de la app, la política ni la ficha. Para que conste: se descarga el APK propio, ya publicado, y la imagen de Google se baja en cada ejecución, sin caché ni artefactos (O-6 del Abogado para la 0 bis).
+
+## Ronda (revisión de P.1 y CI #180)
+
+### «Añadir» no tiene nombre: es un fallo de Clavero, y no se rodea
+
+- **Qué pasa:** el botón está y se ve, pero no dice su nombre a las herramientas de accesibilidad. Con TalkBack sería un botón sin etiqueta; no se ha oído con TalkBack, es lo que se deduce del código y del volcado de la CI.
+- **Causa:** `ExtendedFloatingActionButton` de material3 1.4.0 envuelve su texto en `clearAndSetSemantics {}` y deja el nombre al icono. En Clavero el icono lleva `contentDescription = null` (`VaultScreen.kt:283-287`).
+- **No es de la 3.0 ni de la actualización:** el código es igual en la 2.1.2. La primera entrada se crea con «Crear la primera», otro botón; por eso solo falla la segunda.
+- **Ya se había visto:** `.maestro/README.md` lo dice («no da su texto») y el traspaso de la 1.4.3 lo dejó como posible cosa del emulador.
+- **El mismo fallo en «Añadir contacto»** (`ContactsScreen.kt:201`) y en «Código» (el mismo botón, en Códigos). No hay más botones de esa clase.
+- **Arreglo propuesto, sin hacer** (es de la app, fuera de P.1): `contentDescription` del icono igual al texto del botón, en los dos sitios. Con eso el guion pasa tal como está. **Sin eso, los casos A y B seguirán en rojo en ese paso.**
+
+### Los demás sitios
+
+He mirado en el código cada texto que el guion aún no ha encontrado en real («Contraseña incorrecta», «Atrás», «Mostrar», el diálogo de la copia, «Entendido» en B): todos son textos normales o iconos con su descripción. La vuelta de la ficha a la lista espera ahora «Bloquear», que ya se ha visto en la CI. El botón «Save» sale del APK del selector, pero el selector de guardar no se ha visto.
+
+Aviso para la parte 7: cuando la versión lleve su guía de novedades, saldrá al abrir la bóveda y el guion tendrá que cerrarla.
+
+### Los hallazgos
+
+| Hallazgo | Qué se ha hecho |
+|---|---|
+| I-1 | `segunda_entrada` y `caso_c` cierran el proceso antes de abrir con la maestra. En C, además, no se vuelve a preguntar |
+| I-2 | La primera entrada de A lleva un texto inventado, que se lee dentro de ella tras actualizar y tras cerrar y abrir (`mira_la_nota`) |
+| M-1 | El test exige las líneas enteras con su fallo, `mira` y `trae` exactas, ninguna función definida dos veces, ningún `exit 0` y los pasos en su orden. Se niega a 20 copias alteradas: las 17 de la revisión y tres más |
+| m-1 | Corregida la frase de los títulos, en el guion y aquí |
+| m-2 | El resumen dice el `versionCode`, el `versionName` y el SHA-256 del APK probado |
+| `find` | Hasta tres intentos; lo que imprime un `find` que ha fallado nunca se usa. Los archivos viejos se borran uno a uno desde esa lista |
+| Aviso de fallo | Dice los botones de Clavero que hay, solo si su texto está escrito en el código de la app. De los demás, cuántos son; de uno sin nombre, su sitio |
+
+### Rojo y verde
+
+- **Antes de los cambios, con el `adb` falso:** «la 3.0 no escribe nada en disco», «se pierde la nota» y «vuelve a preguntar» salían en verde, y un `find` que falla una vez daba rojo. El test nuevo falló contra el guion anterior.
+- **Después:** los tres primeros, en rojo por su motivo; perder la nota solo en disco y volver a preguntar en C, también; `find` que falla a veces, en verde. El botón sin nombre da el rojo de la CI y ahora dice «sin nombre en 540,2250».
+- `WorkflowHardeningTest`, en verde en `jvm-check` y en `:app:testDebugUnitTest`. `shellcheck` y `check-cabeceras.sh`, sin avisos.
+- No he repetido los 23 fallos de la primera entrega: solo los que tocan lo cambiado.
+
+**Tiempo:** en la CI #180, el caso A tardó 3 min 20 s hasta la actualización y 41 s más hasta comparar la copia. Con eso, entero serían entre 15 y 25 minutos; los topes no cambian.
