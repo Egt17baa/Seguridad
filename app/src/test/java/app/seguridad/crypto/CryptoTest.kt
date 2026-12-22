@@ -505,4 +505,13 @@ class CryptoTest {
             assertArrayEquals("$alg after a failed tag, the key is still there", keyBefore, key)
         }
     }
+
+    /** O-5 and R-4 of abogado-1.8-textos.md: true on every phone, and the Cascada's keys come from one of the user's. */
+    @Test fun `the descriptions of AES-256 and of the Cascada are those of the Abogado`() {
+        assertEquals("AES-256-GCM: el estándar mundial; muchos móviles lo aceleran por hardware", Aead.AES_256_GCM.detail)
+        assertEquals(
+            "AES-256 → Twofish-256 → Serpent-256: tres cifrados seguidos, cada uno con su propia clave, derivada de la tuya",
+            Aead.CASCADE.detail,
+        )
+    }
 }

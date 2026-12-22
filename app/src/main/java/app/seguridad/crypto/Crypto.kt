@@ -24,12 +24,12 @@ enum class Dialect(val magic: ByteArray, val labelPrefix: String) {
 
 /** Authenticated ciphers offered; [id] is what the header stores. */
 enum class Aead(val id: Byte, val label: String, val detail: String) {
-    AES_256_GCM(1, "AES-256", "AES-256-GCM: el estándar mundial, acelerado por el hardware del móvil"),
+    AES_256_GCM(1, "AES-256", "AES-256-GCM: el estándar mundial; muchos móviles lo aceleran por hardware"),
     CHACHA20_POLY1305(2, "ChaCha20", "ChaCha20-Poly1305: el moderno de TLS 1.3 y WireGuard"),
     TWOFISH_256_GCM(3, "Twofish-256", "Twofish-256-GCM: finalista de AES, de Bruce Schneier"),
     SERPENT_256_GCM(4, "Serpent-256", "Serpent-256-GCM: finalista de AES, con el mayor margen de seguridad"),
     CAMELLIA_256_GCM(5, "Camellia-256", "Camellia-256-GCM: estándar ISO y del gobierno japonés"),
-    CASCADE(6, "Cascada", "AES-256 → Twofish-256 → Serpent-256: tres cifrados con claves independientes"),
+    CASCADE(6, "Cascada", "AES-256 → Twofish-256 → Serpent-256: tres cifrados seguidos, cada uno con su propia clave, derivada de la tuya"),
     ;
 
     companion object {
