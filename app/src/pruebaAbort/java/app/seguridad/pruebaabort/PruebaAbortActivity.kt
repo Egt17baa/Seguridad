@@ -107,7 +107,7 @@ class PruebaAbortActivity : ComponentActivity() {
 
     /**
      * The newest close of this app, whatever its reason: a native crash is read with a limit and counted, and a close by
-     * the core's guard (its own exit, status 128 + signal) has a fixed line. Any error of the reading, the call to
+     * the core's guard (its own exit, status 128 + signal) has a fixed line, which looks for a report of it in the whole list. Any error of the reading, the call to
      * getHistoricalProcessExitReasons included, gives a line instead of closing this app with a Java crash (review m-1);
      * OutOfMemoryError too, as the last defence (the limit already keeps it far, m-3).
      */
@@ -116,13 +116,17 @@ class PruebaAbortActivity : ComponentActivity() {
         var fecha: String? = null
         return try {
             val am = getSystemService(ActivityManager::class.java)
-            val cierre = am.getHistoricalProcessExitReasons(packageName, 0, 0)
-                .maxByOrNull { it.timestamp } ?: return SIN_INFORME
+            val cierres = am.getHistoricalProcessExitReasons(packageName, 0, 0)
+            val cierre = cierres.maxByOrNull { it.timestamp } ?: return SIN_INFORME
             val cuando = DateTimeFormatter.ofPattern("d-M-yyyy HH:mm:ss").withZone(ZoneId.systemDefault())
                 .format(Instant.ofEpochMilli(cierre.timestamp))
             fecha = cuando
             val senal = senalDeLaGuarda(cierre.reason, cierre.status)
-            if (senal != null) return cierreDeLaGuarda(cuando, senal, cierre.traceInputStream?.use { true } ?: false)
+            if (senal != null) {
+                // A report of that process would be another entry of the list: the guard's own never has one.
+                val hayInforme = hayInformeDe(cierre.pid, cierres.map { it.pid to it.reason }) || cierre.traceInputStream?.use { true } ?: false
+                return cierreDeLaGuarda(cuando, senal, hayInforme)
+            }
             if (cierre.reason != ApplicationExitInfo.REASON_CRASH_NATIVE) return otroCierre(cuando, cierre.reason, cierre.status)
             val traza = cierre.traceInputStream ?: return sinTraza(cuando)
             val informe = traza.use { leerInforme(it, TOPE_DEL_INFORME) } ?: return demasiadoGrande(cuando)

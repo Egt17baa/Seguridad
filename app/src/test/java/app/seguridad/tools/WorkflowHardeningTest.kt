@@ -306,6 +306,15 @@ class WorkflowHardeningTest {
         return problems
     }
 
+    /** CSI-1 of the review of task 1.6: what reads each trace of a crash report; the last one is the only use of logcat. */
+    private val detectors = listOf(
+        "hay_tombstones() { cuenta \"los tombstones\" 'f=\"\$(ls /data/tombstones/)\" && echo \"\$f\" | grep -c .'; }",
+        "tombstones_de() { cuenta \"los tombstones de \$1\" \"ls /data/tombstones/ > /dev/null && grep -r -l -F \$1 /data/tombstones/ | grep -c .\"; }",
+        "en_dropbox() { cuenta \"las entradas de DropBox\" 'f=\"\$(ls /data/system/dropbox/)\" && echo \"\$f\" | grep -c SYSTEM_TOMBSTONE'; }",
+        "senales_fatales() { cuenta \"las líneas del registro\" \"logcat -d -b main,crash > /data/local/tmp/registro && [ -s /data/local/tmp/registro ] && " +
+            "grep -a -c 'Fatal signal .* pid \$1 ' /data/local/tmp/registro; rm -f /data/local/tmp/registro\"; }",
+    )
+
     /**
      * What the emulator scripts must keep: no screenshots, the public key only, the controls first and the «after» as strict
      * as R6-4 asks. logcat only inside the count of one process's «Fatal signal» lines, whose number is all that leaves.
@@ -314,31 +323,42 @@ class WorkflowHardeningTest {
         val problems = mutableListOf<String>()
         val code = all.mapValues { (_, s) -> s.lines().filterNot { it.trimStart().startsWith("#") }.joinToString("\n") }
         for ((name, s) in code) {
-            if ("logcat" in s.replace("cuenta \"las líneas del registro\" \"logcat -d -b main,crash | grep -a -c 'Fatal signal .* pid \$1 '\"", "")) problems += "$name uses logcat"
+            if ("logcat" in s.replace(detectors.last(), "")) problems += "$name uses logcat"
             for (bad in listOf("screencap", "screenrecord", "bugreport", "set -x")) if (bad in s) problems += "$name uses $bad"
             if (name.endsWith(".sh") && name != "comun.sh" && "set -euo pipefail" !in s) problems += "$name without set -euo pipefail"
         }
         fun needs(name: String, vararg texts: String) {
             for (t in texts) if (t !in code.getValue(name)) problems += "$name without: $t"
         }
+        // CSI-1: each detector is this very line and is defined only once, so none can turn into a fixed zero.
+        for (d in detectors) {
+            if (code.getValue("comun.sh").lines().count { it == d } != 1) problems += "comun.sh without: $d"
+            val name = d.substringBefore("()")
+            if (code.values.sumOf { s -> Regex("""(?m)^\s*(function\s+)?$name\s*(\(\)|\{)""").findAll(s).count() } != 1) problems += "$name is defined twice"
+        }
         needs("comun.sh", "HUELLA_DE_PRUEBA=\"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\"", "[ \"\$huella\" = \"\$HUELLA_DE_PRUEBA\" ] || falla")
         needs("arrancar.sh", "[ -e /dev/kvm ] || falla", "-accel on", "4k) IMAGEN=\"system-images;android-36;aosp_atd;x86_64\"; pagina=4096", "16k) IMAGEN=\"system-images;android-36;google_apis_ps16k;x86_64\"; pagina=16384")
         needs(
-            "comun.sh", "[[ \"\$n\" =~ ^[0-9]+\$ ]] || falla", "sleep 20", "reason=1 .*status=\$((128 + \$4))( |\$)",
+            "comun.sh", "[[ \"\$n\" =~ ^[0-9]+\$ ]] || falla", "sleep 20", "\" reason=1 .*status=\$((128 + \$4))( |\$)",
             "[ \"\$n\" = 0 ] || falla \"\$1: hay", "[ \"\$n\" = 0 ] || falla \"\$1: debuggerd", "[ \"\$n\" = \"\$5\" ] || falla",
+            "[ \"\$informes\" -gt 0 ] || falla \"\$1: el detector de tombstones no ve ninguno", "[ \"\$registro\" -gt 0 ] || falla \"\$1: no hay ninguna línea «Fatal signal»",
+            "falla \"\$1: DropBox no tiene ninguna entrada nueva", "[ \"\$informes\" -gt 0 ] || falla \"\$1: el detector de tombstones no ve el que hay",
+            "if [ \"\$informes\" -gt 0 ] && [ \"\$registro\" -gt 0 ] && [ \"\$dropbox\" -gt \"\$4\" ]; then break; fi",
         )
         needs("esperar.sh", "[ \"\$pagina\" = \"\$(cat \"\$trabajo/pagina\")\" ] || falla", "[ \"\$uid\" = 0 ] || falla", "-lt \"\$tope\" ] || falla")
         needs(
-            "fa0-10.sh", "py autoprueba", "comprobar_apk", "for n in 1 2 3; do", "reason=5 ",
-            "falla \"Control \$n: «no encontrado» sin control positivo.", "falla \"Control \$n: no hay ninguna línea «Fatal signal»",
-            "falla \"Control \$n: DropBox no tiene", "\"PROVOCAR_ABORTO 6\" \"PROVOCAR_NULO 11\" \"PROVOCAR_TRAMPA 4\"",
+            "fa0-10.sh", "py autoprueba", "comprobar_apk", "for n in 1 2 3; do", "\" reason=5 \"",
+            "falla \"Control \$n: «no encontrado» sin control positivo.", "detectores_ven \"Control \$n\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
+            "[ \"\$estado\" = \"x86_64: [status=speed]\" ] || falla", "\"PROVOCAR_ABORTO 6\" \"PROVOCAR_NULO 11\" \"PROVOCAR_TRAMPA 4\"",
             "sin_informe \"\$que\" \"\$paquete\" \"\$pid\" \"\$senal\" \"\$dropbox\"", "compile -m speed -f", "falla \"ART: no sale el resultado bueno", "!= \"pila=0 monton=0 registro=0 app=1\" ] || falla",
             "[ \"\$app\" = \"\$cuenta\" ] || falla",
         )
-        needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "kill -ABRT \"\$pid\"\nsin_informe ")
+        needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
+            "adb_ shell 'rm -f /data/tombstones/*'\ndropbox=\"\$(en_dropbox)\"\nadb_ shell kill -ABRT \"\$pid\"\nsin_informe ")
         needs("alineacion.sh", "\"\$zipalign\" -c -P 16 4 \"\$apk\"", "falla \"Control: zipalign acepta", "py elf")
         val control = code.getValue("fa0-08.sh")
         if (control.indexOf("instala \"\$sin\"") !in 0 until control.indexOf("instala \"\$apk\"")) problems += "fa0-08.sh runs without its control first"
+        if (control.indexOf("detectores_ven ") !in control.indexOf("instala \"\$sin\"") until control.indexOf("instala \"\$apk\"")) problems += "fa0-08.sh trusts detectors that have not seen a report"
         val fa10 = code.getValue("fa0-10.sh")
         if (Regex("for n in 1 2 3; do").findAll(fa10).count() != 2) problems += "fa0-10.sh does not repeat the control and each mode three times"
         if (fa10.indexOf("\"\$control\"") !in 0 until fa10.indexOf("sin_informe ")) problems += "fa0-10.sh runs the guard without its control first"
@@ -372,10 +392,19 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("fa0-08.sh", "instala \"\$sin\"", "true \"\$sin\"")).isNotEmpty())
         assertTrue(emulatorScripts(without("esperar.sh", "echo \"Emulador listo.\"", "adb_ logcat -d")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "    sleep 20\n", "")).isNotEmpty())
-        assertTrue(emulatorScripts(without("comun.sh", "| grep -a -c 'Fatal signal", "| grep -a 'Fatal signal")).isNotEmpty())
+        assertTrue(emulatorScripts(without("comun.sh", "grep -a -c 'Fatal signal", "grep -a 'Fatal signal")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "[ \"\$n\" = \"\$5\" ] || falla", "true || falla")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "\"PROVOCAR_TRAMPA 4\"", "")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-08.sh", "adb_ shell kill -ABRT \"\$pid\"\n", "")).isNotEmpty())
+        for (d in detectors) {
+            val name = d.substringBefore("()")
+            assertTrue(name, emulatorScripts(without("comun.sh", d, "$name() { echo 0; }")).isNotEmpty())
+            assertTrue("$name twice", emulatorScripts(scripts + ("comun.sh" to scripts.getValue("comun.sh") + "$name() { echo 0; }\n")).isNotEmpty())
+        }
+        assertTrue(emulatorScripts(without("fa0-08.sh", "detectores_ven \"Control\"", "true \"Control\"")).isNotEmpty())
+        assertTrue(emulatorScripts(without("fa0-10.sh", "detectores_ven \"Control \$n\"", "true \"Control \$n\"")).isNotEmpty())
+        assertTrue(emulatorScripts(without("comun.sh", "falla \"\$1: el detector de tombstones no ve el que hay", "di \"\$1: el detector de tombstones no ve el que hay")).isNotEmpty())
+        assertTrue(emulatorScripts(without("fa0-10.sh", "= \"x86_64: [status=speed]\" ]", "= \"\$estado\" ]")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "[ \"\$huella\" = \"\$HUELLA_DE_PRUEBA\" ] || falla", "true || falla")).isNotEmpty())
         // The counter's patterns are the ones the harness writes (InformeDeCierreTest fixes the same bytes).
         val python = scripts.getValue("emulador.py")

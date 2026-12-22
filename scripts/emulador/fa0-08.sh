@@ -8,7 +8,8 @@
 #
 # SeguridadApp.nucleoListo is true only if the .so loads and autoprueba() passes; otherwise MainActivity shows a single
 # text (NUCLEO_NO_CARGA, NUCLEO_ABI or NUCLEO_AUTOPRUEBA) and nothing else. So the first screen is the answer. First the control: the same APK
-# without its x86_64 core must show that text, or not seeing it would prove nothing. Then the real one: «Antes de empezar»,
+# without its x86_64 core must show that text, or not seeing it would prove nothing; and, as it has no guard, SIGABRT must
+# leave a report that the three detectors of comun.sh see. Then the real one: «Antes de empezar»,
 # «Crea tu bóveda», the core's code in the process's memory, and no crash. Last, the core's guard in the release APK (R6-4
 # of director-1.6-cierre.md): SIGABRT sent as root closes it with the guard's mark and no report, and it opens again.
 set -euo pipefail
@@ -41,6 +42,15 @@ abre
 espera_texto "$no_carga" || falla "Control: sin el núcleo x86_64 no sale la pantalla de fallo del núcleo, así que no verla no probaría nada."
 if se_ve "$primera"; then falla "Control: sin el núcleo sale la primera pantalla de Clavero."; fi
 di "Control: el mismo APK sin su núcleo enseña la pantalla de fallo del núcleo."
+pid="$(pid_de "$paquete")"
+[[ "$pid" =~ ^[0-9]+$ ]] || falla "Control: Clavero sin su núcleo no tiene un proceso."
+adb_ shell 'rm -f /data/tombstones/*'
+dropbox="$(en_dropbox)"
+adb_ shell kill -ABRT "$pid"
+detectores_ven "Control" "$paquete" "$pid" "$dropbox"
+di "Control: SIGABRT sin la guarda deja un informe; lo ven los tres detectores (tombstones, registro y DropBox)."
+# Android copies each tombstone to DropBox twice (text and protobuf): both must be there before counting again.
+sleep 10
 rm -f "$sin" "$trabajo/sin.zip"
 
 instala "$apk" "$paquete"
@@ -79,10 +89,11 @@ espera_texto "Crea tu bóveda" || falla "No sale «Crea tu bóveda» tras saltar
 sleep 5
 [ "$(pid_de "$paquete")" = "$pid" ] || falla "Clavero se ha cerrado después de arrancar."
 # Only Clavero's: a service of the emulator may crash on its own.
-suyos="$(adb_ shell "grep -l -F $paquete /data/tombstones/* 2>/dev/null | wc -l" | tr -d '\r ')"
+suyos="$(tombstones_de "$paquete")"
 [ "$suyos" = 0 ] || falla "Android guarda un cierre nativo de Clavero."
 di "Clavero llega a «Crea tu bóveda» y sigue abierto, sin ningún cierre."
 
+adb_ shell 'rm -f /data/tombstones/*'
 dropbox="$(en_dropbox)"
 adb_ shell kill -ABRT "$pid"
 sin_informe "Clavero, con SIGABRT" "$paquete" "$pid" 6 "$dropbox"

@@ -74,9 +74,32 @@ cuenta() {
     [[ "$n" =~ ^[0-9]+$ ]] || falla "No se puede contar: $1."
     echo "$n"
 }
-hay_tombstones() { cuenta "los tombstones" 'ls /data/tombstones/ | wc -l'; }
-en_dropbox() { cuenta "las entradas de DropBox" 'ls /data/system/dropbox/ | grep -c SYSTEM_TOMBSTONE'; }
-senales_fatales() { cuenta "las líneas del registro" "logcat -d -b main,crash | grep -a -c 'Fatal signal .* pid $1 '"; }
+# Each one reads first and counts after, so what cannot be read prints nothing instead of a zero: a directory that ls
+# refuses, or a log that fails or is empty (it goes to a file inside the emulator, deleted at once).
+hay_tombstones() { cuenta "los tombstones" 'f="$(ls /data/tombstones/)" && echo "$f" | grep -c .'; }
+tombstones_de() { cuenta "los tombstones de $1" "ls /data/tombstones/ > /dev/null && grep -r -l -F $1 /data/tombstones/ | grep -c ."; }
+en_dropbox() { cuenta "las entradas de DropBox" 'f="$(ls /data/system/dropbox/)" && echo "$f" | grep -c SYSTEM_TOMBSTONE'; }
+senales_fatales() { cuenta "las líneas del registro" "logcat -d -b main,crash > /data/local/tmp/registro && [ -s /data/local/tmp/registro ] && grep -a -c 'Fatal signal .* pid $1 ' /data/local/tmp/registro; rm -f /data/local/tmp/registro"; }
+
+# detectores_ven <what> <package> <pid> <entries in DropBox before>: the control of the three: that process was closed by a
+# signal without the core's guard, and each of them must see it, or seeing nothing afterwards would prove nothing.
+detectores_ven() {
+    local fin=$((SECONDS + ESPERA)) informes registro dropbox
+    while :; do
+        informes="$(tombstones_de "$2")"
+        registro="$(senales_fatales "$3")"
+        dropbox="$(en_dropbox)"
+        if [ "$informes" -gt 0 ] && [ "$registro" -gt 0 ] && [ "$dropbox" -gt "$4" ]; then break; fi
+        if [ "$SECONDS" -ge "$fin" ]; then
+            [ "$informes" -gt 0 ] || falla "$1: el detector de tombstones no ve ninguno de $2."
+            [ "$registro" -gt 0 ] || falla "$1: no hay ninguna línea «Fatal signal» de ese proceso: el detector no vale."
+            falla "$1: DropBox no tiene ninguna entrada nueva: el detector no vale."
+        fi
+        sleep 1
+    done
+    informes="$(hay_tombstones)"
+    [ "$informes" -gt 0 ] || falla "$1: el detector de tombstones no ve el que hay."
+}
 
 # The newest close Android has on record of a package (ApplicationExitInfo #0), whole.
 ultimo_cierre() {
@@ -92,9 +115,9 @@ sin_informe() {
     sleep 20
     ultimo="$(ultimo_cierre "$2")"
     grep -q "pid=$3 " <<< "$ultimo" || falla "$1: Android no apunta el cierre de ese proceso."
-    grep -Eq "reason=1 .*status=$((128 + $4))( |$)" <<< "$ultimo" || falla "$1: el cierre no lleva la marca de la guarda ($(marca_de "$ultimo"))."
+    grep -Eq " reason=1 .*status=$((128 + $4))( |$)" <<< "$ultimo" || falla "$1: el cierre no lleva la marca de la guarda ($(marca_de "$ultimo"))."
     n="$(hay_tombstones)"
-    [ "$n" = 0 ] || falla "$1: hay $n archivos en /data/tombstones."
+    [ "$n" = 0 ] || falla "$1: hay $n archivos en /data/tombstones ($(tombstones_de "$2") con el nombre de $2)."
     n="$(senales_fatales "$3")"
     [ "$n" = 0 ] || falla "$1: debuggerd ha escrito en el registro ($n líneas)."
     n="$(en_dropbox)"

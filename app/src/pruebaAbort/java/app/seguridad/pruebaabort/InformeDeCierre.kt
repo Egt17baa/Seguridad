@@ -162,13 +162,23 @@ internal val SENALES = mapOf(
 /** The value of ApplicationExitInfo.REASON_EXIT_SELF: the process ended with an exit of its own. */
 internal const val SALIDA_PROPIA = 1
 
+/** The value of ApplicationExitInfo.REASON_CRASH_NATIVE, the only reason to which Android ties a tombstone. */
+internal const val CIERRE_NATIVO = 5
+
+/**
+ * Whether Android has a report of the process [pid], given the pid and reason of every close of this app: it would be an
+ * entry of its own, not the guard's (NativeTombstoneManager.matches).
+ */
+internal fun hayInformeDe(pid: Int, cierres: List<Pair<Int, Int>>): Boolean =
+    cierres.any { (otro, motivo) -> otro == pid && motivo == CIERRE_NATIVO }
+
 /** The signal of a close made by the guard, `_exit(128 + signal)`, or null if [motivo] and [estado] are not its mark. */
 internal fun senalDeLaGuarda(motivo: Int, estado: Int): Int? =
     (estado - 128).takeIf { motivo == SALIDA_PROPIA && it in SENALES }
 
-/** The fixed line of a close by the guard: the signal, and that Android has no report of it (or that it has one). */
+/** The fixed line of a close by the guard: the signal, and that Android gives the app no report of it (or that it does). */
 internal fun cierreDeLaGuarda(fecha: String, senal: Int, hayInforme: Boolean): String {
-    val informe = if (hayInforme) "Pero Android tiene un informe de él." else "Android no tiene ningún informe de él."
+    val informe = if (hayInforme) "Pero Android da a la app un informe de él." else "Android no da a la app ningún informe de él."
     return "Cierre del $fecha por la guarda: señal $senal (${SENALES[senal]}), estado ${128 + senal}. $informe"
 }
 

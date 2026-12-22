@@ -85,7 +85,7 @@ for n in 1 2 3; do
     motivo="sin registro"
     while [ "$SECONDS" -lt "$fin" ]; do
         ultimo="$(ultimo_cierre "$paquete")"
-        if grep -q "pid=$pid " <<< "$ultimo" && grep -q "reason=5 " <<< "$ultimo"; then break; fi
+        if grep -q "pid=$pid " <<< "$ultimo" && grep -q " reason=5 " <<< "$ultimo"; then break; fi
         if grep -q "pid=$pid " <<< "$ultimo"; then motivo="$(marca_de "$ultimo")"; fi
         ultimo=""
         sleep 1
@@ -106,17 +106,8 @@ for n in 1 2 3; do
     done
     [ -n "$cuenta" ] || falla "Control $n: no hay ningún tombstone de la app de prueba."
 
-    # The other two detectors must see it too.
-    visto="$(hay_tombstones)"
-    [ "$visto" != 0 ] || falla "Control $n: el detector de tombstones no ve el que hay."
-    visto="$(senales_fatales "$pid")"
-    [ "$visto" != 0 ] || falla "Control $n: no hay ninguna línea «Fatal signal» de ese proceso: el detector no vale."
-    while :; do
-        visto="$(en_dropbox)"
-        if [ "$visto" -gt "$dropbox" ]; then break; fi
-        [ "$SECONDS" -lt "$fin" ] || falla "Control $n: DropBox no tiene ninguna entrada nueva: el detector no vale."
-        sleep 1
-    done
+    # The three detectors must see it too.
+    detectores_ven "Control $n" "$paquete" "$pid" "$dropbox"
 
     lee "Control $n" "Informe del "
     di "Control $n. El tombstone, con adb root: $cuenta; también lo ven el registro y DropBox."
@@ -145,7 +136,7 @@ for modo in "PROVOCAR_ABORTO 6" "PROVOCAR_NULO 11" "PROVOCAR_TRAMPA 4"; do
         cierra "$que" "$boton"
         sin_informe "$que" "$paquete" "$pid" "$senal" "$dropbox"
         lee "$que" "Cierre del "
-        [[ "$linea" == *" por la guarda: señal $senal ("*"), estado $((128 + senal)). Android no tiene ningún informe de él." ]] \
+        [[ "$linea" == *" por la guarda: señal $senal ("*"), estado $((128 + senal)). Android no da a la app ningún informe de él." ]] \
             || falla "$que: la app no dice lo mismo que el sistema."
         adb_ shell am force-stop "$paquete"
     done
@@ -154,6 +145,10 @@ di "**Con la guarda: ningún informe, tres veces en cada modo.**"
 
 adb_ shell cmd package compile -m speed -f "$paquete" > "$trabajo/compila.txt" 2>&1 || true
 grep -q "^Success" "$trabajo/compila.txt" || falla "ART: no se ha podido compilar la app de prueba."
+# Interpreted code checks nulls and the stack without signals, so without this the test could pass and prove nothing.
+estado="$(adb_ shell dumpsys package "$paquete" | tr -d '\r' | grep -o 'x86_64: \[status=[^]]*\]' | sort -u)" || true
+[ "$estado" = "x86_64: [status=speed]" ] || falla "ART: la app de prueba no está compilada entera (${estado:-Android no da su estado})."
+di "La app de prueba, compilada antes: $estado."
 art="$(texto_de COMPROBAR_ART "$fuente")"
 bien="$(texto_de ART_BIEN "$fuente")"
 abre

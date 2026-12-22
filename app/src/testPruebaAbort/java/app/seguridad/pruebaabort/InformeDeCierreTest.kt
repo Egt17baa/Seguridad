@@ -153,11 +153,27 @@ class InformeDeCierreTest {
     @Test
     fun laLineaDeLaGuarda() {
         assertEquals(
-            "Cierre del 22-12-2026 10:31:00 por la guarda: señal 6 (SIGABRT), estado 134. Android no tiene ningún informe de él.",
+            "Cierre del 22-12-2026 10:31:00 por la guarda: señal 6 (SIGABRT), estado 134. Android no da a la app ningún informe de él.",
             cierreDeLaGuarda("22-12-2026 10:31:00", 6, hayInforme = false),
         )
-        assertTrue(cierreDeLaGuarda("1-1-2027", 11, hayInforme = true).endsWith("señal 11 (SIGSEGV), estado 139. Pero Android tiene un informe de él."))
+        assertTrue(cierreDeLaGuarda("1-1-2027", 11, hayInforme = true).endsWith("señal 11 (SIGSEGV), estado 139. Pero Android da a la app un informe de él."))
         assertEquals("El último cierre, del 1-1-2027, no es de esta prueba (motivo 10, estado 0). Repítela.", otroCierre("1-1-2027", 10, 0))
+    }
+
+    /**
+     * CSI-3 of the review: Android ties a tombstone only to a close with REASON_CRASH_NATIVE, so a report of the process
+     * the guard closed would be another entry of the list, with the same pid and never the guard's own.
+     */
+    @Test
+    fun unInformeDelMismoProcesoSeBuscaEnTodaLaLista() {
+        assertEquals(CIERRE_NATIVO, android.app.ApplicationExitInfo.REASON_CRASH_NATIVE)
+        val guarda = 77 to SALIDA_PROPIA
+        assertFalse(hayInformeDe(77, listOf(guarda)))
+        assertFalse(hayInformeDe(77, emptyList()))
+        assertTrue(hayInformeDe(77, listOf(guarda, 77 to CIERRE_NATIVO)))
+        assertTrue(hayInformeDe(77, listOf(77 to CIERRE_NATIVO, guarda)))
+        // The control's, of another process, and a close of the same pid for another reason are not it.
+        assertFalse(hayInformeDe(77, listOf(guarda, 76 to CIERRE_NATIVO, 77 to 10)))
     }
 
     /** The numbers and names of the modes and the signals are the core's. */
