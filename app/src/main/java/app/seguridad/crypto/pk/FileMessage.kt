@@ -217,7 +217,8 @@ internal fun encryptFileForNameBytes(
  * escribe en una subcarpeta propia de la caché, la borra con cualquier excepción y solo devuelve el archivo y el
  * remitente si esta función vuelve; el usuario solo lo guarda después, desde ese temporal.
  *
- * Lanza [CryptoFailure], nunca otra excepción de cifrado (los errores del flujo son los suyos):
+ * Lanza [CryptoFailure] por lo que está mal en el archivo o no es para mí (los errores del flujo son los suyos). Un fallo
+ * interno del núcleo no dice nada del archivo y sale como [NucleoException] (RBB-3). Los [CryptoFailure] son:
  * - [NOT_FOR_ME] si HPKE no lo abre: es de otra persona, o la cabecera o el registro 0 están manipulados;
  * - el rechazo de la cabecera si no es de la suite 1 o no es de un archivo para un contacto;
  * - con una marca desconocida (un bit distinto de 0 que no es el de «firmado»), un registro que no cuadra, un archivo

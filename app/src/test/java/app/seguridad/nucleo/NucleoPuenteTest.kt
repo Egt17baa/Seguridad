@@ -105,6 +105,27 @@ class NucleoPuenteTest {
         }
     }
 
+    /**
+     * CS-1 (complement of the reviews of part 1): the JVM has no room for the array of the result (a real `NewByteArray` that
+     * fails, not an exception left pending by hand): SIN_MEMORIA, not INTERNO. In a child JVM with a small heap, filled with
+     * blocks of 1 MiB until none fits (one is then let go, for the exception itself), so a result of 8 MiB never does.
+     */
+    @Test
+    fun sinSitioParaElResultadoLlegaComoSinMemoria() {
+        val pb = ProcessBuilder(
+            File(System.getProperty("java.home"), "bin/java").path,
+            "-Xmx64m", "-XX:+UseSerialGC",
+            "-cp", System.getProperty("java.class.path"),
+            "-Djava.library.path=" + System.getProperty("java.library.path"),
+            SinSitioEnOtroProceso::class.java.name,
+        ).redirectErrorStream(true)
+        val p = pb.start()
+        val out = p.inputStream.readBytes().decodeToString()
+        assertTrue(p.waitFor(60, TimeUnit.SECONDS))
+        assertEquals("child: $out", 0, p.exitValue())
+        assertEquals("SIN_MEMORIA, 2.a vez 8388624", out.trim().lines().last())
+    }
+
     @Test
     fun losCodigosLleganTalCual() {
         for ((valor, codigo) in listOf(1 to Codigo.INTERNO, 2 to Codigo.SIN_MEMORIA, 3 to Codigo.BLOQUEADA, 4 to Codigo.ARGUMENTO_INVALIDO, 99 to Codigo.INTERNO)) {
@@ -181,5 +202,42 @@ object PanicoEnOtroProceso {
         } catch (e: NucleoException) {
             println(e.codigo.name)
         }
+    }
+}
+
+/** Run by [NucleoPuenteTest.sinSitioParaElResultadoLlegaComoSinMemoria] in a child JVM: what `aead` says with the heap full, and then with room. */
+object SinSitioEnOtroProceso {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        check(Nucleo.cargar())
+        val datos = ByteArray(8 shl 20)
+        val clave = ByteArray(32)
+        val nonce = ByteArray(12)
+        val aad = ByteArray(0)
+        val alg = 1 // AES-256-GCM
+        // Every class of both paths loaded before the heap is full: loading one then would be what fails.
+        check(NucleoNativo.aead(alg, true, clave, nonce, aad, ByteArray(1)).size == 17)
+        for (valor in listOf(1, 2)) {
+            try {
+                NucleoNativo.probarError(valor)
+            } catch (e: NucleoException) {
+                check(e.codigo.name.isNotEmpty())
+            }
+        }
+        val lleno = arrayOfNulls<ByteArray>(64)
+        var n = 0
+        try {
+            while (n < lleno.size) lleno[n++] = ByteArray(1 shl 20)
+        } catch (_: OutOfMemoryError) {
+        }
+        lleno[0] = null // Room for the exception itself, not for the 8 MiB.
+        val codigo = try {
+            NucleoNativo.aead(alg, true, clave, nonce, aad, datos)
+            null
+        } catch (e: NucleoException) {
+            e.codigo
+        }
+        lleno.fill(null)
+        println("$codigo, 2.a vez ${NucleoNativo.aead(alg, true, clave, nonce, aad, datos).size}")
     }
 }

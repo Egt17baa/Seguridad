@@ -374,6 +374,14 @@ class VaultStore(
         }
     private var dek: ByteArray? = null
 
+    /**
+     * CS-2 (complement of the reviews of part 1): the file still on disk while [vault] is one whose bookkeeping save after the
+     * copy before 3.0 failed ([completeCoreLocked]); null when [vault] is what the disk holds. [lock] puts it back in [vault],
+     * so the next opening (without another start of the app) reads what is on disk, as after a restart: the copy before 3.0 it
+     * may ask for again holds that file with **its** attachments. Any save that works forgets it ([save], [saveBookkeeping]).
+     */
+    @Volatile private var onDiskStill: VaultFile? = null
+
     /** [elapsed] at the last use; only read while [dek] is set ([opened] sets both). */
     private var lastUse = 0L
 
@@ -538,16 +546,20 @@ class VaultStore(
     /** [written] runs right after the write, still on [io]: a failure as this comes back does not hide that the file is there (CR-3). */
     private suspend fun save(v: VaultFile, written: () -> Unit = {}) = withContext(io) {
         writeFile(file, VaultCrypto.encodeFile(v))
+        onDiskStill = null
         written()
     }
 
     /**
      * [save] for bookkeeping only (the last master check, a format upgrade): the file keeps the time of the last
      * change the user made, which [lastChangeSavedAt] gives. If the time cannot be set back, the worst is one more copy.
+     * [written] as in [save].
      */
-    private suspend fun saveBookkeeping(v: VaultFile) = withContext(io) {
+    private suspend fun saveBookkeeping(v: VaultFile, written: () -> Unit = {}) = withContext(io) {
         val changedAt = file.lastModified()
         writeFile(file, VaultCrypto.encodeFile(v))
+        onDiskStill = null
+        written()
         if (changedAt > 0) file.setLastModified(changedAt)
     }
 
@@ -610,7 +622,7 @@ class VaultStore(
             } else {
                 saveBookkeeping(next)
             }
-            saved = true
+            saved = true // Set here, not as the write ends: a doubt only leaves the attachments for the next collection.
         } catch (e: Throwable) {
             if (mustSave || (e !is Exception && e !is OutOfMemoryError)) {
                 key.fill(0)
@@ -792,7 +804,7 @@ class VaultStore(
      * yet). [NOTHING_WAITS] when nothing does, or it did not open.
      */
     private suspend fun unlockLocked(master: CharArray, since: Int): Waiting {
-        val v = vault ?: return NOTHING_WAITS
+        val v = synchronized(opening) { vault } ?: return NOTHING_WAITS // Never between two steps of a [lock] (CS-2).
         // 2.0, task 10, ronda 1 (i-6): as [unlockWithKeyLocked]. Checked before Argon2id (nothing to derive for a vault not
         // shown) and again after it, before the first effect: a switch during the derivation (it is slow) leaves nothing
         // of this vault written (the master check, the trash's purge, a key wrapped again) nor its clock mark lowered.
@@ -940,7 +952,7 @@ class VaultStore(
 
     /** True when it opened and the copy before 3.0 waits (task 1.7): nothing of this unlock is saved yet. */
     private suspend fun unlockWithKeyLocked(key: ByteArray, since: Int): Boolean {
-        val v = vault ?: return false.also { key.fill(0) }
+        val v = synchronized(opening) { vault } ?: return false.also { key.fill(0) } // As [unlockLocked] (CS-2).
         // 2.0, task 10, ronda 1 (i-6): a fingerprint that answers after a switch is of a vault no longer shown. Before any
         // effect (the trash's purge, the bookkeeping save, the clock mark), with the mutex held: nothing of it is written
         // and it stays locked. Shown again, it opens as always.
@@ -1083,12 +1095,17 @@ class VaultStore(
         dek = null
         // 2.0: an upgrade not saved yet is dropped; the file stays the 2 or 3 it is.
         upgrades.drop()
-        // 3.0, task 1.7: so is the copy before 3.0 that waits; nothing was written, and the next opening asks again.
-        coreCopies.drop()
         if (vault != null && _state.value is VaultState.Unlocked) {
             lastLockReason = reason
             lastLockInForeground = inForeground()
             _state.value = VaultState.Locked
+        }
+        // 3.0, task 1.7: so is the copy before 3.0 that waits; nothing was written, and the next opening asks again. After
+        // the state (CS-3): nobody sees the vault open, its trash already emptied, with no copy waiting and the old file.
+        coreCopies.drop()
+        onDiskStill?.let { still ->
+            vault = still // CS-2: what was never saved goes with the lock, as with a restart.
+            onDiskStill = null
         }
     }
 
@@ -1797,29 +1814,22 @@ class VaultStore(
             refs = coreCopies.refs ?: return false
             val v = vault ?: return false
             version = v.version
-            refs.firstOrNull { !isAttachmentId(it.id) }?.let { throw CryptoFailure(attachmentUnusable(it.name)) }
+            refs.firstOrNull { !isAttachmentId(it.id) }?.let { throw CryptoFailure(coreAttachmentUnusable(it.name)) }
             // No save runs while the copy waits (every one is refused under this mutex), so the file is the one opened.
             // m-4: the same limit as every copy of this version ([backupMaxEntryBytes]), from one source.
             val max = backupMaxEntryBytes(version)
             bytes = withContext(io) { file.inputStream().use { it.readAtMost(max.toInt() + 1) } }
             if (bytes.size > max) throw CryptoFailure(if (version == VaultFile.VERSION) BACKUP_DOES_NOT_FIT_V3 else BACKUP_DOES_NOT_FIT)
         }
-        // The vault file is ASCII JSON: its text gives back the same bytes, which is checked, not assumed.
-        val json = bytes.decodeToString()
-        if (!json.toByteArray(Charsets.UTF_8).contentEquals(bytes)) throw CryptoFailure()
-        writeCopy(out, json, refs, version)
-        return true
-    }
-
-    /** Writes [json] and the files of [refs] as a copy ([writeBackup]), each checked against its SHA-256 while it is written. */
-    private suspend fun writeCopy(out: OutputStream, json: String, refs: List<AttachmentRef>, version: Int) {
         val files = refs.associate { it.id to attachments.fileOf(it.id) }
         val expected = refs.associate { it.id to it.sha256 }
         try {
-            withContext(io) { writeBackup(out, json, files, expected, vaultVersion = version) }
+            // The bytes as read, with no text made of them (CS-8).
+            withContext(io) { writeBackup(out, bytes, files, expected, v4 = version == VaultFile.VERSION) }
         } catch (e: BackupAttachmentMismatch) {
-            throw CryptoFailure(attachmentUnusable(refs.firstOrNull { it.id == e.id }?.name ?: e.id))
+            throw CryptoFailure(coreAttachmentUnusable(refs.firstOrNull { it.id == e.id }?.name ?: e.id))
         }
+        return true
     }
 
     /**
@@ -1859,18 +1869,21 @@ class VaultStore(
             // A lock since the choice: nothing is saved after it; what was held back is done again at the next opening
             // (the file on disk is the one of before, which opens with the master password).
             if (epoch != since) return@withContext true
+            val before = vault
             var saved = held == null
             if (held != null) {
                 // As [commit] with mustSave false: a failed bookkeeping save leaves it in memory, and the next save writes it.
                 try {
-                    saveBookkeeping(held)
-                    saved = true
+                    saveBookkeeping(held) { saved = true }
                 } catch (e: Exception) {
                     // The file on disk is the one of before, which opens with the master password.
                 } catch (e: OutOfMemoryError) {
                     // The same: an open vault never closes the app for it (CR-1).
                 }
-                synchronized(opening) { vault = held }
+                synchronized(opening) {
+                    if (saved || epoch == since) vault = held // Not saved and locked meanwhile: the one on disk stays.
+                    if (!saved && epoch == since) onDiskStill = before // CS-2: until a save works, or the lock.
+                }
             }
             // The attachments' files no entry uses (the trash emptied at the opening): only now, after the copy, and only if
             // the file on disk no longer names them (AU2-1): else the copy asked for again at the next opening could not be made.
@@ -2315,6 +2328,9 @@ private const val MAX_ENTRY_ID_CHARS = 1024
 internal fun isEntryId(id: String): Boolean = id.isNotEmpty() && id.length <= MAX_ENTRY_ID_CHARS && id.none { it.isISOControl() }
 
 private fun attachmentUnusable(name: String) = "El adjunto «$name» falta o está dañado: quítalo de su entrada para poder hacer la copia"
+
+/** CS-6: [attachmentUnusable] in the copy before 3.0: while it waits nothing can be taken out of its entry, but it can go on without a copy. */
+private fun coreAttachmentUnusable(name: String) = "El adjunto «$name» falta o está dañado y la copia no se puede hacer. Puedes seguir sin copia."
 
 /**
  * Longest the vault stays open without use, with «Al salir», while a picker or the QR scanner we opened is on top, or

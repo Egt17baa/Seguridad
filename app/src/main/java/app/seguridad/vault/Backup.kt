@@ -146,9 +146,13 @@ fun writeBackup(
     expectedSha256: Map<String, String> = emptyMap(),
     vaultVersion: Int? = null,
 ) {
-    require(attachments.keys.all { ATTACHMENT_ID.matches(it) }) { "Id de adjunto no válido" }
-    val json = vaultJson.toByteArray(Charsets.UTF_8)
     val v4 = if (vaultVersion != null) vaultVersion == VaultFile.VERSION else isV4(vaultJson)
+    writeBackup(out, vaultJson.toByteArray(Charsets.UTF_8), attachments, expectedSha256, v4)
+}
+
+/** [writeBackup] with the vault file [json] as its bytes, written as they are (CS-8), of a version-4 vault if [v4]. */
+internal fun writeBackup(out: OutputStream, json: ByteArray, attachments: Map<String, File>, expectedSha256: Map<String, String>, v4: Boolean) {
+    require(attachments.keys.all { ATTACHMENT_ID.matches(it) }) { "Id de adjunto no válido" }
     val marker = if (v4) BACKUP_VERSION_3 else BACKUP_VERSION
     val entryMax = if (v4) BACKUP_V3_MAX_ENTRY_BYTES else BACKUP_MAX_ENTRY_BYTES
     val doesNotFit = if (v4) BACKUP_DOES_NOT_FIT_V3 else BACKUP_DOES_NOT_FIT

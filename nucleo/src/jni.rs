@@ -10,7 +10,8 @@
 //!   (`cierre.rs`).
 //! - Un secreto entra con `Get*ArrayRegion` (una copia a memoria de Rust) y
 //!   sale con `Set*ArrayRegion`; nunca con `Get*ArrayElements` ni un `jstring`.
-//!   Kotlin pone su array a cero al volver (`Nucleo.conSecreto`).
+//!   El array de Kotlin lo pone a cero quien lo creó, en su `finally`
+//!   (`Nucleo.conSecreto` hace lo mismo y solo lo usan los tests).
 
 use core::any::Any;
 use core::ffi::c_void;
@@ -40,8 +41,13 @@ use crate::secreto::Secreto;
 static EXCEPCION: OnceLock<Global<JClass<'static>>> = OnceLock::new();
 
 impl From<jni::errors::Error> for Codigo {
-    fn from(_: jni::errors::Error) -> Self {
-        Codigo::Interno
+    /// La JVM sin sitio para un array nuevo (`NewByteArray`) es falta de
+    /// memoria, no un fallo interno (CS-1); `jni` ya quitó su excepción.
+    fn from(e: jni::errors::Error) -> Self {
+        match e {
+            jni::errors::Error::JniCall(jni::errors::JniError::NoMemory) => Codigo::SinMemoria,
+            _ => Codigo::Interno,
+        }
     }
 }
 

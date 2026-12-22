@@ -67,4 +67,42 @@ class StreamingMemoryTest {
         val expected = MessageDigest.getInstance("SHA-256").also { d -> PatternStream(size).use { s -> val b = ByteArray(1 shl 16); while (true) { val n = s.read(b); if (n < 0) break; d.update(b, 0, n) } } }
         assertArrayEquals(expected.digest(), sink.digest.digest())
     }
+
+    /** CS-4: a read or a write that fails half way leaves no buffer of plain text behind. */
+    @Test fun unFalloAMitadBorraLosBuferesEnClaro() {
+        val clave = Secret.RawKey(ByteArray(32) { 1 })
+        val vistos = LinkedHashSet<ByteArray>()
+        fun entrada(trozos: Int) = object : java.io.InputStream() {
+            var n = 0
+            override fun read() = throw UnsupportedOperationException()
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (vistos.none { it === b }) vistos += b
+                if (n++ == trozos) { b.fill(7, off, off + 10); throw java.io.IOException("test") }
+                b.fill(7, off, off + len)
+                return len
+            }
+        }
+        // Reading fails with one record read and the next begun.
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) { encryptStream(entrada(1), java.io.ByteArrayOutputStream(), "a", clave) }
+        assertEquals(2, vistos.size)
+        for (b in vistos) assertTrue("read", b.all { it == 0.toByte() })
+        // Writing fails with two records held.
+        vistos.clear()
+        val sinSitio = object : java.io.OutputStream() {
+            override fun write(b: Int) = Unit
+            override fun write(b: ByteArray, off: Int, len: Int) { if (len > 60_000) throw java.io.IOException("test") }
+        }
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) { encryptStream(entrada(9), sinSitio, "a", clave) }
+        assertEquals(2, vistos.size)
+        for (b in vistos) assertTrue("write", b.all { it == 0.toByte() })
+        // Decrypting: the record that could not be written.
+        val cifrado = java.io.ByteArrayOutputStream().also { encryptStream(ByteArray(100_000) { 7 }.inputStream(), it, "a", clave) }.toByteArray()
+        var claro: ByteArray? = null
+        val guarda = object : java.io.OutputStream() {
+            override fun write(b: Int) = Unit
+            override fun write(b: ByteArray, off: Int, len: Int) { claro = b; throw java.io.IOException("test") }
+        }
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) { decryptStream(cifrado.inputStream(), guarda, clave) }
+        assertTrue("decrypt", claro!!.isNotEmpty() && claro!!.all { it == 0.toByte() })
+    }
 }

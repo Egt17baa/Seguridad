@@ -117,7 +117,7 @@ internal object NucleoNativo {
 
     /**
      * The core's known-answer self-test (task 1.8, R-C): returns if every primitive gives its fixed vector, otherwise
-     * throws [NucleoException] with INTERNO. Only [Nucleo.cargar] calls it, right after loading the .so.
+     * throws [NucleoException] with INTERNO. Only [Nucleo.estado] calls it, once per process, right after loading the .so.
      */
     @JvmStatic external fun autoprueba()
 

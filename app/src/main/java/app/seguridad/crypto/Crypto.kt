@@ -449,13 +449,14 @@ fun encryptText(plain: String, secret: Secret, alg: Aead = Aead.AES_256_GCM, kdf
     val header = newHeader(Header.KIND_TEXT, alg, secret, kdf, random)
     val aad = header.bytes()
     val key = keyForHeader(secret, header, PasswordUse.NEW)
-    val plainBytes = plain.toByteArray(Charsets.UTF_8)
+    var plainBytes: ByteArray? = null // Made inside: without memory for it, the key is wiped too (CS-5).
     try {
-        val sealed = aead(alg, true, key, header.nonce, aad, plainBytes, header.dialect)
+        val bytes = plain.toByteArray(Charsets.UTF_8).also { plainBytes = it }
+        val sealed = aead(alg, true, key, header.nonce, aad, bytes, header.dialect)
         return TEXT_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(aad + sealed)
     } finally {
         key.fill(0)
-        plainBytes.fill(0)
+        plainBytes?.fill(0)
     }
 }
 

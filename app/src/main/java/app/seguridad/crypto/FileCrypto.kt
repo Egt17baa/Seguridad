@@ -75,6 +75,8 @@ fun encryptStream(
     val header = newHeader(Header.KIND_FILE, alg, secret, kdf, random)
     val aad = header.bytes()
     val key = fileKey(secret, header, PasswordUse.NEW)
+    // The two records of plain text held: wiped whatever ends the work (CS-4).
+    val held = arrayOfNulls<ByteArray>(2)
     try {
         output.write(aad)
         // safeFileName keeps it within MAX_SAVED_NAME_BYTES (255); a longer one would be a bug, never cut (it could split a
@@ -85,23 +87,28 @@ fun encryptStream(
         output.write(ByteBuffer.allocate(2).putShort(sealedName.size.toShort()).array())
         output.write(sealedName)
         var counter = 1
-        var current = ByteArray(CHUNK_BYTES)
+        var current = ByteArray(CHUNK_BYTES).also { held[0] = it }
         var currentLen = input.readFully(current)
         while (true) {
-            val next = ByteArray(CHUNK_BYTES)
+            val next = ByteArray(CHUNK_BYTES).also { held[1] = it }
             val nextLen = if (currentLen == CHUNK_BYTES) input.readFully(next) else 0
             val last = nextLen == 0
             val plain = current.copyOf(currentLen)
-            output.write(aead(alg, true, key, streamNonce(header.nonce, counter, last), aad, plain, header.dialect))
-            plain.fill(0)
+            try {
+                output.write(aead(alg, true, key, streamNonce(header.nonce, counter, last), aad, plain, header.dialect))
+            } finally {
+                plain.fill(0)
+            }
             current.fill(0)
             if (last) break
             if (++counter == -1) throw CryptoFailure("Archivo demasiado grande") // Never reuse a nonce.
             current = next
+            held[0] = next
             currentLen = nextLen
         }
         output.flush()
     } finally {
+        held.forEach { it?.fill(0) }
         key.fill(0)
     }
 }
@@ -141,8 +148,11 @@ fun decryptStream(input: InputStream, output: OutputStream, secret: Secret): Str
             if (!last) pin.unread(peek)
             if (!last && n != record.size) throw CryptoFailure()
             val plain = aead(header.alg, false, key, streamNonce(header.nonce, counter, last), aad, record.copyOf(n), header.dialect)
-            output.write(plain)
-            plain.fill(0)
+            try {
+                output.write(plain)
+            } finally {
+                plain.fill(0) // Also if the write fails (CS-4).
+            }
             if (last) break
             if (++counter == -1) throw CryptoFailure("Archivo demasiado grande") // Never reuse a nonce.
         }

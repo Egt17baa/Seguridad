@@ -1229,4 +1229,107 @@ class CopiaAntesDe30Test {
             assertTrue(attSnapshot().isEmpty())
         }
     }
+
+    // ---- CS-2 and CS-3 (complement of the reviews of part 1): a copy said to be made can always be restored ----
+
+    /** [copy] imported by this version into a new vault: the titles of its trash (as read, before any opening empties it). */
+    private suspend fun importaEstaVersion(copy: ByteArray): List<String> {
+        val dir = tmp.newFolder()
+        val s = VaultStore(File(dir, "vault.bin"), Dispatchers.Unconfined, Dispatchers.Unconfined, now = { clock }, kdf = { KdfParams(1024, 1, 1) })
+        s.load()
+        s.importReplace(copy.inputStream(), master.toCharArray())
+        val open = s.state.value as VaultState.Unlocked
+        for (e in open.trash) for (a in e.attachments) assertEquals("adjunto inventado", File(dir, "att/${a.id}.bin").let { f -> AttachmentStore(f.parentFile!!).open(a).decodeToString() })
+        return open.trash.map { it.title }
+    }
+
+    private suspend fun assertCopiaBuena(s: VaultStore, que: String) {
+        val out = ByteArrayOutputStream()
+        assertTrue(que, s.exportBeforeCore(out))
+        assertArrayEquals("$que: the file on disk, byte for byte", vaultFile.readBytes(), vaultEntryOf(out.toByteArray()))
+        assertEquals(que, listOf("Nota de prueba"), oracleImports(out.toByteArray()).trash.map { it.title })
+        assertEquals(que, listOf("Nota de prueba"), importaEstaVersion(out.toByteArray()))
+    }
+
+    /** CS-2: the bookkeeping save failed; locked and opened again, with and without another start of the app, the copy is good. */
+    @Test fun trasUnApunteFallidoLaCopiaDeLaSiguienteAperturaEsBuena() = runTest {
+        val s = caducadaEsperandoLaCopia()
+        markHook = { marked = false; throw IOException("disco lleno") }
+        saveHook = { throw IOException("disco lleno") }
+        assertTrue(s.completeCoreCopy(s.lockEpoch))
+        markHook = {}
+        saveHook = {}
+        // While it is still open, a copy is of what the vault holds in memory: whole too.
+        val abierta = ByteArrayOutputStream()
+        assertTrue(s.exportBackup(abierta))
+        assertTrue(oracleImports(abierta.toByteArray()).trash.isEmpty())
+        repeat(2) { vez ->
+            s.lock()
+            s.unlock(master.toCharArray())
+            runCurrent()
+            assertTrue("asked again", s.coreCopyPending.value)
+            assertCopiaBuena(s, "sin reiniciar, vez $vez")
+        }
+        val otra = open(null)
+        otra.unlock(master.toCharArray())
+        runCurrent()
+        assertCopiaBuena(otra, "tras reiniciar")
+        // And once saved, everything is as always.
+        assertTrue(otra.completeCoreCopy(otra.lockEpoch))
+        assertTrue(attSnapshot().isEmpty())
+        assertTrue(otra.upsert(note("n1")))
+    }
+
+    /** CS-2, the other side: a save that works makes the file on disk of before be forgotten; a lock never brings it back. */
+    @Test fun unGuardadoTrasElApunteFallidoNoSePierdeAlBloquear() = runTest {
+        for (como in listOf("cambio", "maestra", "uso")) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            marked = false
+            val s = caducadaEsperandoLaCopia()
+            saveHook = { throw IOException("disco lleno") }
+            assertTrue(s.completeCoreCopy(s.lockEpoch))
+            assertTrue(marked)
+            saveHook = {}
+            var clave = master
+            when (como) {
+                "maestra" -> { clave = "otra-maestra-de-prueba"; assertTrue(s.changeMaster(clave.toCharArray())) }
+                else -> assertTrue(s.upsert(note("n1")))
+            }
+            if (como == "uso") assertTrue(s.markUsed("n1"))
+            val disco = vaultFile.readText()
+            s.lock()
+            assertEquals("$como: what a lock leaves is the file on disk", disco, s.exportText())
+            s.unlock(clave.toCharArray())
+            assertEquals(como, if (como == "maestra") 0 else 1, (s.state.value as VaultState.Unlocked).entries.size)
+            assertTrue(s.upsert(note("n2")))
+        }
+    }
+
+    /** CS-3: an export that meets a lock half way: nothing written, never the file on disk with the attachments of the emptied trash. */
+    @Test fun unaExportacionDuranteElBloqueoNoMezclaLosAdjuntos() = runTest {
+        val s = caducadaEsperandoLaCopia()
+        val out = ByteArrayOutputStream()
+        var exportado: Boolean? = null
+        val mira = launch(Dispatchers.Unconfined) {
+            s.coreCopyBlocking.collect { if (!it && exportado == null) exportado = s.exportBackup(out) }
+        }
+        s.lock()
+        mira.cancel()
+        assertEquals("inside the lock, there is nothing to export", false, exportado)
+        assertEquals(0, out.size())
+    }
+
+    /** CS-6: an attachment of the copy damaged or lost for any reason: its own text, which asks for nothing that cannot be done now. */
+    @Test fun unAdjuntoDanadoEnLaCopiaDeAntesDiceQueSePuedeSeguirSinCopia() = runTest {
+        oldVault(attachment = true)
+        val s = open(null)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        attDir.listFiles()!!.single().delete()
+        val texto = "El adjunto «adjunto.txt» falta o está dañado y la copia no se puede hacer. Puedes seguir sin copia."
+        assertEquals(texto, refusal { s.exportBeforeCore(ByteArrayOutputStream()) })
+        assertTrue(s.completeCoreCopy(s.lockEpoch))
+        // Any other copy keeps its own.
+        assertEquals("El adjunto «adjunto.txt» falta o está dañado: quítalo de su entrada para poder hacer la copia", refusal { s.exportBackup(ByteArrayOutputStream()) })
+    }
 }
