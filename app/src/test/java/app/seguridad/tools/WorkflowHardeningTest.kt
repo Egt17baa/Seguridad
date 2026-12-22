@@ -199,25 +199,41 @@ class WorkflowHardeningTest {
      * 3.0, task 1.8 (R-C of the director's audit): the nucleo job tests the core also as the APK builds it (release),
      * with the software backends of the RustCrypto crates, and on aarch64 and armv7 under Ubuntu's qemu, with no action
      * of a third party; after the plain tests. The problems found, or none.
+     *
+     * M-5 of its review: the step is these lines and no other, so nothing in it can hide a failure (continue-on-error,
+     * «|| true», «set +e», a pipe, an «if:»); a run without «shell:» is `bash -e`. To change the step, change them here.
      */
+    private val releaseSoftAndQemuStep = """
+        - name: Tests in release, with software backends and on aarch64 and armv7 (R-C)
+        working-directory: nucleo
+        run: |
+        cargo test --locked --release
+        RUSTFLAGS='--cfg aes_backend="soft" --cfg polyval_backend="soft" --cfg chacha20_backend="soft" --cfg poly1305_backend="soft" --cfg sha1_backend="soft" --cfg sha2_backend="soft" --cfg keccak_backend="soft"' \
+        cargo test --locked --release --target-dir target/soft
+        sudo apt-get update -q
+        sudo apt-get install -y -q --no-install-recommends qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+        rustup target add aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf
+        export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+        export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="qemu-aarch64 -cpu max -L /usr/aarch64-linux-gnu"
+        export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc
+        export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER="qemu-arm -cpu max -L /usr/arm-linux-gnueabihf"
+        cargo test --locked --release --target aarch64-unknown-linux-gnu
+        cargo test --locked --release --target armv7-unknown-linux-gnueabihf
+    """.trimIndent().lines()
+
     private fun releaseSoftAndQemu(y: String): List<String> {
-        val name = "Tests in release, with software backends and on aarch64 and armv7 (R-C)"
+        val name = releaseSoftAndQemuStep.first().removePrefix("- name: ")
         val paso = step(y, "nucleo", name) ?: return listOf("the nucleo job has no step «$name»")
-        val code = paso.joinToString("\n")
         val problems = mutableListOf<String>()
         if (stepIndex(y, "nucleo", name) < stepIndex(y, "nucleo", "Tests")) problems += "the R-C step runs before the plain tests"
-        if (paso.none { it.trim() == "cargo test --locked --release" }) problems += "no plain test in release"
-        for (cfg in listOf("aes", "polyval", "chacha20", "poly1305", "sha1", "sha2", "keccak")) {
-            if ("--cfg ${cfg}_backend=\"soft\"" !in code) problems += "the software run lacks ${cfg}_backend"
-        }
-        if ("cargo test --locked --release --target-dir target/soft" !in code) problems += "the software run is not in release in its own directory"
-        for (t in listOf("aarch64-unknown-linux-gnu", "armv7-unknown-linux-gnueabihf")) {
-            if (paso.none { it.trim() == "cargo test --locked --release --target $t" }) problems += "no release test on $t"
-            if ("CARGO_TARGET_${t.uppercase().replace('-', '_')}_RUNNER=\"qemu-" !in code) problems += "$t does not run under qemu"
-        }
-        if ("qemu-aarch64 -cpu max" !in code) problems += "aarch64 without -cpu max skips the ARMv8 crypto paths"
-        if ("sudo apt-get install -y -q --no-install-recommends qemu-user " !in code) problems += "qemu does not come from Ubuntu's packages"
-        if (paso.any { it.trim().startsWith("uses:") }) problems += "the R-C step uses an action"
+        val lineas = paso.map { it.trim() }.filter { it.isNotEmpty() }
+        for (l in releaseSoftAndQemuStep - lineas.toSet()) problems += "the R-C step lacks «$l»"
+        for (l in lineas - releaseSoftAndQemuStep.toSet()) problems += "the R-C step has something else: «$l»"
+        if (problems.isEmpty() && lineas != releaseSoftAndQemuStep) problems += "the R-C step has its lines repeated or in another order"
+        // Nor does the job, or the whole workflow, hide it.
+        val job = lines(y).filter { it.first == "nucleo" }.map { it.second }
+        for (l in job.filter { Regex("^    (continue-on-error|if|defaults):").containsMatchIn(it) }) problems += "the nucleo job has «${l.trim()}»"
+        if (Regex("(?m)^defaults:").containsMatchIn(y)) problems += "the workflow has another shell or directory by default"
         return problems
     }
 
@@ -232,6 +248,25 @@ class WorkflowHardeningTest {
         assertTrue(releaseSoftAndQemu(altered("--cfg keccak_backend=\"soft\"", "")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("cargo test --locked --release --target armv7-unknown-linux-gnueabihf", "true")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("qemu-aarch64 -cpu max", "qemu-aarch64")).isNotEmpty())
+        // M-5 of its review: the step still fails when a test does.
+        val nombre = "- name: Tests in release, with software backends and on aarch64 and armv7 (R-C)\n"
+        val soft = "cargo test --locked --release --target-dir target/soft\n"
+        val arm64 = "          cargo test --locked --release --target aarch64-unknown-linux-gnu\n"
+        for ((que, copia) in mapOf(
+            "continue-on-error" to altered(nombre, "$nombre        continue-on-error: true\n"),
+            "|| true, the software run" to altered(soft, soft.trimEnd() + " || true\n"),
+            "|| true, aarch64" to altered(arm64, arm64.trimEnd() + " || true\n"),
+            "|| on its own line" to altered(arm64, arm64.trimEnd() + " \\\n            || true\n"),
+            "a pipe" to altered(arm64, arm64.trimEnd() + " | tail -1\n"),
+            "; true" to altered(soft, soft.trimEnd() + "; true\n"),
+            "set +e" to altered("          cargo test --locked --release\n", "          set +e\n          cargo test --locked --release\n"),
+            "exit 0" to altered("          cargo test --locked --release\n", "          cargo test --locked --release\n          exit 0\n"),
+            "if: false" to altered(nombre, "$nombre        if: false\n"),
+            "another shell" to altered(nombre, "$nombre        shell: sh {0}\n"),
+            "--no-run" to altered(arm64, arm64.trimEnd() + " --no-run\n"),
+        )) assertTrue(que, releaseSoftAndQemu(copia).isNotEmpty())
+        val job = Regex("""(?m)^  nucleo:\n""").find(yaml)!!.value
+        assertTrue("the whole job", releaseSoftAndQemu(altered(job, "$job    continue-on-error: true\n")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=\"qemu-arm", "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=\"true")).isNotEmpty())
     }
 
