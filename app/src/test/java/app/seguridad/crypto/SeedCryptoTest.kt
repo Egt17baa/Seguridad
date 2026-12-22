@@ -80,7 +80,45 @@ class SeedCryptoTest {
         val nonce = ByteArray(12)
         val ct = aead(Aead.CASCADE, true, key, nonce, ByteArray(0), "x".toByteArray())
         assertEquals(1 + 3 * TAG_BYTES, ct.size)
-        assertFalse(cascadeKey(key, "AES_256_GCM", Dialect.SEGURIDAD).contentEquals(cascadeKey(key, "TWOFISH_256_GCM", Dialect.SEGURIDAD)))
+        val keys = CASCADE_ORDER.map { cascadeKey(key, it.name, Dialect.SEGURIDAD) }
+        for (i in keys.indices) for (j in 0 until i) assertFalse(keys[i].contentEquals(keys[j]))
+    }
+
+    /**
+     * 3.0, R8-10: the cascade the core folds is AES, Twofish and Serpent in that order, each with its [cascadeKey] and the
+     * same nonce and associated data, and backwards to open. It ties the formula, stated only in the tests, to what the
+     * core does, without the oracle.
+     */
+    @Test fun `the cascade is its three layers, each with its cascadeKey`() {
+        val key = ByteArray(32) { (it * 7 + 3).toByte() }
+        val nonce = ByteArray(NONCE_BYTES) { (0x40 + it).toByte() }
+        val aad = "cabecera".toByteArray()
+        for (n in listOf(0, 1, 16, 41, 5000)) {
+            val plain = ByteArray(n) { (it % 251).toByte() }
+            val sealed = CASCADE_ORDER.fold(plain) { data, layer -> aead(layer, true, cascadeKey(key, layer.name, Dialect.SEGURIDAD), nonce, aad, data) }
+            assertArrayEquals("$n bytes, sealed", sealed, aead(Aead.CASCADE, true, key, nonce, aad, plain))
+            val opened = CASCADE_ORDER.reversed().fold(aead(Aead.CASCADE, true, key, nonce, aad, plain)) { data, layer ->
+                aead(layer, false, cascadeKey(key, layer.name, Dialect.SEGURIDAD), nonce, aad, data)
+            }
+            assertArrayEquals("$n bytes, opened by hand", plain, opened)
+        }
+    }
+
+    /**
+     * 3.0, R8-11: the core's cascade only knows the labels of [Dialect.SEGURIDAD], so any other dialect fails closed, never
+     * with that one's labels. There is no other (AppNameTest), so the test makes an instance without its constructor.
+     */
+    @Test fun `a dialect the core has no labels for fails closed`() {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as sun.misc.Unsafe
+        val other = unsafe.allocateInstance(Dialect::class.java) as Dialect
+        for (alg in Aead.entries) for (encrypt in listOf(true, false)) {
+            try {
+                aead(alg, encrypt, ByteArray(32), ByteArray(NONCE_BYTES), ByteArray(0), ByteArray(64), other)
+                fail("$alg took another dialect")
+            } catch (e: IllegalStateException) {
+                // Refused before the core is called.
+            }
+        }
     }
 
     @Test fun `files work with every algorithm and a raw key`() {

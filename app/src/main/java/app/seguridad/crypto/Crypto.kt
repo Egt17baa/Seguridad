@@ -237,14 +237,6 @@ fun argon2id(password: CharArray, salt: ByteArray, p: KdfParams, length: Int = K
 internal fun argon2idRaw(password: ByteArray, salt: ByteArray, secret: ByteArray, ad: ByteArray, p: KdfParams, length: Int): ByteArray =
     Nucleo.argon2idCrudo(password, salt, secret, ad, p, length)
 
-/**
- * Independent 256-bit keys for each cascade layer, from the one key (HKDF-SHA256, no salt, info
- * «<labelPrefix>-cascade-<layer>»). Task 1.8: [aead] no longer calls it, as the core folds the cascade itself with the
- * same labels (`nucleo/src/prim/aead.rs`); it stays as the formula's statement, which the tests compare with the oracle's.
- */
-internal fun cascadeKey(key: ByteArray, layer: String, dialect: Dialect): ByteArray =
-    Nucleo.hkdfSha256(key, null, "${dialect.labelPrefix}-cascade-$layer".toByteArray(), KEY_BYTES)
-
 private val CASCADE_LAYERS = listOf(Aead.AES_256_GCM, Aead.TWOFISH_256_GCM, Aead.SERPENT_256_GCM)
 
 /** Bytes each encryption adds: one tag, or one per layer for the cascade. */
@@ -252,15 +244,16 @@ val Aead.overhead: Int get() = if (this == Aead.CASCADE) CASCADE_LAYERS.size * T
 
 /**
  * One-shot AEAD: returns ciphertext ‖ tag, or the plaintext; throws [CryptoFailure] on a bad tag.
- * [dialect] only matters for [Aead.CASCADE], whose layer keys are derived with the dialect's labels.
+ * [dialect] only matters for [Aead.CASCADE], whose layer keys are derived with the dialect's labels («seguridad-cascade-…»,
+ * HKDF-SHA256 without salt).
  *
  * 3.0, task 1.8: the Rust core runs every algorithm and the cascade (`nucleo/src/prim/aead.rs`, RustCrypto), byte for
  * byte what javax and Bouncy Castle gave (AeadDiferencialTest, CryptoDiferencialTest). CRY-A03 holds there: the core's
  * copy of [key], its ciphers' key schedules and the cascade's layer keys are zeroized when the call ends, and a bad tag
  * leaves no plaintext (`aead.rs`, `etiqueta_mala_no_da_texto` and `tras_un_fallo_no_queda_texto_en_claro`). [key] is
  * not touched: it is the caller's to wipe, as it was. A key or a nonce of the wrong length is [CryptoFailure] too: every
- * caller gives 32 and 12 bytes (AD-16, CryptoInventarioTest). [dialect] has only [Dialect.SEGURIDAD], whose labels
- * («seguridad-cascade-…») are the core's.
+ * caller gives 32 and 12 bytes (AD-16, CryptoInventarioTest). The core only has the
+ * labels of [Dialect.SEGURIDAD]: any other [dialect] fails closed, before the core is called (R8-11).
  */
 fun aead(
     alg: Aead,
@@ -269,8 +262,11 @@ fun aead(
     nonce: ByteArray,
     aad: ByteArray,
     input: ByteArray,
-    @Suppress("UNUSED_PARAMETER") dialect: Dialect = Dialect.SEGURIDAD,
-): ByteArray = Nucleo.aead(alg.id.toInt(), encrypt, key, nonce, aad, input)
+    dialect: Dialect = Dialect.SEGURIDAD,
+): ByteArray {
+    check(dialect == Dialect.SEGURIDAD) { "The core only has the labels of Dialect.SEGURIDAD" }
+    return Nucleo.aead(alg.id.toInt(), encrypt, key, nonce, aad, input)
+}
 
 /** What unlocks a ciphertext: a password (stretched with Argon2id) or a random 256-bit key used as is. */
 sealed interface Secret {

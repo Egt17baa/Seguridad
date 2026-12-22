@@ -475,11 +475,15 @@ class CryptoTest {
         val file = listOf("src/main/java/app/seguridad/crypto/Crypto.kt", "../app/src/main/java/app/seguridad/crypto/Crypto.kt")
             .map(::File).first { it.exists() }
         val code = file.readLines().filterNot { it.trim().let { l -> l.startsWith("*") || l.startsWith("/*") || l.startsWith("//") } }.joinToString("\n")
-        assertTrue("): ByteArray = Nucleo.aead(alg.id.toInt(), encrypt, key, nonce, aad, input)" in code)
-        for (gone in listOf("KeyParameter", "GCMBlockCipher", "ChaCha20Poly1305", "Cipher.getInstance", "SecretKeySpec", "fun blockGcm", "fun chaChaPoly", "fun runAead")) {
+        assertEquals(
+            listOf("check(dialect == Dialect.SEGURIDAD) { \"The core only has the labels of Dialect.SEGURIDAD\" }", "return Nucleo.aead(alg.id.toInt(), encrypt, key, nonce, aad, input)"),
+            code.substringAfter("fun aead(").substringAfter("): ByteArray {\n").substringBefore("\n}").lines().map { it.trim() },
+        )
+        assertFalse("no warning is suppressed (R8-11)", "@Suppress" in code)
+        for (gone in listOf("KeyParameter", "GCMBlockCipher", "ChaCha20Poly1305", "Cipher.getInstance", "SecretKeySpec", "fun blockGcm", "fun chaChaPoly", "fun runAead", "fun cascadeKey")) {
             assertFalse("$gone is gone from crypto/Crypto.kt", gone in code)
         }
-        // The ids that cross the bridge are the header's, the core's table (nucleo/src/prim/aead.rs, Algoritmo::de_id).
+        // The ids that cross the bridge are the header's, the core's table (nucleo/src/prim/aead.rs, Alg::de).
         assertEquals(listOf<Byte>(1, 2, 3, 4, 5, 6), Aead.entries.map { it.id })
     }
 
