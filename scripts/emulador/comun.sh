@@ -3,8 +3,9 @@
 # Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 3.0, part 1 (closing task 1.6): shared by the scripts of the emulator job; it is sourced, never run.
 #
-# What reaches the log: fixed texts, counts and the harness's own one-line result. Never logcat, a crash report, a
-# whole screen of Clavero or a screenshot. Every datum in the emulator is invented.
+# What reaches the log: fixed texts, counts and the harness's own one-line result. Never logcat (only how many «Fatal
+# signal» lines of one process it has, counted inside the emulator), a crash report, a whole screen of Clavero or a
+# screenshot. Every datum in the emulator is invented.
 
 SDK="${ANDROID_HOME:?falta ANDROID_HOME}"
 SERIE="${EMULADOR_SERIE:-emulator-5554}"
@@ -64,6 +65,42 @@ espera_texto() {
 }
 
 pid_de() { adb_ shell pidof "$1" | tr -d '\r' || true; }
+
+# The reports of a crash, as root: the tombstones, their copies in DropBox and the lines debuggerd writes in the log.
+# cuenta <what> <shell command>: its number, or a failure: a count that cannot be read never counts as zero.
+cuenta() {
+    local n
+    n="$(adb_ shell "$2" | tr -d '\r ')" || true
+    [[ "$n" =~ ^[0-9]+$ ]] || falla "No se puede contar: $1."
+    echo "$n"
+}
+hay_tombstones() { cuenta "los tombstones" 'ls /data/tombstones/ | wc -l'; }
+en_dropbox() { cuenta "las entradas de DropBox" 'ls /data/system/dropbox/ | grep -c SYSTEM_TOMBSTONE'; }
+senales_fatales() { cuenta "las líneas del registro" "logcat -d -b main,crash | grep -a -c 'Fatal signal .* pid $1 '"; }
+
+# The newest close Android has on record of a package (ApplicationExitInfo #0), whole.
+ultimo_cierre() {
+    adb_ shell dumpsys activity exit-info "$1" | tr -d '\r' | awk '/ApplicationExitInfo #0:/ { dentro = 1; next } /ApplicationExitInfo #1:/ { exit } dentro' || true
+}
+marca_de() { grep -o 'reason=.*status=-\?[0-9]*' <<< "$1" | head -n 1 || true; }
+
+# sin_informe <what> <package> <pid> <signal> <entries in DropBox before>: that process was closed by the core's guard
+# (nucleo/src/cierre.rs: an exit of its own with status 128 + signal) and Android kept no report of it. Twenty seconds,
+# fixed: debuggerd needs far less, and waiting for something that must not come cannot end earlier.
+sin_informe() {
+    local ultimo n
+    sleep 20
+    ultimo="$(ultimo_cierre "$2")"
+    grep -q "pid=$3 " <<< "$ultimo" || falla "$1: Android no apunta el cierre de ese proceso."
+    grep -Eq "reason=1 .*status=$((128 + $4))( |$)" <<< "$ultimo" || falla "$1: el cierre no lleva la marca de la guarda ($(marca_de "$ultimo"))."
+    n="$(hay_tombstones)"
+    [ "$n" = 0 ] || falla "$1: hay $n archivos en /data/tombstones."
+    n="$(senales_fatales "$3")"
+    [ "$n" = 0 ] || falla "$1: debuggerd ha escrito en el registro ($n líneas)."
+    n="$(en_dropbox)"
+    [ "$n" = "$5" ] || falla "$1: DropBox tiene $((n - $5)) entradas nuevas."
+    di "$1: $(marca_de "$ultimo"); ningún tombstone, ninguna línea «Fatal signal» y ninguna entrada nueva en DropBox."
+}
 
 # The APK must carry the public test key (never the upload key), not be debuggable, and be the package given.
 comprobar_apk() {

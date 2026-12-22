@@ -273,18 +273,25 @@ class WorkflowHardeningTest {
     /**
      * 3.0, part 1, closing task 1.6 (R-D, R8-21): the emulator job runs only by hand and off main, on the APKs of build
      * (never build-firma's, signed with the upload key) and prueba-abort, read-only, with no environment, no secret, no
-     * step that hides a failure, nothing uploaded and no action but checkout and download-artifact. The problems, or none.
+     * step that hides a failure, nothing uploaded and no action but checkout and download-artifact. The same for the job of
+     * the 16 KB image (R6-7), which needs only build's APK. The problems, or none.
      */
-    private fun emulator(y: String): List<String> {
-        val code = lines(y).filter { it.first == "emulador" }.map { it.second.trimEnd() }
-        if (code.isEmpty()) return listOf("no emulador job")
+    private fun emulator(y: String): List<String> =
+        emulatorJob(
+            y, "emulador", "[build, prueba-abort]", 2,
+            listOf("alineacion.sh Clavero.apk", "arrancar.sh", "esperar.sh", "fa0-10.sh Clavero-prueba-abort.apk", "fa0-08.sh Clavero.apk"),
+        ) + emulatorJob(y, "emulador-16k", "[build]", 1, listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk"))
+
+    private fun emulatorJob(y: String, job: String, needs: String, downloads: Int, expected: List<String>): List<String> {
+        val code = lines(y).filter { it.first == job }.map { it.second.trimEnd() }
+        if (code.isEmpty()) return listOf("no $job job")
         val problems = mutableListOf<String>()
         fun alone(key: String, expected: String) {
             val found = code.filter { it.startsWith("    $key:") }.map { it.trim() }
             if (found != listOf("$key: $expected")) problems += "$key: $found"
         }
         alone("if", "github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'")
-        alone("needs", "[build, prueba-abort]")
+        alone("needs", needs)
         alone("runs-on", "ubuntu-latest")
         val at = code.indexOf("    permissions:")
         if (at < 0 || code.drop(at + 1).takeWhile { it.startsWith("      ") }.map { it.trim() } != listOf("contents: read")) problems += "permissions"
@@ -293,36 +300,48 @@ class WorkflowHardeningTest {
             if (code.any { bad in it }) problems += "the job has $bad"
         }
         val uses = code.mapNotNull { Regex("""uses:\s*([^@\s]+)@""").find(it)?.groupValues?.get(1) }
-        if (uses != listOf("actions/checkout", "actions/download-artifact", "actions/download-artifact")) problems += "uses: $uses"
+        if (uses != listOf("actions/checkout") + List(downloads) { "actions/download-artifact" }) problems += "uses: $uses"
         val runs = code.map { it.trim() }.filter { it.startsWith("run:") }
-        val expected = listOf("alineacion.sh Clavero.apk", "arrancar.sh", "esperar.sh", "fa0-10.sh Clavero-prueba-abort.apk", "fa0-08.sh Clavero.apk")
         if (runs != expected.map { "run: bash scripts/emulador/$it" }) problems += "runs: $runs"
         return problems
     }
 
-    /** What the emulator scripts must keep: no logcat nor screenshots, the public key only, and the controls first. */
+    /**
+     * What the emulator scripts must keep: no screenshots, the public key only, the controls first and the «after» as strict
+     * as R6-4 asks. logcat only inside the count of one process's «Fatal signal» lines, whose number is all that leaves.
+     */
     private fun emulatorScripts(all: Map<String, String>): List<String> {
         val problems = mutableListOf<String>()
         val code = all.mapValues { (_, s) -> s.lines().filterNot { it.trimStart().startsWith("#") }.joinToString("\n") }
         for ((name, s) in code) {
-            for (bad in listOf("logcat", "screencap", "screenrecord", "bugreport", "set -x")) if (bad in s) problems += "$name uses $bad"
+            if ("logcat" in s.replace("cuenta \"las líneas del registro\" \"logcat -d -b main,crash | grep -a -c 'Fatal signal .* pid \$1 '\"", "")) problems += "$name uses logcat"
+            for (bad in listOf("screencap", "screenrecord", "bugreport", "set -x")) if (bad in s) problems += "$name uses $bad"
             if (name.endsWith(".sh") && name != "comun.sh" && "set -euo pipefail" !in s) problems += "$name without set -euo pipefail"
         }
         fun needs(name: String, vararg texts: String) {
             for (t in texts) if (t !in code.getValue(name)) problems += "$name without: $t"
         }
         needs("comun.sh", "HUELLA_DE_PRUEBA=\"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\"", "[ \"\$huella\" = \"\$HUELLA_DE_PRUEBA\" ] || falla")
-        needs("arrancar.sh", "[ -e /dev/kvm ] || falla", "-accel on", "aosp_atd;x86_64")
-        needs("esperar.sh", "[ \"\$uid\" = 0 ] || falla", "-lt \"\$tope\" ] || falla")
+        needs("arrancar.sh", "[ -e /dev/kvm ] || falla", "-accel on", "4k) IMAGEN=\"system-images;android-36;aosp_atd;x86_64\"; pagina=4096", "16k) IMAGEN=\"system-images;android-36;google_apis_ps16k;x86_64\"; pagina=16384")
+        needs(
+            "comun.sh", "[[ \"\$n\" =~ ^[0-9]+\$ ]] || falla", "sleep 20", "reason=1 .*status=\$((128 + \$4))( |\$)",
+            "[ \"\$n\" = 0 ] || falla \"\$1: hay", "[ \"\$n\" = 0 ] || falla \"\$1: debuggerd", "[ \"\$n\" = \"\$5\" ] || falla",
+        )
+        needs("esperar.sh", "[ \"\$pagina\" = \"\$(cat \"\$trabajo/pagina\")\" ] || falla", "[ \"\$uid\" = 0 ] || falla", "-lt \"\$tope\" ] || falla")
         needs(
             "fa0-10.sh", "py autoprueba", "comprobar_apk", "for n in 1 2 3; do", "reason=5 ",
-            "falla \"Vez \$n: «no encontrado» sin control positivo.", "!= \"pila=0 monton=0 registro=0 app=1\" ] || falla",
+            "falla \"Control \$n: «no encontrado» sin control positivo.", "falla \"Control \$n: no hay ninguna línea «Fatal signal»",
+            "falla \"Control \$n: DropBox no tiene", "\"PROVOCAR_ABORTO 6\" \"PROVOCAR_NULO 11\" \"PROVOCAR_TRAMPA 4\"",
+            "sin_informe \"\$que\" \"\$paquete\" \"\$pid\" \"\$senal\" \"\$dropbox\"", "compile -m speed -f", "falla \"ART: no sale el resultado bueno", "!= \"pila=0 monton=0 registro=0 app=1\" ] || falla",
             "[ \"\$app\" = \"\$cuenta\" ] || falla",
         )
-        needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo")
+        needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "kill -ABRT \"\$pid\"\nsin_informe ")
         needs("alineacion.sh", "\"\$zipalign\" -c -P 16 4 \"\$apk\"", "falla \"Control: zipalign acepta", "py elf")
         val control = code.getValue("fa0-08.sh")
         if (control.indexOf("instala \"\$sin\"") !in 0 until control.indexOf("instala \"\$apk\"")) problems += "fa0-08.sh runs without its control first"
+        val fa10 = code.getValue("fa0-10.sh")
+        if (Regex("for n in 1 2 3; do").findAll(fa10).count() != 2) problems += "fa0-10.sh does not repeat the control and each mode three times"
+        if (fa10.indexOf("\"\$control\"") !in 0 until fa10.indexOf("sin_informe ")) problems += "fa0-10.sh runs the guard without its control first"
         return problems
     }
 
@@ -338,6 +357,8 @@ class WorkflowHardeningTest {
         assertTrue(emulator(altered("      contents: read\n", "      contents: write\n")).isNotEmpty())
         assertTrue(emulator(altered("    timeout-minutes: 60\n", "    environment: firma\n    timeout-minutes: 60\n")).isNotEmpty())
         assertTrue(emulator(altered("fa0-10.sh Clavero-prueba-abort.apk", "fa0-10.sh Clavero-prueba-abort.apk || true")).isNotEmpty())
+        assertTrue(emulator(altered("arrancar.sh 16k", "arrancar.sh")).isNotEmpty())
+        assertTrue(emulator(altered("    needs: [build]\n", "    needs: [build-firma]\n")).isNotEmpty())
         assertTrue(emulator(altered("actions/download-artifact@", "someone/android-emulator-runner@")).isNotEmpty())
 
         val dir = File(repo, "scripts/emulador")
@@ -347,9 +368,14 @@ class WorkflowHardeningTest {
         fun without(name: String, from: String, to: String) =
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
         assertTrue(emulatorScripts(without("fa0-10.sh", "for n in 1 2 3; do", "for n in 1; do")).isNotEmpty())
-        assertTrue(emulatorScripts(without("fa0-10.sh", "falla \"Vez \$n: «no encontrado»", "di \"Vez \$n: «no encontrado»")).isNotEmpty())
+        assertTrue(emulatorScripts(without("fa0-10.sh", "falla \"Control \$n: «no encontrado»", "di \"Control \$n: «no encontrado»")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-08.sh", "instala \"\$sin\"", "true \"\$sin\"")).isNotEmpty())
         assertTrue(emulatorScripts(without("esperar.sh", "echo \"Emulador listo.\"", "adb_ logcat -d")).isNotEmpty())
+        assertTrue(emulatorScripts(without("comun.sh", "    sleep 20\n", "")).isNotEmpty())
+        assertTrue(emulatorScripts(without("comun.sh", "| grep -a -c 'Fatal signal", "| grep -a 'Fatal signal")).isNotEmpty())
+        assertTrue(emulatorScripts(without("comun.sh", "[ \"\$n\" = \"\$5\" ] || falla", "true || falla")).isNotEmpty())
+        assertTrue(emulatorScripts(without("fa0-10.sh", "\"PROVOCAR_TRAMPA 4\"", "")).isNotEmpty())
+        assertTrue(emulatorScripts(without("fa0-08.sh", "adb_ shell kill -ABRT \"\$pid\"\n", "")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "[ \"\$huella\" = \"\$HUELLA_DE_PRUEBA\" ] || falla", "true || falla")).isNotEmpty())
         // The counter's patterns are the ones the harness writes (InformeDeCierreTest fixes the same bytes).
         val python = scripts.getValue("emulador.py")

@@ -9,7 +9,8 @@
 # SeguridadApp.nucleoListo is true only if the .so loads and autoprueba() passes; otherwise MainActivity shows a single
 # text (NUCLEO_NO_CARGA, NUCLEO_ABI or NUCLEO_AUTOPRUEBA) and nothing else. So the first screen is the answer. First the control: the same APK
 # without its x86_64 core must show that text, or not seeing it would prove nothing. Then the real one: «Antes de empezar»,
-# «Crea tu bóveda», the core's code in the process's memory, and no crash.
+# «Crea tu bóveda», the core's code in the process's memory, and no crash. Last, the core's guard in the release APK (R6-4
+# of director-1.6-cierre.md): SIGABRT sent as root closes it with the guard's mark and no report, and it opens again.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
@@ -81,4 +82,14 @@ sleep 5
 suyos="$(adb_ shell "grep -l -F $paquete /data/tombstones/* 2>/dev/null | wc -l" | tr -d '\r ')"
 [ "$suyos" = 0 ] || falla "Android guarda un cierre nativo de Clavero."
 di "Clavero llega a «Crea tu bóveda» y sigue abierto, sin ningún cierre."
+
+dropbox="$(en_dropbox)"
+adb_ shell kill -ABRT "$pid"
+sin_informe "Clavero, con SIGABRT" "$paquete" "$pid" 6 "$dropbox"
+abre
+espera_texto "Crea tu bóveda" || falla "Clavero no vuelve a abrir después del cierre."
+nuevo="$(pid_de "$paquete")"
+sleep 10
+[[ "$nuevo" =~ ^[0-9]+$ ]] && [ "$(pid_de "$paquete")" = "$nuevo" ] || falla "Clavero no sigue abierto después del cierre."
+di "Clavero vuelve a abrir después del cierre y sigue abierto."
 adb_ uninstall "$paquete" > /dev/null

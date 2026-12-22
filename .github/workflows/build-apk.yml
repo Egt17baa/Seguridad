@@ -767,9 +767,10 @@ jobs:
 
   # 3.0, part 1, closing task 1.6 (R-D and R8-21 of the director): the exploration of the emulator, only in a manual run
   # off main. On the runner's KVM, with Google's own tools and no third-party action: whether the emulator starts and
-  # `adb root` works; FA0-10 (what Android's crash report keeps when the core aborts, three times, with its positive
-  # control); FA0-08 (the release APK, R8 and the public test key, starts with its core and the self-test passes); and the
-  # 16 KB alignment. It tests the very APKs of build and prueba-abort, which it needs: build is skipped in a trusted run
+  # `adb root` works; FA0-10 (what Android's crash report keeps when the core aborts without its guard, three times, which
+  # is the control, and that with the guard there is no report at all, three times per mode); FA0-08 (the release APK, R8
+  # and the public test key, starts with its core, the self-test passes and SIGABRT leaves no report); and the 16 KB
+  # alignment. It tests the very APKs of build and prueba-abort, which it needs: build is skipped in a trusted run
   # (main), so this job never gets an APK signed with the upload key (the scripts check the certificate too). No
   # environment, no secret, nothing uploaded: the log has fixed texts and counts, never logcat, a report or a screenshot.
   emulador:
@@ -807,13 +808,42 @@ jobs:
         timeout-minutes: 15
         run: bash scripts/emulador/esperar.sh
 
-      - name: FA0-10, what is left when the core aborts
+      - name: FA0-10, what is left when the core crashes, without and with its guard
         if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: bash scripts/emulador/fa0-10.sh Clavero-prueba-abort.apk
 
       - name: FA0-08, the release APK starts with its core
         if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
+        timeout-minutes: 15
+        run: bash scripts/emulador/fa0-08.sh Clavero.apk
+
+  # R6-7 of the director (22-12-2026): FA0-08 again on Google's image with 16 KB pages, where the core's .so really loads
+  # with them. Its own job, so an image that does not start never blocks the rest; the same rules as the job above.
+  emulador-16k:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Clavero-apk
+
+      - name: Probe (KVM and the emulator with 16 KB pages)
+        run: bash scripts/emulador/arrancar.sh 16k
+
+      - name: Probe (the start, adb root and the page size)
+        timeout-minutes: 15
+        run: bash scripts/emulador/esperar.sh
+
+      - name: FA0-08 with 16 KB pages
         timeout-minutes: 15
         run: bash scripts/emulador/fa0-08.sh Clavero.apk
 

@@ -30,6 +30,9 @@ for _ in $(seq 1 20); do
 done
 [ "$uid" = 0 ] || falla "«adb root» no funciona en esta imagen (uid ${uid:-desconocido})."
 di "«adb root» funciona (uid 0)."
+pagina="$(adb_ shell getconf PAGE_SIZE | tr -d '\r')"
+[ "$pagina" = "$(cat "$trabajo/pagina")" ] || falla "La página de memoria del emulador es de $pagina bytes y tenía que ser de $(cat "$trabajo/pagina")."
+di "Páginas de memoria de $pagina bytes."
 
 listo=""
 for _ in $(seq 1 60); do
