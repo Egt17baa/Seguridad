@@ -175,4 +175,38 @@ class CryptoInventarioTest {
         val kdfLock = File(main, "crypto/KdfLock.kt").readText()
         assertTrue("check(!isMainThread()) { \"A key derivation must not wait on the main thread\" }" in kdfLock)
     }
+
+    // --- R8-1 to R8-3: no native call on the main thread (design, §7.2) ---
+
+    /** From the brace that closes [apertura] (the text up to and with its «{») to its «}», in [codigo]. */
+    private fun bloque(codigo: String, apertura: String): String {
+        val inicio = codigo.indexOf(apertura)
+        assertTrue("«$apertura» is there", inicio >= 0)
+        assertEquals("«$apertura» is there once", inicio, codigo.lastIndexOf(apertura))
+        val desde = inicio + apertura.length
+        var abiertas = 1
+        for (i in desde until codigo.length) {
+            when (codigo[i]) {
+                '{' -> abiertas++
+                '}' -> if (--abiertas == 0) return codigo.substring(desde, i)
+            }
+        }
+        error("«$apertura» does not close")
+    }
+
+    private fun codigoDe(ruta: String) = lineasDeCodigo().filter { it.first == ruta }.joinToString("\n") { it.second }
+
+    /**
+     * R8-1 (P-1): the fingerprint's key opens the whole vault with AES-GCM to be checked, on compute; and the vault shown
+     * is looked at again before saying the fingerprint is stale.
+     */
+    @Test
+    fun laClaveDeLaHuellaSeCompruebaFueraDelHiloPrincipal() {
+        val store = codigoDe("vault/VaultStore.kt")
+        assertEquals("VaultStore checks the key once", 1, Regex("""\bauthenticated\(""").findAll(store).count())
+        assertTrue("on compute", "withContext(compute) { VaultCrypto.authenticated(v, key) }" in store)
+        val despues = store.substringAfter("VaultCrypto.authenticated(v, key)").substringBefore("throw StaleBiometricKey()")
+        assertTrue("the active vault, before the verdict", "if (!active()) return false.also { key.fill(0) }" in despues)
+        assertTrue("out of memory is not a stale key", "catch (e: OutOfMemoryError)" in despues && "throw CryptoFailure(VAULT_NO_MEMORY)" in despues)
+    }
 }

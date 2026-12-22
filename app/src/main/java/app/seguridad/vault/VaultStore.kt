@@ -872,8 +872,8 @@ class VaultStore(
      * 5. [CryptoFailure] with [FINGERPRINT_DATA_UNREADABLE] when the entries authenticate but do not decode (R-7).
      *
      * 2.0, task 10 (i-6, n-1): a vault that is not the active one (a switch came first, or during the work) returns
-     * without throwing and without writing anything, its key wiped and the vault locked; checked at the start and again
-     * right before the save.
+     * without throwing and without writing anything, its key wiped and the vault locked; checked at the start, after the
+     * key is tried (3.0, R8-1) and again right before the save.
      */
     suspend fun unlockWithKey(key: ByteArray) {
         val since = epoch
@@ -913,7 +913,17 @@ class VaultStore(
             throw MasterRequired(refusal)
         }
         // Whether the key authenticates the entries (AES-GCM only): only that failure is a stale fingerprint (F1).
-        val known = VaultCrypto.authenticated(v, key) ?: run {
+        // 3.0, R8-1: it opens the whole vault in the core, so on [compute], never on the caller's thread (design, §7.2);
+        // out of memory says so, with the fingerprint on, as below.
+        val known = try {
+            withContext(compute) { VaultCrypto.authenticated(v, key) }
+        } catch (e: OutOfMemoryError) {
+            key.fill(0)
+            throw CryptoFailure(VAULT_NO_MEMORY)
+        }
+        // R8-1: a switch during that hop: the verdict would be of a vault no longer shown, and must turn nothing off (i-6).
+        if (!active()) return false.also { key.fill(0) }
+        if (known == null) {
             key.fill(0)
             throw StaleBiometricKey()
         }

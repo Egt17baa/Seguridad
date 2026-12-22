@@ -3,15 +3,22 @@
 package app.seguridad.vault
 
 import app.seguridad.crypto.KdfParams
+import app.seguridad.crypto.CryptoFailure
+import app.seguridad.nucleo.Nucleo
+import app.seguridad.nucleo.NucleoNativo
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import kotlin.coroutines.CoroutineContext
 
 /**
  * 2.0, tarea 10 (n-1 y n-2 de la fase A): un cambio de bóveda en mitad de un desbloqueo, después de la primera
@@ -79,6 +86,119 @@ class ActiveGateTest {
         // Not switched: the same key opens it.
         armed = false
         switched = false
+        s.unlockWithKey(key)
+        assertTrue(s.state.value is VaultState.Unlocked)
+    }
+
+    // ---- 3.0, part 1, R8-1 (P-1): the fingerprint's key is checked on compute, not on the caller's thread ----
+
+    /**
+     * A «compute» that runs its work at once, on this thread, and does [antes] just before its first job once armed: for
+     * the fingerprint's unlock, that is [VaultCrypto.authenticated], so whatever [antes] does happens during that hop.
+     */
+    private class ComputeConGancho : CoroutineDispatcher() {
+        var antes: (() -> Unit)? = null
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            antes?.also { antes = null }?.invoke()
+            block.run()
+        }
+    }
+
+    /** A key that does not authenticate the vault: another vault's. */
+    private fun ajena() = ByteArray(32) { (it + 1).toByte() }
+
+    /** The switch happens while the key is checked, and the key is another vault's: nothing at all for the one not shown. */
+    @Test fun aSwitchWhileTheKeyIsCheckedIsNeverAStaleFingerprint() = runTest {
+        made()
+        val before = file().readBytes()
+        var switched = false
+        val compute = ComputeConGancho()
+        val s = VaultStore(file(), Dispatchers.Unconfined, compute, kdf = { kdfParams }, active = { !switched })
+        s.load()
+        val key = ajena()
+        var off = 0
+        val errors = mutableListOf<String>()
+        compute.antes = { switched = true }
+        launchUnlockWithKey(s, key, onWrongKey = { off++ }) { errors += it }.join()
+        assertTrue("The switch came during the check", switched)
+        assertEquals("The fingerprint of the vault no longer shown stays on", 0, off)
+        assertEquals("No text either", emptyList<String>(), errors)
+        assertEquals(VaultState.Locked, s.state.value)
+        assertTrue("The key is wiped", key.all { it == 0.toByte() })
+        assertArrayEquals("The file, byte for byte", before, file().readBytes())
+    }
+
+    /** A lock while the key is checked: the vault stays locked and the key wiped, as with one during the reading. */
+    @Test fun aLockWhileTheKeyIsCheckedLeavesItLocked() = runTest {
+        val key = made()
+        val compute = ComputeConGancho()
+        val s = VaultStore(file(), Dispatchers.Unconfined, compute, kdf = { kdfParams })
+        s.load()
+        val given = key.copyOf()
+        var decoded = 0
+        var locked = false
+        VaultCrypto.beforeDecode = { decoded++ }
+        try {
+            compute.antes = {
+                assertEquals("Before the entries are read", 0, decoded)
+                s.lock()
+                locked = true
+            }
+            s.unlockWithKey(given)
+        } finally {
+            VaultCrypto.beforeDecode = {}
+        }
+        assertTrue(locked)
+        assertEquals(VaultState.Locked, s.state.value)
+        assertNull(s.dataKeyCopy())
+        assertTrue("The key is wiped", given.all { it == 0.toByte() })
+        s.unlockWithKey(key)
+        assertTrue("Without the lock, the same key opens it", s.state.value is VaultState.Unlocked)
+    }
+
+    /**
+     * Out of memory in the core while the key is checked (each of the three allocations of `aead`): [VAULT_NO_MEMORY],
+     * never a stale fingerprint nor an [OutOfMemoryError] that would close the app; locked, the key wiped.
+     */
+    @Test fun noMemoryWhileTheKeyIsCheckedIsNotAStaleFingerprint() = runTest {
+        val key = made()
+        val before = file().readBytes()
+        assertTrue(Nucleo.cargar())
+        val s = VaultStore(file(), Dispatchers.Unconfined, Dispatchers.Unconfined, kdf = { kdfParams })
+        s.load()
+        for (n in 1..3) {
+            val given = key.copyOf()
+            var off = 0
+            var text: String? = null
+            try {
+                NucleoNativo.probarReservaFalla(n)
+                try {
+                    s.unlockWithKey(given)
+                } catch (e: StaleBiometricKey) {
+                    off++
+                } catch (e: CryptoFailure) {
+                    text = e.message
+                }
+            } finally {
+                NucleoNativo.probarReservaFalla(0)
+            }
+            assertEquals("allocation $n", VAULT_NO_MEMORY, text)
+            assertEquals("allocation $n: the fingerprint stays on", 0, off)
+            assertEquals("allocation $n", VaultState.Locked, s.state.value)
+            assertTrue("allocation $n: the key is wiped", given.all { it == 0.toByte() })
+            assertArrayEquals("allocation $n: the file", before, file().readBytes())
+        }
+        // The same through the screen's launch: its text, and onWrongKey never runs.
+        var off = 0
+        val errors = mutableListOf<String>()
+        try {
+            NucleoNativo.probarReservaFalla(1)
+            launchUnlockWithKey(s, key.copyOf(), onWrongKey = { off++ }) { errors += it }.join()
+        } finally {
+            NucleoNativo.probarReservaFalla(0)
+        }
+        assertEquals(0 to listOf(VAULT_NO_MEMORY), off to errors)
         s.unlockWithKey(key)
         assertTrue(s.state.value is VaultState.Unlocked)
     }
