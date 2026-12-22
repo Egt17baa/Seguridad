@@ -702,7 +702,7 @@ mod tests {
     /// subclave H), y lo dice su tipo: si una versión nueva de un crate dejara de hacerlo, esto no compilaría. La copia
     /// de la clave que llega por el puente es `Zeroizing` (`copiar_fijo` de `jni.rs`), y las claves de capa de la
     /// cascada también ([`en_orden`]). `ChaCha20Poly1305` declara `ZeroizeOnDrop` sin contar la clave de un solo uso de
-    /// Poly1305, que lleva su propio test ([`poly1305_borra_su_clave_al_soltarse`]).
+    /// Poly1305, que no se borra del todo (R-23, en [`poly1305_borra_el_estado_que_suelta`]).
     #[test]
     fn los_cifrados_borran_su_clave_al_soltarse() {
         // Con rutas enteras: la macro hace un `const` que no ve los `use` de esta función.
@@ -728,11 +728,15 @@ mod tests {
             .collect()
     }
 
-    /// M-2 de la revisión de la 1.8 (CRY-A03): la clave de un solo uso de `Poly1305` (r, s), con la que se falsifica la
-    /// etiqueta de ese mensaje, se borra de la pila al soltar el cifrado. `chacha20poly1305` 0.11.0 no activa la *feature*
-    /// `zeroize` de `poly1305`: la activa `Cargo.toml`. `Poly1305` no declara `ZeroizeOnDrop`, así que se mira su memoria.
+    /// M-2 de la revisión de la 1.8 (CRY-A03): al soltar un `Poly1305` se borra el estado que ocupa ese objeto, con la
+    /// clave de un solo uso (r, s) del mensaje. `chacha20poly1305` 0.11.0 no activa la *feature* `zeroize` de `poly1305`:
+    /// la activa `Cargo.toml`. `Poly1305` no declara `ZeroizeOnDrop`, así que se mira su memoria.
+    ///
+    /// Límite con nombre (R-23, RR-1 del repaso): esto es todo lo que se comprueba, y la clave no se borra del todo.
+    /// `chacha20poly1305` pasa ese estado por valor, y las copias que deja en la pila al moverlo no las borra ningún
+    /// `Drop`. Sirven para falsificar la etiqueta de ese mensaje; no son la clave de cifrado ni el texto.
     #[test]
-    fn poly1305_borra_su_clave_al_soltarse() {
+    fn poly1305_borra_el_estado_que_suelta() {
         // El control: algo que no se borra se ve.
         assert_eq!(tras_soltar([0x5A_u8; 32]), [0x5A; 32]);
         let clave = poly1305::Key::from(core::array::from_fn(|i| u8::try_from(i + 1).unwrap_or(0)));
@@ -740,5 +744,25 @@ mod tests {
         poly1305::universal_hash::UniversalHash::update_padded(&mut mac, &[0xA5; 100]);
         let quedan = tras_soltar(mac).iter().filter(|b| **b != 0).count();
         assert_eq!(quedan, 0, "bytes sin borrar");
+    }
+
+    /// Cuántas versiones del crate `nombre` hay en un `Cargo.lock`.
+    fn versiones(lock: &str, nombre: &str) -> usize {
+        let linea = format!("name = \"{nombre}\"");
+        lock.lines().filter(|l| *l == linea).count()
+    }
+
+    /// RR-3 del repaso de la 1.8: con dos versiones de `poly1305`, `Cargo.toml` activaría `zeroize` en una y
+    /// `chacha20poly1305` podría usar la otra, con el test de arriba en verde. `deny.toml` ([bans]) también lo rechaza.
+    #[test]
+    fn hay_un_solo_poly1305() {
+        assert_eq!(
+            versiones(include_str!("../../Cargo.lock"), "poly1305"),
+            1,
+            "versiones de poly1305 en Cargo.lock"
+        );
+        // El control: dos versiones se ven.
+        let dos = "[[package]]\nname = \"poly1305\"\nversion = \"0.9.1\"\n\n[[package]]\nname = \"poly1305\"\nversion = \"0.10.0\"\n";
+        assert_eq!(versiones(dos, "poly1305"), 2);
     }
 }

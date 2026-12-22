@@ -71,6 +71,9 @@ deny = [
     { crate = "socket2" },
     { crate = "trust-dns-resolver" },
     { crate = "hickory-resolver" },
+    # RR-3 of the re-review of task 1.8: allowed, but only one version. Cargo.toml turns on its `zeroize`, which would
+    # have no effect on a second version used by chacha20poly1305.
+    { crate = "poly1305", deny-multiple-versions = true },
 ]
 
 [sources]

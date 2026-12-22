@@ -11,7 +11,7 @@
 | `a0a17215` | El estado y el texto de la autoprueba fallida, y M-6 (R8-5, M-4) |
 | `afc6fec6` | `cascadeKey` a los tests y la guarda de `dialect` (R8-10, R8-11, N-2) |
 | `e6519751` | Los vectores largos y los dos de BLAKE3 (R8-14, I-1) |
-| `efc56080` | La clave de un solo uso de Poly1305 se borra (M-2), y la corrección de `tarea-1.8-informe.md:69` |
+| `efc56080` | El estado de Poly1305 se borra al soltarlo (M-2; no todas sus copias, R-23), y la corrección de `tarea-1.8-informe.md:69` |
 | `3270c8a5` | La bóveda v4 fija y su copia (R8-18) |
 | `db305f34` | El inventario y el paso de R-C (M-1, M-5) |
 | `e6373b35` | Las notas de R8-9, R8-15 y R8-16 |
@@ -41,7 +41,7 @@
 |---|---|
 | I-1 | Arreglado (R8-14), con las mutaciones que lo demuestran (§4) |
 | M-1 | Arreglado. Los dos inventarios listan líneas enteras y cuántas veces sale cada una, en todas las carpetas. Encuentran las llamadas cualificadas, por referencia y a través de `Nucleo`, y rechazan los alias. `lasSieteFormasDeEsquivarloSeVen` prueba las siete formas del repaso, tres más y una línea que pierde su cerrojo |
-| M-2 | Arreglado: `poly1305` con `zeroize`, sin crates nuevos (§5) |
+| M-2 | A medias: `poly1305` con `zeroize`, sin crates nuevos (§5), borra el estado que se suelta; las copias que `chacha20poly1305` deja en la pila, no (R-23, RR-1 del repaso) |
 | M-3 | Es P-1 (R8-1) |
 | M-4 | Cerrado con el texto de R8-5, cierto también con falta de memoria. `Nucleo.kt` ya no dice que la autoprueba dé `SIN_MEMORIA` |
 | M-5 | Arreglado: el paso de R-C se compara línea a línea con una lista fija; tampoco pueden ocultar un fallo el trabajo (`continue-on-error`, `if`, `defaults`) ni el flujo (`defaults`). Doce alteraciones. `build-apk.yml` no cambia |
@@ -71,6 +71,7 @@ Que falle `pasa_con_las_primitivas_de_verdad` significa que la autoprueba de cad
 
 - `poly1305` 0.9.1 ya estaba en `Cargo.lock` y en las atribuciones. En `Cargo.lock` solo cambian dos líneas de dependencias: `poly1305` en `clavero_nucleo` y `zeroize` en `poly1305`.
 - `Poly1305` no declara `ZeroizeOnDrop`, así que el test mira su memoria después de soltarlo: sin la *feature*, 475 bytes distintos de cero; con ella, 0. El test usa `unsafe`, solo en los tests, y pasa con Miri.
+- **Corregido en la ronda 2 (RR-1, 22-12-2026):** ese test solo mira el objeto que se suelta. `chacha20poly1305` pasa el estado por valor y deja copias en la pila que ningún `Drop` borra (la medida, en `tarea-1.8-revision.md`, RR-1): la clave de un solo uso no se borra del todo. Queda como límite con nombre, R-23. El test se llama ahora `poly1305_borra_el_estado_que_suelta`.
 - El repaso midió 142 de 576 bytes. No se ha buscado la causa de la diferencia (aquí se mide tras 100 bytes de datos); con la *feature*, las dos medidas dan 0.
 
 ## 6. Resultados
@@ -115,7 +116,7 @@ No se han vuelto a correr aquí `cargo audit` ni los dos pasos de Miri de la CI 
 ## Revisión experto-seguridad-cripto
 
 - **Formatos:** no cambia ninguno. La v4 escrita por el código de la 2.1.2 se abre por Rust, y el oráculo lee lo que Rust vuelve a sellar (`DatosAnterioresPorRustTest.kt:117`).
-- **CRY-A03:** la clave (r, s) de cada mensaje ya no se queda en la pila (`nucleo/Cargo.toml:28`, `aead.rs:735`). La clave de la huella se borra en cada salida nueva (`VaultStore.kt:919-930`).
+- **CRY-A03:** el estado de Poly1305, con la clave (r, s) de cada mensaje, se borra al soltarlo (`nucleo/Cargo.toml`, `aead.rs`); las copias que la biblioteca deja en la pila, no (R-23; corregido en la ronda 2). La clave de la huella se borra en cada salida nueva (`VaultStore.kt:919-930`).
 - **CRY-A02:** la falta de memoria o un cambio de bóveda durante la comprobación nunca desactivan la huella (`ActiveGateTest.kt:112`, `:164`).
 - **Fallo cerrado:** un dialecto desconocido no llega al núcleo (`Crypto.kt:267`), y con la autoprueba fallida no se crea ni cambia ningún archivo (`AutopruebaTest.kt:88`).
 - **AD-07 y AD-16:** los inventarios se han probado contra las formas de esquivarlos (`CryptoInventarioTest.kt:288`). Siguen leyendo texto: una llamada por reflexión no se vería.
