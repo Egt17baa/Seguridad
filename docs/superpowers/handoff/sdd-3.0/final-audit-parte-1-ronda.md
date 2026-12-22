@@ -15,6 +15,7 @@
 | `1a2a283e` | Los textos del Abogado |
 | `d3dc27b9` | AU2-1, AU2-2 y CR-6 |
 | `4ad73d9d` | CS-1 a CS-8 |
+| `708b55e4` | CS-5: el nombre de una variable (abajo, «Desvíos») |
 | `30d52307` | La matriz y la regla de R14-31; O-3, R-9, O-6 y O-4 |
 
 ## Zonas 1 y 3
@@ -177,8 +178,8 @@ El primer literal hablaba de «algoritmos que aún no hace el núcleo», y el n�
 | Miri, el paso de la CI tal cual | 6, 5, 8, 6, 9 y 15 tests, 0 fallos; pasado antes de CS-1, que solo cambia `jni.rs`, fuera de Miri |
 | `.so` de las tres ABI, con las opciones de la CI y el código final, con `comprobar-so.sh` | Bien |
 | `comprobar-blake3.sh`, `comprobar-twofish.sh --tests`, `barrido-cabeceras.sh`, `check-cabeceras.sh` | Bien |
-| App: la orden completa de `CLAUDE.md` | @APP@ |
-| `jvm-check` | @JVM@ |
+| App: la orden completa de `CLAUDE.md` | 3 134 tests, 0 fallos, 0 saltados, sobre `708b55e4`; lint, licencias y *assets*, bien |
+| `jvm-check` | 2 999 tests, 0 fallos, 0 saltados, sobre el mismo commit y después de la app |
 
 **Sin comprobar aquí:** los cambios de `comun.sh` en el emulador (son dos lectores equivalentes; el de `awk`, comparado con una salida de ejemplo), el flujo en GitHub y `cargo audit`, que no está instalado.
 
@@ -216,3 +217,4 @@ El primer literal hablaba de «algoritmos que aún no hace el núcleo», y el n�
 - **AU2-2** llega también a los documentos y temporales a medio escribir de `ui`.
 - **O-4** se aplicó con notas fechadas en los registros del director; `abogado-3.0-gplv3-adenda.md` no se ha tocado.
 - **El detector de tuberías** cambió también usos inocuos, y el paso de Miri tiene otro nombre.
+- **La primera pasada entera falló en dos tests** de `CryptoInventarioTest`: esa regla fija el texto de la llamada a `aead` de `encryptText`, y CS-5 había cambiado el nombre del argumento. No se ha tocado la lista: `708b55e4` devuelve la línea a como estaba. Las cifras de arriba son de la segunda pasada, entera.
