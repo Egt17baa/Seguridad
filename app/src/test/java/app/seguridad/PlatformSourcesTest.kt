@@ -389,6 +389,29 @@ class PlatformSourcesTest {
         assertTrue(Regex("""withContext\(Dispatchers\.IO\) \{ runCatching \{ displayName\(appContext, uri\) \}""").findAll(src + code("ui/screens/HashLabScreen.kt")).count() >= 2)
     }
 
+    /** 3.0, task 1.8 bis: the picker shows only what is offered for new things, and what encrypts goes through the same rule. */
+    @Test fun `the cipher picker offers the list for new things and both tools encrypt with one of it`() {
+        val src = code("ui/screens/SecurityToolsScreen.kt")
+        // The only list of all six is the text that says what is detected when decrypting.
+        assertEquals(1, Regex("""\bAead\s*\.\s*(entries|values)\b""").findAll(src).count())
+        assertTrue("se detecta solo (\${Aead.entries.joinToString(" in src)
+        val picker = src.substringAfter("private fun AlgorithmPicker(").substringBefore("@Composable")
+        assertTrue("OFFERED_CIPHERS.forEach { a ->" in picker)
+        assertTrue("val chosen = offeredOrAes(alg)" in picker)
+        assertTrue("RadioButton(selected = a == chosen," in picker)
+        assertTrue("cipherNote(a, forFiles)?.let {" in picker)
+        // Each tool says which one it is: only «Cifrar archivos» speaks of large files.
+        val text = src.substringAfter("fun TextCryptoScreen(").substringBefore("private fun SeedHelper(")
+        val file = src.substringAfter("fun FileCryptoScreen(").substringBefore("private fun StrengthBar")
+        assertTrue("AlgorithmPicker(s.alg, forFiles = false)" in text)
+        assertTrue("AlgorithmPicker(vm.alg, forFiles = true)" in file)
+        assertEquals("its definition and the two tools", 3, Regex("""\bAlgorithmPicker\(""").findAll(src).count())
+        assertEquals(
+            listOf("val algNow = offeredOrAes(s.alg)", "val algNow = offeredOrAes(alg)"),
+            src.lines().map { it.trim() }.filter { Regex("""\bva[lr] algNow\b""").containsMatchIn(it) },
+        )
+    }
+
     @Test fun `F6 N5 to N7 the decrypted copy is deleted on IO, the name read is shown, a late success is not`() {
         val src = code("ui/screens/SecurityToolsScreen.kt")
         val vm = src.substringAfter("private class FileCryptoViewModel(").substringBefore("@Composable\nfun FileCryptoScreen(")

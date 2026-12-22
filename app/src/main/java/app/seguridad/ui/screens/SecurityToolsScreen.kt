@@ -94,8 +94,11 @@ import app.seguridad.tools.GENERATOR_EFF_SHORT
 import app.seguridad.tools.cipher.BreachSession
 import app.seguridad.tools.cipher.DecryptedReady
 import app.seguridad.tools.cipher.FileCryptoSession
+import app.seguridad.tools.cipher.OFFERED_CIPHERS
 import app.seguridad.tools.cipher.PendingCopy
 import app.seguridad.tools.cipher.TextCryptoSession
+import app.seguridad.tools.cipher.cipherNote
+import app.seguridad.tools.cipher.offeredOrAes
 import app.seguridad.tools.codes.ScreenGuard
 import app.seguridad.ui.theme.BackScaffold
 import app.seguridad.ui.theme.CautionColor
@@ -122,19 +125,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Every algorithm with what it is; AES-256 first as the sensible default. */
+/**
+ * The ciphers offered for new things ([OFFERED_CIPHERS]) with what they are; AES-256 first as the sensible default.
+ * [forFiles] is «Cifrar archivos»: the note under the Cascada speaks of large files.
+ */
 @Composable
-private fun AlgorithmPicker(alg: Aead, onChange: (Aead) -> Unit) {
+private fun AlgorithmPicker(alg: Aead, forFiles: Boolean, onChange: (Aead) -> Unit) {
+    val chosen = offeredOrAes(alg)
     Column {
-        Aead.entries.forEach { a ->
+        OFFERED_CIPHERS.forEach { a ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().clickable { onChange(a) }.padding(vertical = 4.dp),
             ) {
-                RadioButton(selected = a == alg, onClick = { onChange(a) })
+                RadioButton(selected = a == chosen, onClick = { onChange(a) })
                 Column {
                     Text(a.label, style = MaterialTheme.typography.titleSmall)
                     Text(a.detail.substringAfter(": "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    cipherNote(a, forFiles)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -275,7 +285,7 @@ private class TextCryptoViewModel(
         // Snapshot the request before launching asynchronous work; controls remain interactive while busy.
         val encryptNow = s.encrypt
         val useKeyNow = s.useKey
-        val algNow = s.alg
+        val algNow = offeredOrAes(s.alg)
         val inputNow = s.input
         val plainNow = if (s.seedMode) words.normalize(inputNow).joinToString(" ") else inputNow
         val run = s.token()
@@ -440,7 +450,7 @@ fun TextCryptoScreen(kdf: KdfParams, store: VaultStore, lockAfterMs: () -> Long,
         )
         if (s.encrypt) {
             Text("Algoritmo", style = MaterialTheme.typography.titleSmall)
-            AlgorithmPicker(s.alg) { s.alg = it }
+            AlgorithmPicker(s.alg, forFiles = false) { s.alg = it }
         }
         Button(
             enabled = !s.busy && bip39 != null && s.input.isNotBlank() && hasSecret(s.useKey, s.password, s.keyHex),
@@ -643,7 +653,7 @@ private class FileCryptoViewModel(
             s.message = false to "No se ha guardado: vuelve a elegir el archivo y la contraseña o clave."
             return
         }
-        val algNow = alg
+        val algNow = offeredOrAes(alg)
         s.busy = true
         viewModelScope.launch {
             s.message = try {
@@ -879,7 +889,7 @@ fun FileCryptoScreen(
         )
         if (encrypt) {
             Text("Algoritmo", style = MaterialTheme.typography.titleSmall)
-            AlgorithmPicker(vm.alg) { vm.alg = it }
+            AlgorithmPicker(vm.alg, forFiles = true) { vm.alg = it }
         }
         Button(
             enabled = !s.busy && ready == null && source != null && vm.sourceName != null && !checking && !(forContacts && !encrypt) && hasSecret(s.useKey, s.password, s.keyHex),

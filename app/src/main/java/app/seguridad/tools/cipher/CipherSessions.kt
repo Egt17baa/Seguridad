@@ -41,6 +41,29 @@ abstract class GuardedSession(createdAt: Long) {
     protected abstract fun forget()
 }
 
+/**
+ * The ciphers offered for new things in «Cifrar texto» and «Cifrar archivos», in the order the picker shows them (3.0,
+ * the owner's decision, 9-12-2026). Twofish-256 and Serpent-256 are no longer offered; what any [Aead] encrypted is
+ * still read, always.
+ */
+val OFFERED_CIPHERS: List<Aead> = listOf(Aead.AES_256_GCM, Aead.CHACHA20_POLY1305, Aead.CAMELLIA_256_GCM, Aead.CASCADE)
+
+/** What new things are encrypted with when [alg] is chosen: [alg] if it is offered, AES-256 if not. Never for reading. */
+fun offeredOrAes(alg: Aead): Aead = if (alg in OFFERED_CIPHERS) alg else Aead.AES_256_GCM
+
+/** Under the Cascada, in «Cifrar texto». */
+const val CASCADE_SLOWER = "Más lenta que las demás opciones."
+
+/** Under the Cascada, in «Cifrar archivos». */
+const val CASCADE_SLOWER_FILES = "Más lenta que las demás opciones. Con archivos grandes puede tardar bastante."
+
+/** The note the picker shows under [alg], if it has one: only the Cascada. [forFiles] is «Cifrar archivos». */
+fun cipherNote(alg: Aead, forFiles: Boolean): String? = when {
+    alg != Aead.CASCADE -> null
+    forFiles -> CASCADE_SLOWER_FILES
+    else -> CASCADE_SLOWER
+}
+
 /** «Cifrar texto». */
 class TextCryptoSession(cells: CellFactory = PlainCells, createdAt: Long = 0L) : GuardedSession(createdAt) {
     private val encryptCell = cells.cell(true)
