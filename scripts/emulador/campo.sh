@@ -11,6 +11,7 @@ fuente="app/src/pruebaCampo/java/app/seguridad/pruebacampo/OrdenesDePrueba.kt"
 al_teclado="$(texto_de ORDEN_AL_TECLADO "$fuente")"
 a_la_pantalla="$(texto_de ORDEN_A_LA_PANTALLA "$fuente")"
 ESPERA="${EMULADOR_ESPERA:-45}"
+ESPERA_TECLADO="${EMULADOR_ESPERA:-90}"
 export ADB_TOPE="${ADB_TOPE:-60}"
 # The text fields of the screen, from the top (PruebaCampoActivity.kt).
 declare -A SITIO=(["Propio"]=1 ["De hoy"]=2 ["Propio 2"]=3 ["Propio numérico"]=4 ["Buscar"]=5 ["De hoy sin marca"]=6)
@@ -143,18 +144,28 @@ enfoca() {
 comienza() {
     py autoprueba
     comprobar_apk "$1" "$paquete"
+    # One left by an earlier step: Android takes a moment to forget its keyboard too, and that one must not pass for the new one.
+    adb_ uninstall "$paquete" > /dev/null 2>&1 || true
+    for _ in $(seq 1 30); do
+        if ! grep -q "^$paquete/" <<< "$(adb_ shell ime list -a -s 2> /dev/null | tr -d '\r')"; then break; fi
+        sleep 1
+    done
     instala "$1" "$paquete"
 }
 # abre_la_prueba: the test keyboard in use and the test screen open and answering.
 abre_la_prueba() {
     adb_ shell settings put secure show_ime_with_hard_keyboard 1 > /dev/null 2>&1 || falla "No se puede poner el ajuste del teclado en pantalla."
-    adb_ shell "ime enable '$teclado' && ime set '$teclado'" > "$trabajo/ime.txt" 2>&1 || falla "Android no acepta el teclado de prueba."
+    pon_teclado "$paquete" "$ESPERA_TECLADO" || falla "No se puede usar el teclado de prueba: $motivo."
+    [ "$puesto" = "$teclado" ] || falla "Android llama al teclado de prueba $puesto, y no $teclado."
     abre_la_pantalla
 }
 abre_la_pantalla() {
-    local fin
-    adb_ shell am start -W -n "$paquete/app.seguridad.pruebacampo.PruebaCampoActivity" > /dev/null 2>&1 || falla "No se abre la app de prueba."
+    local fin dice
     fin=$((SECONDS + ESPERA))
+    until dice="$(adb_ shell am start -W -n "$paquete/app.seguridad.pruebacampo.PruebaCampoActivity" 2>&1)" && [[ "$dice" != *Error* ]]; do
+        [ "$SECONDS" -lt "$fin" ] || falla "No se abre la app de prueba en $ESPERA s."
+        sleep 1
+    done
     until pantalla_dice resumen && py quien "$trabajo/resumen.txt" > /dev/null 2>&1; do
         [ "$SECONDS" -lt "$fin" ] || falla "La pantalla de prueba no responde (¿sin núcleo, o cerrada? proceso: $(pid_de "$paquete"))."
         sleep 1

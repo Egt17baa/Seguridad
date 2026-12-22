@@ -254,11 +254,8 @@ llega_tarde() {
 # --- Gboard ---
 
 pon_gboard() {
-    local id
     if ! esta_en_espanol; then motivo="$(reinicia_en_espanol 2>&1)" || { motivo="${motivo##*$'\n'}"; return 1; }; fi
-    id="$(adb_ shell ime list -a -s 2> /dev/null | tr -d '\r' | grep "^$gboard/" | sed -n 1p || true)"
-    [ -n "$id" ] || { motivo="Gboard no está en la imagen"; return 1; }
-    adb_ shell "ime enable '$id' && ime set '$id'" > /dev/null 2>&1 || { motivo="Android no acepta Gboard"; return 1; }
+    pon_teclado "$gboard" 60 || return 1
     motivo="$(prepara_gboard 2>&1)" || return 1
     abre_la_pantalla
 }

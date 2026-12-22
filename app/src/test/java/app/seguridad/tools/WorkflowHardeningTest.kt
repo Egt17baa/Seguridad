@@ -685,6 +685,10 @@ class WorkflowHardeningTest {
         )
         val contrato = code.getValue("campo-contrato.sh")
         if (contrato.indexOf("Controles: bien.") !in 0 until contrato.indexOf("for vez in 1 2 3; do")) problems += "campo-contrato.sh runs without its controls first"
+        // CI #183: a keyboard just installed is waited for, and Android's own setting says it is in use, not the exit code of `ime`.
+        needs("comun.sh", "if [ \"\$(teclado_en_uso)\" = \"\$puesto\" ]; then return 0; fi", "[ \$((SECONDS - inicio)) -lt \"\$tope\" ] || break", "«ime» responde: ")
+        needs("campo.sh", "pon_teclado \"\$paquete\" \"\$ESPERA_TECLADO\" || falla ")
+        for ((name, s) in code) if (name != "comun.sh" && "ime enable" in s) problems += "$name enables a keyboard by itself, without waiting for it"
         // Task 0b.7: what is measured with keys and with Gboard, three times, each with its control, and red if anything fails.
         needs(
             "campo-gboard.sh", "\ncomienza \"\$apk\"\n", "|| falla \"Control: ninguna orden de copiar", "su control no escribe con la conexión todavía en uso", "\ncuenta_fallos \"El campo no se porta como se espera\"\n",
@@ -778,6 +782,7 @@ class WorkflowHardeningTest {
         )) assertTrue(from, emulatorScripts(without("campo-contrato.sh", from, to)).isNotEmpty())
         for ((from, to) in listOf(
             "py autoprueba" to "cat \"\$trabajo/resumen.txt\"",
+            "pon_teclado \"\$paquete\" \"\$ESPERA_TECLADO\"" to "adb_ shell ime enable \"\$teclado\"",
             "    falla \"\$1: fallos distintos" to "    di \"\$1: fallos distintos",
         )) assertTrue(from, emulatorScripts(without("campo.sh", from, to)).isNotEmpty())
         for ((from, to) in listOf(

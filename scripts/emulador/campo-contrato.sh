@@ -32,7 +32,8 @@ cambia_de_teclado() {
     [ -n "$otro" ] || { dicho="no hay otro teclado"; return 1; }
     adb_ shell ime set "$otro" > /dev/null 2>&1 || { dicho="no se puede poner el otro teclado"; return 1; }
     sleep 2
-    adb_ shell ime set "$teclado" > /dev/null 2>&1 || { dicho="no se puede volver al teclado de prueba"; return 1; }
+    [ "$(teclado_en_uso)" = "$otro" ] || { dicho="Android no pone el otro teclado"; return 1; }
+    pon_teclado "$paquete" 20 > /dev/null || { dicho="no se puede volver al teclado de prueba: $motivo"; return 1; }
     sleep 1
     espera_editor ninguno || { dicho="el teclado, al volver, no tiene campo"; return 1; }
     dicho=hecho
