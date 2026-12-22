@@ -129,6 +129,50 @@ class ActiveGateTest {
         assertArrayEquals("The file, byte for byte", before, file().readBytes())
     }
 
+    /**
+     * RR-4 of the re-review of task 1.8: a switch that comes with a failure is still a switch. Out of memory while the key
+     * is checked or while the entries are read, and entries that authenticate but do not decode: no text for the vault no
+     * longer shown, and its key wiped.
+     */
+    @Test fun aSwitchTogetherWithAFailureSaysNothing() = runTest {
+        val key = made()
+        val before = file().readBytes()
+        assertTrue(Nucleo.cargar())
+        val fallos = listOf<Pair<String, () -> Unit>>(
+            "no memory in the check" to { NucleoNativo.probarReservaFalla(1) },
+            "no memory in the reading" to { VaultCrypto.beforeDecode = { throw OutOfMemoryError("test") } },
+            "entries that do not decode" to { VaultCrypto.beforeDecode = { throw CryptoFailure("test") } },
+        )
+        for ((caso, fallo) in fallos) for (cambia in listOf(true, false)) {
+            var switched = false
+            val compute = ComputeConGancho()
+            val s = VaultStore(file(), Dispatchers.Unconfined, compute, kdf = { kdfParams }, active = { !switched })
+            s.load()
+            val given = key.copyOf()
+            var off = 0
+            val errors = mutableListOf<String>()
+            try {
+                compute.antes = {
+                    fallo()
+                    // In the check, during it; in the reading, just before the entries are decoded.
+                    val decode = VaultCrypto.beforeDecode
+                    if (caso == "no memory in the check") switched = cambia else VaultCrypto.beforeDecode = { switched = cambia; decode() }
+                }
+                launchUnlockWithKey(s, given, onWrongKey = { off++ }) { errors += it }.join()
+            } finally {
+                NucleoNativo.probarReservaFalla(0)
+                VaultCrypto.beforeDecode = {}
+            }
+            assertEquals("$caso: switched", cambia, switched)
+            // Without the switch, the same failure has its text: the failure is real.
+            assertEquals("$caso, switched $cambia: texts", if (cambia) 0 else 1, errors.size)
+            assertEquals("$caso: the fingerprint stays on", 0, off)
+            assertEquals(caso, VaultState.Locked, s.state.value)
+            assertTrue("$caso: the key is wiped", given.all { it == 0.toByte() })
+            assertArrayEquals("$caso: the file", before, file().readBytes())
+        }
+    }
+
     /** A lock while the key is checked: the vault stays locked and the key wiped, as with one during the reading. */
     @Test fun aLockWhileTheKeyIsCheckedLeavesItLocked() = runTest {
         val key = made()
