@@ -351,3 +351,11 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - Tarea S, **cerrada** (`8f3fbe54`, `ff7e6dec`, `317ebef7`; `sonda-google.md`): M-1 a M-4, I-1 e I-2 arreglados. La causa del «no» de S4 no se sabe con el registro de la #176; la línea dirá más la próxima vez. Para las siguientes: la «ñ» con Gboard queda sin probar, con nombre (0b.7); el permiso que pide TalkBack, con `pm grant` antes de encenderlo (0b.8); S7 solo probó el selector de abrir, no el de carpetas ni el de guardar (P.1). Los arreglos los estrena la próxima ejecución a mano.
 - Tarea 2.0, el *spike* de DC-3 (`spike-dc3.md`, en `local/parte-2`; `00b2d881`, `157eb116`, `04a2a865`): pasan S0, S1, S2, S4 (10 000 firmas puras y 10 000 *ph* del oráculo, todas aceptadas) y S5; **no pasa S3**: 14 de 636 casos, claves públicas con la parte X25519 de orden pequeño, para las que Bouncy Castle se niega a cifrar y el crate no. Parado, al director.
 - P.7, **cerrada** (`0479f3d1`): los tres remates del repaso; 80 casos y 53 controles en verde.
+- Ruling (director, 22-12-2026, R17-1 a R17-7): **el *spike* de DC-3, aceptado.** Pasan S0, S1, S2, S4a, S4b, S4c y S5.
+- S3 se cierra con el sondeo de X25519 (`was_contributory()`) en una sola función que lee la clave de un destinatario y devuelve un tipo propio. La usan la tarjeta (2.10) y `enviar` (2.11 y 2.12). Tests obligatorios: las 14 claves con una `Card` hecha a mano, en mensaje y en archivo, iguales al oráculo; su control; los casos de S3 como vectores en el repositorio; y un test de fuente.
+- `rand_core`, dependencia directa en la 2.1, sin el aleatorio del sistema y solo en `pk/hpke.rs`.
+- Se levanta la 2.1. El carril C empieza con la 2.1 y la 2.3 hechas; la 2.3 espera a la 0b.3 cerrada.
+- S4b, conforme: 209 rechazados de más, todos con A o R de orden pequeño o mixto. Para la 2.8: clave «canónica y no `is_weak()`».
+- Tamaño, conforme: entre 262 y 337 KB por ABI. Se mide otra vez en la 2.14.
+- Los textos nombran `draft-ietf-hpke-pq-05` como borrador. Se retira el riesgo de congelar la 04 (R16-11).
+- La autoprueba de la 2.14 lleva también Ed25519ph.
