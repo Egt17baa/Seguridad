@@ -18,6 +18,8 @@ val cargoHost = tasks.register<Exec>("cargoHost") {
         "--manifest-path", File(nucleoDir, "Cargo.toml").path, "--target-dir", File(nucleoDir, "target/jvm").path,
     )
     inputs.dir(File(nucleoDir, "src")).withPropertyName("nucleoSrc").withPathSensitivity(PathSensitivity.RELATIVE)
+    // Task 1.9 bis (R-3 of the Abogado): the copy of twofish is source of the .so too.
+    inputs.dir(File(nucleoDir, "terceros")).withPropertyName("nucleoTerceros").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"), File(nucleoDir, "rust-toolchain.toml"))
         .withPropertyName("nucleoManifest").withPathSensitivity(PathSensitivity.RELATIVE)
     // The host's file name (libclavero_nucleo.so on linux, .dylib on macOS, .dll on Windows), so it can be up to date.
@@ -45,6 +47,7 @@ fun registrarCargoAndroid(nombre: String, descripcion: String, features: List<St
         description = descripcion
         workingDir = nucleoDir
         inputs.dir(File(nucleoDir, "src")).withPropertyName("nucleoSrc").withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.dir(File(nucleoDir, "terceros")).withPropertyName("nucleoTerceros").withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.files(File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"), File(nucleoDir, "rust-toolchain.toml"))
             .withPropertyName("nucleoManifest").withPathSensitivity(PathSensitivity.RELATIVE)
         outputs.dir(salidaDir).withPropertyName("nucleoJniLibs")
@@ -113,6 +116,7 @@ val checkCrateLicenses = tasks.register("checkCrateLicenses") {
     val notice = File(raizNucleo, "NOTICE")
     inputs.files(script, notice, File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"), File(raizNucleo, "scripts/nucleo/barrido-cabeceras.sh"), File(raizNucleo, "scripts/nucleo/avisos-revisados.txt"))
         .withPropertyName("crateLicenceInputs").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(File(nucleoDir, "terceros")).withPropertyName("nucleoTerceros").withPathSensitivity(PathSensitivity.RELATIVE)
     val stamp = layout.buildDirectory.file("checkCrateLicenses/ok")
     outputs.file(stamp)
     doLast {

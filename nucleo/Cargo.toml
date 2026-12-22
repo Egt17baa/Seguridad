@@ -29,7 +29,10 @@ chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["
 # estado por valor no se borran; véase `poly1305_borra_el_estado_que_suelta` en src/prim/aead.rs. Solo vale con una
 # única versión de `poly1305` en Cargo.lock (RR-3): lo exigen `hay_un_solo_poly1305` y [bans] de deny.toml.
 poly1305 = { version = "0.9.1", default-features = false, features = ["zeroize"] }
-twofish = { version = "0.8.0", features = ["zeroize"] }
+# Task 1.9 bis (director-1.9-cascada.md, R14-2): Twofish with tables computed once per key, not in each block. The only
+# exception to «only crates.io» is terceros/twofish-tablas, a modified copy of twofish 0.8.0 (CLAUDE.md;
+# abogado-1.9bis-twofish.md). Named here with `_` so that `twofish` is always the published crate, below, the oracle.
+twofish_tablas = { package = "twofish-tablas", path = "terceros/twofish-tablas", version = "0.8.0", features = ["zeroize"] }
 serpent = { version = "0.6.0", features = ["zeroize"] }
 camellia = { version = "0.2.1", features = ["zeroize"] }
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
@@ -52,6 +55,9 @@ subtle = { version = "2.6.1", default-features = false }
 static_assertions = "1.1"
 # 3.0, part 1 (task 1.2): property tests; a dev-dependency, so it never reaches the .so (deny.toml: exclude-dev).
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# Task 1.9 bis: the published crate, only as the oracle of tests/twofish.rs. Exactly the version the copy comes from; being
+# in Cargo.lock, its checksum is the one scripts/nucleo/comprobar-twofish.sh starts from, and cargo audit sees it.
+twofish = "=0.8.0"
 
 [features]
 # Solo en los tests (I-1): nunca en la .so de release; la CI lo comprueba (scripts/nucleo/comprobar-so.sh).

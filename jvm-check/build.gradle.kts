@@ -67,6 +67,8 @@ tasks.test {
         // 3.0, task 1.7 bis (C-5): the licence texts and the core's licence and cargo-deny rules (LicenciaGplTest).
         "../LICENSE", "../LICENSES/Apache-2.0.txt", "../nucleo/Cargo.toml", "../nucleo/deny.toml",
     ).withPropertyName("textsReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
+    // 3.0, task 1.9 bis: the copy of twofish, its licences and its notices (CrateLicensesTest).
+    inputs.dir("../nucleo/terceros").withPropertyName("tercerosReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(fileTree("../docs/superpowers/handoff") { include("*-traspaso.md", "*-notas.md") })
         .withPropertyName("handoffsReadByTests")
         .withPathSensitivity(PathSensitivity.RELATIVE)

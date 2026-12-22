@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
-//! AEAD y la cascada (3.0, parte 1, tarea 1.4), sobre `aes-gcm`, `chacha20poly1305`, `twofish`, `serpent` y
-//! `camellia`. Los mismos bytes que `aead` de `crypto/Crypto.kt` de `v2.1.2` (el oráculo).
+//! AEAD y la cascada (3.0, parte 1, tarea 1.4), sobre `aes-gcm`, `chacha20poly1305`, `serpent`, `camellia` y
+//! la copia de `twofish` con tablas (`terceros/twofish-tablas`). Los mismos bytes que `aead` de `crypto/Crypto.kt` de `v2.1.2` (el oráculo).
 
 use aes_gcm::AesGcm;
 use aes_gcm::aead::consts::{U12, U16};
@@ -11,7 +11,7 @@ use aes_gcm::aes::cipher::{BlockCipherEncrypt, BlockSizeUser};
 use camellia::Camellia256;
 use chacha20poly1305::ChaCha20Poly1305;
 use serpent::Serpent;
-use twofish::Twofish;
+use twofish_tablas::Twofish;
 use zeroize::Zeroizing;
 
 use crate::error::Codigo;
@@ -257,7 +257,7 @@ mod tests {
     use aes_gcm::aes::cipher::{Block, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
     use camellia::Camellia256;
     use serpent::Serpent;
-    use twofish::Twofish;
+    use twofish_tablas::Twofish;
 
     const TODOS: [Alg; 6] = [
         Alg::Aes256Gcm,
@@ -347,8 +347,8 @@ mod tests {
         }
     }
 
-    /// m-3 de la revisión de la 1.4: un vector ECB oficial por cifrado de bloque, sobre el crate tal cual, para no
-    /// depender solo del oráculo al subir de versión. Los tres se comprobaron aparte: Twofish y Serpent con
+    /// m-3 de la revisión de la 1.4: un vector ECB oficial por cifrado de bloque, sobre el crate que va en la `.so`
+    /// (el de Twofish, la copia con tablas), para no depender solo del oráculo al subir de versión. Los tres se comprobaron aparte: Twofish y Serpent con
     /// `TwofishEngine` y `SerpentEngine` de Bouncy Castle 1.86, y Camellia con `cryptography` (Python).
     /// - Twofish-256: `ecb_tbl.txt` del envío de Twofish a AES (Schneier et al.), I=1: clave y texto a cero.
     /// - Serpent-256: NESSIE, Set 1, vector 0: clave 80 00…00, texto a cero.
@@ -707,7 +707,7 @@ mod tests {
     fn los_cifrados_borran_su_clave_al_soltarse() {
         // Con rutas enteras: la macro hace un `const` que no ve los `use` de esta función.
         static_assertions::assert_impl_all!(aes_gcm::AesGcm<aes_gcm::aes::Aes256, aes_gcm::aead::consts::U12>: zeroize::ZeroizeOnDrop);
-        static_assertions::assert_impl_all!(aes_gcm::AesGcm<twofish::Twofish, aes_gcm::aead::consts::U12>: zeroize::ZeroizeOnDrop);
+        static_assertions::assert_impl_all!(aes_gcm::AesGcm<twofish_tablas::Twofish, aes_gcm::aead::consts::U12>: zeroize::ZeroizeOnDrop);
         static_assertions::assert_impl_all!(aes_gcm::AesGcm<serpent::Serpent, aes_gcm::aead::consts::U12>: zeroize::ZeroizeOnDrop);
         static_assertions::assert_impl_all!(aes_gcm::AesGcm<camellia::Camellia256, aes_gcm::aead::consts::U12>: zeroize::ZeroizeOnDrop);
         static_assertions::assert_impl_all!(chacha20poly1305::ChaCha20Poly1305: zeroize::ZeroizeOnDrop);
@@ -743,6 +743,25 @@ mod tests {
         let mut mac = poly1305::Poly1305::new(&clave);
         poly1305::universal_hash::UniversalHash::update_padded(&mut mac, &[0xA5; 100]);
         let quedan = tras_soltar(mac).iter().filter(|b| **b != 0).count();
+        assert_eq!(quedan, 0, "bytes sin borrar");
+    }
+
+    /// Tarea 1.9 bis (T3): Twofish guarda sus tablas (4 × 256 `u32`, sacadas de la clave) dentro del cifrado, y al
+    /// soltarlo se borran con las subclaves.
+    ///
+    /// Límite con nombre (R14-7): es la memoria de ese objeto. Las copias que quedan en la pila al moverlo, ahora de
+    /// 4 KiB, no las borra ningún `Drop`, como las de sus subclaves antes de las tablas y las de Poly1305 (R-23).
+    #[test]
+    fn twofish_borra_sus_tablas_al_soltarse() {
+        let cifrado = || {
+            <Twofish as KeyInit>::new_from_slice(&[0x5A; 32])
+                .unwrap_or_else(|_| unreachable!("clave de 32 bytes"))
+        };
+        assert!(size_of::<Twofish>() >= 4 * 256 * 4, "tiene las tablas");
+        // El control: el mismo objeto sin su `Drop` conserva casi todos sus bytes (uno de cada 256 es cero por azar).
+        let sin_soltar = tras_soltar(core::mem::ManuallyDrop::new(cifrado()));
+        assert!(sin_soltar.iter().filter(|b| **b != 0).count() > 4000);
+        let quedan = tras_soltar(cifrado()).iter().filter(|b| **b != 0).count();
         assert_eq!(quedan, 0, "bytes sin borrar");
     }
 

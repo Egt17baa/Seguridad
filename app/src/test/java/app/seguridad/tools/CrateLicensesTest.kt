@@ -117,7 +117,7 @@ class CrateLicensesTest {
         assertEquals("RA-3: blake3 under Apache-2.0", "Apache-2.0", list["blake3"]?.third)
         assertEquals("constant_time_eq under Apache-2.0", "Apache-2.0", list["constant_time_eq"]?.third)
         assertEquals("subtle is BSD-3-Clause", "BSD-3-Clause", list["subtle"]?.third)
-        for (name in listOf("aes-gcm", "chacha20poly1305", "twofish", "serpent", "camellia", "argon2", "scrypt", "pbkdf2", "hkdf", "hmac", "sha1", "sha2", "sha3", "blake2", "blake3", "subtle")) {
+        for (name in listOf("aes-gcm", "chacha20poly1305", "twofish-tablas", "serpent", "camellia", "argon2", "scrypt", "pbkdf2", "hkdf", "hmac", "sha1", "sha2", "sha3", "blake2", "blake3", "subtle")) {
             assertTrue("$name is a crate of the .so", list.containsKey(name))
         }
         val bsd = read("app/src/main/assets/licenses/bsd-3-clause-subtle.txt")
@@ -154,6 +154,45 @@ class CrateLicensesTest {
         val build = ci.substringAfter("\n  build:\n").substringBefore("\n  build-firma:")
         assertTrue("the build job checks its own core", "run: bash scripts/nucleo/comprobar-blake3.sh nucleo/target/android" in build)
         assertTrue("blake3 is pure", "\"pure\"" in read("nucleo/Cargo.toml").lines().first { it.startsWith("blake3") })
+    }
+
+    /**
+     * 3.0, part 1 (task 1.9 bis; O-3 to O-7 of the Abogado): twofish-tablas, the only component of the .so that Clavero
+     * modifies, says so where it is attributed and in the copy, keeps its two licences, and its tables rest on the check
+     * of the CI: the published crate plus the patch.
+     */
+    @Test
+    fun laCopiaDeTwofishDiceQueEstaModificada() {
+        val notice = read("NOTICE").replace(Regex("\\s+"), " ")
+        val screen = read("app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt")
+        assertTrue("NOTICE", "twofish-tablas is not from crates.io: it is a modified copy of the crate twofish 0.8.0 of RustCrypto" in notice)
+        assertTrue("NOTICE: its own licence, without section 7", "are available under MIT OR Apache-2.0, without the additional terms of section 7 above" in notice)
+        assertTrue("Licencias", "Component(\"twofish-tablas (copia modificada del crate twofish 0.8.0 de RustCrypto)\", \"Apache-2.0\"" in screen)
+        assertTrue("RustCrypto does not endorse it", "RustCrypto no ha publicado, revisado ni avalado esta copia." in screen && "has not published, reviewed or endorsed this copy" in notice)
+        // The published crate, the oracle of the tests, is not in the .so.
+        assertTrue(crates().none { it.first == "twofish" })
+
+        val copy = "nucleo/terceros/twofish-tablas"
+        assertTrue("LICENSE-APACHE", "Version 2.0, January 2004" in read("$copy/LICENSE-APACHE"))
+        assertTrue("LICENSE-MIT", "Copyright (c) 2017 Alexander Krotov" in read("$copy/LICENSE-MIT") && "Permission is hereby granted, free of charge" in read("$copy/LICENSE-MIT"))
+        for (modified in listOf("src/lib.rs", "Cargo.toml")) {
+            val head = read("$copy/$modified").lines().take(2)
+            assertTrue("$modified: SPDX", head[0].endsWith(" SPDX-License-Identifier: MIT OR Apache-2.0"))
+            assertTrue("$modified: MODIFIED FILE (Apache-2.0, art. 4.b)", " MODIFIED FILE: " in head[1])
+        }
+        assertTrue("never published", Regex("(?m)^publish = false$").containsMatchIn(read("$copy/Cargo.toml")))
+        // The sum the check starts from is the one of the published crate that Cargo.lock keeps (dev-dependency).
+        val lock = read("nucleo/Cargo.lock").substringAfter("\nname = \"twofish\"\n").substringBefore("\n[[package]]")
+        val sum = Regex("(?m)^checksum = \"([0-9a-f]{64})\"$").find(lock)!!.groupValues[1]
+        assertTrue("CAMBIOS.md gives that sum", "`$sum`" in read("$copy/CAMBIOS.md"))
+        assertTrue("twofish 0.8.0, exactly", Regex("(?m)^twofish = \"=0\\.8\\.0\"$").containsMatchIn(read("nucleo/Cargo.toml").substringAfter("\n[dev-dependencies]\n").substringBefore("\n[")))
+
+        val ci = read(".github/workflows/build-apk.yml")
+        val step = ci.substringAfter("- name: The copy of twofish is the published crate plus its patch").substringBefore("\n      - name:")
+        assertTrue("the CI checks the copy and runs its tests", "          bash scripts/nucleo/comprobar-twofish.sh --tests\n" in step)
+        assertTrue("and that the check catches each change", listOf("rm twofish-tablas/src/consts.rs", "rm twofish-tablas.patch", "chmod +x", "Cargo.lock", "build.rs").all { it in step })
+        // A change in the copy builds the .so again and runs the licence check again (R-3).
+        assertEquals("cargoHost, cargoAndroid and checkCrateLicenses", 3, Regex("""inputs\.dir\(File\(nucleoDir, "terceros"\)\)""").findAll(read("gradle/nucleo.gradle.kts")).count())
     }
 
     /** R-5 of the licence gate of part 1 (O-1): the BearSSL notice of the code of polyval, MIT, in the app. */

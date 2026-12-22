@@ -206,6 +206,7 @@ dependencies = [
  "static_assertions",
  "subtle",
  "twofish",
+ "twofish-tablas",
  "zeroize",
 ]
 
@@ -751,6 +752,13 @@ name = "twofish"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0218ef702a91e18ba84dd516edf8df33a9f9fb4431d6ada13e6f9502c3bcb6fc"
+dependencies = [
+ "cipher",
+]
+
+[[package]]
+name = "twofish-tablas"
+version = "0.8.0"
 dependencies = [
  "cipher",
 ]

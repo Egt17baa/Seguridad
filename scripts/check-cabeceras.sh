@@ -52,7 +52,18 @@ exceptuado() {
         gradle/verification-metadata.xml | jvm-check/gradle/verification-metadata.xml) return 0 ;;
         # The record of the process (designs, plans, reports and their evidence); it is not changed afterwards.
         docs/*) return 0 ;;
-        # Third-party files: none today. Each one is added here by name, with its licence (and attributed).
+        # Third-party files, each one by name, never a directory: a new file there fails until it is classified.
+        # The modified copy of the crate twofish 0.8.0 of RustCrypto and its patch: MIT OR Apache-2.0, attributed in NOTICE
+        # (Abogado, abogado-1.9bis-twofish.md, O-7). scripts/nucleo/comprobar-twofish.sh checks their content and mode.
+        nucleo/terceros/twofish-tablas.patch | \
+        nucleo/terceros/twofish-tablas/Cargo.toml | \
+        nucleo/terceros/twofish-tablas/LICENSE-APACHE | \
+        nucleo/terceros/twofish-tablas/LICENSE-MIT | \
+        nucleo/terceros/twofish-tablas/src/consts.rs | \
+        nucleo/terceros/twofish-tablas/src/lib.rs | \
+        nucleo/terceros/twofish-tablas/src/tests.rs | \
+        nucleo/terceros/twofish-tablas/tests/mod.rs) return 0 ;;
+        # Any other third-party file is added here by name, with its licence (and attributed).
         *) return 1 ;;
     esac
 }
@@ -156,4 +167,4 @@ if [ "$fallos" -ne 0 ]; then
     exit 1
 fi
 [ "$con" -gt 0 ] || { echo "check-cabeceras: no file with the header: the check is broken, not clean" >&2; exit 1; }
-echo "check-cabeceras: $con files with the GPL-3.0-only header; $fuera tracked files left out by name (the oracle, Gradle's files and docs/)"
+echo "check-cabeceras: $con files with the GPL-3.0-only header; $fuera tracked files left out by name (the oracle, Gradle's files, the copy of twofish and docs/)"

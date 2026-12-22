@@ -176,6 +176,9 @@ class LicenciaGplTest {
             "`SPDX-License-Identifier: GPL-3.0-only` y `Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.`",
             "La etiqueta `apache-2.0-final` no se borra ni se mueve (`scripts/check-etiqueta-licencia.sh`).",
             "**Traer archivos de EgtKorin** (dueño, 19-12-2026;",
+            // O-2 of abogado-1.9bis-twofish.md: the exception, only for Twofish, in the two rules.
+            "**Única excepción, solo para Twofish** (dueño, 22-12-2026; director, R14-2; dictamen `sdd-3.0/abogado-1.9bis-twofish.md`):",
+            "La única excepción a «solo crates de crates.io» es `nucleo/terceros/twofish-tablas/` (regla anterior).",
             "EgtKorin no se toca desde este repositorio: lo que haya que cambiar allí se le pregunta al dueño.",
             // O-2 of abogado-3.0-cabeceras.md (variant A): what carries the header, what does not, and the exceptions.
             "Los demás archivos propios (los documentos, el JSON, las listas de datos, los *assets*, los recursos de los tests, " +
@@ -449,6 +452,17 @@ class LicenciaGplTest {
     }
 
     @Test
+    fun laComprobacionDeCabecerasExceptuaLaCopiaDeTwofishArchivoAArchivo() = withRepo {
+        // O-7 of abogado-1.9bis-twofish.md: the files of the copy by name; a new one there, or another patch, fails.
+        put("nucleo/terceros/twofish-tablas/src/lib.rs", "// SPDX-License-Identifier: MIT OR Apache-2.0\n")
+        put("nucleo/terceros/twofish-tablas.patch", "SPDX-License-Identifier: MIT OR Apache-2.0\n")
+        passes("the copy of twofish and its patch")
+        val another = "nucleo/terceros/twofish-tablas/src/otro.rs"
+        put(another, "pub fn otro() {}\n"); fails(another, "a new file in the copy"); drop(another)
+        put("nucleo/terceros/otro.patch", "x\n"); fails("nucleo/terceros/otro.patch", "another patch"); drop("nucleo/terceros/otro.patch")
+    }
+
+    @Test
     fun laComprobacionDeCabecerasFallaConEnlacesYArchivosQueFaltan() = withRepo {
         // M-2: a symbolic link, a gitlink and a path of the index that is not on disk fail; an excepted one is left alone.
         Files.createSymbolicLink(File(dir, "enlace.kt").toPath(), File(dir, "app/src/main/java/A.kt").toPath())
@@ -535,7 +549,7 @@ class LicenciaGplTest {
         assertTrue("O-1: the skill's script carries the header", read(".claude/skills/experto-seguridad-cripto/scripts/analisis_clasico.py").startsWith("#!/usr/bin/env python3\n$HASH_HEADER\n"))
         assertTrue("the oracle's reason (R-1)", "# (OraculoTest checks its sums; RP-17). GPL-3.0-only like the rest of the repository; the same code at tag v2.1.2\n" +
             "        # stays available under Apache-2.0 (Abogado, abogado-3.0-cabeceras.md)." in script)
-        assertTrue("the final message (O-1)", "tracked files left out by name (the oracle, Gradle's files and docs/)\"" in script)
+        assertTrue("the final message (O-1)", "tracked files left out by name (the oracle, Gradle's files, the copy of twofish and docs/)\"" in script)
         // RP-17: the oracle keeps no header; OraculoTest checks its sums.
         val oracle = file("app/src/test/java/app/seguridad/oraculo").walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.toList()
         assertEquals(149, oracle.size)

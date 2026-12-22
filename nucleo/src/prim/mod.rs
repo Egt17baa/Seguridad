@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! Las primitivas del núcleo (3.0, parte 1): solo componen las de `RustCrypto` (DC-3), nunca una propia.
+//! Twofish es la copia de su crate con tablas (`terceros/twofish-tablas`, la única excepción).
 
 use crate::error::Codigo;
 

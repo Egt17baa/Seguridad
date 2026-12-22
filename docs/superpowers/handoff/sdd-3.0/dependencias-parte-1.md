@@ -206,6 +206,7 @@ AGP 9.5.3 trae los mismos `bundletool` 1.18.3 y no se puede saber sin resolverlo
 | thiserror | 2.0.21 | 2.0.21 | MIT OR Apache-2.0 | 0 | 0 |
 | thiserror-impl | 2.0.21 | 2.0.21 | MIT OR Apache-2.0 | 0 | 0 |
 | twofish | 0.8.0 | 0.8.0 | MIT OR Apache-2.0 | 0 | 0 |
+| twofish-tablas (desde la 1.9 bis) | 0.8.0 | — (no está en crates.io) | MIT OR Apache-2.0 | — | — |
 | typenum | 1.20.1 | 1.20.1 | MIT OR Apache-2.0 | 0 | 0 |
 | unicode-ident | 1.0.27 | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | 0 | 0 |
 | universal-hash | 0.6.1 | 0.6.1 | MIT OR Apache-2.0 | 0 | 0 |
@@ -324,3 +325,9 @@ Un commit por grupo, en el orden del dictamen del director, cada uno con su troz
 | C13 biometric 1.4.0 | Aplazada a la tarea 1.1 ter (dictamen). |
 
 Corrección a la §12 («Ninguna dependencia nueva se añade»): no se añade ninguna dependencia directa, pero sí entran tránsitos nuevos. En el APK: `androidx.window` 1.5.0 y `window-core`, `navigationevent` 1.1.2 (y su `-compose`) y `compose.runtime:runtime-retain`. En la compilación: `org.jetbrains.kotlin:typescript-export-standalone-embeddable` 2.5.0. Todos tienen la licencia Apache-2.0 y `checkLicense` pasa. Con la BOM 2026.09.00 salen otra vez `documentfile`, `dynamicanimation`, `legacy-support-core-utils`, `localbroadcastmanager`, `print` y `transition`, que había traído el commit de AndroidX.
+
+## Tarea 1.9 bis (22-12-2026): la copia de `twofish`
+
+- La `.so` lleva `twofish-tablas`, una copia modificada del crate `twofish` 0.8.0, en `nucleo/terceros/twofish-tablas/` (dictamen `abogado-1.9bis-twofish.md`; director, R14-2). `twofish` 0.8.0, el publicado, queda como dependencia de desarrollo: es el oráculo de los tests y no va en la `.so`.
+- **Al mirar versiones nuevas:** ninguna base de avisos conoce el nombre `twofish-tablas`. Lo que hay que mirar es `twofish`. `cargo audit` lo ve en `Cargo.lock` (comprobado con un aviso inventado en una copia de la base); `cargo deny` no, porque no mira las dependencias de desarrollo.
+- **Se retira** cuando RustCrypto publique una versión que cumpla O1 y O2 (`CLAUDE.md`, «Solo primitivas estándar»).

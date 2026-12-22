@@ -14,6 +14,8 @@
 #    MIT OR Apache-2.0 and used under Apache-2.0; no code of simdjson is copied.
 #  - blake3-1.8.9 src/wasm32_simd.rs: «based on rust_sse2.rs of the same distribution»; WebAssembly only, not compiled for Android.
 #  - blake3-1.8.9 src/rust_sse2.rs and rust_sse41.rs: from stdsimd (Rust project, Apache-2.0 + MIT), x86 only.
+#  - twofish-tablas-0.8.0 src/lib.rs: the notice of Clavero's own change to the crate twofish (abogado-1.9bis-twofish.md,
+#    O-3); attributed in NOTICE and in Licencias.
 aes-0.9.4 src/backends/fixslice/mix_columns.rs
 aes-0.9.4 src/backends/fixslice/mod.rs
 aes-0.9.4 src/backends/fixslice/sbox.rs
@@ -93,4 +95,5 @@ sha2-0.11.3 src/sha512/aarch64_sha3.rs
 simdutf8-0.1.5 src/lib.rs
 subtle-2.6.1 src/lib.rs
 thiserror-2.0.21 src/display.rs
+twofish-tablas-0.8.0 src/lib.rs
 universal-hash-0.6.1 src/lib.rs

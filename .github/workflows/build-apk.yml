@@ -396,6 +396,59 @@ jobs:
           cargo test --locked --release --target aarch64-unknown-linux-gnu
           cargo test --locked --release --target armv7-unknown-linux-gnueabihf
 
+      # 3.0, part 1 (task 1.9 bis): the copy of twofish is the published crate plus its patch, and nothing else, and the
+      # crate's own tests pass on it. Then, on copies of nucleo/terceros, each change must make the check fail, and for that
+      # reason: a source or the patch missing, a byte changed in either, a file more (tracked or not), another mode, a
+      # published file changed, another checksum and another dependency. An unchanged copy passes.
+      - name: The copy of twofish is the published crate plus its patch
+        run: |
+          bash scripts/nucleo/comprobar-twofish.sh --tests
+          copia() {
+            dir="$(mktemp -d "$RUNNER_TEMP/twofish.XXXXXX")"
+            mkdir "$dir/nucleo"
+            cp -r nucleo/terceros nucleo/Cargo.lock "$dir/nucleo/"
+            git -C "$dir" init -q
+          }
+          copia
+          git -C "$dir" add -A
+          bash scripts/nucleo/comprobar-twofish.sh "$dir"
+          for caso in \
+            "rm twofish-tablas/src/consts.rs|does not track exactly" \
+            "rm twofish-tablas/src/lib.rs|does not track exactly" \
+            "rm twofish-tablas.patch|does not track exactly" \
+            "sed -i 's/self.t\[0\]/self.t[1]/' twofish-tablas/src/lib.rs|src/lib.rs is not the published one plus the patch" \
+            "sed -i 's/self.t\[0\]/self.t[1]/' twofish-tablas.patch|src/lib.rs is not the published one plus the patch" \
+            "truncate -s 0 twofish-tablas.patch|does not touch exactly src/lib.rs" \
+            "echo >> twofish-tablas/src/consts.rs|src/consts.rs is not the published one" \
+            "echo >> twofish-tablas/LICENSE-MIT|LICENSE-MIT is not the published one" \
+            "echo > twofish-tablas/src/otro.rs|does not track exactly" \
+            "chmod +x twofish-tablas/src/lib.rs|does not track exactly" \
+            "sed -i 's/0218ef70/0218ef71/' ../Cargo.lock|CAMBIOS.md does not give the checksum" \
+            "sed -i 's/0218ef70/0218ef71/' ../Cargo.lock twofish-tablas/CAMBIOS.md|does not have the checksum" \
+            "sed -i 's/^hex-literal/libc = \"1\"\nhex-literal/' twofish-tablas/Cargo.toml|dependencies or the features"; do
+            cambio="${caso%|*}" motivo="${caso##*|}"
+            copia
+            (cd "$dir/nucleo/terceros" && eval "$cambio")
+            git -C "$dir" add -A
+            if salida="$(bash scripts/nucleo/comprobar-twofish.sh "$dir" 2>&1)"; then
+              echo "::error::comprobar-twofish.sh ha aceptado «$cambio»."
+              exit 1
+            fi
+            if ! grep -qF "$motivo" <<< "$salida"; then
+              echo "::error::comprobar-twofish.sh ha rechazado «$cambio», pero no por «$motivo»: $salida"
+              exit 1
+            fi
+          done
+          # A file that git does not track, which cargo would run.
+          copia
+          git -C "$dir" add -A
+          echo 'fn main() {}' > "$dir/nucleo/terceros/twofish-tablas/build.rs"
+          if salida="$(bash scripts/nucleo/comprobar-twofish.sh "$dir" 2>&1)" || ! grep -qF "other files on disk" <<< "$salida"; then
+            echo "::error::comprobar-twofish.sh no ha rechazado un build.rs sin seguimiento por estar de más: $salida"
+            exit 1
+          fi
+          echo "comprobar-twofish.sh rechaza cada cambio por su motivo, como debe."
+
       - name: Licences, bans, sources and advisories (cargo-deny)
         working-directory: nucleo
         run: cargo deny --locked check

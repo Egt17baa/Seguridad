@@ -17,6 +17,7 @@ cargo test --locked --features canario
 cargo test --locked --features prueba-abort
 cargo +nightly-2026-11-15 miri test --locked --test asignador   # Miri, donde hay unsafe
 cargo +nightly-2026-11-15 miri test --locked --lib secreto
+bash ../scripts/nucleo/comprobar-twofish.sh --tests   # la copia de twofish: el crate publicado más el parche, y sus tests
 cargo deny --locked check                       # licencias, fuentes y crates prohibidos
 ```
 
@@ -27,7 +28,7 @@ La *feature* `prueba-abort` (tarea 1.6 de la parte 1, la puerta FA0-10) solo la 
 ## Reglas
 
 - La versión de Rust la fija `rust-toolchain.toml`; el NDK, `gradle/nucleo.gradle.kts`. Si cambia alguna, se repasan `NOTICE`, la pantalla de licencias y `app/src/main/assets/licenses/` (`CrateLicensesTest` falla hasta entonces).
-- Solo crates de crates.io con las licencias de `deny.toml`, y cada crate nuevo se atribuye en el mismo PR (`NOTICE`, bloque «--- crates ---», que comprueba `checkCrateLicenses`).
+- Solo crates de crates.io con las licencias de `deny.toml`, y cada crate nuevo se atribuye en el mismo PR (`NOTICE`, bloque «--- crates ---», que comprueba `checkCrateLicenses`). La única excepción es `terceros/twofish-tablas/`, una copia modificada del crate `twofish` 0.8.0 (`CAMBIOS.md`, dentro): nunca se edita a mano sin el parche `terceros/twofish-tablas.patch`, y `scripts/nucleo/comprobar-twofish.sh` comprueba que son lo mismo.
 - Nada de red ni de registros: `deny.toml` prohíbe esos crates, y `log` solo entra a través de `jni`, apagado al compilar.
 - Cada `unsafe` lleva su comentario `SAFETY`. Los del asignador y de `secreto.rs` se prueban con Miri en la CI; los de `jni.rs` hablan con la JVM, que Miri no puede ejecutar, y los cubren los tests de la JVM (`NucleoPuenteTest`).
 - Las primitivas criptográficas, solo de la lista aprobada (la regla de `CLAUDE.md`, «Solo primitivas estándar»).

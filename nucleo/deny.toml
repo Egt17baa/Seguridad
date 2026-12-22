@@ -3,6 +3,7 @@
 # 3.0, part 0 (task 0.8): what may enter the core (cargo-deny, `cargo deny --locked check`, in the CI job «nucleo»).
 # RA-1 and O-1 to O-3 of the Abogado; permissive by default (dictamen GPLv3, O-8): the dependencies with permissive
 # licences only (Unicode-3.0 for data), no MPL and no copyleft, no network crate, no logging, and only crates.io.
+# The only exception is terceros/twofish-tablas, a modified copy of twofish 0.8.0 (CLAUDE.md; abogado-1.9bis-twofish.md).
 
 [graph]
 # The .so of the APK (the linux one only runs the tests).
