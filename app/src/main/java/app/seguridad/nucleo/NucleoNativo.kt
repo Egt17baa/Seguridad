@@ -108,8 +108,12 @@ internal object NucleoNativo {
      */
     @JvmStatic external fun probarComprobarKdf(memoriaKiB: Int, iteraciones: Int, paralelismo: Int, montonKiB: Long): Int
 
-    /** Writes invented patterns in the core's memory and aborts the process (nucleo/src/prueba_abort.rs). Never returns. */
-    @JvmStatic external fun probarAbort()
+    /**
+     * Writes invented patterns in the core's memory and closes the process in the way of [modo] (`nucleo/src/prueba_abort.rs`):
+     * 0 aborts without the guard of `nucleo/src/cierre.rs` (the control); with it, 1 aborts, 2 writes to null and 3 runs the
+     * compiler's trap. It returns only with another [modo], or if the control cannot take the guard away.
+     */
+    @JvmStatic external fun probarAbort(modo: Int)
 
     /**
      * The core's known-answer self-test (task 1.8, R-C): returns if every primitive gives its fixed vector, otherwise

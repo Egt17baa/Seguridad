@@ -35,9 +35,11 @@ import java.time.format.DateTimeFormatter
 
 /**
  * 3.0, part 1, task 1.6 (the FA0-10 gate): the only screen of the test variant pruebaAbort, which is never published
- * (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). «Provocar el cierre» calls [NucleoNativo.probarAbort], which writes
- * invented patterns and aborts; «Leer el informe» reads the crash report Android kept of this app's last native crash
- * (ApplicationExitInfo, Android 12+) and says how many copies of the patterns it holds. Nothing real goes in it.
+ * (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). One button per mode of [NucleoNativo.probarAbort], which writes
+ * invented patterns and closes the process: without the core's guard (the control) or with it. «Comprobar ART» checks that
+ * ART still handles its own signals. «Leer el informe» says what Android kept of this app's last close (ApplicationExitInfo,
+ * Android 12+): how many copies of the patterns its crash report holds, or that the guard closed it with no report. Nothing
+ * real goes in it.
  */
 class PruebaAbortActivity : ComponentActivity() {
     private var resultado by mutableStateOf("")
@@ -55,7 +57,10 @@ class PruebaAbortActivity : ComponentActivity() {
                     ) {
                         Text(TITULO, style = MaterialTheme.typography.headlineSmall)
                         Text(EXPLICACION)
-                        Button(onClick = ::provocar, modifier = Modifier.fillMaxWidth()) { Text(PROVOCAR) }
+                        for (modo in Modo.entries) {
+                            Button(onClick = { provocar(modo) }, modifier = Modifier.fillMaxWidth()) { Text(modo.boton) }
+                        }
+                        Button(onClick = ::art, modifier = Modifier.fillMaxWidth()) { Text(COMPROBAR_ART) }
                         Button(onClick = ::leer, modifier = Modifier.fillMaxWidth()) { Text(LEER) }
                         Text(resultado, style = MaterialTheme.typography.bodyLarge)
                     }
@@ -64,7 +69,7 @@ class PruebaAbortActivity : ComponentActivity() {
         }
     }
 
-    private fun provocar() {
+    private fun provocar(modo: Modo) {
         if (!(application as SeguridadApp).nucleoListo) {
             resultado = SIN_NUCLEO
             return
@@ -72,10 +77,19 @@ class PruebaAbortActivity : ComponentActivity() {
         // Off the main thread, as the core's real calls (I-2). The process ends there.
         Thread {
             try {
-                NucleoNativo.probarAbort()
+                NucleoNativo.probarAbort(modo.valor)
+                runOnUiThread { resultado = NO_SE_CIERRA }
             } catch (_: UnsatisfiedLinkError) {
                 runOnUiThread { resultado = SIN_FUNCION }
             }
+        }.start()
+    }
+
+    private fun art() {
+        resultado = COMPROBANDO
+        Thread {
+            val texto = comprobarArt()
+            runOnUiThread { resultado = texto }
         }.start()
     }
 
@@ -92,7 +106,8 @@ class PruebaAbortActivity : ComponentActivity() {
     }
 
     /**
-     * The newest REASON_CRASH_NATIVE of this app, read with a limit and counted. Any error of the reading, the call to
+     * The newest close of this app, whatever its reason: a native crash is read with a limit and counted, and a close by
+     * the core's guard (its own exit, status 128 + signal) has a fixed line. Any error of the reading, the call to
      * getHistoricalProcessExitReasons included, gives a line instead of closing this app with a Java crash (review m-1);
      * OutOfMemoryError too, as the last defence (the limit already keeps it far, m-3).
      */
@@ -102,11 +117,13 @@ class PruebaAbortActivity : ComponentActivity() {
         return try {
             val am = getSystemService(ActivityManager::class.java)
             val cierre = am.getHistoricalProcessExitReasons(packageName, 0, 0)
-                .filter { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }
                 .maxByOrNull { it.timestamp } ?: return SIN_INFORME
             val cuando = DateTimeFormatter.ofPattern("d-M-yyyy HH:mm:ss").withZone(ZoneId.systemDefault())
                 .format(Instant.ofEpochMilli(cierre.timestamp))
             fecha = cuando
+            val senal = senalDeLaGuarda(cierre.reason, cierre.status)
+            if (senal != null) return cierreDeLaGuarda(cuando, senal, cierre.traceInputStream?.use { true } ?: false)
+            if (cierre.reason != ApplicationExitInfo.REASON_CRASH_NATIVE) return otroCierre(cuando, cierre.reason, cierre.status)
             val traza = cierre.traceInputStream ?: return sinTraza(cuando)
             val informe = traza.use { leerInforme(it, TOPE_DEL_INFORME) } ?: return demasiadoGrande(cuando)
             textoDelRecuento(cuando, informe.bytes.size, recontar(informe.bytes, packageName), informe.comprimido)

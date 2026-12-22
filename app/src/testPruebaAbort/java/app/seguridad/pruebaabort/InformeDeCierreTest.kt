@@ -136,4 +136,48 @@ class InformeDeCierreTest {
         )
         assertFalse(no, "encontrado " in no.replace("no encontrado", ""))
     }
+
+    /** R6-4: a close by the core's guard is an exit of its own with status 128 + signal, for its eight signals only. */
+    @Test
+    fun laMarcaDeLaGuarda() {
+        assertEquals(1, android.app.ApplicationExitInfo.REASON_EXIT_SELF)
+        assertEquals(setOf(4, 5, 6, 7, 8, 11, 16, 31), SENALES.keys)
+        for (senal in SENALES.keys) assertEquals(senal, senalDeLaGuarda(SALIDA_PROPIA, 128 + senal))
+        // Killed by the signal (REASON_SIGNALED), a native crash, a normal exit and other statuses are not the guard's.
+        assertNull(senalDeLaGuarda(2, 6))
+        assertNull(senalDeLaGuarda(2, 134))
+        assertNull(senalDeLaGuarda(5, 134))
+        for (estado in listOf(0, 1, 6, 128, 129, 131, 137, 143, 163, 255)) assertNull("$estado", senalDeLaGuarda(SALIDA_PROPIA, estado))
+    }
+
+    @Test
+    fun laLineaDeLaGuarda() {
+        assertEquals(
+            "Cierre del 22-12-2026 10:31:00 por la guarda: señal 6 (SIGABRT), estado 134. Android no tiene ningún informe de él.",
+            cierreDeLaGuarda("22-12-2026 10:31:00", 6, hayInforme = false),
+        )
+        assertTrue(cierreDeLaGuarda("1-1-2027", 11, hayInforme = true).endsWith("señal 11 (SIGSEGV), estado 139. Pero Android tiene un informe de él."))
+        assertEquals("El último cierre, del 1-1-2027, no es de esta prueba (motivo 10, estado 0). Repítela.", otroCierre("1-1-2027", 10, 0))
+    }
+
+    /** The numbers and names of the modes and the signals are the core's. */
+    @Test
+    fun losModosYLasSenalesSonLosDelNucleo() {
+        fun nucleo(nombre: String) = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "nucleo/src/$nombre") }.first { it.isFile }.readText()
+        val modos = Regex("""const (\w+): jint = (\d+);""").findAll(nucleo("prueba_abort.rs")).associate { it.groupValues[1] to it.groupValues[2].toInt() }
+        assertEquals(mapOf("CONTROL" to 0, "ABORTAR" to 1, "NULO" to 2, "TRAMPA" to 3), modos)
+        assertEquals(modos.values.toList(), Modo.entries.map { it.valor })
+        val senales = nucleo("cierre.rs").substringAfter("const SENALES").substringBefore("];")
+        assertEquals(SENALES.values.toSet(), Regex("""libc::(SIG\w+)""").findAll(senales).map { it.groupValues[1] }.toSet())
+    }
+
+    /** On the JVM the checks pass too, so a failure on Android is Android's. */
+    @Test
+    fun lasComprobacionesDeArt() {
+        assertTrue("nulo", nuloDaExcepcion())
+        assertTrue("pila", pilaDaExcepcion())
+        assertTrue("recolector", recolectaConHilosLeyendo())
+        assertEquals(ART_BIEN, comprobarArt())
+    }
 }

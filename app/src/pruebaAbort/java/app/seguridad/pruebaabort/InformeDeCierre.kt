@@ -9,7 +9,7 @@ import java.util.zip.GZIPInputStream
 
 // 3.0, part 1, task 1.6 (the FA0-10 gate): only in the test variant pruebaAbort, which is never published. What its
 // screen looks for in the crash report of its own process (ApplicationExitInfo, REASON_CRASH_NATIVE: Android's
-// tombstone, in the protobuf format of tombstone.proto). The data are invented (O-8): the same patterns that
+// tombstone, in the protobuf format of tombstone.proto), and the mark the core's guard leaves instead. The data are invented (O-8): the same patterns that
 // NucleoNativo.probarAbort() writes before it aborts (nucleo/src/prueba_abort.rs).
 
 /** The length of each pattern, in bytes. */
@@ -122,17 +122,58 @@ internal fun leerInforme(entrada: InputStream, tope: Int): Informe? {
 
 // The texts of the screen (only in this variant; SourceTextsTest checks them too).
 internal const val TITULO = "Prueba de cierre del núcleo"
-internal const val EXPLICACION = "Esta app solo sirve para una prueba de Clavero y no se publica. «Provocar el cierre» cierra " +
-    "la app desde el núcleo con unos datos inventados. Ábrela otra vez y pulsa «Leer el informe»: busca esos datos en " +
-    "el informe que Android guarda del cierre. No escribas nada tuyo en ella."
-internal const val PROVOCAR = "Provocar el cierre"
+internal const val EXPLICACION = "Esta app solo sirve para una prueba de Clavero y no se publica. Los cuatro primeros botones " +
+    "cierran la app desde el núcleo con unos datos inventados: el primero, sin el cierre sin informe (el control), y los " +
+    "otros tres, con él. Ábrela otra vez y pulsa «Leer el informe»: dice qué guarda Android de ese cierre. No escribas " +
+    "nada tuyo en ella."
+internal const val PROVOCAR_CONTROL = "Abortar sin la guarda (control)"
+internal const val PROVOCAR_ABORTO = "Abortar con la guarda"
+internal const val PROVOCAR_NULO = "Escribir en nulo con la guarda"
+internal const val PROVOCAR_TRAMPA = "Ejecutar la trampa con la guarda"
+internal const val COMPROBAR_ART = "Comprobar ART"
 internal const val LEER = "Leer el informe"
 internal const val SIN_ANDROID_12 = "Esta prueba necesita Android 12 o más: antes, Android no da a la app el informe de su cierre."
 internal const val SIN_NUCLEO = "El núcleo no se ha cargado en este móvil, así que no se puede provocar el cierre."
-internal const val SIN_INFORME = "No hay ningún cierre del núcleo de esta app. Pulsa «Provocar el cierre», ábrela otra vez " +
+internal const val SIN_INFORME = "No hay ningún cierre de esta app. Pulsa «Abortar sin la guarda (control)», ábrela otra vez " +
     "y pulsa «Leer el informe»."
 internal const val SIN_FUNCION = "Esta app no tiene la función de la prueba. Instala el APK de prueba que deja la CI."
+internal const val NO_SE_CIERRA = "El núcleo no ha cerrado la app: no se ha podido quitar la guarda para el control."
 internal const val LEYENDO = "Leyendo el informe…"
+internal const val COMPROBANDO = "Comprobando ART…"
+internal const val ART_BIEN = "ART sigue bien con la guarda: el acceso a nulo, la pila desbordada y el recolector."
+internal const val ART_MAL = "ART falla con la guarda: "
+
+/**
+ * What the core does in each mode of [app.seguridad.nucleo.NucleoNativo.probarAbort], with the numbers of
+ * nucleo/src/prueba_abort.rs. Only [CONTROL] puts back the handlers there were before the guard.
+ */
+internal enum class Modo(val valor: Int, val boton: String) {
+    CONTROL(0, PROVOCAR_CONTROL),
+    ABORTO(1, PROVOCAR_ABORTO),
+    NULO(2, PROVOCAR_NULO),
+    TRAMPA(3, PROVOCAR_TRAMPA),
+}
+
+/** The eight signals of the guard (`SENALES` in nucleo/src/cierre.rs), with their Linux numbers. */
+internal val SENALES = mapOf(
+    4 to "SIGILL", 5 to "SIGTRAP", 6 to "SIGABRT", 7 to "SIGBUS", 8 to "SIGFPE", 11 to "SIGSEGV", 16 to "SIGSTKFLT", 31 to "SIGSYS",
+)
+
+/** The value of ApplicationExitInfo.REASON_EXIT_SELF: the process ended with an exit of its own. */
+internal const val SALIDA_PROPIA = 1
+
+/** The signal of a close made by the guard, `_exit(128 + signal)`, or null if [motivo] and [estado] are not its mark. */
+internal fun senalDeLaGuarda(motivo: Int, estado: Int): Int? =
+    (estado - 128).takeIf { motivo == SALIDA_PROPIA && it in SENALES }
+
+/** The fixed line of a close by the guard: the signal, and that Android has no report of it (or that it has one). */
+internal fun cierreDeLaGuarda(fecha: String, senal: Int, hayInforme: Boolean): String {
+    val informe = if (hayInforme) "Pero Android tiene un informe de él." else "Android no tiene ningún informe de él."
+    return "Cierre del $fecha por la guarda: señal $senal (${SENALES[senal]}), estado ${128 + senal}. $informe"
+}
+
+internal fun otroCierre(fecha: String, motivo: Int, estado: Int) =
+    "El último cierre, del $fecha, no es de esta prueba (motivo $motivo, estado $estado). Repítela."
 
 internal fun sinTraza(fecha: String) = "Android no da el informe del cierre del $fecha."
 
