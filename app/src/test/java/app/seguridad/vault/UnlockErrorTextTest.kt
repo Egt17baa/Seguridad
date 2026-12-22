@@ -113,9 +113,9 @@ class UnlockErrorTextTest {
     private val fileCost = KdfParams(1024, 1, 1)
 
     /** Runs out of memory (as Argon2id would, through [outOfMemoryAsFailure]) for any cost above the file's, always. */
-    private val noMemoryAboveTheFile: KekDerive = { m, salt, p ->
+    private val noMemoryAboveTheFile: KekDerive = { m, use, salt, p, f, dek, nonce ->
         if (p.memoryKiB > fileCost.memoryKiB) outOfMemoryAsFailure(p) { throw OutOfMemoryError("Failed to allocate") }
-        argon2id(m, salt, p, use = PasswordUse.EXISTING)
+        EXISTING_DERIVE(m, use, salt, p, f, dek, nonce)
     }
 
     /**
@@ -189,7 +189,7 @@ class UnlockErrorTextTest {
         try {
             VaultCrypto.afterMasterUnlock(
                 file, dek, "maestra-de-prueba-buena".toCharArray(), 5, KdfParams(2048, 1, 1),
-                derive = { _, _, _ -> throw CryptoFailure("otra cosa") }, onCostKept = { kept++ },
+                derive = { _, _, _, _, _, _, _ -> throw CryptoFailure("otra cosa") }, onCostKept = { kept++ },
             )
             fail("It wrapped")
         } catch (e: CryptoFailure) {

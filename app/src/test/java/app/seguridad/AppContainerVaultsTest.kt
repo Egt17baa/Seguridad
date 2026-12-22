@@ -386,9 +386,9 @@ class AppContainerVaultsTest {
      * its cost when the new vault opens: it says it was imported and that the cost was kept.
      */
     @Test fun importAsNewWithoutMemoryToRaiseTheCostSaysBoth() = runTest {
-        val noMemoryAbove: app.seguridad.vault.KekDerive = { m, salt, p ->
+        val noMemoryAbove: app.seguridad.vault.KekDerive = { m, use, salt, p, f, dek, nonce ->
             if (p.memoryKiB > 1024) app.seguridad.crypto.outOfMemoryAsFailure(p) { throw OutOfMemoryError("Failed to allocate") }
-            app.seguridad.crypto.argon2id(m, salt, p, use = app.seguridad.crypto.PasswordUse.EXISTING)
+            app.seguridad.vault.EXISTING_DERIVE(m, use, salt, p, f, dek, nonce)
         }
         val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope, vaultKekDerive = noMemoryAbove)
         c.settings.load()

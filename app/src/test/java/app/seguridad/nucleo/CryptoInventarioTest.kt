@@ -213,11 +213,9 @@ class CryptoInventarioTest {
             "val sealed = nonce + aead(Aead.AES_256_GCM, true, key, nonce, aad(id), plain)",
             "val plain = aead(Aead.AES_256_GCM, false, key, sealed.copyOfRange(0, NONCE_BYTES), aad(ref.id), sealed.copyOfRange(NONCE_BYTES, sealed.size))",
         ),
-        // The same in seal and open of the vault.
-        "vault/Vault.kt" to listOf(
-            "return b64.encodeToString(nonce + aead(Aead.AES_256_GCM, true, key, nonce, aad, plain))",
-            "return aead(Aead.AES_256_GCM, false, key, raw.copyOfRange(0, NONCE_BYTES), aad, raw.copyOfRange(NONCE_BYTES, raw.size))",
-        ),
+        // The vault seals in the core since task 2.6: Vault.kt draws NONCE_BYTES and Rust takes no other size
+        // (SobreDiferencialTest.losCodigos); on opening, Rust takes the nonce from what is sealed.
+        "vault/Vault.kt" to listOf(ABRIR_CLAVE, ENVOLVER_CLAVE, ABRIR_DATOS, SELLAR_DATOS),
     )
 
     /** What is wrong with the calls of `aead` in [de]: one not listed, one gone or repeated, or a way to hide one. */
@@ -243,11 +241,11 @@ class CryptoInventarioTest {
         val fileMessage = File(main, "crypto/pk/FileMessage.kt").readText()
         assertTrue("FileMessage checks its prefix", "streamPrefix.size != STREAM_PREFIX_BYTES) throw CryptoFailure(CANNOT_ENCRYPT_FILE)" in fileMessage)
         assertTrue("and slices it at that size", "header.copyOfRange(FILE_HEADER_BYTES - STREAM_PREFIX_BYTES, FILE_HEADER_BYTES)" in fileMessage)
-        for (ruta in listOf("vault/Attachments.kt", "vault/Vault.kt")) {
-            val code = File(main, ruta).readText()
-            assertTrue("$ruta draws NONCE_BYTES", "val nonce = randomBytes(NONCE_BYTES" in code)
-            assertTrue("$ruta checks the size before slicing", Regex("""size < NONCE_BYTES \+ TAG_BYTES""").containsMatchIn(code))
-        }
+        val adjuntos = File(main, "vault/Attachments.kt").readText()
+        assertTrue("Attachments.kt draws NONCE_BYTES", "val nonce = randomBytes(NONCE_BYTES" in adjuntos)
+        assertTrue("Attachments.kt checks the size before slicing", Regex("""size < NONCE_BYTES \+ TAG_BYTES""").containsMatchIn(adjuntos))
+        val boveda = File(main, "vault/Vault.kt").readText()
+        assertEquals("Vault.kt draws NONCE_BYTES for the key and for the data", 2, boveda.split("val nonce = randomBytes(NONCE_BYTES, random)").size - 1)
     }
 
     /** What changed with Rust (AD-16): a nonce of another size is a [CryptoFailure], with the text of always, for every [Aead]. */
@@ -311,10 +309,13 @@ class CryptoInventarioTest {
         Derivacion("crypto/FileCrypto.kt", ") = encryptStream(input, output, name, Secret.Password(password), alg, kdf, random)", Guarda.FILE_KEY),
         Derivacion("crypto/FileCrypto.kt", "decryptStream(input, output, Secret.Password(password))", Guarda.FILE_KEY),
         // The vault's own: VaultCrypto, called only from VaultStore and BackupCheck (below).
-        Derivacion("vault/Vault.kt", "val EXISTING_DERIVE: KekDerive = { m, s, p -> argon2id(m, s, p, use = PasswordUse.EXISTING) }", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("vault/Vault.kt", "derive: KekDerive = { m, s, p -> argon2id(m, s, p, use = use) },", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("vault/Vault.kt", "val kek = argon2id(master, salt, kdf, use = PasswordUse.EXISTING)", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("vault/Vault.kt", "derive: KekDerive = EXISTING_DERIVE,", Guarda.EN_QUIEN_LA_LLAMA, veces = 2),
+        Derivacion("vault/Vault.kt", "val EXISTING_DERIVE: KekDerive = { m, use, s, p, f, dek, n -> wrapKey(m, use, s, p, f, dek, n) }", Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("vault/Vault.kt", ENVOLVER_CLAVE, Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("vault/Vault.kt", ABRIR_CLAVE, Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("vault/Vault.kt", "derive: KekDerive = EXISTING_DERIVE,", Guarda.EN_QUIEN_LA_LLAMA, veces = 3),
+        // The data, with the data key: nothing derives.
+        Derivacion("vault/Vault.kt", ABRIR_DATOS, Guarda.NO_DERIVA),
+        Derivacion("vault/Vault.kt", SELLAR_DATOS, Guarda.NO_DERIVA),
         Derivacion("vault/Vault.kt", "): VaultFile = afterMasterUnlockWithData(file, dek, master, now, kdf, random, prepare, derive, onCostKept).file", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("vault/Vault.kt", "): Pair<VaultFile, ByteArray> = createWithData(master, now, kdf, random, name).let { it.file to it.dek }", Guarda.EN_QUIEN_LA_LLAMA),
         // The two defaults that only tests change: the Argon2id of VaultStore's wrap again, run inside its derive.
@@ -452,7 +453,7 @@ class CryptoInventarioTest {
             "2, the core's" to con("vault/Trash.kt", "Nucleo.aead(1, true, key, ByteArray(8), aad, plain)"),
             "3, another name" to con("vault/Trash.kt", "cifra(alg, true, key, ByteArray(8), aad, plain)", "import app.seguridad.crypto.aead as cifra"),
             "a reference" to con("vault/Trash.kt", "val cifra = ::aead"),
-            "a line repeated" to con("vault/Vault.kt", "return b64.encodeToString(nonce + aead(Aead.AES_256_GCM, true, key, nonce, aad, plain))"),
+            "a line repeated" to con("vault/Vault.kt", SELLAR_DATOS),
         )
         for ((forma, copia) in aead) assertTrue(forma, problemasDeAead(copia).isNotEmpty())
         val repetida = "unlock: (VaultFile, CharArray) -> ByteArray = { file, pw -> VaultCrypto.unlock(file, pw) },"
@@ -599,6 +600,12 @@ class CryptoInventarioTest {
     }
 
     private companion object {
+        /** The four calls of the vault to its lane (task 2.6), the whole lines. */
+        const val ABRIR_CLAVE = "NucleoBoveda.bovedaAbrirClave(master, salt, appHeapKiB(), open.numbers, open.format, open.salt, wrapped)"
+        const val ENVOLVER_CLAVE = "NucleoBoveda.bovedaEnvolverClave(master, Nucleo.usoDelPuente(use), salt, appHeapKiB(), open.numbers, open.format, open.salt, dek, nonce)"
+        const val ABRIR_DATOS = "val plain = Nucleo.llamar(NO_DERIVATION) { NucleoBoveda.bovedaAbrirDatos(dek, open.numbers, open.format, open.salt, sealed, version) }"
+        const val SELLAR_DATOS = "b64.encodeToString(Nucleo.llamar(NO_DERIVATION) { NucleoBoveda.bovedaSellarDatos(dek, open.numbers, open.format, open.salt, plain, nonce) })"
+
         /** The functions that derive a key from a password, or call one that does. */
         const val DERIVAN = "encryptText|decryptText|encryptStream|decryptStream|keyForHeader|fileKey|argon2id\\w*|scrypt\\w*|pbkdf2\\w*|" +
             "readImport|openAegis|openTwoFas|openBitwarden|splitSecret|combineShares|feistel"
