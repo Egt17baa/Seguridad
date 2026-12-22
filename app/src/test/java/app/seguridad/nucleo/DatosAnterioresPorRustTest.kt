@@ -3,8 +3,11 @@
 package app.seguridad.nucleo
 
 import app.seguridad.crypto.CryptoFailure
+import app.seguridad.crypto.KdfParams
 import app.seguridad.vault.AttachmentStore
+import app.seguridad.vault.BackupReader
 import app.seguridad.vault.EntryType
+import app.seguridad.vault.Folder
 import app.seguridad.vault.VaultCrypto
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -17,6 +20,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.zip.ZipInputStream
+import app.seguridad.oraculo.vault.VaultCrypto as OVaultCrypto
 
 /**
  * 3.0, part 1, task 1.8, AD-20 of the director's audit: the real data of earlier versions in `app/src/test/resources`
@@ -26,8 +30,9 @@ import java.util.zip.ZipInputStream
  *
  * The files (their README.txt): `export-1.0.2.json` (v1.0.2, a vault file of version 2), `vault-1.1.json` (v1.1.1,
  * version 2, with an attachment), `backup-1.1.sgbak` (v1.1.1, the same vault byte for byte with its attachment),
- * `vault-1.4.3.json` (v1.4.3, version 3). The `SG1:` and `.sgenc` written by 1.3.0 and by Python are in DialectTest;
- * the lone-surrogate vault of 1.0/1.1 in PasswordBytesTest. No resource is a v4: CryptoDiferencialTest opens the oracle's.
+ * `vault-1.4.3.json` (v1.4.3, version 3), and `vault-2.1.2.json` with its copy `backup-2.1.2.sgbak` (version 4 at the
+ * default cost, 64 MiB and 3 passes; written once in the JVM by the code of v2.1.2, the oracle, not by a phone). The `SG1:` and `.sgenc` written by 1.3.0 and by Python are in DialectTest;
+ * the lone-surrogate vault of 1.0/1.1 in PasswordBytesTest.
  */
 class DatosAnterioresPorRustTest {
     companion object {
@@ -39,6 +44,7 @@ class DatosAnterioresPorRustTest {
 
         private const val MAESTRA = "maestra-de-prueba"
         private const val MAESTRA_143 = "maestra-de-prueba-143"
+        private const val MAESTRA_212 = "maestra-de-prueba-212"
     }
 
     @get:Rule val tmp = TemporaryFolder()
@@ -106,6 +112,45 @@ class DatosAnterioresPorRustTest {
         assertEquals(data.entries.map { it.title }, VaultCrypto.read(subida, dek2).entries.map { it.title })
     }
 
+    /** R8-18: a v4 fixed in the repository, at the cost of the real ones, and its copy, read as «Importar copia» reads it. */
+    @Test
+    fun laBovedaV4DeLa212YSuCopia() {
+        val file = VaultCrypto.decodeFile(recurso("vault-2.1.2.json").decodeToString())
+        assertEquals(4, file.version)
+        assertEquals("the default cost of 2.1.2", KdfParams(65_536, 3, 1), file.kdf.params())
+        val copia = BackupReader().read(recurso("backup-2.1.2.sgbak").inputStream(), tmp.newFolder())
+        assertEquals("the marker of a copy of a v4", 3, copia.version)
+        assertArrayEquals("the copy holds vault-2.1.2.json byte for byte", recurso("vault-2.1.2.json"), copia.vaultJson.toByteArray())
+
+        val dek = VaultCrypto.unlock(file, MAESTRA_212.toCharArray())
+        assertEquals("the fingerprint's path", file, VaultCrypto.authenticated(file, dek))
+        val data = VaultCrypto.read(file, dek)
+        assertEquals("Bóveda de prueba 212", data.name)
+        assertEquals(listOf(Folder("f1", "Trabajo"), Folder("f2", "Proyectos", parentId = "f1", order = 1)), data.folders)
+        assertEquals(listOf("Foro de ejemplo", "Correo de ejemplo", "Cartera de prueba"), data.live.map { it.title })
+        val foro = data.live[0]
+        assertEquals("usuaria" to "clave-actual-212", foro.username to foro.password)
+        assertEquals("f2", foro.folderId)
+        assertEquals(listOf("clave-vieja-2" to 1_799_999_998_000L, "clave-vieja-1" to 1_799_999_997_500L), foro.passwordHistory.map { it.password to it.changedAt })
+        assertEquals(listOf("clave-vieja-2"), foro.history.map { it.entry.password })
+        assertEquals("JBSWY3DPEHPK3PXP", data.live[1].totp?.secret)
+        assertTrue(data.live[2].seedWords.startsWith("abandon abandon"))
+        assertEquals(listOf("Nota borrada" to 1_799_999_999_000L), data.trash.map { it.title to it.deletedAt })
+
+        // Its attachment, longer than the parts a processor encrypts at once.
+        val ref = foro.attachments.single()
+        assertEquals("notas.txt" to setOf(ref.id), ref.name to copia.attachments.keys)
+        val dir = tmp.newFolder()
+        copia.attachments.getValue(ref.id).copyTo(File(dir, "${ref.id}.bin"))
+        assertEquals("línea de prueba 212\n".repeat(250), AttachmentStore(dir).open(ref).decodeToString())
+
+        assertEquals(CryptoFailure().message, falloDe { VaultCrypto.unlock(file, "otra".toCharArray()) })
+        // Sealed again by Rust, the oracle reads the same data: the 2.1.2 could still open it.
+        val guardada = VaultCrypto.write(file, dek, data)
+        val delOraculo = OVaultCrypto.decodeFile(VaultCrypto.encodeFile(guardada))
+        assertEquals(VaultCrypto.readJson(guardada, dek), OVaultCrypto.readJson(delOraculo, OVaultCrypto.unlock(delOraculo, MAESTRA_212.toCharArray())))
+    }
+
     /** The CriptoPanel files are still refused, with the generic error, through Rust as before. */
     @Test
     fun loDeCriptoPanelSigueSinAbrirse() {
@@ -132,6 +177,8 @@ class DatosAnterioresPorRustTest {
             "vault-1.1.json" to listOf("nucleo/DatosAnterioresPorRustTest.kt", "crypto/PasswordBytesTest.kt", "redteam/RedTeam20CopyShapeTest.kt"),
             "backup-1.1.sgbak" to listOf("nucleo/DatosAnterioresPorRustTest.kt", "redteam/RedTeam20CheckAsImportTest.kt", "redteam/RedTeam20CopyShapeTest.kt"),
             "vault-1.4.3.json" to listOf("nucleo/DatosAnterioresPorRustTest.kt", "vault/BackupV3Test.kt", "vault/VaultStoreTest.kt", "nucleo/OraculoTest.kt"),
+            "vault-2.1.2.json" to listOf("nucleo/DatosAnterioresPorRustTest.kt"),
+            "backup-2.1.2.sgbak" to listOf("nucleo/DatosAnterioresPorRustTest.kt"),
             "settings-1.4.3.json" to emptyList(), // Settings, not crypto: no key, nothing through the core.
         )
         val carpeta = File(repo, "app/src/test/resources/seguridad")
