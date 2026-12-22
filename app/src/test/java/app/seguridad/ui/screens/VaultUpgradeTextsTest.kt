@@ -73,4 +73,17 @@ class VaultUpgradeTextsTest {
                 "                else if (store.upgradeAutoCopyFailed) Text(UPGRADE_AUTO_COPY_FAILED, color = NegativeColor)" in src,
         )
     }
+
+    /** R-9 and O-6 of the Abogado (part 1): what each dialog says of an attachment that is missing or damaged, word for word. */
+    @Test fun anAttachmentThatCannotBeCopiedSaysWhatCanBeDoneInEachDialog() {
+        val reason = CryptoFailure("El adjunto «a.txt» falta o está dañado y la copia no se puede hacer")
+        assertEquals(
+            "El adjunto «a.txt» falta o está dañado y la copia no se puede hacer. Puedes seguir sin copia y, después, quitar ese adjunto de su entrada y hacer una copia.",
+            coreCopyExportFailure(reason),
+        )
+        assertEquals(
+            "El adjunto «a.txt» falta o está dañado y la copia no se puede hacer. Puedes seguir sin copia: la bóveda pasará al formato nuevo y las versiones anteriores ya no la abrirán.",
+            upgradeExportFailure(reason),
+        )
+    }
 }

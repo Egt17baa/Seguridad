@@ -1319,17 +1319,208 @@ class CopiaAntesDe30Test {
         assertEquals(0, out.size())
     }
 
-    /** CS-6: an attachment of the copy damaged or lost for any reason: its own text, which asks for nothing that cannot be done now. */
-    @Test fun unAdjuntoDanadoEnLaCopiaDeAntesDiceQueSePuedeSeguirSinCopia() = runTest {
+    /**
+     * CS-6 and O-6: an attachment of the copy damaged or lost for any reason: before 3.0 and before the upgrade to v4 the reason
+     * asks for nothing that cannot be done while the dialog waits (each dialog adds what comes next, `VaultUpgradeTextsTest`).
+     */
+    @Test fun unAdjuntoDanadoEnLaCopiaDeAntesNoPideQuitarloDeSuEntrada() = runTest {
         oldVault(attachment = true)
         val s = open(null)
         s.unlock(master.toCharArray())
         runCurrent()
         attDir.listFiles()!!.single().delete()
-        val texto = "El adjunto «adjunto.txt» falta o está dañado y la copia no se puede hacer. Puedes seguir sin copia."
-        assertEquals(texto, refusal { s.exportBeforeCore(ByteArrayOutputStream()) })
+        assertEquals("El adjunto «adjunto.txt» falta o está dañado y la copia no se puede hacer", refusal { s.exportBeforeCore(ByteArrayOutputStream()) })
         assertTrue(s.completeCoreCopy(s.lockEpoch))
         // Any other copy keeps its own.
         assertEquals("El adjunto «adjunto.txt» falta o está dañado: quítalo de su entrada para poder hacer la copia", refusal { s.exportBackup(ByteArrayOutputStream()) })
+    }
+
+    // ---- CS-2, the matrix of R14-31 of the director (its other cases, in the tests above) ----
+
+    /** The mark and the bookkeeping save fail from now on; [bien] ends it. */
+    private fun mal(block: () -> Unit = {}) {
+        markHook = { marked = false; throw IOException("disco lleno") }
+        saveHook = { block(); throw IOException("disco lleno") }
+    }
+
+    private fun bien() {
+        markHook = {}
+        saveHook = {}
+    }
+
+    /** Case 1 with a folder, and case 2: the automatic copy of the next opening, without and with another start of the app. */
+    @Test fun laCopiaAutomaticaTrasUnApunteFallidoSeRestaura() = runTest {
+        oldVault(attachment = true, trashed = true)
+        clock += 31 * DAY_MS
+        val disco = vaultFile.readBytes()
+        val t = CopiesFolder(events)
+        suspend fun buena(que: String) {
+            val copia = t.copy(CORE_COPY_PREFIX)
+            assertArrayEquals(que, disco, vaultEntryOf(copia))
+            assertEquals(que, 1, entriesOf(copia).count { it.startsWith("att/") })
+            assertEquals(que, listOf("Nota de prueba"), oracleImports(copia).trash.map { it.title })
+            assertEquals(que, listOf("Nota de prueba"), importaEstaVersion(copia))
+            t.files.clear()
+        }
+        mal()
+        val s = open(t)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        buena("la primera")
+        assertFalse(marked)
+        assertFalse("the opening went on: the save failed after it", s.coreCopyBlocking.value)
+        s.lock()
+        s.unlock(master.toCharArray())
+        runCurrent()
+        buena("sin reiniciar")
+        s.lock()
+        val otra = open(t)
+        otra.unlock(master.toCharArray())
+        runCurrent()
+        buena("tras reiniciar")
+        bien()
+        otra.lock()
+        otra.unlock(master.toCharArray())
+        runCurrent()
+        buena("y la que ya se guarda")
+        assertTrue(marked)
+        assertTrue("saved: the attachment goes", attSnapshot().isEmpty())
+    }
+
+    /** Case 3: the same, opened with the fingerprint. */
+    @Test fun trasUnApunteFallidoLaCopiaEsBuenaTambienConLaHuella() = runTest {
+        val key = oldVault(attachment = true, trashed = true)
+        // The oracle opens it on the 28th day, so the fingerprint is allowed on the 31st.
+        clock += 28 * DAY_MS
+        val o = OVaultStore(vaultFile, Dispatchers.Unconfined, Dispatchers.Unconfined, now = { clock }, kdf = { OKdfParams(1024, 1, 1) })
+        o.load()
+        o.unlock(master.toCharArray())
+        o.lock()
+        clock += 3 * DAY_MS
+        val s = open(null)
+        s.unlockWithKey(key.copyOf())
+        runCurrent()
+        assertTrue(s.coreCopyPending.value)
+        mal()
+        assertTrue(s.completeCoreCopy(s.lockEpoch))
+        bien()
+        s.lock()
+        s.unlockWithKey(key.copyOf())
+        runCurrent()
+        assertTrue("asked again", s.coreCopyPending.value)
+        assertCopiaBuena(s, "con la huella")
+    }
+
+    /** Case 4: a change saved after the failure is in memory and on disk after a lock, and another save keeps it. */
+    @Test fun unCambioTrasElApunteFallidoSigueTrasBloquear() = runTest {
+        val s = caducadaEsperandoLaCopia()
+        mal()
+        assertTrue(s.completeCoreCopy(s.lockEpoch))
+        bien()
+        fun titulos(v: VaultStore) = (v.state.value as VaultState.Unlocked).entries.map { it.title }.sorted()
+        suspend fun enDisco() = open(null).also { it.unlock(master.toCharArray()) }.let(::titulos)
+        assertTrue(s.upsert(note("n1")))
+        s.lock()
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertEquals(listOf("Nota n1"), titulos(s))
+        // The mark failed: it asks again, now of the new file.
+        assertTrue(s.coreCopyPending.value)
+        val copia = ByteArrayOutputStream()
+        assertTrue(s.exportBeforeCore(copia))
+        assertEquals(listOf("Nota n1"), oracleImports(copia.toByteArray()).entries.map { it.title })
+        assertTrue(s.completeCoreCopy(s.lockEpoch))
+        assertEquals(listOf("Nota n1"), enDisco())
+        assertTrue(s.upsert(note("n2")))
+        assertEquals(listOf("Nota n1", "Nota n2"), titulos(s))
+        assertEquals(listOf("Nota n1", "Nota n2"), enDisco())
+    }
+
+    /** Case 5: only the bookkeeping save fails, the mark stays: no copy asked for, nothing lost, and the attachments go then. */
+    @Test fun siSoloFallaElApunteNoSeVuelveAPedirLaCopia() = runTest {
+        oldVault(attachment = true, trashed = true, extra = 1)
+        clock += 31 * DAY_MS
+        val s = open(null)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        saveHook = { throw IOException("disco lleno") }
+        assertTrue(s.completeCoreCopy(s.lockEpoch))
+        bien()
+        assertTrue(marked)
+        assertEquals(1, attSnapshot().size)
+        s.lock()
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertFalse(s.coreCopyPending.value)
+        assertFalse(s.coreCopyBlocking.value)
+        val abierta = s.state.value as VaultState.Unlocked
+        assertEquals(listOf("Otra nota 0"), abierta.entries.map { it.title })
+        assertTrue("due to go", abierta.trash.isEmpty())
+        assertTrue("saved by this opening: its attachment goes now", attSnapshot().isEmpty())
+        val copia = ByteArrayOutputStream()
+        assertTrue(s.exportBackup(copia))
+        assertEquals(listOf("Otra nota 0"), oracleImports(copia.toByteArray()).entries.map { it.title })
+    }
+
+    /** Case 6: the lock comes while the bookkeeping save fails: the file on disk is what stays, and the next copy is good. */
+    @Test fun unBloqueoMientrasFallaElApunteDejaElArchivoDelDisco() = runTest {
+        val s = caducadaEsperandoLaCopia()
+        val disco = vaultFile.readText()
+        mal { s.lock() }
+        assertTrue(s.completeCoreCopy(s.lockEpoch))
+        bien()
+        assertEquals(VaultState.Locked, s.state.value)
+        assertEquals(disco, s.exportText())
+        assertEquals(1, attSnapshot().size)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertTrue(s.coreCopyPending.value)
+        assertCopiaBuena(s, "tras el bloqueo a mitad")
+    }
+
+    /** Case 8, the deletion (the change of master, in [unGuardadoTrasElApunteFallidoNoSePierdeAlBloquear]): the old file never comes back. */
+    @Test fun borrarTrasElApunteFallidoNoDevuelveElArchivoViejo() = runTest {
+        val s = caducadaEsperandoLaCopia()
+        mal()
+        assertTrue(s.completeCoreCopy(s.lockEpoch))
+        bien()
+        assertTrue(s.destroy())
+        s.lock()
+        assertEquals(VaultState.NoVault, s.state.value)
+        assertNull(s.exportText())
+        assertFalse(vaultFile.exists())
+        s.create("otra-maestra-de-prueba".toCharArray())
+        s.lock()
+        s.unlock("otra-maestra-de-prueba".toCharArray())
+        val nueva = s.state.value as VaultState.Unlocked
+        assertTrue(nueva.entries.isEmpty() && nueva.trash.isEmpty())
+    }
+
+    /** CS-8 (R14-34): the whole copy, byte for byte, is the one the 2.1.2 writes of the same file and attachments. */
+    @Test fun laCopiaEnteraEsLaQueEscribeLa212() = runTest {
+        for (v3 in listOf(false, true)) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            marked = false
+            if (v3) oldV3() else oldVault(attachment = true)
+            val s = open(null)
+            s.unlock((if (v3) v143 else master).toCharArray())
+            runCurrent()
+            val archivos = attDir.listFiles().orEmpty().associateBy { it.name.removeSuffix(".bin") }
+            assertEquals(!v3, archivos.isNotEmpty())
+            fun la212() = ByteArrayOutputStream().also {
+                app.seguridad.oraculo.vault.writeBackup(it, vaultFile.readText(), archivos, emptyMap(), if (v3) 3 else 4)
+            }.toByteArray()
+            // A zip holds the time of each entry in steps of 2 s: compared only when no step fell between the two of the 2.1.2.
+            var iguales = false
+            for (vez in 0 until 10) {
+                val antes = la212()
+                val nueva = ByteArrayOutputStream().also { assertTrue(s.exportBeforeCore(it)) }.toByteArray()
+                if (!antes.contentEquals(la212())) continue
+                assertArrayEquals("v3: $v3", antes, nueva)
+                iguales = true
+                break
+            }
+            assertTrue(iguales)
+        }
     }
 }

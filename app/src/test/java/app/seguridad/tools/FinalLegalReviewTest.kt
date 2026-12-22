@@ -267,4 +267,15 @@ class FinalLegalReviewTest {
         assertEquals(PASSWORD_CHANGE_SECRETS_HINT.removeSuffix(".") + ", y renueva tu identidad.", PASSWORD_CHANGE_RENEW_HINT)
         assertTrue(PASSWORD_CHANGE_SECRETS_HINT in ALL_TOOL_TEXTS)
     }
+
+    /** 3.0, part 1, O-3 of the Abogado (addendum): what Bouncy Castle still does, by its uses; the part that moves one to the core takes it out. */
+    @Test
+    fun theNoteOfBouncyCastleSaysWhatItStillDoes() {
+        val note = "Operaciones criptográficas que aún no hace el núcleo en Rust; entre ellas, las firmas Ed25519, HPKE, el cifrado híbrido X-Wing, " +
+            "leer exportaciones cifradas de otras apps, el «Laboratorio de hashes» y «Repartir un secreto»."
+        assertTrue("\"bouncycastle.txt\", \"$note\")" in read("app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt"))
+        for (use in listOf("imports/ImportKdf.kt", "tools/hashlab/HashLab.kt", "tools/slip39/Slip39.kt")) {
+            assertTrue(use, "import org.bouncycastle." in read("app/src/main/java/app/seguridad/$use"))
+        }
+    }
 }

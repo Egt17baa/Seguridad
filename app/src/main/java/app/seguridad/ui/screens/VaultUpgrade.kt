@@ -3,6 +3,7 @@
 package app.seguridad.ui.screens
 
 import app.seguridad.vault.BACKUP_DOES_NOT_FIT_V3
+import app.seguridad.vault.ATTACHMENT_NOT_COPIED
 import app.seguridad.vault.BACKUP_DOES_NOT_FIT
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -79,12 +80,13 @@ internal const val UPGRADE_DOES_NOT_FIT_TODO =
 
 /**
  * Review M-3: what the dialog says when «Exportar una copia antes» failed: the export's own reason, as «Exportar» does;
- * branch review, row 39: a vault that does not fit says what it can do here.
+ * branch review, row 39: a vault that does not fit says what it can do here, and so does an attachment that cannot be copied
+ * (O-6 of the Abogado, part 1 of 3.0): going on without a copy cannot be undone, so it is said again next to the failure.
  */
 internal fun upgradeExportFailure(e: Throwable?): String = when (val m = (e as? CryptoFailure)?.message) {
     null -> UPGRADE_EXPORT_FAILED
     BACKUP_DOES_NOT_FIT, BACKUP_DOES_NOT_FIT_V3 -> "$m. $UPGRADE_DOES_NOT_FIT_TODO"
-    else -> m
+    else -> if (m.endsWith(ATTACHMENT_NOT_COPIED)) "$m. $UPGRADE_DOES_NOT_FIT_TODO" else m
 }
 
 /**
@@ -198,11 +200,14 @@ internal const val CORE_COPY_AUTO_NOT_DONE =
 /** What to do when the vault does not fit in a copy (row 104), after the reason: it can go on without one. */
 internal const val CORE_COPY_DOES_NOT_FIT_TODO = "Puedes seguir sin copia: la bóveda se guardará con esta versión."
 
+/** What to do about an attachment that is missing or damaged, after the reason (R-9 of the Abogado): the next copies need it out of its entry. */
+internal const val CORE_COPY_ATTACHMENT_TODO = "Puedes seguir sin copia y, después, quitar ese adjunto de su entrada y hacer una copia."
+
 /** What the dialog says when «Exportar una copia antes» failed: the export's own reason, as [upgradeExportFailure]. */
 internal fun coreCopyExportFailure(e: Throwable?): String = when (val m = (e as? CryptoFailure)?.message) {
     null -> CORE_COPY_EXPORT_FAILED
     BACKUP_DOES_NOT_FIT, BACKUP_DOES_NOT_FIT_V3 -> "$m. $CORE_COPY_DOES_NOT_FIT_TODO"
-    else -> m
+    else -> if (m.endsWith(ATTACHMENT_NOT_COPIED)) "$m. $CORE_COPY_ATTACHMENT_TODO" else m
 }
 
 /**

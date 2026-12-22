@@ -394,4 +394,24 @@ class VaultV4Test {
         s.unlockWithKey(dek("vault-1.4.3.json", master143))
         assertEquals(4, s.entries().size)
     }
+
+    /** O-6 of the Abogado (part 1): before the upgrade the reason does not ask to take the attachment out of its entry, which cannot be done. */
+    @Test fun aDamagedAttachmentBeforeTheUpgradeAsksForNothingImpossible() = runTest {
+        val old = file("vault-1.4.3.json")
+        val key = dek("vault-1.4.3.json", master143)
+        val ref = AttachmentRef(id = "a".repeat(32), name = "adjunto.txt", size = 1, sha256 = "0".repeat(64), key = "")
+        val entries = VaultCrypto.read(old, key).entries.map { if (it.id == "e1") it.copy(attachments = listOf(ref)) else it }
+        val nonce = ByteArray(12) { 7 }
+        val plain = app.seguridad.core.appJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(VaultEntry.serializer()), entries).toByteArray()
+        val sealed = nonce + app.seguridad.crypto.aead(app.seguridad.crypto.Aead.AES_256_GCM, true, key, nonce, dataAad(old, 3), plain)
+        val dir = phone143()
+        File(dir, "vault.bin").writeText(VaultCrypto.encodeFile(old.copy(data = java.util.Base64.getEncoder().encodeToString(sealed))))
+        val s = store(dir).apply { load() }
+        s.unlock(master143.toCharArray())
+        assertTrue(s.pendingUpgrade.value)
+        fun why(export: suspend () -> Boolean) = assertThrows(CryptoFailure::class.java) { kotlinx.coroutines.runBlocking { export() } }.message
+        assertEquals("El adjunto «adjunto.txt» falta o está dañado y la copia no se puede hacer", why { s.exportBeforeUpgrade(ByteArrayOutputStream()) })
+        // «Exportar» and the copy before an import keep theirs.
+        assertEquals("El adjunto «adjunto.txt» falta o está dañado: quítalo de su entrada para poder hacer la copia", why { s.exportBackup(ByteArrayOutputStream()) })
+    }
 }

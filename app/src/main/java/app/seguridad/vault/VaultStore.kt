@@ -1814,7 +1814,7 @@ class VaultStore(
             refs = coreCopies.refs ?: return false
             val v = vault ?: return false
             version = v.version
-            refs.firstOrNull { !isAttachmentId(it.id) }?.let { throw CryptoFailure(coreAttachmentUnusable(it.name)) }
+            refs.firstOrNull { !isAttachmentId(it.id) }?.let { throw CryptoFailure(attachmentNotCopied(it.name)) }
             // No save runs while the copy waits (every one is refused under this mutex), so the file is the one opened.
             // m-4: the same limit as every copy of this version ([backupMaxEntryBytes]), from one source.
             val max = backupMaxEntryBytes(version)
@@ -1827,7 +1827,7 @@ class VaultStore(
             // The bytes as read, with no text made of them (CS-8).
             withContext(io) { writeBackup(out, bytes, files, expected, v4 = version == VaultFile.VERSION) }
         } catch (e: BackupAttachmentMismatch) {
-            throw CryptoFailure(coreAttachmentUnusable(refs.firstOrNull { it.id == e.id }?.name ?: e.id))
+            throw CryptoFailure(attachmentNotCopied(refs.firstOrNull { it.id == e.id }?.name ?: e.id))
         }
         return true
     }
@@ -1900,6 +1900,7 @@ class VaultStore(
      * before importing (to the folder or to a document), or any other.
      */
     private suspend fun export(out: OutputStream, beforeUpgradeOnly: Boolean): Boolean {
+        val unusable = if (beforeUpgradeOnly) ::attachmentNotCopied else ::attachmentUnusable // O-6: the upgrade's dialog lets nothing be taken out.
         val refs: List<AttachmentRef>
         val json: String
         val version: Int
@@ -1913,14 +1914,14 @@ class VaultStore(
             // disk), whose files stay until [collectGarbage], after the copy. Under this mutex the two always match.
             refs = coreCopies.refs ?: (_state.value as? VaultState.Unlocked)?.data?.entries?.flatMap { it.attachments } ?: return false
             json = VaultCrypto.encodeFile(v)
-            refs.firstOrNull { !isAttachmentId(it.id) }?.let { throw CryptoFailure(attachmentUnusable(it.name)) }
+            refs.firstOrNull { !isAttachmentId(it.id) }?.let { throw CryptoFailure(unusable(it.name)) }
         }
         val files = refs.associate { it.id to attachments.fileOf(it.id) }
         val expected = refs.associate { it.id to it.sha256 }
         try {
             withContext(io) { writeBackup(out, json, files, expected, vaultVersion = version) }
         } catch (e: BackupAttachmentMismatch) {
-            throw CryptoFailure(attachmentUnusable(refs.firstOrNull { it.id == e.id }?.name ?: e.id))
+            throw CryptoFailure(unusable(refs.firstOrNull { it.id == e.id }?.name ?: e.id))
         }
         return true
     }
@@ -2329,8 +2330,11 @@ internal fun isEntryId(id: String): Boolean = id.isNotEmpty() && id.length <= MA
 
 private fun attachmentUnusable(name: String) = "El adjunto «$name» falta o está dañado: quítalo de su entrada para poder hacer la copia"
 
-/** CS-6: [attachmentUnusable] in the copy before 3.0: while it waits nothing can be taken out of its entry, but it can go on without a copy. */
-private fun coreAttachmentUnusable(name: String) = "El adjunto «$name» falta o está dañado y la copia no se puede hacer. Puedes seguir sin copia."
+/** What [attachmentNotCopied] says after the name; each dialog adds what can be done (`coreCopyExportFailure`, `upgradeExportFailure`). */
+internal const val ATTACHMENT_NOT_COPIED = "falta o está dañado y la copia no se puede hacer"
+
+/** CS-6 and O-6: [attachmentUnusable] in the copies before 3.0 and before the upgrade to v4: while their dialog waits nothing can be taken out of its entry. */
+private fun attachmentNotCopied(name: String) = "El adjunto «$name» $ATTACHMENT_NOT_COPIED"
 
 /**
  * Longest the vault stays open without use, with «Al salir», while a picker or the QR scanner we opened is on top, or
