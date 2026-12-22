@@ -9,9 +9,10 @@
 #   emulador.py empieza <ui.xml> <package> <prefix>  text of the first node of that package starting so; exit 1 if none
 #   emulador.py mapeado <apk> <abi> < maps       whether the core's .so inside the APK is mapped as code; exit 1 if not
 #   emulador.py constante <name> <file.kt>       value of a string `const val`, also one joined with + over lines; exit 1 if none
-#   emulador.py tecla <ui.xml> <package> <label>    centre «x y» of the node of that package whose text or description is it; 1 if none
+#   emulador.py tecla <ui.xml> <package> <key>   centre «x y» of that key: its label, «ñ» or «borrar» (by any name in NOMBRES); 1 if none
 #   emulador.py editable <ui.xml> <package>      centre «x y» of the first text field of that package; exit 1 if none
 #   emulador.py borrar <ui.xml> <package>        label of the keyboard's delete key; exit 1 if none
+#   emulador.py fila <ui.xml> <package> <key>    how many keys the row of that key has and the last one's name; 1 if none
 #   emulador.py cuantos <ui.xml> <package>       how many nodes of that package there are, and no other content
 #   emulador.py editor <dumpsys input_method> <package>  «inputType imeOptions» of its text field, one line per different pair
 #   emulador.py lector <dumpsys accessibility> <package>  conectado, puesto, caido, apagado, otro or ilegible
@@ -78,6 +79,16 @@ VENTANAS = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><displays>
 # The delete key under a label not on the list, found by its id.
 OTRA = """<hierarchy><node text="" content-desc="Quitar" resource-id="app.teclado:id/key_pos_del" package="app.teclado" class="x" bounds="[0,0][10,10]" />
 <node text="" content-desc="Quitar otra" resource-id="app.teclado:id/key_pos_del_2" package="app.teclado" class="x" bounds="[0,0][10,10]" /></hierarchy>"""
+# The Spanish layout as Gboard names it in the CI (run #179): «ñ» is «N, tilde».
+GBOARD_ES = """<hierarchy><node text="" content-desc="N, tilde" package="app.prueba" class="x" bounds="[0,0][10,10]" />
+<node text="" content-desc="n" package="app.teclado" class="x" bounds="[600,200][700,300]" />
+<node text="" content-desc="N, tilde" package="app.teclado" class="x" bounds="[900,100][1000,200]" />
+<node text="" content-desc="Eliminar" package="app.teclado" class="x" bounds="[900,200][1000,300]" /></hierarchy>"""
+# A row of keys: one of them twice (the key and its text), a container with no label, another row and another app.
+FILA = """<hierarchy><node text="" content-desc="" package="app.teclado" bounds="[0,100][1000,200]" />
+<node text="" content-desc="eñe" package="app.teclado" bounds="[200,100][290,200]" /><node text="a" content-desc="" package="app.teclado" bounds="[20,110][70,190]" />
+<node text="" content-desc="a" package="app.teclado" bounds="[0,100][90,200]" /><node text="" content-desc="l" package="app.teclado" bounds="[100,100][190,200]" />
+<node text="" content-desc="z" package="app.teclado" bounds="[400,210][490,310]" /><node text="Otra" content-desc="" package="app.prueba" bounds="[500,100][590,200]" /></hierarchy>"""
 # Lines as EditorInfo.dump writes them, between others.
 EDITOR = """      curEditorInfo:
         inputType=0x81 imeOptions=0x1000005 privateImeOptions=null
@@ -110,11 +121,22 @@ def autoprueba_de_pantallas():
         ("tecla, no una sin tamaño", busca_tecla(raiz, "app.teclado", "p"), (850, 1650)),
         ("tecla que no está", busca_tecla(raiz, "app.teclado", "q"), None),
         ("tecla, solo la etiqueta entera", busca_tecla(raiz, "app.teclado", "Elimina"), None),
+        ("la «ñ» de Gboard en español", busca_tecla(ET.fromstring(GBOARD_ES), "app.teclado", "ñ"), (950, 150)),
+        ("la «n», que no es la «ñ»", busca_tecla(ET.fromstring(GBOARD_ES), "app.teclado", "n"), (650, 250)),
+        # Altered copies: near names are other keys.
+        *((f"la «ñ», llamada «{otro}»", busca_tecla(ET.fromstring(GBOARD_ES.replace("N, tilde", otro)), "app.teclado", "ñ"), None)
+          for otro in ("N", "Ñ", "O, tilde", "N, tilde, O", "tilde")),
+        ("borrar, en español", busca_tecla(ET.fromstring(GBOARD_ES), "app.teclado", "borrar"), (950, 250)),
+        ("borrar, en inglés", busca_tecla(ET.fromstring(GBOARD_ES.replace("Eliminar", "Delete")), "app.teclado", "borrar"), (950, 250)),
+        ("borrar, por su identificador, su sitio", busca_tecla(otra, "app.teclado", "borrar"), (5, 5)),
+        ("borrar, con otro nombre y sin identificador", busca_tecla(ET.fromstring(GBOARD_ES.replace("Eliminar", "Eliminar todo")), "app.teclado", "borrar"), None),
         ("editable", busca_editable(raiz, "app.prueba"), (200, 350)),
         ("editable, en el teclado", busca_editable(raiz, "app.teclado"), None),
         ("borrar, por su etiqueta", etiqueta_de_borrar(raiz, "app.teclado"), "Eliminar"),
         ("borrar, por su identificador", etiqueta_de_borrar(otra, "app.teclado"), "Quitar"),
         ("borrar que no está", etiqueta_de_borrar(raiz, "app.prueba"), None),
+        ("fila, sus teclas y la última", busca_fila(ET.fromstring(FILA), "app.teclado", "a"), (3, "eñe")),
+        ("fila de una tecla que no está", busca_fila(ET.fromstring(FILA), "app.teclado", "q"), None),
         ("cuantos", cuenta_nodos(raiz, "app.teclado"), 5),
         ("cuantos, ninguno", cuenta_nodos(raiz, "app"), 0),
         ("editor", lee_editor(EDITOR, "app.prueba"), ["0x81 0x1000005"]),
@@ -152,11 +174,31 @@ def medio(n):
     return ((x1 + x2) // 2, (y1 + y2) // 2) if x2 > x1 and y2 > y1 else None
 
 
-def busca_tecla(raiz, paquete, etiqueta):
-    for n in raiz.iter("node"):
-        if n.get("package") == paquete and etiqueta in (n.get("text"), n.get("content-desc")) and medio(n):
-            return medio(n)
-    return None
+# The only list of the names a keyboard gives to a key. Seen in the CI: «N, tilde», «Eliminar» and «Delete»; the others are
+# guesses. No «Ñ»: it is the capital letter. Every other key goes by its own label.
+NOMBRES = {
+    "ñ": ("ñ", "N, tilde", "n, tilde", "N con tilde", "n con tilde", "eñe", "Eñe"),
+    "borrar": ("Delete", "Backspace", "Eliminar", "Borrar", "Retroceso", "Suprimir"),
+}
+
+
+def nodo_de_tecla(raiz, paquete, tecla_):
+    """The node of that key and its name; the delete key also by the end of its id, if its name is not on the list."""
+    suyos = [n for n in raiz.iter("node") if n.get("package") == paquete and medio(n)]
+    for nombre in NOMBRES.get(tecla_, (tecla_,)):
+        for n in suyos:
+            if nombre in (n.get("text"), n.get("content-desc")):
+                return n, nombre
+    for n in suyos if tecla_ == "borrar" else ():
+        nombre = n.get("content-desc") or ""
+        if (n.get("resource-id") or "").endswith(":id/key_pos_del") and nombre.isprintable() and 0 < len(nombre) <= 40:
+            return n, nombre
+    return None, None
+
+
+def busca_tecla(raiz, paquete, tecla_):
+    n, _ = nodo_de_tecla(raiz, paquete, tecla_)
+    return None if n is None else medio(n)
 
 
 def busca_editable(raiz, paquete):
@@ -166,19 +208,23 @@ def busca_editable(raiz, paquete):
     return None
 
 
-BORRAR = ("Delete", "Backspace", "Eliminar", "Borrar", "Retroceso", "Suprimir")
-
-
 def etiqueta_de_borrar(raiz, paquete):
-    """By its label or, if Gboard calls it something else, by the end of its id: a key's name, never what is typed."""
-    for etiqueta in BORRAR:
-        if busca_tecla(raiz, paquete, etiqueta):
-            return etiqueta
+    """A key's name, never what is typed."""
+    return nodo_de_tecla(raiz, paquete, "borrar")[1]
+
+
+def busca_fila(raiz, paquete, etiqueta):
+    """How many keys the row of that key has, and the name of the last one: a key's name, never what is typed."""
+    en = busca_tecla(raiz, paquete, etiqueta)
+    fila = {}
     for n in raiz.iter("node"):
-        nombre = n.get("content-desc") or ""
-        if n.get("package") == paquete and (n.get("resource-id") or "").endswith(":id/key_pos_del") and nombre.isprintable() and 0 < len(nombre) <= 40:
-            return nombre
-    return None
+        nombre = n.get("content-desc") or n.get("text") or ""
+        if en and n.get("package") == paquete and nombre and medio(n) and abs(medio(n)[1] - en[1]) <= 10:
+            fila[medio(n)[0]] = nombre
+    if not fila:
+        return None
+    ultima = fila[max(fila)]
+    return len(fila), ultima if ultima.isprintable() and len(ultima) <= 40 else "sin nombre"
 
 
 def cuenta_nodos(raiz, paquete):
@@ -228,6 +274,10 @@ def editable(ruta, paquete):
 
 def borrar(ruta, paquete):
     imprime(etiqueta_de_borrar(ET.parse(ruta).getroot(), paquete))
+
+
+def fila(ruta, paquete, etiqueta):
+    imprime(busca_fila(ET.parse(ruta).getroot(), paquete, etiqueta))
 
 
 def cuantos(ruta, paquete):
@@ -307,7 +357,7 @@ def elf(apk):
 
 
 ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "mapeado": (mapeado, 2), "elf": (elf, 1), "constante": (constante, 2),
-           "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "cuantos": (cuantos, 2), "editor": (editor, 2), "lector": (lector, 2)}
+           "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "editor": (editor, 2), "lector": (lector, 2)}
 
 
 def main(args):
@@ -317,7 +367,7 @@ def main(args):
         print(f"pila={pila} monton={monton} registro={registro} app={app}")
         return
     if not args or args[0] not in ORDENES or len(args) - 1 != ORDENES[args[0]][1]:
-        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|cuantos|editor|lector|elf … (véase la cabecera)")
+        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|editor|lector|elf … (véase la cabecera)")
     ORDENES[args[0]][0](*args[1:])
 
 

@@ -31,9 +31,10 @@
 # non-debuggable APK never may. CI runs this with --release on the release APK, so a release that were made
 # debuggable fails there instead of being checked with the debug rules.
 #
-# 3.0, part 1, task 1.6 (the FA0-10 gate): the test variant pruebaAbort (package io.github.egt17baa.seguridad.pruebaabort,
-# app/build.gradle.kts), which is never published, is ignored: the script says so and exits 0 without its checks. With
-# --release it fails instead: that variant is never a release. Only that exact package; any other goes through every check.
+# 3.0: the test variants pruebaAbort (part 1, task 1.6, the FA0-10 gate; package io.github.egt17baa.seguridad.pruebaabort) and
+# pruebaCampo (part 0 bis, the prototype of the password field; ….pruebacampo), of app/build.gradle.kts, which are never
+# published, are ignored: the script says so and exits 0 without its checks. With --release it fails instead: they are never
+# a release. Only those two exact packages; any other goes through every check.
 #
 # aapt2: $AAPT2, else the one of the build-tools pinned in sdk-versions.properties (task P.3), in $ANDROID_HOME (or
 # /opt/android-sdk). No other: another version may print the manifest in another way.
@@ -99,14 +100,19 @@ fi
 tree="$("$AAPT2_BIN" dump xmltree --file AndroidManifest.xml "$dumped")"
 perms="$("$AAPT2_BIN" dump permissions "$dumped")"
 
-# Task 1.6: the test variant pruebaAbort is ignored, and never passes as a release.
-TEST_VARIANT_PACKAGE="io.github.egt17baa.seguridad.pruebaabort"
-if [ "$(printf '%s\n' "$perms" | sed -n '1s/^package: //p')" = "$TEST_VARIANT_PACKAGE" ]; then
+# Task 1.6 and part 0 bis: the test variants are ignored, and never pass as a release.
+test_variant=""
+package="$(printf '%s\n' "$perms" | sed -n '1s/^package: //p')"
+case "$package" in
+  io.github.egt17baa.seguridad.pruebaabort) test_variant="pruebaAbort" ;;
+  io.github.egt17baa.seguridad.pruebacampo) test_variant="pruebaCampo" ;;
+esac
+if [ -n "$test_variant" ]; then
   if [ "$release" = true ]; then
-    echo "check-manifest: ERROR: --release con la variante de prueba pruebaAbort ($TEST_VARIANT_PACKAGE): nunca se publica" >&2
+    echo "check-manifest: ERROR: --release con la variante de prueba $test_variant ($package): nunca se publica" >&2
     exit 1
   fi
-  echo "check-manifest: variante de prueba pruebaAbort ($TEST_VARIANT_PACKAGE), que no se publica: no se comprueba"
+  echo "check-manifest: variante de prueba $test_variant ($package), que no se publica: no se comprueba"
   exit 0
 fi
 

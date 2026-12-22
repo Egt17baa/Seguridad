@@ -16,6 +16,13 @@
 #  - blake3-1.8.9 src/rust_sse2.rs and rust_sse41.rs: from stdsimd (Rust project, Apache-2.0 + MIT), x86 only.
 #  - twofish-tablas-0.8.0 src/lib.rs: the notice of Clavero's own change to the crate twofish (abogado-1.9bis-twofish.md,
 #    O-3); attributed in NOTICE and in Licencias.
+#  - part 2 (abogado-parte-2-inicio.md, §2, «Barrido de cabeceras»): the crates of the public key and of the NFC. With an
+#    attribution: curve25519-dalek src/backend/serial/u32/field.rs and src/backend/serial/curve_models.rs (The Go Authors,
+#    BSD-3-Clause, in bsd-3-clause-curve25519-dalek.txt; the text is in the ACKNOWLEDGEMENTS.md of the crate, which this
+#    sweep does not read: look at that file too when a crate is reviewed). curve25519-dalek src/scalar.rs (Brian Smith) and
+#    pippenger.rs (Oleg Andreev) refer to the LICENSE of the crate. The others are the crate's own notice or describe an algorithm.
+#  - curve25519-dalek src/constants.rs («Table adapted from cr.yp.to/ecdh.html»): the seven low order points of X25519,
+#    mathematical values; no attribution.
 aes-0.9.4 src/backends/fixslice/mix_columns.rs
 aes-0.9.4 src/backends/fixslice/mod.rs
 aes-0.9.4 src/backends/fixslice/sbox.rs
@@ -42,7 +49,64 @@ cpubits-0.1.1 src/lib.rs
 ctutils-0.4.9 src/lib.rs
 ctutils-0.4.9 src/traits/ct_assign.rs
 ctutils-0.4.9 src/traits/ct_select.rs
+curve25519-dalek-5.1.0 src/backend.rs
+curve25519-dalek-5.1.0 src/backend/serial.rs
+curve25519-dalek-5.1.0 src/backend/serial/curve_models.rs
+curve25519-dalek-5.1.0 src/backend/serial/fiat_u32.rs
+curve25519-dalek-5.1.0 src/backend/serial/fiat_u32/field.rs
+curve25519-dalek-5.1.0 src/backend/serial/fiat_u64.rs
+curve25519-dalek-5.1.0 src/backend/serial/fiat_u64/field.rs
+curve25519-dalek-5.1.0 src/backend/serial/scalar_mul.rs
+curve25519-dalek-5.1.0 src/backend/serial/scalar_mul/pippenger.rs
+curve25519-dalek-5.1.0 src/backend/serial/scalar_mul/precomputed_straus.rs
+curve25519-dalek-5.1.0 src/backend/serial/scalar_mul/straus.rs
+curve25519-dalek-5.1.0 src/backend/serial/scalar_mul/vartime_double_base.rs
+curve25519-dalek-5.1.0 src/backend/serial/scalar_mul/vartime_triple_base.rs
+curve25519-dalek-5.1.0 src/backend/serial/u32.rs
+curve25519-dalek-5.1.0 src/backend/serial/u32/constants.rs
+curve25519-dalek-5.1.0 src/backend/serial/u32/field.rs
+curve25519-dalek-5.1.0 src/backend/serial/u64.rs
+curve25519-dalek-5.1.0 src/backend/serial/u64/constants.rs
+curve25519-dalek-5.1.0 src/backend/serial/u64/field.rs
+curve25519-dalek-5.1.0 src/backend/util.rs
+curve25519-dalek-5.1.0 src/backend/vector.rs
+curve25519-dalek-5.1.0 src/backend/vector/avx2.rs
+curve25519-dalek-5.1.0 src/backend/vector/avx2/constants.rs
+curve25519-dalek-5.1.0 src/backend/vector/avx2/edwards.rs
+curve25519-dalek-5.1.0 src/backend/vector/avx2/field.rs
+curve25519-dalek-5.1.0 src/backend/vector/ifma.rs
+curve25519-dalek-5.1.0 src/backend/vector/ifma/constants.rs
+curve25519-dalek-5.1.0 src/backend/vector/ifma/edwards.rs
+curve25519-dalek-5.1.0 src/backend/vector/ifma/field.rs
+curve25519-dalek-5.1.0 src/backend/vector/scalar_mul.rs
+curve25519-dalek-5.1.0 src/backend/vector/scalar_mul/pippenger.rs
+curve25519-dalek-5.1.0 src/backend/vector/scalar_mul/precomputed_straus.rs
+curve25519-dalek-5.1.0 src/backend/vector/scalar_mul/straus.rs
+curve25519-dalek-5.1.0 src/backend/vector/scalar_mul/vartime_double_base.rs
+curve25519-dalek-5.1.0 src/backend/vector/scalar_mul/vartime_triple_base.rs
+curve25519-dalek-5.1.0 src/constants.rs
+curve25519-dalek-5.1.0 src/edwards.rs
+curve25519-dalek-5.1.0 src/field.rs
+curve25519-dalek-5.1.0 src/lib.rs
+curve25519-dalek-5.1.0 src/macros.rs
+curve25519-dalek-5.1.0 src/montgomery.rs
+curve25519-dalek-5.1.0 src/ristretto.rs
+curve25519-dalek-5.1.0 src/scalar.rs
+curve25519-dalek-5.1.0 src/traits.rs
+curve25519-dalek-5.1.0 src/window.rs
 digest-0.11.3 src/dev/rng.rs
+ed25519-dalek-3.0.0 src/batch.rs
+ed25519-dalek-3.0.0 src/batch/transcript.rs
+ed25519-dalek-3.0.0 src/constants.rs
+ed25519-dalek-3.0.0 src/errors.rs
+ed25519-dalek-3.0.0 src/lib.rs
+ed25519-dalek-3.0.0 src/signature.rs
+ed25519-dalek-3.0.0 src/signing.rs
+ed25519-dalek-3.0.0 src/verifying.rs
+hpke-0.15.3 src/aead.rs
+hpke-0.15.3 src/kdf/two_stage_kdf.rs
+hpke-0.15.3 src/kem/dhkem.rs
+hpke-0.15.3 src/op_mode.rs
 inout-0.2.6 src/inout.rs
 inout-0.2.6 src/inout_buf.rs
 inout-0.2.6 src/reserved.rs
@@ -80,6 +144,8 @@ memchr-2.8.4 src/arch/x86_64/memchr.rs
 memchr-2.8.4 src/arch/x86_64/sse2/memchr.rs
 memchr-2.8.4 src/memmem/searcher.rs
 memchr-2.8.4 src/tests/packedpair.rs
+ml-kem-0.3.7 src/algebra.rs
+num-traits-0.2.19 src/lib.rs
 pbkdf2-0.13.0 src/mcf.rs
 pbkdf2-0.13.0 src/params.rs
 poly1305-0.9.1 src/backend/avx2.rs
@@ -88,11 +154,30 @@ polyval-0.7.3 src/backend/intrinsics/x86.rs
 polyval-0.7.3 src/field_element/mul32.rs
 polyval-0.7.3 src/field_element/mul64.rs
 polyval-0.7.3 src/field_element/mulx.rs
+rand_core-0.10.1 src/lib.rs
 salsa20-0.11.0 src/xsalsa.rs
 scrypt-0.12.0 src/params.rs
 sha2-0.11.3 src/sha256/aarch64_sha2.rs
 sha2-0.11.3 src/sha512/aarch64_sha3.rs
+signature-3.0.0 src/lib.rs
+signature-3.0.0 src/signer.rs
+signature-3.0.0 src/verifier.rs
 simdutf8-0.1.5 src/lib.rs
+subtle-2.6.1 src/lib.rs
 thiserror-2.0.21 src/display.rs
+tinyvec-1.13.3 src/array.rs
+tinyvec-1.13.3 src/arrayvec.rs
+tinyvec-1.13.3 src/tinyvec.rs
 twofish-tablas-0.8.0 src/lib.rs
+unicode-normalization-0.1.26 src/decompose.rs
+unicode-normalization-0.1.26 src/lib.rs
+unicode-normalization-0.1.26 src/lookups.rs
+unicode-normalization-0.1.26 src/normalize.rs
+unicode-normalization-0.1.26 src/perfect_hash.rs
+unicode-normalization-0.1.26 src/recompose.rs
+unicode-normalization-0.1.26 src/replace.rs
+unicode-normalization-0.1.26 src/tables.rs
+unicode-normalization-0.1.26 src/test.rs
 universal-hash-0.6.1 src/lib.rs
+x25519-dalek-3.0.0 src/lib.rs
+x25519-dalek-3.0.0 src/x25519.rs

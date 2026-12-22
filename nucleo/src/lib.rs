@@ -32,6 +32,8 @@ compile_error!(
 );
 
 pub mod asignador;
+#[cfg(feature = "prueba-campo")]
+pub mod campo;
 // Con las señales de Linux; en otro sistema (los tests en macOS) no hay nada que instalar.
 #[cfg(any(target_os = "android", target_os = "linux"))]
 mod cierre;
@@ -41,6 +43,8 @@ mod marcadores;
 pub mod prim;
 #[cfg(feature = "prueba-abort")]
 mod prueba_abort;
+#[cfg(feature = "prueba-campo")]
+mod prueba_campo;
 pub mod secreto;
 
 use std::alloc::System;

@@ -122,11 +122,11 @@ impl BufferUtf16 {
     }
 }
 
-const fn es_alta(u: u16) -> bool {
+pub(crate) const fn es_alta(u: u16) -> bool {
     matches!(u, 0xD800..=0xDBFF)
 }
 
-const fn es_baja(u: u16) -> bool {
+pub(crate) const fn es_baja(u: u16) -> bool {
     matches!(u, 0xDC00..=0xDFFF)
 }
 
@@ -138,9 +138,71 @@ fn mover_y_borrar(viejo: &mut Vec<u16>, nuevo: &mut Vec<u16>) {
     viejo.zeroize();
 }
 
+/// Lo que necesita el campo propio (3.0, parte 0 bis). Va detrás de todo el
+/// código publicado para que, sin la *feature*, ninguna línea de ese código
+/// cambie de sitio y la `.so` salga igual.
+#[cfg(feature = "prueba-campo")]
+impl BufferUtf16 {
+    /// Pone `unidades` en lugar de las `quitar` últimas. Lo quitado queda a
+    /// cero, y al crecer no se copia al bloque nuevo.
+    ///
+    /// Los bloques son potencias de dos: para un largo que no pasa de una
+    /// potencia de dos, el bloque tampoco pasa de ella.
+    ///
+    /// # Errors
+    ///
+    /// [`Codigo::ArgumentoInvalido`] si no hay tantas unidades que quitar y
+    /// [`Codigo::SinMemoria`] si no se puede reservar el bloque nuevo. El
+    /// búfer queda como estaba: se reserva antes de tocar nada.
+    pub fn sustituir_final(&mut self, quitar: usize, unidades: &[u16]) -> Result<(), Codigo> {
+        let queda = self
+            .0
+            .len()
+            .checked_sub(quitar)
+            .ok_or(Codigo::ArgumentoInvalido)?;
+        let necesita = queda
+            .checked_add(unidades.len())
+            .ok_or(Codigo::SinMemoria)?;
+        let mut nuevo: Vec<u16> = Vec::new();
+        let crece = necesita > self.0.capacity();
+        if crece {
+            let capacidad = necesita
+                .checked_next_power_of_two()
+                .ok_or(Codigo::SinMemoria)?
+                .max(16);
+            nuevo
+                .try_reserve_exact(capacidad)
+                .map_err(|_| Codigo::SinMemoria)?;
+        }
+        self.0[queda..].zeroize();
+        self.0.truncate(queda);
+        if crece {
+            mover_y_borrar(&mut self.0, &mut nuevo);
+            // El viejo ya está a cero, como en `anadir`.
+            *self.0 = nuevo;
+        }
+        self.0.extend_from_slice(unidades);
+        Ok(())
+    }
+
+    /// Quita las `n` unidades anteriores a las `cola` últimas y junta la cola
+    /// con lo que queda. Si hay menos de `n`, quita las que haya. Lo que sobra
+    /// al final queda a cero.
+    pub fn quitar_antes_de_la_cola(&mut self, cola: usize, n: usize) {
+        let hasta = self.0.len().saturating_sub(cola);
+        let desde = hasta.saturating_sub(n);
+        let queda = self.0.len() - (hasta - desde);
+        self.0.copy_within(hasta.., desde);
+        self.0[queda..].zeroize();
+        self.0.truncate(queda);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{BufferUtf16, Secreto};
+    #[cfg(feature = "prueba-campo")]
+    use crate::error::Codigo;
 
     static_assertions::assert_not_impl_any!(Secreto<Vec<u8>>: core::fmt::Debug, core::fmt::Display, Clone);
 
@@ -196,5 +258,81 @@ mod tests {
     fn secreto_no_es_debug() {
         let s = Secreto::new(vec![1u8, 2, 3]);
         assert_eq!(s.exponer(), &[1, 2, 3]);
+    }
+
+    /// Las unidades del bloque hasta `hasta`, también las de detrás del final.
+    /// `hasta` no puede pasar de lo que el búfer ha llegado a tener escrito en
+    /// ese mismo bloque.
+    #[cfg(feature = "prueba-campo")]
+    fn bloque(b: &BufferUtf16, hasta: usize) -> Vec<u16> {
+        assert!(hasta <= b.0.capacity());
+        // SAFETY: el puntero es el del propio `Vec`, `hasta` cabe en su
+        // capacidad y, por el contrato de arriba, esas unidades se escribieron
+        // antes en este bloque, así que están inicializadas. Nadie lo cambia
+        // mientras vive `b`.
+        unsafe { core::slice::from_raw_parts(b.0.as_ptr(), hasta) }.to_vec()
+    }
+
+    #[cfg(feature = "prueba-campo")]
+    #[test]
+    fn sustituir_final_borra_lo_que_quita() {
+        let mut b = BufferUtf16::nuevo();
+        b.anadir(&[1, 2, 3, 4, 5, 6]).unwrap();
+        b.sustituir_final(4, &[7]).unwrap();
+        assert_eq!(b.unidades(), [1, 2, 7]);
+        assert_eq!(bloque(&b, 6), [1, 2, 7, 0, 0, 0]);
+        // Sin quitar nada, añade; quitándolo todo, lo deja vacío y a cero.
+        b.sustituir_final(0, &[8]).unwrap();
+        assert_eq!(b.unidades(), [1, 2, 7, 8]);
+        b.sustituir_final(4, &[]).unwrap();
+        assert!(b.is_empty());
+        assert_eq!(bloque(&b, 6), [0; 6]);
+    }
+
+    #[cfg(feature = "prueba-campo")]
+    #[test]
+    fn sustituir_final_al_crecer_conserva_lo_de_antes() {
+        let mut b = BufferUtf16::nuevo();
+        b.anadir(&[9; 16]).unwrap();
+        b.sustituir_final(6, &[5; 20]).unwrap();
+        assert_eq!(b.unidades(), [&[9u16; 10][..], &[5; 20]].concat());
+    }
+
+    /// El campo tiene un tope de 4 096 unidades (`campo::TOPE`) y ningún bloque
+    /// puede pasar de él (plan de la 0 bis, sección 5, I-2).
+    #[cfg(feature = "prueba-campo")]
+    #[test]
+    fn sustituir_final_no_reserva_mas_del_tope() {
+        let mut b = BufferUtf16::nuevo();
+        b.sustituir_final(0, &[1; 3000]).unwrap();
+        b.sustituir_final(0, &[2]).unwrap();
+        assert!(b.0.capacity() <= 4096, "{}", b.0.capacity());
+        b.sustituir_final(0, &[3; 1095]).unwrap();
+        assert_eq!((b.len(), b.0.capacity()), (4096, 4096));
+    }
+
+    #[cfg(feature = "prueba-campo")]
+    #[test]
+    fn sustituir_final_que_falla_no_cambia_nada() {
+        let mut b = BufferUtf16::nuevo();
+        b.anadir(&[1, 2, 3]).unwrap();
+        assert_eq!(b.sustituir_final(4, &[7]), Err(Codigo::ArgumentoInvalido));
+        assert_eq!(b.unidades(), [1, 2, 3]);
+    }
+
+    #[cfg(feature = "prueba-campo")]
+    #[test]
+    fn quitar_antes_de_la_cola_borra_el_hueco() {
+        let mut b = BufferUtf16::nuevo();
+        b.anadir(&[1, 2, 3, 4, 5, 6]).unwrap();
+        b.quitar_antes_de_la_cola(1, 2);
+        assert_eq!(b.unidades(), [1, 2, 3, 6]);
+        assert_eq!(bloque(&b, 6), [1, 2, 3, 6, 0, 0]);
+        // Más de lo que hay: solo lo anterior a la cola. Una cola más larga que el texto no deja nada que quitar.
+        b.quitar_antes_de_la_cola(9, 1);
+        assert_eq!(b.unidades(), [1, 2, 3, 6]);
+        b.quitar_antes_de_la_cola(1, usize::MAX);
+        assert_eq!(b.unidades(), [6]);
+        assert_eq!(bloque(&b, 6), [6, 0, 0, 0, 0, 0]);
     }
 }

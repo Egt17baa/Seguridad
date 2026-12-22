@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! Marcadores de las *features* de prueba (I-1).
 //!
-//! Con `test-rng`, `canario` o `prueba-abort`, la `.so` lleva estas cadenas; la CI
+//! Con `test-rng`, `canario`, `prueba-abort` o `prueba-campo`, la `.so` lleva estas cadenas; la CI
 //! (`scripts/nucleo/comprobar-so.sh`) falla si aparece alguna en la `.so` de
 //! *release*. `#[used]` impide que el enlazador las quite.
 
@@ -21,3 +21,9 @@ pub static CANARIO: [u8; 23] = *b"CLAVERO_FEATURE_CANARIO";
 #[cfg(feature = "prueba-abort")]
 #[used]
 pub static PRUEBA_ABORT: [u8; 28] = *b"CLAVERO_FEATURE_PRUEBA_ABORT";
+
+/// Está en la `.so` solo si se compiló con `prueba-campo` (la variante
+/// `pruebaCampo` de la app, parte 0 bis de la 3.0).
+#[cfg(feature = "prueba-campo")]
+#[used]
+pub static PRUEBA_CAMPO: [u8; 28] = *b"CLAVERO_FEATURE_PRUEBA_CAMPO";

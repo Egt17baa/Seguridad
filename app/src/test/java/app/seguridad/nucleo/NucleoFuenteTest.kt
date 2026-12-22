@@ -42,6 +42,125 @@ class NucleoFuenteTest {
         assertTrue(llamada.containsMatchIn("NucleoNativo .scrypt("))
     }
 
+    /**
+     * 3.0, part 0 bis (task 0b.3): the entries of the test field are registered only with the feature prueba-campo, all of
+     * them and with the signature Kotlin declares, and the app's own code never names them outside `NucleoNativo.kt`.
+     */
+    private fun puenteDelCampo(lib: String, jni: String, puente: String, fuentes: Map<String, String>): List<String> {
+        val problemas = mutableListOf<String>()
+        if ("#[cfg(feature = \"prueba-campo\")]\nmod prueba_campo;" !in lib) problemas += "lib.rs compiles prueba_campo without the feature"
+        val registro = "    #[cfg(feature = \"prueba-campo\")]\n    metodos.extend(crate::prueba_campo::metodos());\n"
+        if (registro !in jni) problemas += "jni.rs does not register them, or not only with the feature"
+        if (Regex("prueba_campo|probarCampo").findAll(jni.replace(registro, "")).any()) problemas += "jni.rs names them somewhere else"
+        val kotlin = Regex("""external fun (probarCampo\w+)\(([^)]*)\)(?:: (\w+))?""").findAll(fuentes.getValue("NucleoNativo.kt")).associate {
+            val tipos = mapOf("Long" to "J", "Int" to "I", "Boolean" to "Z", "CharArray" to "[C", "ByteArray" to "[B", "" to "V")
+            val entran = it.groupValues[2].split(",").filter(String::isNotBlank).joinToString("") { p -> tipos.getValue(p.substringAfter(":").trim()) }
+            it.groupValues[1] to "($entran)${tipos.getValue(it.groupValues[3])}"
+        }
+        val rust = Regex("""jni_str!\("(probarCampo\w+)"\),\s*jni_str!\("([^"]+)"\)""").findAll(puente).associate { it.groupValues[1] to it.groupValues[2] }
+        val nombres = listOf("Crear", "Soltar", "Confirmar", "Componer", "Terminar", "Borrar", "Vaciar", "Largo", "Leer", "Resumen").map { "probarCampo$it" }.toSet()
+        if (kotlin.keys != nombres) problemas += "NucleoNativo.kt declares ${kotlin.keys}"
+        if (rust != kotlin) problemas += "Rust registers $rust and Kotlin declares $kotlin"
+        for ((nombre, texto) in fuentes) if (nombre != "NucleoNativo.kt" && "probarCampo" in texto) problemas += "$nombre names probarCampo"
+        // Decision (a): the length is compared with the cap before anything is reserved, and in one place only.
+        val copia = puente.substringAfter("fn copiar_del_teclado", "").substringBefore("\n}\n")
+        val tope = copia.indexOf("if array.len(env)? > TOPE {")
+        if (tope < 0 || tope > copia.indexOf("copiar_utf16(env, array)")) problemas += "the cap is not checked before copying"
+        if (Regex("copiar_utf16\\(").findAll(puente).count() != 1) problemas += "an entry copies without the cap"
+        if (Regex("(?m)^static .*Tabla").findAll(puente).count() != 1 || Regex("Tabla::nueva\\(").findAll(puente).count() != 1) problemas += "not one table"
+        return problemas
+    }
+
+    @Test
+    fun elCampoDePruebaSoloConSuFeature() {
+        val lib = repoFile("nucleo/src/lib.rs").readText()
+        val jni = repoFile("nucleo/src/jni.rs").readText()
+        val puente = File(repoFile("nucleo/src"), "prueba_campo.rs").takeIf { it.isFile }?.readText().orEmpty()
+        val fuentes = repoFile("app/src/main/java").walk().filter { it.isFile && it.extension == "kt" }.associate { it.name to it.readText() }
+        assertEquals(emptyList<String>(), puenteDelCampo(lib, jni, puente, fuentes))
+        fun mal(texto: String, de: String, a: String) = texto.also { assertTrue(de, de in it) }.replaceFirst(de, a)
+        val gate = "    #[cfg(feature = \"prueba-campo\")]\n"
+        assertTrue(puenteDelCampo(mal(lib, "#[cfg(feature = \"prueba-campo\")]\nmod prueba_campo;", "mod prueba_campo;"), jni, puente, fuentes).isNotEmpty())
+        assertTrue(puenteDelCampo(lib, mal(jni, "$gate    metodos.extend(crate::prueba_campo", "    metodos.extend(crate::prueba_campo"), puente, fuentes).isNotEmpty())
+        assertTrue(puenteDelCampo(lib, jni, mal(puente, "jni_str!(\"(JIZ)V\")", "jni_str!(\"(JII)V\")"), fuentes).isNotEmpty())
+        assertTrue(puenteDelCampo(lib, jni, mal(puente, "if array.len(env)? > TOPE {", "if false {"), fuentes).isNotEmpty())
+        assertTrue(puenteDelCampo(lib, jni, puente, fuentes + ("Nucleo.kt" to fuentes.getValue("Nucleo.kt") + "// probarCampoCrear")).isNotEmpty())
+    }
+
+    /**
+     * I-1: every feature of the core is a test one, with its marker in the .so, and the three guards know them all: the list of
+     * comprobar-so.sh, its look at `cargo tree` and the CI step that proves the check rejects a .so with each one.
+     */
+    @Test
+    fun cadaFeatureDePruebaTieneSuMarcadorYSusGuardas() {
+        val cargo = repoFile("nucleo/Cargo.toml").readText().substringAfter("\n[features]\n").substringBefore("\n[")
+        val features = Regex("(?m)^([a-z-]+) = \\[]$").findAll(cargo).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("test-rng", "canario", "prueba-abort", "prueba-campo"), features)
+        val marcas = features.map { "CLAVERO_FEATURE_" + it.uppercase().replace('-', '_') }
+        val marcadores = repoFile("nucleo/src/marcadores.rs").readText()
+        for ((f, m) in features.zip(marcas)) assertTrue(m, Regex("cfg\\(feature = \"$f\"\\)]\n#\\[used]\npub static \\w+: \\[u8; ${m.length}] = \\*b\"$m\";").containsMatchIn(marcadores))
+        val so = repoFile("scripts/nucleo/comprobar-so.sh").readText()
+        assertTrue("the markers comprobar-so.sh looks for", "\nfor marca in ${marcas.joinToString(" ")}; do\n" in so)
+        assertTrue("the features it looks for in cargo tree", "'feature \"(${features.joinToString("|")})\"'" in so)
+        val ci = repoFile(".github/workflows/build-apk.yml").readText()
+        assertTrue("the CI proves it rejects each one", "for feature in ${features.zip(marcas).joinToString(" ") { (f, m) -> "$f:$m" }}; do" in ci)
+    }
+
+    /**
+     * H-4 of the review of task 0b.3: which .so goes in each build type. The published ones take only cargoAndroid's directory,
+     * which is built with no feature; each test variant has its own feature, output and target directories, and its code is in
+     * no other source set.
+     */
+    private fun soDeCadaVariante(app: String, nucleo: String): List<String> {
+        val problemas = mutableListOf<String>()
+        fun codigo(t: String) = t.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+        val a = codigo(app)
+        val n = codigo(nucleo)
+        val destinos = Regex("""sourceSets\.getByName\("(\w+)"\)\.jniLibs\.directories\.add\(layout\.buildDirectory\.dir\("(\w+)"\)""")
+            .findAll(a).map { it.groupValues[1] to it.groupValues[2] }.toList()
+        val esperados = listOf(
+            "debug" to "nucleoJniLibs", "release" to "nucleoJniLibs",
+            "pruebaAbort" to "nucleoJniLibsPruebaAbort", "pruebaCampo" to "nucleoJniLibsPruebaCampo",
+        )
+        if (destinos != esperados) problemas += "jniLibs: $destinos"
+        if (Regex("sourceSets").findAll(a).count() != esperados.size) problemas += "another use of sourceSets"
+        if (Regex("jniLibs").findAll(a).count() != esperados.size) problemas += "another use of jniLibs"
+        for (v in listOf("src/pruebaAbort", "src/pruebaCampo")) {
+            if (a.lines().filter { v in it }.any { !it.trim().startsWith("inputs.dir(\"$v\")") }) problemas += "$v used outside its variant"
+        }
+        val tareas = Regex("""= registrarCargoAndroid\(\s*"(\w+)", "[^"]*",\s*(.+), (\w+), "([^"]+)",\s*\)""")
+            .findAll(n).map { it.groupValues.drop(1) }.toList()
+        if (tareas != listOf(
+                listOf("cargoAndroid", "emptyList()", "nucleoJniLibs", "target/android"),
+                listOf("cargoAndroidPruebaAbort", "listOf(\"prueba-abort\")", "nucleoJniLibsPruebaAbort", "target/android-prueba-abort"),
+                listOf("cargoAndroidPruebaCampo", "listOf(\"prueba-campo\")", "nucleoJniLibsPruebaCampo", "target/android-prueba-campo"),
+            )
+        ) problemas += "tasks: $tareas"
+        for (dir in listOf("nucleoJniLibs", "nucleoJniLibsPruebaAbort", "nucleoJniLibsPruebaCampo")) {
+            if ("val $dir = layout.buildDirectory.dir(\"$dir\")\n" !in n) problemas += "$dir is another directory"
+        }
+        for (rama in listOf("\"mergePruebaAbortJniLibFolders\" -> cargoAndroidPruebaAbort\n", "\"mergePruebaCampoJniLibFolders\" -> cargoAndroidPruebaCampo\n", "else -> cargoAndroid\n")) {
+            if (rama !in n) problemas += "without $rama"
+        }
+        return problemas
+    }
+
+    @Test
+    fun cadaVarianteLlevaSuSo() {
+        val app = repoFile("app/build.gradle.kts").readText()
+        val nucleo = repoFile("gradle/nucleo.gradle.kts").readText()
+        assertEquals(emptyList<String>(), soDeCadaVariante(app, nucleo))
+        fun mal(texto: String, de: String, a: String) = texto.also { assertTrue(de, de in it) }.replaceFirst(de, a)
+        val release = "sourceSets.getByName(\"release\").jniLibs.directories.add(layout.buildDirectory.dir(\"nucleoJniLibs"
+        assertTrue(soDeCadaVariante(mal(app, "$release\"", "${release}PruebaCampo\""), nucleo).isNotEmpty())
+        val fuentes = "sourceSets.getByName(\"release\").java.directories.add(\"src/pruebaCampo/java\")\n    $release"
+        assertTrue(soDeCadaVariante(mal(app, release, fuentes), nucleo).isNotEmpty())
+        assertTrue(soDeCadaVariante(app, mal(nucleo, "    emptyList(), nucleoJniLibs,", "    listOf(\"prueba-campo\"), nucleoJniLibs,")).isNotEmpty())
+        assertTrue(soDeCadaVariante(app, mal(nucleo, "nucleoJniLibsPruebaCampo, \"target", "nucleoJniLibs, \"target")).isNotEmpty())
+        assertTrue(soDeCadaVariante(app, mal(nucleo, "buildDirectory.dir(\"nucleoJniLibsPruebaCampo\")", "buildDirectory.dir(\"nucleoJniLibs\")")).isNotEmpty())
+        assertTrue(soDeCadaVariante(app, mal(nucleo, "else -> cargoAndroid\n", "else -> cargoAndroidPruebaCampo\n")).isNotEmpty())
+    }
+
     @Test
     fun nadaDeJString() {
         // I-4 of the branch review: also the names of jni 0.22 (elements and modified UTF-8 copies), in every file.
@@ -323,6 +442,29 @@ class NucleoFuenteTest {
     }
 
     /** Row 3: cargo-deny refuses unmaintained and unsound crates too, and nothing else of deny.toml is loosened. */
+    /**
+     * 3.0, part 2 (M-1 of the review of task 2.1): the public key crates have functions, public always, that take chosen
+     * randomness, or a key and a nonce by hand. clippy fails with them (nucleo/clippy.toml), and nothing in nucleo/src names
+     * them or turns that lint off: clippy only sees the code compiled for linux, and an `allow` would hide the call.
+     */
+    @Test
+    fun nadieUsaElAleatorioElegidoDeLosCrates() {
+        val clippy = repoFile("nucleo/clippy.toml").readText()
+        for (path in listOf("ml_kem::EncapsulationKey::encapsulate_deterministic", "hpke::danger::streaming_enc::create_sender_context", "hpke::danger::streaming_enc::create_receiver_context")) {
+            assertTrue("clippy.toml disallows $path", Regex("""(?m)^    \{ path = "${Regex.escape(path)}", reason = "[^"]+" },$""").containsMatchIn(clippy.substringAfter("\ndisallowed-methods = [\n")))
+        }
+        assertTrue("the CI runs clippy where that file is", "        working-directory: nucleo\n        run: |\n          cargo fmt --check\n          cargo clippy --locked --all-targets --all-features -- -D warnings" in repoFile(".github/workflows/build-apk.yml").readText())
+        val prohibido = Regex("""\b(?:encapsulate_deterministic|streaming_enc|create_(?:sender|receiver)_context|disallowed_methods)\b|\bhpke\s*::\s*(?:\{[^}]*\b)?danger\b|\b(?:allow|expect)\s*\([^)]*(?:\bwarnings\b|\bclippy::(?:all|style)\b)""")
+        for (f in repoFile("nucleo/src").walk().filter { it.isFile && it.extension == "rs" }) {
+            assertEquals("${f.name} (M-1)", null, prohibido.find(f.readText())?.value)
+        }
+        assertFalse("nor does Cargo.toml set lints", "[lints" in repoFile("nucleo/Cargo.toml").readText())
+        // The check itself sees each form.
+        for (mal in listOf("ek.encapsulate_deterministic(&m)", "use hpke::{aead::Aead, danger};", "hpke::danger::streaming_enc", "#[allow(clippy::disallowed_methods)]", "#![allow(clippy::pedantic, clippy::style)]", "#[expect(warnings)]")) {
+            assertTrue(mal, prohibido.containsMatchIn(mal))
+        }
+    }
+
     @Test
     fun cargoDenyRechazaLoAbandonadoYLoUnsound() {
         val deny = repoFile("nucleo/deny.toml").readText()

@@ -88,12 +88,22 @@ android {
             isDebuggable = false
             signingConfig = signingConfigs.getByName("debug")
         }
+        // 3.0, part 0 bis: a second test app that is never published, the prototype of the password field whose text lives in
+        // the core (docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md). The same rules as pruebaAbort, with the
+        // feature prueba-campo; its code lives only in src/pruebaCampo.
+        create("pruebaCampo") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".pruebacampo"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     // 3.0, part 0: the .so of the Rust core (gradle/nucleo.gradle.kts), for three ABIs: cargoAndroid's for debug and
-    // release, cargoAndroidPruebaAbort's (task 1.6) only for pruebaAbort. Never in main, which every variant merges.
+    // release, cargoAndroidPruebaAbort's (task 1.6) only for pruebaAbort, cargoAndroidPruebaCampo's only for pruebaCampo. Never in main, which every variant merges.
     sourceSets.getByName("debug").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibs").get().asFile.path)
     sourceSets.getByName("release").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibs").get().asFile.path)
     sourceSets.getByName("pruebaAbort").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibsPruebaAbort").get().asFile.path)
+    sourceSets.getByName("pruebaCampo").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibsPruebaCampo").get().asFile.path)
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -175,9 +185,12 @@ tasks.matching { it.name in releasePackagingTasks }.configureEach { dependsOn(ch
 
 // Task 1.6 (the FA0-10 gate): the unit tests of the test variant pruebaAbort (src/testPruebaAbort: what its screen looks for
 // in the crash report). AGP 9 makes host tests only for the debug build type by default; this adds
-// testPruebaAbortUnitTest, which the CI job prueba-abort runs with --tests 'app.seguridad.pruebaabort.*'.
-androidComponents.beforeVariants(androidComponents.selector().withBuildType("pruebaAbort")) { variant ->
-    variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+// testPruebaAbortUnitTest, which the CI job prueba-abort runs with --tests 'app.seguridad.pruebaabort.*'. The same for the
+// tests of pruebaCampo (part 0 bis, src/testPruebaCampo) and the job prueba-campo.
+for (variante in listOf("pruebaAbort", "pruebaCampo")) {
+    androidComponents.beforeVariants(androidComponents.selector().withBuildType(variante)) { variant ->
+        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+    }
 }
 
 // Regression guard for Seguridad 1.0.0: androidx.biometric 1.1.0 alone brings androidx.fragment 1.2.5, whose
@@ -289,7 +302,7 @@ tasks.withType<Test>().configureEach {
         "../.github/workflows/build-apk.yml",
         "build.gradle.kts", "src/main/AndroidManifest.xml",
         // 3.0, task 1.7 bis (C-5): the licence texts and the core's licence and cargo-deny rules (LicenciaGplTest).
-        "../LICENSE", "../LICENSES/Apache-2.0.txt", "../nucleo/Cargo.toml", "../nucleo/deny.toml",
+        "../LICENSE", "../LICENSES/Apache-2.0.txt", "../nucleo/Cargo.toml", "../nucleo/clippy.toml", "../nucleo/deny.toml",
         // 3.0, task P.3: the pinned SDK (SdkFijadoTest, WorkflowHardeningTest).
         "../sdk-versions.properties", "../gradle.properties",
     ).withPropertyName("textsReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -300,9 +313,10 @@ tasks.withType<Test>().configureEach {
     inputs.dir("src/main/res").withPropertyName("resReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("src/main/assets").withPropertyName("assetsReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("src/main/java").withPropertyName("sourcesReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
-    // Task 1.6: the test variant pruebaAbort's screen, strings and manifest (SourceTextsTest, AppNameTest). jvm-check already
-    // takes all of ../app/src.
+    // Task 1.6 and part 0 bis: the code, strings and manifests of the test variants (SourceTextsTest, AppNameTest). jvm-check
+    // already takes all of ../app/src.
     inputs.dir("src/pruebaAbort").withPropertyName("testVariantReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("src/pruebaCampo").withPropertyName("fieldVariantReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     // Audit C-1: PublishedFilesNameNoModelTest reads every document and the advisor skill's table of names.
     inputs.dir("../docs").withPropertyName("docsReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files("../.claude/skills/advisor/SKILL.md").withPropertyName("modelNamesReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)

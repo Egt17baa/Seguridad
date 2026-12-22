@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
+# 3.0, part 2 (M-1 of the review of task 2.1): functions of the public key crates that are always public and take chosen
+# randomness, or a key and a nonce set by hand. `clippy -D warnings` (the CI, CLAUDE.md) fails if the core calls one, and
+# NucleoFuenteTest does not let nucleo/src name them or turn this lint off.
+disallowed-methods = [
+    { path = "ml_kem::EncapsulationKey::encapsulate_deterministic", reason = "el aleatorio elegido solo entra por ikmE, en pk/hpke.rs" },
+    { path = "hpke::danger::streaming_enc::create_sender_context", reason = "clave y nonce a mano" },
+    { path = "hpke::danger::streaming_enc::create_receiver_context", reason = "clave y nonce a mano" },
+]

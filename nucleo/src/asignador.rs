@@ -47,6 +47,10 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for AsignadorQueBorra<A> {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         #[cfg(test)]
         pruebas::contar();
+        #[cfg(test)]
+        if pruebas::toca_fallar() {
+            return core::ptr::null_mut();
+        }
         // SAFETY: mismo contrato que el llamante.
         let p = unsafe { self.0.alloc(layout) };
         #[cfg(feature = "canario")]
@@ -147,6 +151,21 @@ pub(crate) mod pruebas {
         // Con inicio `const` y sin destructor: leerlo no reserva memoria.
         static RESERVAS: Cell<usize> = const { Cell::new(0) };
         static BORRADOS: Cell<usize> = const { Cell::new(0) };
+        static SIN_MEMORIA: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(super) fn toca_fallar() -> bool {
+        SIN_MEMORIA.with(Cell::get)
+    }
+
+    /// Ejecuta `f` con toda reserva nueva de este hilo fallando (`alloc` y `realloc`; no `alloc_zeroed`), como si no
+    /// hubiera memoria. Dentro de `f` solo cabe lo que devuelve un error: lo demás cerraría el proceso.
+    #[cfg(feature = "prueba-campo")]
+    pub(crate) fn sin_memoria<R>(f: impl FnOnce() -> R) -> R {
+        SIN_MEMORIA.with(|c| c.set(true));
+        let r = f();
+        SIN_MEMORIA.with(|c| c.set(false));
+        r
     }
 
     pub(super) fn contar() {
