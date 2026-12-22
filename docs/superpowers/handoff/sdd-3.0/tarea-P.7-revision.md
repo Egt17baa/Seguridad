@@ -150,3 +150,100 @@ No aplica: no toca `nucleo/`, el puente ni sus dependencias.
 - La marca invisible `<!-- publicar.py … -->`, que se queda en las notas publicadas y no lleva datos de nadie.
 - H-3 le interesa: el bloque de O-1 (licencia y código fuente) puede desaparecer del borrador sin que el programa lo note. El arreglo lo cubre.
 - `publicar.py` no contiene ninguna de las expresiones que prohíbe O-2.
+
+---
+
+## Repaso de la tarea P.7
+
+**Veredicto: aprobada.** H-1 a H-7 están resueltos y P.8 puede empezar. Queda un hallazgo nuevo, Bajo y de una línea (N-1), y dos casos que conviene añadir al ensayo. No hay Críticos, Altos ni Medios.
+
+He revisado `df50020a`, que incluye 59e76de8 y 51334a9d. En una copia, ya borrada:
+- el ensayo completo con Python 3.13: 78 casos y 50 controles en verde, 76 s;
+- los ataques que habían funcionado, y seis nuevos sobre la limpieza y la cancelación;
+- mis 37 alteraciones y otras 10.
+
+## H-1 a H-7
+
+| | Estado | Al repetir el ataque |
+|---|---|---|
+| H-1 | **Cerrado**, con un resto (N-1) | `GET` o `DELETE` siempre con 404: «No se ha podido borrar… sigue en la lista». Un solo 404 en el `GET`: lo borra de verdad |
+| H-2 | **Cerrado** | Etiqueta movida justo antes del PATCH: «publicada, pero la etiqueta v3.0.0 apunta a bbbb…», salida 1 |
+| H-3 | **Cerrado** | Notas cambiadas: no publica. `tag_name`, `target_commitish` y *prerelease* cambiados justo antes del PATCH: la petición los vuelve a fijar bien |
+| H-4 | **Cerrado** | Todas las filas de mi tabla se cazan ahora |
+| H-5 | **Cerrado**; la carrera, escrita | El `id` ajeno ya no se borra. La relectura va con la conexión del `DELETE` abierta. La ventana de una petición sigue y está en «Riesgos con nombre», como acordamos |
+| H-6 | **Cerrado** | Cancelado con GitHub mudo, SIGINT y SIGTERM a los 7,5 s: acaba en 9,1 s y da el aviso. Con el `DELETE` siempre en 503: 6,1 s |
+| H-7 | **Cerrado** en el programa | El 408 busca su borrador y lo borra. El PATCH da la pista de los *workflows*. `timeout-minutes`, `concurrency` y `exec python3 -I` están apuntados para P.8 |
+
+## Hallazgos nuevos
+
+**N-1 · Baja · `publicar.py:497-500`: todavía puede decir «está borrado» sin estarlo.**
+- **Escenario:** la relectura ve el borrador, el `DELETE` da 403 y después el testigo deja de ver borradores. En el segundo intento, «se vio antes y ahora no sale» se toma por prueba de que está borrado.
+- **Evidencia:** imprime «está borrado: se puede repetir el trabajo» y el borrador 1001 sigue en el servidor. `el_testigo_deja_de_poder_escribir` no lo caza, porque ahí el borrador no llega a verse nunca.
+- **Impacto:** pequeño y muy improbable. La ejecución siguiente se para con «ya hay un borrador».
+- **Arreglo:** haberlo visto solo sirve si el `DELETE` pudo aplicarse. En `:499`: `self.visto = not x.rechazada() and (self.visto or antes)`. Probado: da el aviso correcto, y los 78 casos y 50 controles siguen en verde. Hace falta el caso: `DELETE` 403 y, desde entonces, `GET` 404 y lista sin borradores.
+- **Lo que queda aun así:** con un 503 en el `DELETE`, y después el `GET` y la lista sin enseñar el borrador a la vez, también diría «borrado». No se distingue de un borrado con la respuesta perdida. Lo acepto.
+
+**La petición que publica:** sin problemas nuevos. Sigue siendo una, no se repite y fija los siete campos.
+
+**La limpieza tras cancelar:** sin más problemas nuevos. Cancelar justo antes de publicar, o al crear con la respuesta perdida, borra solo el borrador propio.
+
+## Mis 37 alteraciones
+Se cazan 31 y siguen vivas 6. Antes se cazaban 19.
+
+| N.º | Alteración | Resultado |
+|---|---|---|
+| 1 | TLS sin verificar | Cazada |
+| 2 | Host de subida mal escrito | Cazada |
+| 3 | Sin sustituir el host de subida | Cazada |
+| 4 | `problema_del_borrador` no mira `draft` | **Viva** |
+| 5 | No mira título, etiqueta, *prerelease* (ni notas) del borrador | Cazada |
+| 6 | No mira el tamaño | Cazada |
+| 7 | No mira `state` | Cazada |
+| 8 | Acepta un archivo sin `digest` | Cazada |
+| 9 | Sin `O_NOFOLLOW` | Cazada |
+| 10 | Sin tope de archivo | Cazada |
+| 11 | Sin tope de respuesta | Cazada |
+| 12 | Relee el archivo del disco al subirlo | Cazada |
+| 13 | Sin `make_latest` | Cazada |
+| 14 | Crear sin `target_commitish` | **Viva** |
+| 15 | El paso 9 no mira los archivos | Cazada |
+| 16 | El paso 9 no mira etiqueta, título (ni notas) | Cazada |
+| 17 | No trata el 404 al borrar | Cazada |
+| 18 | La limpieza no reintenta | Cazada |
+| 19 | SIGTERM sin tratar al arrancar | Cazada |
+| 20 | La limpieza no trata las señales | Cazada |
+| 21 | Reintenta la subida | Cazada |
+| 22 | `--repo` sin validar | Cazada |
+| 23 | Sin tope para la espera del límite | Cazada |
+| 24 | Ignora `X-RateLimit-Reset` | **Viva** |
+| 25 | Escribe el texto de un error inesperado | Cazada |
+| 26 | Tras un 4xx al crear, busca igual el borrador | **Viva** |
+| 27 | El paso 7 no compara el borrador de la lista | **Viva** |
+| 28 | El paso 7 mira la etiqueta antes que la lista | Cazada |
+| 29 | Acepta una etiqueta anotada sin seguirla | Cazada |
+| 30 | Deja huecos `{…}` sin rellenar | Cazada |
+| 31 | Tipo del APK cambiado | Cazada |
+| 32 | `--solo-mirar` sigue adelante | Cazada |
+| 33 | Acepta una `ref` distinta de la pedida | **Viva** |
+| 34 | `.sha256` sin exigir la forma exacta | Cazada |
+| 35 | Una sola relectura en el paso 9 | Cazada |
+| 36 | Sin `User-Agent` | Cazada |
+| 37 | No apunta que ha enviado la publicación | Cazada |
+
+**De las seis vivas, solo la 4 merece un caso.**
+- **4:** el código está bien, pero falta probar que se publique a mano **después de la última subida**. Basta añadir `vez=6` a `publicada_a_mano_a_mitad`.
+- **14:** ya no importa, porque el PATCH vuelve a fijar el commit.
+- **24:** sin esa cabecera deja de esperar y falla cerrado.
+- **26:** solo cambia el mensaje.
+- **27:** repite lo del paso 6. Solo cubre el instante entre los dos, y el paso 9 vuelve a mirar.
+- **33:** es una defensa ante una respuesta que GitHub no da en esa ruta.
+
+**De las 10 nuevas se cazan 6.** Vivas:
+- **Quitar `if self.publicar_enviado…` en `limpia` (`:511`).** Hoy solo lo prueba un control junto con otro cambio. Es la línea que impide borrar tras publicar si algo inesperado falla después del PATCH, así que conviene un caso propio. Por ejemplo, con `dentro(e)`, que `di` lance `OSError` después del PATCH, y exigir que no haya ningún `DELETE`.
+- No ajustar el tiempo de la conexión tras releer, reintentar lecturas con prisa y no mirar el `id` al releer para borrar: no importan. El plazo de 8 s y la marca los cubren.
+
+## No comprobado
+- Nada que escriba en el GitHub real (DP-9), incluidos los retrasos, y si admite sin más el PATCH con los siete campos sobre un borrador. La OpenAPI dice que sí.
+- Que GitHub mantenga abierta la conexión del `DELETE` mientras se hace el `GET`. Si la cierra, el intento falla y se repite.
+- Con la conexión, el TLS o el DNS atascados al final del plazo, si Actions lo mata antes del último mensaje. El primer aviso ya dice qué borrar, y el informe lo recoge.
+- Python 3.11 y 3.12: lo dice el autor.
