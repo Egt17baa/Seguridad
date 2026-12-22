@@ -72,10 +72,10 @@ No se han ejecutado la suite entera de la app, `jvm-check` ni el núcleo en *rel
 ## Revisión Doctor Rust PhD
 
 - **Sin `unsafe`** en `campo.rs` ni en las dos funciones nuevas. El único nuevo es el del test, con su `SAFETY` (`secreto.rs:269`).
-- **Primero lo que puede fallar:** `sustituir_final` comprueba y reserva antes de tocar nada (`secreto.rs:157`), y después `extend_from_slice` ya tiene sitio y no realoja. El fallo por falta de memoria **no tiene test**: no hay manera de provocarlo aquí sin tocar el código publicado.
+- **Primero lo que puede fallar:** `sustituir_final` comprueba y reserva antes de tocar nada (`secreto.rs:157`), y después `extend_from_slice` ya tiene sitio y no realoja. El fallo por falta de memoria no tenía test; lo tiene desde los arreglos de la revisión (H-4): `sin_memoria_no_cambia_nada`, con un gancho `#[cfg(test)]` en `asignador.rs`.
 - **Las restas no pueden pasar de cero:** la composición nunca es mayor que el texto, ni lo confirmado mayor que el tope. La propiedad lo recorre contra un modelo escrito de otra forma, con pares, mitades sueltas y textos largos (`campo.rs:564`).
 - **Cerrojos:** un *panic* dentro de `con` envenena solo ese campo, que da `Interno` y se puede soltar (`:454`). Si se envenenara la tabla, sus campos no se podrían soltar; bajo ese cerrojo no hay código que pueda dar un *panic*, salvo la falta de memoria.
-- **Límite con nombre:** `crear` usa `Arc::new` y `BTreeMap::insert`, que ante la falta de memoria cierran el proceso en lugar de dar `SinMemoria`. Son unos pocos cientos de bytes por campo, y en Rust estable no hay versión que falle sin cerrar.
+- **Límite con nombre:** `crear` usa `Arc::new` y `BTreeMap::insert`, que ante la falta de memoria cierran el proceso en lugar de dar `SinMemoria`. Son unos pocos cientos de bytes por campo. Sí hay alternativa en Rust estable (H-3 de la revisión): una tabla fija `[Mutex<Hueco>; 32]`, que no reserva nada. El prototipo se queda como está y la tabla fija va al campo definitivo (plan general, «Pendientes para la parte 4»).
 
 ## Textos para el Abogado Digital (revisión final)
 

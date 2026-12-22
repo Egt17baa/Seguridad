@@ -118,25 +118,32 @@ class AppNameTest {
     }
 
     /**
-     * 3.0, part 1, task 1.6 (the FA0-10 gate): the test variant pruebaAbort is the only build type with another identity
-     * (io.github.egt17baa.seguridad.pruebaabort), so it never takes Clavero's place; the checks of this class read
-     * app/src/main and ignore it. It is not debuggable, it is signed with the public debug key, its own name is not
-     * «Clavero» and its manifest removes MainActivity.
+     * 3.0: the test variants pruebaAbort (part 1, task 1.6, the FA0-10 gate) and pruebaCampo (part 0 bis, the prototype of the
+     * password field) are the only build types with another identity (io.github.egt17baa.seguridad.pruebaabort and
+     * .pruebacampo), so they never take Clavero's place; the checks of this class read app/src/main and ignore them. They are
+     * not debuggable, they are signed with the public debug key, their own names are not «Clavero» and their manifests
+     * remove MainActivity.
      */
     @Test
     fun onlyTheTestVariantChangesTheIdentity() {
         val gradle = read("app/build.gradle.kts")
-        assertEquals(listOf("applicationIdSuffix = \".pruebaabort\""), Regex("""applicationIdSuffix\s*=\s*"[^"]*"""").findAll(gradle).map { it.value }.toList())
-        val variante = gradle.substringAfter("create(\"pruebaAbort\") {").substringBefore("\n        }")
-        assertTrue(variante, "applicationIdSuffix = \".pruebaabort\"" in variante)
-        assertTrue(variante, "isDebuggable = false" in variante)
-        assertTrue(variante, "signingConfig = signingConfigs.getByName(\"debug\")" in variante)
+        assertEquals(
+            listOf("applicationIdSuffix = \".pruebaabort\"", "applicationIdSuffix = \".pruebacampo\""),
+            Regex("""applicationIdSuffix\s*=\s*"[^"]*"""").findAll(gradle).map { it.value }.toList(),
+        )
         assertFalse("the release build type has no suffix", "applicationIdSuffix" in gradle.substringAfter("release {").substringBefore("\n        }"))
-        assertTrue("<string name=\"app_name\">Prueba de cierre de Clavero</string>" in read("app/src/pruebaAbort/res/values/strings.xml"))
-        val manifiesto = read("app/src/pruebaAbort/AndroidManifest.xml").replace(Regex("""\s+"""), " ")
-        assertTrue(manifiesto, """<activity android:name="app.seguridad.MainActivity" tools:node="remove" />""" in manifiesto)
         val script = read("scripts/check-manifest.sh")
-        assertTrue("check-manifest.sh ignores the variant and refuses it with --release", "TEST_VARIANT_PACKAGE=\"io.github.egt17baa.seguridad.pruebaabort\"" in script && "nunca se publica" in script)
+        for ((tipo, nombre) in listOf("pruebaAbort" to "Prueba de cierre de Clavero", "pruebaCampo" to "Prueba del campo de Clavero")) {
+            val variante = gradle.substringAfter("create(\"$tipo\") {", "").substringBefore("\n        }")
+            assertTrue(variante, "applicationIdSuffix = \".${tipo.lowercase()}\"" in variante)
+            assertTrue(variante, "isDebuggable = false" in variante)
+            assertTrue(variante, "signingConfig = signingConfigs.getByName(\"debug\")" in variante)
+            assertTrue(tipo, "<string name=\"app_name\">$nombre</string>" in read("app/src/$tipo/res/values/strings.xml"))
+            val manifiesto = read("app/src/$tipo/AndroidManifest.xml").replace(Regex("""\s+"""), " ")
+            assertTrue(manifiesto, """<activity android:name="app.seguridad.MainActivity" tools:node="remove" />""" in manifiesto)
+            assertTrue("check-manifest.sh knows $tipo", "io.github.egt17baa.seguridad.${tipo.lowercase()}) test_variant=\"$tipo\" ;;" in script)
+        }
+        assertTrue("check-manifest.sh refuses them with --release", "--release con la variante de prueba \$test_variant" in script && "nunca se publica" in script)
     }
 
     @Test

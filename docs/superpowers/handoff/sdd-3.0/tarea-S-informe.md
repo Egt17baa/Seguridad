@@ -1,8 +1,27 @@
 # 3.0, tarea S: el emulador de Google en la CI y su sonda (informe)
 
-22-12-2026. Rama `ccr-ad702c64-hbv0n0`, desde `61c572b6`. Código en `c01e2829`. Encargo: «Tarea S» de `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md`.
+22-12-2026. Rama `ccr-ad702c64-hbv0n0`, desde `61c572b6`. Código en `c01e2829` y, tras la revisión, en el commit «3.0, tarea S: los arreglos de su revisión». Encargo: «Tarea S» de `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md`.
 
-**Estado:** hechos los pasos 1 a 6. Faltan el 7 (la ejecución de la CI) y el 8 (`sonda-google.md`, con las respuestas y la línea en `progress.md`), que son de quien lanza la CI. **La sonda no se ha ejecutado nunca en un emulador:** aquí no hay KVM.
+**Estado:** terminada. La CI #176 dio seis «sí» y un «no», S4 (`sonda-google.md`). La revisión (`tarea-S-revision.md`) la aprobó con cambios, y están hechos (abajo). Los arreglos no se han ejecutado en un emulador: lo hará la siguiente ejecución a mano.
+
+## La ronda de la revisión
+
+Cada caso se vio primero en rojo, con el guion de antes, contra el `adb` falso.
+
+| | Antes | Ahora |
+|---|---|---|
+| **M-1** | Sin poder leer el foco: S5 «no sale ninguna pantalla suya encima»; S7 «no se abre» | S5 «no se ha podido mirar si sale una pantalla encima»; S7 «no se ve ningún nodo suyo, y no se sabe si se abre» |
+| **M-2** | Sin poder leer la pantalla tras el toque: «el teclado no sale en la pantalla» | «la pantalla no se ha podido leer después de tocar el campo». Si es `dumpsys` lo que falla, también lo dice. Vale para S3 y S4 (`sin_nodos`) |
+| **M-3** | Reproducido: un volcado fallido tras el primer Atrás cerraba Clavero y daba «Atrás no vuelve» | Se vuelve a leer hasta cinco veces y solo se repite Atrás si lo último leído sigue siendo el selector |
+| **M-4** | Clavero no llega a la primera pantalla: cuatro «no» y verde | Salen las siete líneas y el trabajo acaba en rojo, con la causa en el resumen |
+| **I-1** | Al soltar la «n» se podía escribir una letra | Se suelta con `CANCEL`, y la frase de este informe está corregida |
+| **I-2** | El test solo miraba el texto de los controles | Exige las condiciones enteras y la de M-4, con una copia alterada de cada una. El comentario ya no promete más de lo que comprueba |
+
+**S4:** el registro no permite saber la causa. La línea añade ahora lo que la distingue: `emulador.py fila` da cuántas teclas tiene la fila de la «a» y el nombre de la última, y salen la de borrar y los nodos antes y durante la pulsación. No se ha hecho ningún otro intento.
+
+**Probado en esta ronda:** `autoprueba`, `bash -n`, `shellcheck -S warning` y el `adb` falso con el caso bueno y los fallos de la ronda y de antes. `theEmulatorJobIsManualReadOnlyAndHasItsControls` falló primero y ahora pasa. En el árbol compartido, `WorkflowHardeningTest` tenía además dos tests en rojo de la 0b.3, que estaba a medias; no son de esta tarea ni están en su commit. Sobre un árbol limpio con solo lo confirmado, `./gradlew -p jvm-check test --tests 'app.seguridad.tools.*'` pasa entero, y `check-cabeceras.sh` también.
+
+Lo que sigue es el informe de antes de la CI #176, con la frase de I-1 corregida.
 
 ## Qué hay
 
@@ -64,7 +83,7 @@ Para `sonda-google.md` (paso 8), el resumen de la ejecución trae la revisión d
 
 - **Qué se protege:** la clave de subida y que no salga nada de una pantalla. El trabajo no tiene entorno ni secretos (`WorkflowHardeningTest.kt:358`), y `comprobar_apk` rechaza un APK que no lleve la clave pública de prueba.
 - **Lo que sale al registro:** textos fijos, cuentas, dos versiones filtradas a `[A-Za-z0-9._-]`, los dos números del campo y el nombre de una tecla, con 40 caracteres imprimibles como mucho (`emulador.py:172`). Si el emulador no vuelve de reiniciar, el motivo es el mensaje de `esperar.sh`, que ya incluía las últimas líneas del propio emulador. Los volcados se quedan en `$trabajo` y se borran al acabar; los eventos se cuentan dentro del emulador.
-- **Datos:** no se escribe nada en ningún campo ni se crea ninguna bóveda.
+- **Datos:** no se crea ninguna bóveda. S4 mantiene pulsada la «n» y la suelta con `CANCEL`, que no debería escribir nada; hasta la #176 la soltaba con `UP`, que pudo escribir una letra en el campo vacío de la maestra.
 - **O-6 del Abogado:** la imagen no se guarda en la caché ni en artefactos; el test rechaza cualquier otra acción y `pull` en la sonda. Los archivos de Gboard y de TalkBack no se leen.
 - **Controles:** los de S3 y S7, vistos fallar con el `adb` falso. S5 exige además que TalkBack esté apagado antes de encenderlo.
 - Sin hallazgos. No hay criptografía en esta tarea.

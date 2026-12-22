@@ -10,9 +10,9 @@
 # S7 the file picker opens from Clavero, can be read and goes back.
 #
 # A «no» is an answer, with its reason, and the next line is measured all the same: the script ends well with the seven
-# answers, whatever they are. It fails, at the end, if one is missing or if a control saw what was not there yet (S3, S7):
-# then that line proves nothing. S4 goes last because it restarts the emulator; the summary has them in order.
-# Out go fixed texts, counts, versions, the two numbers of the text field and the name of the delete key: never the content
+# answers, whatever they are. It fails, at the end, if one is missing, if Clavero never reached its first screen or if a
+# control saw what was not there yet (S3, S7): then that line proves nothing. S4 goes last because it restarts the emulator; the summary has them in order.
+# Out go fixed texts, counts, versions, the two numbers of the text field and the names of two keys of the keyboard: never the content
 # of a window. S5 never uses uiautomator: while it is connected, Android turns the other accessibility services off.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
@@ -42,6 +42,7 @@ responde() {
     echo "${respuesta[$1]}"
 }
 control_roto=""
+sin_primera=""
 
 fin_en() { fin=$((SECONDS + ESPERA)); }
 queda() { [ "$SECONDS" -lt "$fin" ]; }
@@ -89,7 +90,7 @@ espera_ventanas() {
 
 # Both on the same field, touched once.
 s2_y_s3() {
-    local motivo pares="" par bien=1 n=0 q="" borrar="" visto="" antes=0
+    local motivo pares="" par bien=1 n=0 q="" borrar="" visto="" antes=0 leido=""
     if ! motivo="$(prepara_gboard 2>&1)"; then
         responde S2 no "$motivo"
         responde S3 no "$motivo"
@@ -141,6 +142,7 @@ s2_y_s3() {
     fin_en
     while queda; do
         if pantalla_ventanas; then
+            leido=1
             n="$(nodos_de "$gboard")"
             q="$(py tecla "$trabajo/ui.xml" "$gboard" q 2> /dev/null)" || q=""
             borrar="$(py borrar "$trabajo/ui.xml" "$gboard" 2> /dev/null)" || borrar=""
@@ -150,13 +152,21 @@ s2_y_s3() {
     done
     if [ -n "$q" ] && [ -n "$borrar" ]; then responde S3 sí "$n nodos de Gboard, con la «q»; la de borrar se llama «$borrar»"
     elif [ "$n" -gt 0 ]; then responde S3 no "hay $n nodos de Gboard, pero la «q» $([ -n "$q" ] && echo sí || echo no) está y la de borrar $([ -n "$borrar" ] && echo "sí («$borrar»)" || echo no)"
-    elif teclado_a_la_vista; then responde S3 no "Android da el teclado por visible, pero uiautomator no ve ningún nodo suyo"
-    else responde S3 no "el teclado no sale en la pantalla"; fi
+    else responde S3 no "$(sin_nodos "$leido")"; fi
 }
-teclado_a_la_vista() { vuelca input_method && grep -Eq 'mInputShown=true|mDecorViewVisible=true' "$trabajo/dumpsys.txt"; }
+
+# sin_nodos <1 if the screen could be read after the touch>: why no key was seen. What could not be read says so.
+sin_nodos() {
+    if [ -z "$1" ]; then echo "la pantalla no se ha podido leer después de tocar el campo"
+    elif ! vuelca input_method || ! grep -Eq 'mInputShown=|mDecorViewVisible=' "$trabajo/dumpsys.txt"; then
+        echo "uiautomator no ve ningún nodo de Gboard, y dumpsys no dice si el teclado está en la pantalla"
+    elif grep -Eq 'mInputShown=true|mDecorViewVisible=true' "$trabajo/dumpsys.txt"; then
+        echo "Android da el teclado por visible, pero uiautomator no ve ningún nodo suyo"
+    else echo "el teclado no sale en la pantalla"; fi
+}
 
 s7() {
-    local selector tocado="" abierto="" n=0
+    local selector tocado="" abierto="" foco foco_leido="" ultimo n=0
     selector="$(paquete_del_selector 2> /dev/null)" || { responde S7 no "no está ninguno de los dos paquetes del selector, com.google.android.documentsui y com.android.documentsui"; return; }
     reabre || { responde S7 no "$selector está, pero Clavero no llega a «Crea tu bóveda»"; return; }
     # The control of S7: nothing of the picker before the button is touched. reabre has just read this screen.
@@ -173,7 +183,9 @@ s7() {
     [ -n "$tocado" ] || { responde S7 no "$selector está, pero no se encuentra «$importar»"; return; }
     fin_en
     while queda; do
-        if [ "$(con_foco)" = "$selector" ]; then abierto=1; fi
+        foco="$(con_foco)"
+        if [ -n "$foco" ]; then foco_leido=1; fi
+        if [ "$foco" = "$selector" ]; then abierto=1; fi
         if pantalla; then
             n="$(nodos_de "$selector")"
             if [ "$n" -gt 0 ]; then break; fi
@@ -182,19 +194,28 @@ s7() {
     done
     if [ "$n" = 0 ]; then
         if [ -n "$abierto" ]; then responde S7 no "$selector está y se abre, pero no se lee"
-        else responde S7 no "$selector está, pero no se abre"; fi
+        elif [ -n "$foco_leido" ]; then responde S7 no "$selector está, pero no se abre"
+        else responde S7 no "$selector está, pero no se ve ningún nodo suyo, y no se sabe si se abre"; fi
         return
     fi
+    # Pressed again only if the last thing read is still the picker: one more would close Clavero.
     for _ in 1 2 3; do
         adb_ shell input keyevent KEYCODE_BACK || true
-        sleep 2
-        # The page may have been scrolled down to the button.
-        if pantalla && { se_ve "Crea tu bóveda" || se_ve "$importar"; }; then
-            responde S7 sí "$selector se abre desde Clavero, se lee ($n nodos) y Atrás vuelve a «Crea tu bóveda»"
-            return
-        fi
+        for _ in 1 2 3 4 5; do
+            sleep 2
+            ultimo=""
+            pantalla || continue
+            # The page may have been scrolled down to the button.
+            if se_ve "Crea tu bóveda" || se_ve "$importar"; then
+                responde S7 sí "$selector se abre desde Clavero, se lee ($n nodos) y Atrás vuelve a «Crea tu bóveda»"
+                return
+            fi
+            if [ "$(nodos_de "$selector")" -gt 0 ]; then ultimo=selector; else ultimo=otra; fi
+        done
+        [ "$ultimo" = selector ] || break
     done
-    responde S7 no "$selector se abre y se lee ($n nodos), pero Atrás no vuelve a «Crea tu bóveda»"
+    if [ -n "$ultimo" ]; then responde S7 no "$selector se abre y se lee ($n nodos), pero Atrás no vuelve a «Crea tu bóveda»"
+    else responde S7 no "$selector se abre y se lee ($n nodos), pero la pantalla no se ha podido leer después de Atrás"; fi
 }
 
 s6() {
@@ -221,7 +242,7 @@ rm -f $f' 2> /dev/null | tr -d '\r' | tail -n 1)" || cuentas=""
 
 lector_esta() { if vuelca accessibility; then py lector "$trabajo/dumpsys.txt" "$talkback"; else echo ilegible; fi; }
 s5() {
-    local servicio="$talkback/$talkback.TalkBackService" estado antes encima="" despues
+    local servicio="$talkback/$talkback.TalkBackService" estado antes encima="" foco despues
     a_inicio
     fin_en
     while antes="$(lector_esta)"; [ "$antes" != apagado ] && queda; do sleep 1; done
@@ -230,12 +251,14 @@ s5() {
     fin_en
     while estado="$(lector_esta)"; [ "$estado" != conectado ] && queda; do sleep 1; done
     if [ "$estado" = conectado ]; then
-        encima="no sale ninguna pantalla suya encima"
+        encima="no se ha podido mirar si sale una pantalla encima"
         for _ in 1 2 3 4 5; do
             sleep 2
-            case "$(con_foco)" in
+            foco="$(con_foco)"
+            case "$foco" in
                 "$talkback") encima="al encenderlo sale una pantalla suya encima" ;;
                 *permissioncontroller) encima="al encenderlo sale la pregunta de un permiso" ;;
+                ?*) case "$encima" in "no se ha podido"*) encima="no sale ninguna pantalla suya encima" ;; esac ;;
             esac
         done
     fi
@@ -258,7 +281,7 @@ s5() {
 segundos_encendido() { adb_ shell cat /proc/uptime 2> /dev/null | tr -d '\r' | sed -n 's/^\([0-9]*\)\..*/\1/p' || true; }
 
 s4() {
-    local motivo desde ahora xy borrar n=0
+    local motivo desde ahora xy borrar fila leido="" antes=0 despues=0 lecturas=0 n=0
     if [ "$SECONDS" -gt "$LIMITE_S4" ]; then responde S4 no "no ha dado tiempo a reiniciar: la sonda ya llevaba $SECONDS s"; return; fi
     # Android keeps the language in both places, and the setting wins if it is there (Settings.System, SYSTEM_LOCALES).
     adb_ shell 'setprop persist.sys.locale es-ES; settings put system system_locales es-ES; sync' > /dev/null 2>&1 || { responde S4 no "no se puede poner el idioma"; return; }
@@ -286,6 +309,7 @@ s4() {
     fin_en
     while queda; do
         if pantalla_ventanas; then
+            leido=1
             n="$(nodos_de "$gboard")"
             if py tecla "$trabajo/ui.xml" "$gboard" ñ > /dev/null 2>&1; then
                 borrar="$(py borrar "$trabajo/ui.xml" "$gboard" 2> /dev/null)" || borrar=""
@@ -297,25 +321,38 @@ s4() {
         fi
         sleep 1
     done
-    if [ "$n" = 0 ]; then responde S4 no "en español, uiautomator no ve ningún nodo de Gboard"; return; fi
+    if [ "$n" = 0 ]; then responde S4 no "en español, $(sin_nodos "$leido")"; return; fi
     if [ -z "${xy:-}" ]; then responde S4 no "en español, hay $n nodos de Gboard, pero no se ve la «ñ» ni la «n»"; return; fi
-    # Held, not tapped: its other letters come out while the finger is down.
+    # What tells why, if «ñ» does not come out either: ten keys in the row of the «a» are the Spanish layout, with «ñ» under
+    # another name; nine, the English one. The name of the delete key says the language of Gboard's own texts.
+    fila="$(py fila "$trabajo/ui.xml" "$gboard" a 2> /dev/null)" || fila=""
+    borrar="$(py borrar "$trabajo/ui.xml" "$gboard" 2> /dev/null)" || borrar=""
+    antes="$n"
+    # Held, not tapped: its other letters come out while the finger is down. CANCEL, not UP: nothing is typed.
     # shellcheck disable=SC2086
     adb_ shell input motionevent DOWN $xy > /dev/null 2>&1 || true
     motivo=""
     for _ in 1 2 3 4; do
         sleep 1
-        if pantalla_ventanas && py tecla "$trabajo/ui.xml" "$gboard" ñ > /dev/null 2>&1; then motivo=1; break; fi
+        pantalla_ventanas || continue
+        lecturas=$((lecturas + 1))
+        n="$(nodos_de "$gboard")"
+        if [ "$n" -gt "$despues" ]; then despues="$n"; fi
+        if py tecla "$trabajo/ui.xml" "$gboard" ñ > /dev/null 2>&1; then motivo=1; break; fi
     done
     # shellcheck disable=SC2086
-    adb_ shell input motionevent UP $xy > /dev/null 2>&1 || true
+    adb_ shell input motionevent CANCEL $xy > /dev/null 2>&1 || true
     if [ -n "$motivo" ]; then responde S4 sí "en español, la «ñ» no tiene tecla propia, pero sale al mantener la «n»"
-    else responde S4 no "en español, la «ñ» no tiene tecla y no se ve al mantener la «n»"; fi
+    else
+        motivo="la fila de la «a» $([ -n "$fila" ] && echo "tiene ${fila%% *} teclas y acaba en «${fila#* }»" || echo "no se ve"), y la de borrar $([ -n "$borrar" ] && echo "se llama «$borrar»" || echo "no se ve")"
+        if [ "$lecturas" = 0 ]; then responde S4 no "en español, la «ñ» no tiene tecla, y la pantalla no se ha podido leer con la «n» mantenida; $motivo"
+        else responde S4 no "en español, la «ñ» no tiene tecla y no se ve al mantener la «n» ($antes nodos antes y $despues con ella mantenida, en $lecturas lecturas); $motivo"; fi
+    fi
 }
 
 # Each one in a condition: a command that fails inside is its own «no», never the end of the script.
 s1 || true
-if ! llega="$(abre_crea_tu_boveda "$paquete" 2>&1)"; then echo "Clavero, recién instalado: $llega."; fi
+if ! llega="$(abre_crea_tu_boveda "$paquete" 2>&1)"; then sin_primera="${llega##*$'\n'}"; fi
 s2_y_s3 || true
 s7 || true
 s6 || true
@@ -329,5 +366,6 @@ for linea in S1 S2 S3 S4 S5 S6 S7; do
 done
 di "La sonda ha tardado $SECONDS s; quedan $(df -m --output=avail "$trabajo" | tail -n 1 | tr -d ' ') MB libres en disco."
 [ -z "$control_roto" ] || falla "Control: ${control_roto}verlos después no prueba nada."
+[ -z "$sin_primera" ] || falla "Clavero, recién instalado, no llega a «Crea tu bóveda»: $sin_primera. Es un fallo del guion o de la app, no un «no»."
 [ -z "$faltan" ] || falla "Sin respuesta:$faltan. Es un fallo del guion, no un «no»."
 echo "Las siete líneas tienen respuesta."

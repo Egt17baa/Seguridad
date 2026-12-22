@@ -286,6 +286,15 @@ class WorkflowHardeningTest {
      * on the tests that read the memory of a cipher after it is dropped, and a filter that finds no test fails.
      */
     private val nucleoSteps = mapOf(
+        // Part 0 bis: the buffer of the test field too, whose code only exists with its feature (here and in Miri, below).
+        "Tests" to """
+            working-directory: nucleo
+            run: |
+            cargo test --locked
+            cargo test --locked --features canario
+            cargo test --locked --features prueba-abort
+            cargo test --locked --features prueba-campo
+        """,
         "With panic = \"abort\" the core does not build" to """
             working-directory: nucleo
             run: |
@@ -301,7 +310,7 @@ class WorkflowHardeningTest {
             run: |
             set -o pipefail
             export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib prim::contrasena" "--lib prim::resumen"; do
+            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
             cargo +nightly-2026-11-15 miri test --locked @tests | tee "@RUNNER_TEMP/miri.txt"
             if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "@RUNNER_TEMP/miri.txt"; then
             echo "::error::Miri ran no test with «@tests»"
@@ -328,7 +337,10 @@ class WorkflowHardeningTest {
             "            exit 1\n          fi\n          grep -F 'must be built" to "          fi\n          grep -F 'must be built",
             " \"--lib borra\" " to " ",
             " \"--lib prim::contrasena\" " to " ",
-            " \"--lib prim::resumen\"; do" to "; do",
+            " \"--lib prim::resumen\" " to " ",
+            " \"--features prueba-campo --lib campo\" " to " ",
+            " \"--features prueba-campo --lib secreto\"; do" to "; do",
+            "          cargo test --locked --features prueba-campo\n" to "",
             "          set -o pipefail\n          export MIRIFLAGS" to "          export MIRIFLAGS",
             "[1-9][0-9]* passed" to "[0-9]* passed",
             "miri test --locked \$tests | tee" to "miri test --locked \$tests || true | tee",
@@ -379,6 +391,55 @@ class WorkflowHardeningTest {
         val runs = code.map { it.trim() }.filter { it.startsWith("run:") }
         if (runs != expected.map { "run: bash scripts/emulador/$it" }) problems += "runs: $runs"
         return problems
+    }
+
+    /**
+     * 3.0, part 0 bis (task 0b.3, DD-3): the job of the test variant pruebaCampo runs only by hand, after nucleo, with no
+     * environment, no secret and nothing that hides a failure. It proves that what it uploads is the test app (its package, the
+     * public debug key, the marker of its feature) and that check-manifest.sh refuses it as a release. The problems, or none.
+     */
+    private fun fieldVariantJob(y: String): List<String> {
+        val code = lines(y).filter { it.first == "prueba-campo" }.map { it.second.trimEnd() }
+        if (code.isEmpty()) return listOf("no prueba-campo job")
+        val problems = mutableListOf<String>()
+        for ((key, expected) in listOf("if" to "github.event_name == 'workflow_dispatch'", "needs" to "[nucleo]", "runs-on" to "ubuntu-latest")) {
+            val found = code.filter { it.startsWith("    $key:") }.map { it.trim() }
+            if (found != listOf("$key: $expected")) problems += "$key: $found"
+        }
+        for (bad in listOf("environment:", "secrets.", "github.token", "continue-on-error", "|| true", "SEGURIDAD_", "always()", "permissions:")) {
+            if (code.any { bad in it }) problems += "the job has $bad"
+        }
+        val uses = code.mapNotNull { Regex("""uses:\s*([^@\s]+)@""").find(it)?.groupValues?.get(1) }
+        if (uses != listOf("actions/checkout", "actions/setup-java", "actions/upload-artifact")) problems += "uses: $uses"
+        val text = code.joinToString("\n") { it.trim() }
+        for (needed in listOf(
+            "run: ./gradlew :app:testPruebaCampoUnitTest --tests 'app.seguridad.pruebacampo.*' --no-daemon",
+            "run: ./gradlew :app:assemblePruebaCampo --no-daemon",
+            "if ! grep -q \"^package: name='io.github.egt17baa.seguridad.pruebacampo'\" <<< \"\$badging\"; then",
+            "if grep -q '^application-debuggable' <<< \"\$badging\"; then",
+            "if salida=\"\$(bash scripts/check-manifest.sh --release \"\$apk\" 2>&1)\" || ! grep -q \"variante de prueba pruebaCampo\" <<< \"\$salida\"; then",
+            "if [ \"\$fp\" != \"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\" ]; then",
+            "for abi in arm64-v8a armeabi-v7a x86_64; do",
+            "if salida=\"\$(bash scripts/nucleo/comprobar-so.sh \"\$so\" 2>&1)\" || ! grep -q \"carries CLAVERO_FEATURE_PRUEBA_CAMPO\" <<< \"\$salida\"; then",
+            "**No se publica.**",
+            "name: Clavero-prueba-campo\npath: Clavero-prueba-campo.apk",
+        )) if (needed !in text) problems += "without: $needed"
+        return problems
+    }
+
+    @Test fun theFieldVariantIsBuiltOnlyByHandWithoutSecrets() {
+        assertEquals(emptyList<String>(), fieldVariantJob(yaml))
+        val job = yaml.substring(yaml.indexOf("  prueba-campo:\n"))
+        for ((from, to) in listOf(
+            "    if: github.event_name == 'workflow_dispatch'\n" to "",
+            "    needs: [nucleo]\n" to "    needs: [nucleo]\n    environment: firma\n",
+            "scripts/check-manifest.sh --release" to "scripts/check-manifest.sh",
+            "carries CLAVERO_FEATURE_PRUEBA_CAMPO" to "carries",
+            "**No se publica.**" to "",
+        )) {
+            assertTrue(from, from in job)
+            assertTrue(from, fieldVariantJob(yaml.replace(job, job.replaceFirst(from, to))).isNotEmpty())
+        }
     }
 
     /** CSI-1 of the review of task 1.6: what reads each trace of a crash report; the last one is the only use of logcat. */
@@ -434,10 +495,14 @@ class WorkflowHardeningTest {
         needs("comun.sh", "com.google.android.documentsui")
         // Task S: the probe ends with a failure if a control sees what must not be there yet or if any of the seven has no answer.
         needs(
-            "sonda-google.sh", "comprobar_apk", "py autoprueba", "falla \"Control: ", "control_roto+=\"S3, ", "control_roto+=\"S7, ",
+            "sonda-google.sh", "comprobar_apk", "py autoprueba", "falla \"Control: ",
+            "\n        [ \"\$antes\" = 0 ] || control_roto+=\"S3, ",
+            "\n    if [ \"\$(nodos_de \"\$selector\")\" != 0 ]; then\n        control_roto+=\"S7, ",
+            // M-4 of its review: Clavero that never reaches its first screen is a failure, not only four «no».
+            "[ -z \"\$sin_primera\" ] || falla",
             "[ -z \"\$control_roto\" ] || falla", "[ -z \"\$faltan\" ] || falla",
         )
-        // Nothing of a window reaches the log: what comes from the screen is only measured or matched, never printed.
+        // The plain ways of printing what the screen or a dumpsys says. It is no proof that nothing leaks: the review reads the rest.
         for (bad in listOf("cat \"\$trabajo", "di \"\$(cat", "pull ")) if (bad in code.getValue("sonda-google.sh")) problems += "sonda-google.sh uses $bad"
         needs("alineacion.sh", "\"\$zipalign\" -c -P 16 4 \"\$apk\"", "falla \"Control: zipalign acepta", "py elf")
         val control = code.getValue("fa0-08.sh")
@@ -501,6 +566,11 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("fa0-10.sh", "= \"x86_64: [status=speed]\" ]", "= \"\$estado\" ]")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "[ \"\$huella\" = \"\$HUELLA_DE_PRUEBA\" ] || falla", "true || falla")).isNotEmpty())
         assertTrue(emulatorScripts(without("sonda-google.sh", "falla \"Control: ", "di \"Control: ")).isNotEmpty())
+        for ((from, to) in listOf(
+            "[ \"\$antes\" = 0 ] || control_roto" to "true || control_roto",
+            "if [ \"\$(nodos_de \"\$selector\")\" != 0 ]; then" to "if false; then",
+            "[ -z \"\$sin_primera\" ] || falla" to "[ -z \"\$sin_primera\" ] || di",
+        )) assertTrue(from, emulatorScripts(without("sonda-google.sh", from, to)).isNotEmpty())
         assertTrue(emulatorScripts(without("sonda-google.sh", "[ -z \"\$faltan\" ] || falla", "true || falla")).isNotEmpty())
         // The counter's patterns are the ones the harness writes (InformeDeCierreTest fixes the same bytes).
         val python = scripts.getValue("emulador.py")

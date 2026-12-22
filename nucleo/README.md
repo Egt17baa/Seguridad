@@ -17,20 +17,23 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test --locked
 cargo test --locked --features canario
 cargo test --locked --features prueba-abort
+cargo test --locked --features prueba-campo
 cargo +nightly-2026-11-15 miri test --locked --test asignador   # Miri, donde hay unsafe
 cargo +nightly-2026-11-15 miri test --locked --lib secreto
 cargo +nightly-2026-11-15 miri test --locked --lib prim::kdf
 cargo +nightly-2026-11-15 miri test --locked --lib borra        # lo que queda de un cifrado al soltarlo
-export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"   # para las dos siguientes
+export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"   # para las cuatro siguientes
 cargo +nightly-2026-11-15 miri test --locked --lib prim::contrasena
 cargo +nightly-2026-11-15 miri test --locked --lib prim::resumen
+cargo +nightly-2026-11-15 miri test --locked --features prueba-campo --lib campo
+cargo +nightly-2026-11-15 miri test --locked --features prueba-campo --lib secreto
 bash ../scripts/nucleo/comprobar-twofish.sh --tests   # la copia de twofish: el crate publicado más el parche, y sus tests
 cargo deny --locked check                       # licencias, fuentes y crates prohibidos
 ```
 
-Los tests de la JVM usan la `.so` de linux (tarea `cargoHost` de `gradle/nucleo.gradle.kts`, con `--features test-rng`). La del APK la compila `cargoAndroid` con `cargo-ndk`, para arm64-v8a, armeabi-v7a y x86_64, con páginas de 16 KB; `scripts/nucleo/comprobar-so.sh` comprueba cada una.
+Los tests de la JVM usan la `.so` de linux (tarea `cargoHost` de `gradle/nucleo.gradle.kts`, con `--features test-rng,prueba-campo`). La del APK la compila `cargoAndroid` con `cargo-ndk`, para arm64-v8a, armeabi-v7a y x86_64, con páginas de 16 KB; `scripts/nucleo/comprobar-so.sh` comprueba cada una.
 
-La *feature* `prueba-abort` (tarea 1.6 de la parte 1, la puerta FA0-10) solo la usa la variante `pruebaAbort` de la app, que no se publica (`cargoAndroidPruebaAbort`); `comprobar-so.sh` la rechaza por su marcador. Véase `docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md`.
+La *feature* `prueba-abort` (tarea 1.6 de la parte 1, la puerta FA0-10) solo la usa la variante `pruebaAbort` de la app, que no se publica (`cargoAndroidPruebaAbort`); `comprobar-so.sh` la rechaza por su marcador. Véase `docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md`. La *feature* `prueba-campo` (parte 0 bis) es lo mismo para la variante `pruebaCampo` (`cargoAndroidPruebaCampo`), el prototipo del campo de contraseña propio: `src/campo.rs`, el texto de cada campo, y `src/prueba_campo.rs`, sus entradas. Véase `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md`.
 
 ## Reglas
 

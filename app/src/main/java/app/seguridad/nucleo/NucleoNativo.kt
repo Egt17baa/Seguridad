@@ -7,7 +7,8 @@ package app.seguridad.nucleo
  * names are not exported from the .so. The `probar*` methods exist here but are only registered in the .so built
  * for the JVM tests (feature `test-rng`); in the APK, calling them throws `UnsatisfiedLinkError`, and only the
  * tests call them. [probarAbort] is registered only in the .so of the test variant pruebaAbort (feature `prueba-abort`,
- * task 1.6 of part 1), which is never published; only that variant's screen calls it.
+ * task 1.6 of part 1), which is never published; only that variant's screen calls it. The `probarCampo*` methods, only in the
+ * .so of the test variant pruebaCampo (feature `prueba-campo`, part 0 bis), never published either, and of the JVM tests.
  */
 internal object NucleoNativo {
     @JvmStatic external fun version(): String
@@ -114,6 +115,37 @@ internal object NucleoNativo {
      * compiler's trap. It returns only with another [modo], or if the control cannot take the guard away.
      */
     @JvmStatic external fun probarAbort(modo: Int)
+
+    /**
+     * The password field of the test variant pruebaCampo (`nucleo/src/prueba_campo.rs`): opens an empty one and returns its
+     * number, which is never used twice. With 32 open it is `ARGUMENTO_INVALIDO`, like any call below with the number of a
+     * closed field. Only `BuferNativo` of that variant calls these ten.
+     */
+    @JvmStatic external fun probarCampoCrear(): Long
+
+    /** Closes the field and wipes its text. */
+    @JvmStatic external fun probarCampoSoltar(id: Long)
+
+    /** Writes [unidades] in place of the composition and ends it. Over 4096 units in all, `ARGUMENTO_INVALIDO` and no change. */
+    @JvmStatic external fun probarCampoConfirmar(id: Long, unidades: CharArray)
+
+    /** Writes [unidades] in place of the composition; they are the composition now. The same limit. */
+    @JvmStatic external fun probarCampoComponer(id: Long, unidades: CharArray)
+
+    @JvmStatic external fun probarCampoTerminar(id: Long)
+
+    /** Deletes [antes] units, or code points when [enPuntos], before the composition; a negative one is `ARGUMENTO_INVALIDO`. */
+    @JvmStatic external fun probarCampoBorrar(id: Long, antes: Int, enPuntos: Boolean)
+
+    @JvmStatic external fun probarCampoVaciar(id: Long)
+
+    @JvmStatic external fun probarCampoLargo(id: Long, enPuntos: Boolean): Int
+
+    /** Copies to [destino] what fits from the unit [desde] on and returns how many; the caller wipes [destino]. */
+    @JvmStatic external fun probarCampoLeer(id: Long, desde: Int, destino: CharArray): Int
+
+    /** The SHA-256 of the units in UTF-16LE. */
+    @JvmStatic external fun probarCampoResumen(id: Long): ByteArray
 
     /**
      * The core's known-answer self-test (task 1.8, R-C): returns if every primitive gives its fixed vector, otherwise
