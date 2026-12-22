@@ -23,6 +23,9 @@ zeroize = "1.9"
 # 3.0, part 1 (task 1.1): the RustCrypto primitives; the core's own code only composes them (DC-3), never a primitive.
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+# M-2 de la revisión de la 1.8: ya venía con `chacha20poly1305`, que no activa su `zeroize`; se declara aquí solo para
+# activarla, y así la clave de un solo uso de cada mensaje (r, s) se borra de la pila al soltarse.
+poly1305 = { version = "0.9.1", default-features = false, features = ["zeroize"] }
 twofish = { version = "0.8.0", features = ["zeroize"] }
 serpent = { version = "0.6.0", features = ["zeroize"] }
 camellia = { version = "0.2.1", features = ["zeroize"] }

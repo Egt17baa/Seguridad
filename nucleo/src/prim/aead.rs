@@ -469,7 +469,7 @@ mod tests {
     /// R8-14 (I-1 de la revisión de la 1.8): una entrada de 4 099 bytes por cifrado, en los dos sentidos, para que corra el
     /// código por lotes de cada *backend*, distinto del de un bloque: el SHA-256 de lo sellado seguido de la última
     /// etiqueta. Los valores son los del código de la v2.1.2 (`VectoresLargosTest`, en Kotlin) y se comprobaron aparte con
-    /// libgcrypt 1.10.3, los seis, y con `cryptography` (OpenSSL), AES y ChaCha20.
+    /// libgcrypt 1.10.3, los seis, y con `cryptography` (OpenSSL), AES y `ChaCha20`.
     #[test]
     fn vectores_largos() {
         for (alg, esperado) in [
@@ -701,7 +701,8 @@ mod tests {
     /// `ChaCha20Poly1305`). Cada cifrado que construye [`una_capa`] borra al soltarse su clave expandida (y GCM su
     /// subclave H), y lo dice su tipo: si una versión nueva de un crate dejara de hacerlo, esto no compilaría. La copia
     /// de la clave que llega por el puente es `Zeroizing` (`copiar_fijo` de `jni.rs`), y las claves de capa de la
-    /// cascada también ([`en_orden`]).
+    /// cascada también ([`en_orden`]). `ChaCha20Poly1305` declara `ZeroizeOnDrop` sin contar la clave de un solo uso de
+    /// Poly1305, que lleva su propio test ([`poly1305_borra_su_clave_al_soltarse`]).
     #[test]
     fn los_cifrados_borran_su_clave_al_soltarse() {
         // Con rutas enteras: la macro hace un `const` que no ve los `use` de esta función.
@@ -711,5 +712,33 @@ mod tests {
         static_assertions::assert_impl_all!(aes_gcm::AesGcm<camellia::Camellia256, aes_gcm::aead::consts::U12>: zeroize::ZeroizeOnDrop);
         static_assertions::assert_impl_all!(chacha20poly1305::ChaCha20Poly1305: zeroize::ZeroizeOnDrop);
         static_assertions::assert_impl_all!(zeroize::Zeroizing<[u8; 32]>: zeroize::ZeroizeOnDrop);
+    }
+
+    /// Los bytes que ocupaba un `T` después de soltarlo ahí mismo.
+    fn tras_soltar<T>(valor: T) -> Vec<u8> {
+        let mut sitio = core::mem::MaybeUninit::<T>::zeroed();
+        sitio.write(valor);
+        // SAFETY: `sitio` tiene un `T` válido, recién escrito, y se suelta una sola vez: `MaybeUninit` no lo suelta.
+        unsafe { sitio.assume_init_drop() };
+        // SAFETY: los `size_of::<T>()` bytes son de `sitio`, que sigue vivo, y `u8` no pide alineación. Están escritos: un
+        // `Drop` que borra los pone todos a cero, también los de relleno (`zeroize_flat_type`), y si no borra siguen como
+        // los dejaron `zeroed` y `write`. `read_volatile` impide que el compilador dé por muerto lo soltado.
+        (0..size_of::<T>())
+            .map(|i| unsafe { core::ptr::read_volatile(sitio.as_ptr().cast::<u8>().add(i)) })
+            .collect()
+    }
+
+    /// M-2 de la revisión de la 1.8 (CRY-A03): la clave de un solo uso de `Poly1305` (r, s), con la que se falsifica la
+    /// etiqueta de ese mensaje, se borra de la pila al soltar el cifrado. `chacha20poly1305` 0.11.0 no activa la *feature*
+    /// `zeroize` de `poly1305`: la activa `Cargo.toml`. `Poly1305` no declara `ZeroizeOnDrop`, así que se mira su memoria.
+    #[test]
+    fn poly1305_borra_su_clave_al_soltarse() {
+        // El control: algo que no se borra se ve.
+        assert_eq!(tras_soltar([0x5A_u8; 32]), [0x5A; 32]);
+        let clave = poly1305::Key::from(core::array::from_fn(|i| u8::try_from(i + 1).unwrap_or(0)));
+        let mut mac = poly1305::Poly1305::new(&clave);
+        poly1305::universal_hash::UniversalHash::update_padded(&mut mac, &[0xA5; 100]);
+        let quedan = tras_soltar(mac).iter().filter(|b| **b != 0).count();
+        assert_eq!(quedan, 0, "bytes sin borrar");
     }
 }

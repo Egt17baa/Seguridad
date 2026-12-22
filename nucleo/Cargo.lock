@@ -196,6 +196,7 @@ dependencies = [
  "jni",
  "log",
  "pbkdf2",
+ "poly1305",
  "proptest",
  "scrypt",
  "serpent",
@@ -481,6 +482,7 @@ checksum = "6e2d0073b297041425c7c3df6eb4792d598a15323fe63346852b092eca02904c"
 dependencies = [
  "cpufeatures",
  "universal-hash",
+ "zeroize",
 ]
 
 [[package]]
