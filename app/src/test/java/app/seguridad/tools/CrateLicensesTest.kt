@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.tools
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -37,7 +38,9 @@ class CrateLicensesTest {
         assertTrue("the part 0 crates are there", list.any { it.first == "jni" } && list.any { it.first == "zeroize" })
         for ((name, _, licence) in list) {
             assertTrue("$name is named in Licencias", Regex("""\b${Regex.escape(name)}\b""").containsMatchIn(screen))
-            assertTrue("$name: licence $licence allowed (O-2)", licence in setOf("Apache-2.0", "Apache-2.0 WITH LLVM-exception", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0"))
+            // unicode-normalization (O-4 of the Abogado, part 2): code under Apache-2.0 and data tables under Unicode-3.0, both at once.
+            assertTrue("$name: licence $licence allowed (O-2)", (name == "unicode-normalization" && licence == "(MIT OR Apache-2.0) AND Unicode-3.0") ||
+                licence in setOf("Apache-2.0", "Apache-2.0 WITH LLVM-exception", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0"))
         }
     }
 
@@ -119,12 +122,146 @@ class CrateLicensesTest {
         for (name in listOf("aes-gcm", "chacha20poly1305", "twofish-tablas", "serpent", "camellia", "argon2", "scrypt", "pbkdf2", "hkdf", "hmac", "sha1", "sha2", "sha3", "blake2", "blake3")) {
             assertTrue("$name is a crate of the .so", list.containsKey(name))
         }
-        // AD-08: subtle was declared and nothing used it; it is out, and with it its notice (it was the only BSD-3-Clause crate).
-        assertTrue("subtle is not a crate of the .so", !list.containsKey("subtle"))
-        for (f in listOf("nucleo/Cargo.toml", "NOTICE", "app/src/main/assets/licenses/notice.txt", "app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt")) {
-            assertTrue("$f does not name it", "subtle" !in read(f))
+    }
+
+    /** 3.0, part 2 (task 2.1): the crates of the public key and of the NFC, with their exact features, and the 17 of the .so. */
+    @Test
+    fun losCratesDeLaClavePublicaYDelNfc() {
+        val cargo = read("nucleo/Cargo.toml").substringAfter("\n[dependencies]\n").substringBefore("\n[").lines().map { it.substringBefore(" #") }
+        val declared = listOf(
+            """hpke = { version = "0.15.3", default-features = false, features = ["mlkem", "x25519", "chacha", "alloc"] }""",
+            // R16-3: exactly 0.3.7; 0.3.8 brings AVX2 and NEON with unsafe. It is looked at again in part 7.
+            """ml-kem = { version = "=0.3.7", default-features = false, features = ["zeroize"] }""",
+            """ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize", "digest"] }""",
+            """x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }""",
+            // Without `lizard`, which brings MIT code of another holder: turning it on goes back to the Abogado.
+            """curve25519-dalek = { version = "5.1.0", default-features = false, features = ["zeroize"] }""",
+            // R17-2: no features, so never the random generator of the system.
+            """rand_core = { version = "0.10.1", default-features = false }""",
+            """unicode-normalization = { version = "0.1.26", default-features = false }""",
+        )
+        for (line in declared) assertTrue("nucleo/Cargo.toml declares $line", line in cargo)
+        val list = crates().associate { it.first to it.third }
+        val apache = listOf("ed25519", "hpke", "kem", "ml-kem", "module-lattice", "num-traits", "rand_core", "shake", "signature", "tinyvec", "turboshake", "x-wing")
+        for (name in apache) assertEquals("$name is used under Apache-2.0", "Apache-2.0", list[name])
+        for (name in BSD) assertEquals("$name is under BSD-3-Clause", "BSD-3-Clause", list[name])
+        assertEquals("(MIT OR Apache-2.0) AND Unicode-3.0", list["unicode-normalization"])
+        // What must not be in the .so (this list is the one of cargo tree, checkCrateLicenses): the random generator of the
+        // system, and fiat-crypto and the macros, which are in Cargo.lock and are not linked.
+        for (name in listOf("getrandom", "rand", "fiat-crypto", "curve25519-dalek-derive", "zeroize_derive")) assertTrue("$name is not in the .so", name !in list)
+        val bans = read("nucleo/deny.toml").substringAfter("\n[bans]\n").substringBefore("\n[")
+        for (name in listOf("curve25519-dalek", "ml-kem", "poly1305", "subtle", "x-wing")) {
+            assertTrue("only one version of $name", "    { crate = \"$name\", deny-multiple-versions = true }," in bans.lines())
         }
-        assertTrue("nor is it in Cargo.lock", "name = \"subtle\"" !in read("nucleo/Cargo.lock"))
+    }
+
+    /**
+     * 3.0, part 2 (task 2.1; O-2, O-3 and R-1 of the Abogado): each notice is the one of the published crate, byte for byte,
+     * after its header line. The crate is the one that Cargo.lock fixes, in cargo's registry, so another version fails here
+     * until its text is copied again. The LICENSE of curve25519-dalek does not have the notice of The Go Authors: it is in its
+     * ACKNOWLEDGEMENTS.md.
+     */
+    @Test
+    fun losTextosDeLasLicenciasSonLosDeLosCrates() {
+        val screen = read("app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt")
+        val versions = crates().associate { it.first to it.second }
+        fun bsdHeader(name: String) = "BSD 3-Clause License: $name ${versions[name]}, a crate of the Rust core of Clavero (libclavero_nucleo.so), used under this licence.\n\n"
+        fun check(asset: String, expected: ByteArray) {
+            assertArrayEquals("$asset is the text of the crate", expected, File(repo, "app/src/main/assets/licenses/$asset").readBytes())
+            assertTrue("Licencias links $asset", "\"$asset\"" in screen)
+        }
+        for (name in BSD - "curve25519-dalek") {
+            check("bsd-3-clause-$name.txt", bsdHeader(name).toByteArray() + published(name, versions.getValue(name), "LICENSE"))
+        }
+        val dalek = versions.getValue("curve25519-dalek")
+        val acknowledgements = published("curve25519-dalek", dalek, "ACKNOWLEDGEMENTS.md").toString(Charsets.UTF_8)
+        val go = GO_AUTHORS + acknowledgements.substringAfter("\n```\n$GO_AUTHORS", "").substringBefore("```\n")
+        assertTrue("the whole notice of The Go Authors", go.endsWith("EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n"))
+        val portions = "\nPortions of curve25519-dalek were originally derived from Adam Langley's Go ed25519 implementation, found at https://github.com/agl/ed25519/, under the following licence:\n\n"
+        check("bsd-3-clause-curve25519-dalek.txt", bsdHeader("curve25519-dalek").toByteArray() + published("curve25519-dalek", dalek, "LICENSE") + (portions + go).toByteArray())
+        // R-1: said on its own too, so an update never loses it.
+        assertTrue("The Go Authors", GO_AUTHORS in read("app/src/main/assets/licenses/bsd-3-clause-curve25519-dalek.txt"))
+        check(
+            "unicode-3.0-normalization.txt",
+            "Unicode License v3: data tables of unicode-normalization ${versions["unicode-normalization"]}, a crate of the Rust core of Clavero (libclavero_nucleo.so).\n\n".toByteArray() +
+                published("unicode-normalization", versions.getValue("unicode-normalization"), "LICENSE-UNICODE"),
+        )
+        val notice = read("NOTICE").replace(Regex("\\s+"), " ")
+        assertTrue("NOTICE says which licence is used and where each notice is (O-4)",
+            "unicode-normalization is used under Apache-2.0, and its data tables under Unicode-3.0 (unicode-3.0-normalization.txt). " +
+                "subtle, curve25519-dalek, ed25519-dalek and x25519-dalek are under BSD-3-Clause, each with its own notice (bsd-3-clause-*.txt); " +
+                "the one of curve25519-dalek includes the notice of The Go Authors." in notice)
+    }
+
+    /**
+     * 3.0, part 2 (M-2 of the review of task 2.1): the features that are on are the reviewed ones, and checkCrateLicenses
+     * compares them. A feature turned on out of the line of [dependencies] brings no new crate, so the list of NOTICE does not
+     * see it: the script runs here on changed copies of nucleo/ and has to refuse them, naming the feature.
+     */
+    @Test
+    fun lasFuncionesActivasSonLasRevisadas() {
+        val gradle = read("gradle/nucleo.gradle.kts").substringAfter("tasks.register(\"checkCrateLicenses\")")
+        assertTrue("checkCrateLicenses runs the script and has the list as input", "funciones-crates.sh" in gradle && "funciones-revisadas.txt" in gradle)
+        val reviewed = read("scripts/nucleo/funciones-revisadas.txt").lines().filter { it.isNotBlank() && !it.startsWith("#") }
+        val features = reviewed.flatMap { it.substringAfter("[").substringBefore("]").split(",") }
+        for (name in listOf("lizard", "legacy_compatibility", "getrandom", "sys_rng", "serde")) assertTrue("$name is not on", name !in features)
+
+        val copy = java.nio.file.Files.createTempDirectory("nucleo").toFile()
+        try {
+            val source = File(repo, "nucleo")
+            source.walk().onEnter { it != File(source, "target") }.filter { it.isFile }
+                .forEach { it.copyTo(File(copy, it.relativeTo(source).path)) }
+            fun run(): Pair<Int, String> {
+                val process = ProcessBuilder("bash", File(repo, "scripts/nucleo/funciones-crates.sh").path, copy.path).directory(repo).redirectErrorStream(true).start()
+                val out = process.inputStream.bufferedReader().readText()
+                return process.waitFor() to out
+            }
+            val manifest = File(copy, "Cargo.toml")
+            val lock = File(copy, "Cargo.lock")
+            val same = run()
+            assertEquals("the unchanged copy passes: ${same.second}", 0, same.first)
+
+            fun refuses(feature: String, change: () -> Unit) {
+                val before = manifest.readText() to lock.readText()
+                change()
+                assertTrue("the copy changes", before != manifest.readText() to lock.readText())
+                val bad = run()
+                assertTrue("it refuses $feature: ${bad.second}", bad.first != 0 && Regex("""(?m)^\+\S+ \S+ \[[^]]*\b$feature\b""").containsMatchIn(bad.second))
+                manifest.writeText(before.first)
+                lock.writeText(before.second)
+            }
+            refuses("lizard") {
+                manifest.appendText("\n[target.\"cfg(unix)\".dependencies]\ncurve25519-dalek = { version = \"5.1.0\", default-features = false, features = [\"lizard\"] }\n")
+            }
+            // Only for one ABI of the three.
+            refuses("legacy_compatibility") {
+                manifest.appendText("\n[target.armv7-linux-androideabi.dependencies]\ned25519-dalek = { version = \"3.0.0\", default-features = false, features = [\"legacy_compatibility\"] }\n")
+            }
+            refuses("sys_rng") {
+                manifest.writeText(manifest.readText().replace("\"chacha\", \"alloc\"]", "\"chacha\", \"alloc\", \"getrandom\"]"))
+                val text = lock.readText()
+                val hpke = text.indexOf("name = \"hpke\"\n")
+                val at = text.indexOf(" \"hkdf\",\n", hpke)
+                lock.writeText(text.substring(0, at) + " \"getrandom\",\n" + text.substring(at))
+            }
+        } finally {
+            copy.deleteRecursively()
+        }
+    }
+
+    /** The bytes of [path] in the published crate [name] [version], from the sources that cargo has for nucleo/Cargo.lock. */
+    private fun published(name: String, version: String, path: String): ByteArray {
+        val manifest = Regex("\"manifest_path\":\"([^\"]*/${Regex.escape("$name-$version")})/Cargo\\.toml\"").find(metadata)
+        assertTrue("cargo metadata has $name $version", manifest != null)
+        return File(manifest!!.groupValues[1], path).readBytes()
+    }
+
+    private val metadata: String by lazy {
+        val process = ProcessBuilder("cargo", "metadata", "--locked", "--format-version", "1", "--manifest-path", File(repo, "nucleo/Cargo.toml").path)
+            .directory(repo).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+        val out = process.inputStream.bufferedReader().readText()
+        assertEquals("cargo metadata", 0, process.waitFor())
+        out
     }
 
     /** 3.0, part 1 (task 1.1): blake3 without C code in the three ABIs, and clippy pedantic in the CI. */
@@ -285,5 +422,10 @@ class CrateLicensesTest {
         val screen = read("app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt")
         assertTrue("O-2", "Salvo blake3 y constant_time_eq, se ofrecen también con la licencia MIT" in screen)
         assertTrue("O-3", "the RustCrypto crates aes, aes-gcm" in read("NOTICE") && "RustCrypto crates of the primitives" !in read("NOTICE"))
+    }
+
+    private companion object {
+        val BSD = listOf("curve25519-dalek", "ed25519-dalek", "subtle", "x25519-dalek")
+        const val GO_AUTHORS = "Copyright (c) 2012 The Go Authors. All rights reserved.\n"
     }
 }

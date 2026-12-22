@@ -128,7 +128,8 @@ val checkCrateLicenses = tasks.register("checkCrateLicenses") {
     description = "Fails if NOTICE does not list exactly the crates of the core's .so, with their versions and licences."
     val script = File(raizNucleo, "scripts/nucleo/licencias-crates.sh")
     val notice = File(raizNucleo, "NOTICE")
-    inputs.files(script, notice, File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"), File(raizNucleo, "scripts/nucleo/barrido-cabeceras.sh"), File(raizNucleo, "scripts/nucleo/avisos-revisados.txt"))
+    inputs.files(script, notice, File(nucleoDir, "Cargo.toml"), File(nucleoDir, "Cargo.lock"), File(raizNucleo, "scripts/nucleo/barrido-cabeceras.sh"), File(raizNucleo, "scripts/nucleo/avisos-revisados.txt"),
+        File(raizNucleo, "scripts/nucleo/funciones-crates.sh"), File(raizNucleo, "scripts/nucleo/funciones-revisadas.txt"))
         .withPropertyName("crateLicenceInputs").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(File(nucleoDir, "terceros")).withPropertyName("nucleoTerceros").withPathSensitivity(PathSensitivity.RELATIVE)
     val stamp = layout.buildDirectory.file("checkCrateLicenses/ok")
@@ -164,6 +165,11 @@ val checkCrateLicenses = tasks.register("checkCrateLicenses") {
         pbBarrido.environment().remove("BARRIDO_PRUEBA")
         val procesoBarrido = pbBarrido.start()
         if (procesoBarrido.waitFor() != 0) throw GradleException("barrido-cabeceras.sh failed:\n${salidaBarrido.readText()}")
+        // 3.0, part 2 (M-2 of the review of task 2.1): a feature turned on without a new crate fails too.
+        val salidaFunciones = File(temporaryDir, "funciones-crates.out")
+        val procesoFunciones = ProcessBuilder("bash", File(raizNucleo, "scripts/nucleo/funciones-crates.sh").path).directory(raizNucleo)
+            .redirectErrorStream(true).redirectOutput(salidaFunciones).start()
+        if (procesoFunciones.waitFor() != 0) throw GradleException("funciones-crates.sh failed:\n${salidaFunciones.readText()}")
         stamp.get().asFile.apply { parentFile.mkdirs() }.writeText("ok\n")
         logger.lifecycle("checkCrateLicenses: ${deCargo.size} crates, the same as NOTICE")
     }

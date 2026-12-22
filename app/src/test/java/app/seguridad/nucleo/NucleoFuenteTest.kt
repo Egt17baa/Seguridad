@@ -387,6 +387,29 @@ class NucleoFuenteTest {
     }
 
     /** Row 3: cargo-deny refuses unmaintained and unsound crates too, and nothing else of deny.toml is loosened. */
+    /**
+     * 3.0, part 2 (M-1 of the review of task 2.1): the public key crates have functions, public always, that take chosen
+     * randomness, or a key and a nonce by hand. clippy fails with them (nucleo/clippy.toml), and nothing in nucleo/src names
+     * them or turns that lint off: clippy only sees the code compiled for linux, and an `allow` would hide the call.
+     */
+    @Test
+    fun nadieUsaElAleatorioElegidoDeLosCrates() {
+        val clippy = repoFile("nucleo/clippy.toml").readText()
+        for (path in listOf("ml_kem::EncapsulationKey::encapsulate_deterministic", "hpke::danger::streaming_enc::create_sender_context", "hpke::danger::streaming_enc::create_receiver_context")) {
+            assertTrue("clippy.toml disallows $path", Regex("""(?m)^    \{ path = "${Regex.escape(path)}", reason = "[^"]+" },$""").containsMatchIn(clippy.substringAfter("\ndisallowed-methods = [\n")))
+        }
+        assertTrue("the CI runs clippy where that file is", "        working-directory: nucleo\n        run: |\n          cargo fmt --check\n          cargo clippy --locked --all-targets --all-features -- -D warnings" in repoFile(".github/workflows/build-apk.yml").readText())
+        val prohibido = Regex("""\b(?:encapsulate_deterministic|streaming_enc|create_(?:sender|receiver)_context|disallowed_methods)\b|\bhpke\s*::\s*(?:\{[^}]*\b)?danger\b|\b(?:allow|expect)\s*\([^)]*(?:\bwarnings\b|\bclippy::(?:all|style)\b)""")
+        for (f in repoFile("nucleo/src").walk().filter { it.isFile && it.extension == "rs" }) {
+            assertEquals("${f.name} (M-1)", null, prohibido.find(f.readText())?.value)
+        }
+        assertFalse("nor does Cargo.toml set lints", "[lints" in repoFile("nucleo/Cargo.toml").readText())
+        // The check itself sees each form.
+        for (mal in listOf("ek.encapsulate_deterministic(&m)", "use hpke::{aead::Aead, danger};", "hpke::danger::streaming_enc", "#[allow(clippy::disallowed_methods)]", "#![allow(clippy::pedantic, clippy::style)]", "#[expect(warnings)]")) {
+            assertTrue(mal, prohibido.containsMatchIn(mal))
+        }
+    }
+
     @Test
     fun cargoDenyRechazaLoAbandonadoYLoUnsound() {
         val deny = repoFile("nucleo/deny.toml").readText()
