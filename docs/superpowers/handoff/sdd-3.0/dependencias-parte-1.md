@@ -130,7 +130,7 @@ AGP 9.5.3 trae los mismos `bundletool` 1.18.3 y no se puede saber sin resolverlo
 
 **Medida tras Kotlin 2.5.0 (8-12-2026).** Con AGP 9.5.3 y los plugins de Kotlin 2.5.0, `buildEnvironment` sigue en 118 artefactos y OSV da los mismos seis con los mismos siete avisos: los plugins de Kotlin no los traen ni los cambian.
 
-**`httpclient` 4.5.6, junto a R-6 (22-12-2026, auditoría de la parte 1, zona 3).** `org.apache.httpcomponents:httpclient` 4.5.6 tiene el aviso GHSA-7r82-7xv7-xcpj. No sale en la tabla porque no está en `buildEnvironment`: lo trae Android Lint, en la configuración `androidLintTool` de `:app`, y es la única configuración del proyecto que lo tiene. No va en el APK: `releaseRuntimeClasspath`, resuelto ese día, tiene 134 componentes y ninguno de `org.apache.httpcomponents` (de HTTP, solo `okhttp` 5.5.1), y el `verification-metadata.xml` lo lista porque guarda la suma de todo lo que se descarga. Mismo criterio que R-6: solo de compilación, no se fuerza y se vuelve a mirar con cada subida de AGP.
+**`httpclient` 4.5.6, junto a R-6 (22-12-2026, auditoría de la parte 1, zona 3).** `org.apache.httpcomponents:httpclient` 4.5.6 tiene el aviso GHSA-7r82-7xv7-xcpj. No sale en la tabla porque no está en `buildEnvironment`: lo trae Android Lint, en la configuración `androidLintTool` de `:app`, y es la única configuración del proyecto que lo tiene. No va en el APK: `releaseRuntimeClasspath`, resuelto ese día, tiene 133 módulos y ninguno de `org.apache.httpcomponents` (de HTTP, solo `okhttp` 5.5.1), y el `verification-metadata.xml` lo lista porque guarda la suma de todo lo que se descarga. Mismo criterio que R-6: solo de compilación, no se fuerza y se vuelve a mirar con cada subida de AGP.
 
 ## 9. Crates de `nucleo/Cargo.lock`
 

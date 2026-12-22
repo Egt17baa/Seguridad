@@ -66,7 +66,7 @@ Con `pipefail`, el lector que termina antes corta la tubería y el `if` puede da
 
 ### `httpclient`
 
-- `releaseRuntimeClasspath` resuelto: 134 componentes, ninguno de `org.apache.httpcomponents`.
+- `releaseRuntimeClasspath` resuelto: 133 módulos, ninguno de `org.apache.httpcomponents`.
 - La única configuración del proyecto que lo trae es `androidLintTool` (Android Lint). No va en el APK.
 
 ## Zona 2
