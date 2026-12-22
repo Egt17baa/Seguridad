@@ -169,6 +169,10 @@ impl Tabla {
     ///
     /// [`Codigo::ArgumentoInvalido`] si ya hay 32 abiertos y
     /// [`Codigo::Interno`] si el cerrojo está envenenado.
+    ///
+    /// Límite con nombre del prototipo: sin memoria no da un error, cierra el
+    /// proceso (`Arc::new` y `BTreeMap::insert`). El campo definitivo lo evita
+    /// con una tabla fija, que no reserva (`[Mutex<Hueco>; 32]`, parte 4).
     pub fn crear(&self) -> Result<i64, Codigo> {
         let mut campos = self.0.lock().map_err(|_| Codigo::Interno)?;
         if campos.abiertos.len() >= MAX_CAMPOS {
@@ -228,6 +232,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::{Campo, MAX_CAMPOS, TOPE, Tabla};
+    use crate::asignador::pruebas::sin_memoria;
     use crate::error::Codigo;
 
     // Un campo no se imprime ni se copia sin querer.
@@ -369,6 +374,23 @@ mod tests {
         c.confirmar(&[0x63; 96]).unwrap();
         assert_eq!(c.largo(false), TOPE);
         assert_eq!(c.unidades()[3999..4001], [0x61, 0x63]);
+    }
+
+    /// Sin memoria para crecer, ni el texto ni la composición cambian: se reserva antes de borrar nada.
+    #[test]
+    fn sin_memoria_no_cambia_nada() {
+        let (confirmado, compuesto) = ([1; 10], [2; 6]);
+        let mut c = campo_con(&confirmado);
+        c.componer(&compuesto).unwrap();
+        let antes = c.unidades().to_vec();
+        for escribir in [Campo::confirmar, Campo::componer] {
+            let r = sin_memoria(|| escribir(&mut c, &[3; 40]));
+            assert_eq!(r, Err(Codigo::SinMemoria));
+            assert_eq!(c.unidades(), antes);
+        }
+        // Las seis del final siguen en composición; y con memoria, el mismo texto entra.
+        c.confirmar(&[3; 40]).unwrap();
+        assert_eq!(c.unidades(), [&confirmado[..], &[3; 40]].concat());
     }
 
     #[test]
