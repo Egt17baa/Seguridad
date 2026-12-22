@@ -398,7 +398,11 @@ class PlatformSourcesTest {
         val picker = src.substringAfter("private fun AlgorithmPicker(").substringBefore("@Composable")
         assertTrue("OFFERED_CIPHERS.forEach { a ->" in picker)
         assertTrue("val chosen = offeredOrAes(alg)" in picker)
-        assertTrue("RadioButton(selected = a == chosen," in picker)
+        // RB-3 of the review of task 1.8 bis: one control per cipher for TalkBack, the whole row, with its name and its state.
+        assertTrue("Column(Modifier.selectableGroup()) {" in picker)
+        assertTrue(".selectable(selected = a == chosen, role = Role.RadioButton) { onChange(a) }" in picker)
+        assertTrue("RadioButton(selected = a == chosen, onClick = null)" in picker)
+        assertFalse("clickable" in picker)
         assertTrue("cipherNote(a, forFiles)?.let {" in picker)
         // Each tool says which one it is: only «Cifrar archivos» speaks of large files.
         val text = src.substringAfter("fun TextCryptoScreen(").substringBefore("private fun SeedHelper(")

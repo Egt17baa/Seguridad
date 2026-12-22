@@ -259,6 +259,20 @@ class NucleoFuenteTest {
     }
 
     /**
+     * RB-4 of the review of task 1.8 bis: that screen follows the system's theme and the window's own is dark, so the icons of
+     * the system bars follow the system's theme too (with a light one, light icons on a light screen could not be seen).
+     */
+    @Test
+    fun lasBarrasDeLaPantallaSinNucleoSiguenElTemaDelSistema() {
+        val create = repoFile("app/src/main/java/app/seguridad/MainActivity.kt").readText().substringAfter("override fun onCreate(").substringBefore("override fun ")
+        val rama = create.substringAfter("if (!nucleoListo) {").substringBefore("return")
+        val estilo = rama.indexOf("enableEdgeToEdge(statusBarStyle = barras, navigationBarStyle = barras)")
+        assertTrue("the style of the bars is the system's, light or dark", "SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)" in rama)
+        assertTrue("set with the screen", estilo >= 0 && "NucleoAbiScreen()" in rama)
+        assertTrue("the same theme the screen uses", "isSystemInDarkTheme()" in repoFile("app/src/main/java/app/seguridad/ui/NucleoAbi.kt").readText())
+    }
+
+    /**
      * I-3 of the branch review: NUCLEO_ABI only when no ABI of the device has a .so; any other failure of the load,
      * NUCLEO_NO_CARGA. R8-5: a self-test that failed has its own text, on any phone (its .so did load).
      */
@@ -280,9 +294,12 @@ class NucleoFuenteTest {
 
     // --- 3.0, part 1, task 1.7 ter: the alignment of the core with EgtKorin (director-1.7-y-plan.md, part C, rows 1 to 3) ---
 
-    /** Row 1: with `panic = "abort"` `catch_unwind` catches nothing, so the crate refuses to build (design §7.2). */
+    /**
+     * Row 1: with `panic = "abort"` `catch_unwind` catches nothing, so the crate refuses to build (design §7.2). This reads
+     * the text; that it does not build is a step of the nucleo job of the CI (WorkflowHardeningTest; Info-1 of the review).
+     */
     @Test
-    fun unPanicConAbortNoCompila() {
+    fun laGuardaDeAbortEstaEnLaRaiz() {
         val lib = repoFile("nucleo/src/lib.rs").readText()
         val guarda = Regex("""(?m)^#\[cfg\(panic = "abort"\)]\ncompile_error!\(""").find(lib)
         assertTrue("lib.rs has #[cfg(panic = \"abort\")] compile_error!(…)", guarda != null)

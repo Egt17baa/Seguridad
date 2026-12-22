@@ -15,8 +15,9 @@ const val NUCLEO_ABI =
         "fuera de la app."
 
 /**
- * What a screen says when the core fails inside ([Codigo.INTERNO]); each screen adds what it knows. No screen shows it yet:
- * they catch the exception with their own generic text (N-3 of the review of task 1.8, for task 1.10).
+ * What a screen says when the core fails inside ([Codigo.INTERNO]); each screen adds what it knows. No screen shows it:
+ * they catch the exception with their own generic text. It stays, as O-7 (b) of the Abogado approved it, and part 3, whose
+ * screens call the core, connects it or takes it out (N-3 of the review of task 1.8, looked at when part 1 closed).
  */
 const val NUCLEO_INTERNO = "Algo ha fallado dentro de la app y no se ha terminado lo que estabas haciendo."
 

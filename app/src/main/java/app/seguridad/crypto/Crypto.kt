@@ -22,7 +22,10 @@ enum class Dialect(val magic: ByteArray, val labelPrefix: String) {
     }
 }
 
-/** Authenticated ciphers offered; [id] is what the header stores. */
+/**
+ * The authenticated ciphers Clavero reads, all of them for ever; [id] is what the header stores. For new things only
+ * [app.seguridad.tools.cipher.OFFERED_CIPHERS] are offered.
+ */
 enum class Aead(val id: Byte, val label: String, val detail: String) {
     AES_256_GCM(1, "AES-256", "AES-256-GCM: el estándar mundial; muchos móviles lo aceleran por hardware"),
     CHACHA20_POLY1305(2, "ChaCha20", "ChaCha20-Poly1305: el moderno de TLS 1.3 y WireGuard"),

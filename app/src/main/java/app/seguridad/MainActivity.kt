@@ -55,6 +55,9 @@ class MainActivity : FragmentActivity() {
         // 3.0: without the core (no .so for this processor, one that does not load or a failed self-test), only its screen,
         // with NUCLEO_ABI, NUCLEO_NO_CARGA or NUCLEO_AUTOPRUEBA (textoSinNucleo); nothing else of the app is created.
         if (!nucleoListo) {
+            // Its icons in the bars follow the system's theme, as that screen does (RB-4); a change of it re-creates the activity.
+            val barras = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
+            enableEdgeToEdge(statusBarStyle = barras, navigationBarStyle = barras)
             setContent { NucleoAbiScreen() }
             return
         }

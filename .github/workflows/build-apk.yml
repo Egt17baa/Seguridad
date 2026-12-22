@@ -341,9 +341,10 @@ jobs:
         run: bash scripts/check-etiqueta-licencia.sh
 
   # 3.0, part 0: the Rust core on its own. Format and clippy, the tests (also with canario), licences, bans and sources
-  # (cargo-deny, nucleo/deny.toml), advisories (cargo-audit), Miri on the allocator and the secrets (M-8), the release
-  # .so of the three ABIs checked by scripts/nucleo/comprobar-so.sh, a check that the check catches a test feature
-  # (review focus 3), and the Cargo.lock changes against the base (M-13). No secrets; every tool pinned.
+  # (cargo-deny, nucleo/deny.toml), advisories (cargo-audit), Miri on the allocator, the secrets and the key
+  # derivations (M-8, AD-06), the release .so of the three ABIs checked by scripts/nucleo/comprobar-so.sh, a check that
+  # the check catches a test feature (review focus 3), and the Cargo.lock changes against the base (M-13). No secrets;
+  # every tool pinned.
   nucleo:
     runs-on: ubuntu-latest
     steps:
@@ -460,6 +461,17 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets --all-features -- -D warnings -W clippy::pedantic
 
+      # 3.0, end of part 1 (Info-1 of the review of task 1.7 ter): the guard of nucleo/src/lib.rs works, not only its text.
+      # It must fail, and for that reason.
+      - name: With panic = "abort" the core does not build
+        working-directory: nucleo
+        run: |
+          if CARGO_PROFILE_DEV_PANIC=abort cargo check --locked 2> "$RUNNER_TEMP/abort.txt"; then
+            echo "::error::the core builds with panic = abort"
+            exit 1
+          fi
+          grep -F 'must be built with panic = "unwind"' "$RUNNER_TEMP/abort.txt"
+
       - name: Tests
         working-directory: nucleo
         run: |
@@ -507,11 +519,12 @@ jobs:
         working-directory: nucleo
         run: cargo audit
 
-      - name: Miri (the allocator and the secrets)
+      - name: Miri (the allocator, the secrets and the key derivations)
         working-directory: nucleo
         run: |
           cargo +nightly-2026-11-15 miri test --locked --test asignador
           cargo +nightly-2026-11-15 miri test --locked --lib secreto
+          cargo +nightly-2026-11-15 miri test --locked --lib prim::kdf
 
       # The same flags as cargoAndroid (gradle/nucleo.gradle.kts): 16 KB pages, and no path of the runner in the .so.
       - name: Release .so of the three ABIs, checked

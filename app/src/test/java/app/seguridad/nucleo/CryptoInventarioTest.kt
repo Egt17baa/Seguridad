@@ -26,8 +26,10 @@ import java.io.File
  * Both list whole lines and how many times each appears, in every folder, and find the calls also qualified, as a function
  * reference or through [Nucleo]; an import with another name is refused (M-1 of the review of task 1.8). They read the
  * code without comments and with a chain of calls in one line (RR-2 of the re-review), so neither hides a call.
- * [lasSieteFormasDeEsquivarloSeVen] and [lasFormasDelRepasoSeVen] try the ways round it that the two reviews found. A source
- * check does not see reflection nor a derivation written by hand.
+ * [lasSieteFormasDeEsquivarloSeVen] and [lasFormasDelRepasoSeVen] try the ways round it that the two reviews found. The
+ * function values that derive are looked for by their names (`kekDerive` and `vaultKekDerive` everywhere; `unlock` and `read`
+ * only in the file that has each, [VALORES]; RB-1). A source check does not see a function value with a new name, reflection
+ * nor a derivation written by hand.
  */
 class CryptoInventarioTest {
     private val repo: File = generateSequence(File(".").absoluteFile) { it.parentFile }.first { File(it, "nucleo/Cargo.toml").isFile }
@@ -319,6 +321,9 @@ class CryptoInventarioTest {
         Derivacion("vault/VaultStore.kt", "val key = derive { VaultCrypto.unlock(incoming, master) }", Guarda.AQUI, "derive { VaultCrypto.unlock("),
         // Its wrap again (kekDerive) runs inside the derive of the line before.
         Derivacion("vault/VaultStore.kt", "VaultCrypto.afterMasterUnlockWithData(", Guarda.AQUI, "= derive {", veces = 2),
+        Derivacion("vault/VaultStore.kt", "derive = kekDerive, onCostKept = { costKept = true },", Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("vault/VaultStore.kt", "derive = kekDerive, onCostKept = { costKept = true }, copy = true,", Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("AppContainer.kt", "kekDerive = vaultKekDerive,", Guarda.EN_QUIEN_LA_LLAMA),
         // «Comprobar una copia»: the default unlock, run inside KdfLock.derive(compute) { key = unlock(...) }.
         Derivacion("vault/BackupCheck.kt", "unlock: (VaultFile, CharArray) -> ByteArray = { file, pw -> VaultCrypto.unlock(file, pw) },", Guarda.EN_EL_ARCHIVO, "KdfLock.derive(compute) { key = unlock(incoming, master) }"),
         Derivacion("vault/BackupCheck.kt", "KdfLock.derive(compute) { key = unlock(incoming, master) }", Guarda.AQUI, "KdfLock.derive(compute) {"),
@@ -351,14 +356,22 @@ class CryptoInventarioTest {
 
     /** Where a derivation can start, or its lock is taken: qualified or not, called or as a reference. */
     private val inicioDeDerivacion = Regex(
-        """\bVaultCrypto\s*(\.|::)\s*($DE_LA_BOVEDA)\b|\b($DERIVAN)\s*\(|::\s*($DERIVAN)\b|\bEXISTING_DERIVE\b|\bKdfLock\s*(\.|::)\s*(derive|deriveBlocking)\b""",
+        """\bVaultCrypto\s*(\.|::)\s*($DE_LA_BOVEDA)\b|\b($DERIVAN)\s*\(|::\s*($DERIVAN)\b|\b(EXISTING_DERIVE|kekDerive|vaultKekDerive)\b|\bKdfLock\s*(\.|::)\s*(derive|deriveBlocking)\b""",
     )
 
     /** The same inside vault/Vault.kt, where VaultCrypto calls its own without its name. */
     private val inicioEnLaBoveda = Regex("""${inicioDeDerivacion.pattern}|\b($DE_LA_BOVEDA)\s*\(""")
 
     private fun derivacionesDe(de: Map<String, String>): Map<Pair<String, String>, Int> =
-        llamadas(de - "vault/Vault.kt", inicioDeDerivacion) + llamadas(de.filterKeys { it == "vault/Vault.kt" }, inicioEnLaBoveda)
+        de.keys.map { ruta ->
+            val busca = when (ruta) {
+                "vault/Vault.kt" -> inicioEnLaBoveda
+                // RB-1: a value that derives, called by its name (not a member of something else: «input.read()»).
+                in VALORES -> Regex("""${inicioDeDerivacion.pattern}|(?<![\w.])${VALORES[ruta]}\s*(\(|\.\s*invoke\b)""")
+                else -> inicioDeDerivacion
+            }
+            llamadas(mapOf(ruta to de.getValue(ruta)), busca)
+        }.fold(emptyMap()) { a, b -> a + b }
 
     /** What is wrong with the derivations in [de]: one not listed, gone or repeated, one without its lock, or a way to hide one. */
     private fun problemasDeDerivacion(de: Map<String, String>): List<String> {
@@ -471,6 +484,27 @@ class CryptoInventarioTest {
         assertEquals("not seen", emptyList<String>(), aead.filter { (_, copia) -> problemasDeAead(copia).isEmpty() }.keys.toList())
     }
 
+    /**
+     * RB-1 of the review of task 1.8 bis: a derivation started through a function value the app already has, by its name in
+     * the file that has it, each on a copy of the sources. A function value with a new name is still not seen.
+     */
+    @Test
+    fun losValoresFuncionQueDerivanSeVen() {
+        val sondas = mapOf(
+            "kekDerive" to con("vault/VaultStore.kt", "kekDerive(m, s, p)"),
+            "kekDerive, invoke" to con("vault/VaultStore.kt", "kekDerive.invoke(m, s, p)"),
+            "kekDerive, passed on" to con("vault/VaultStore.kt", "listOf(kekDerive).first()(m, s, p)"),
+            "vaultKekDerive" to con("AppContainer.kt", "vaultKekDerive(m, s, p)"),
+            "unlock" to con("vault/BackupCheck.kt", "unlock(v, m)"),
+            "unlock, invoke" to con("vault/BackupCheck.kt", "unlock.invoke(v, m)"),
+            "read" to con("ui/screens/ImportScreen.kt", "read()"),
+            "read, invoke" to con("ui/screens/ImportScreen.kt", "read.invoke()"),
+        )
+        assertEquals("not seen", emptyList<String>(), sondas.filter { (_, copia) -> problemasDeDerivacion(copia).isEmpty() }.keys.toList())
+        // Reading a stream is not a derivation.
+        assertEquals(emptyList<String>(), problemasDeDerivacion(con("ui/screens/ImportScreen.kt", "input.read()")))
+    }
+
     /** What is not a call stays out: a comment that names one, and a listed call with a comment or in two lines. */
     @Test
     fun unComentarioNoEsUnaLlamada() {
@@ -505,6 +539,9 @@ class CryptoInventarioTest {
 
         /** The members of VaultCrypto that derive. */
         const val DE_LA_BOVEDA = "create|unlock|changeMaster|afterMasterUnlock\\w*"
+
+        /** The function values that derive and have a common name, each in its file only. */
+        val VALORES = mapOf("vault/BackupCheck.kt" to "unlock", "ui/screens/ImportScreen.kt" to "read")
         const val NOMBRES = "aead|$DERIVAN|EXISTING_DERIVE"
         const val FILE_KEY = "if (secret is Secret.Password) KdfLock.deriveBlocking { keyForHeader(secret, header, use) } else keyForHeader(secret, header, use)"
         const val IMPORTAR = "if (pw == null) withContext(Dispatchers.Default) { read() } else KdfLock.derive(Dispatchers.Default, read)"

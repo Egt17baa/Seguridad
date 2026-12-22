@@ -271,6 +271,47 @@ class WorkflowHardeningTest {
     }
 
     /**
+     * 3.0, end of part 1: two steps of the nucleo job, these lines and no other. Info-1 of the review of task 1.7 ter: with
+     * `panic = "abort"` the core does not build, and for that reason (NucleoFuenteTest only reads the guard). AD-06: Miri also
+     * runs on the key derivations, whose probe of the memory is `unsafe`.
+     */
+    private val nucleoSteps = mapOf(
+        "With panic = \"abort\" the core does not build" to """
+            working-directory: nucleo
+            run: |
+            if CARGO_PROFILE_DEV_PANIC=abort cargo check --locked 2> "@RUNNER_TEMP/abort.txt"; then
+            echo "::error::the core builds with panic = abort"
+            exit 1
+            fi
+            grep -F 'must be built with panic = "unwind"' "@RUNNER_TEMP/abort.txt"
+        """,
+        "Miri (the allocator, the secrets and the key derivations)" to """
+            working-directory: nucleo
+            run: |
+            cargo +nightly-2026-11-15 miri test --locked --test asignador
+            cargo +nightly-2026-11-15 miri test --locked --lib secreto
+            cargo +nightly-2026-11-15 miri test --locked --lib prim::kdf
+        """,
+    ).mapValues { (_, v) -> v.trimIndent().replace("@R", "${'$'}R").lines() }.mapValues { (_, v) -> v.map { it.trim() } }
+
+    private fun nucleoStepProblems(y: String): List<String> = nucleoSteps.mapNotNull { (name, expected) ->
+        val found = step(y, "nucleo", name)?.drop(1)?.map { it.trim() }?.filter { it.isNotEmpty() }
+        if (found == expected) null else "«$name»: $found"
+    }
+
+    @Test fun theCoreRefusesAbortAndMiriSeesTheKeyDerivations() {
+        assertEquals(emptyList<String>(), nucleoStepProblems(yaml))
+        for ((from, to) in listOf(
+            "if CARGO_PROFILE_DEV_PANIC=abort cargo check" to "if cargo check",
+            "            exit 1\n          fi\n          grep -F 'must be built" to "          fi\n          grep -F 'must be built",
+            "miri test --locked --lib prim::kdf\n" to "miri test --locked --lib prim::kdf || true\n",
+        )) {
+            assertTrue(from, from in yaml)
+            assertTrue(from, nucleoStepProblems(yaml.replaceFirst(from, to)).isNotEmpty())
+        }
+    }
+
+    /**
      * 3.0, part 1, closing task 1.6 (R-D, R8-21): the emulator job runs only by hand and off main, on the APKs of build
      * (never build-firma's, signed with the upload key) and prueba-abort, read-only, with no environment, no secret, no
      * step that hides a failure, nothing uploaded and no action but checkout and download-artifact. The same for the job of
