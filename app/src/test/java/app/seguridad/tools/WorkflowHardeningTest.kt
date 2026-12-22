@@ -391,6 +391,20 @@ class WorkflowHardeningTest {
     )
 
     /**
+     * Task P.2 (RB-4), exact: Android says which theme it has, or a command that changes nothing would pass; the app starts
+     * again with it, and its text is there.
+     */
+    private val bothThemes = """
+        for modo in no yes; do
+            adb_ shell cmd uimode night "@modo" > /dev/null
+            [ "@(adb_ shell cmd uimode night | tr -d '\r')" = "Night mode: @modo" ] || falla "Control: Android no cambia de tema (night @modo)."
+            adb_ shell am force-stop "@paquete"
+            abre
+            espera_texto "@no_carga" || falla "Control: la pantalla de fallo del núcleo no sale con el tema night @modo."
+        done
+    """.trimIndent().replace("@", "${'$'}")
+
+    /**
      * What the emulator scripts must keep: no screenshots, the public key only, the controls first and the «after» as strict
      * as R6-4 asks. logcat only inside the count of one process's «Fatal signal» lines, whose number is all that leaves.
      */
@@ -442,6 +456,8 @@ class WorkflowHardeningTest {
         needs("alineacion.sh", "\"\$zipalign\" -c -P 16 4 \"\$apk\"", "falla \"Control: zipalign acepta", "py elf")
         val control = code.getValue("fa0-08.sh")
         if (control.indexOf("instala \"\$sin\"") !in 0 until control.indexOf("instala \"\$apk\"")) problems += "fa0-08.sh runs without its control first"
+        // Task P.2 (RB-4): still in the control, the screen without the core is seen with the light and the dark theme.
+        if (control.indexOf(bothThemes) !in control.indexOf("instala \"\$sin\"") until control.indexOf("detectores_ven ")) problems += "fa0-08.sh does not show the screen without the core with both themes"
         if (control.indexOf("detectores_ven ") !in control.indexOf("instala \"\$sin\"") until control.indexOf("instala \"\$apk\"")) problems += "fa0-08.sh trusts detectors that have not seen a report"
         val fa10 = code.getValue("fa0-10.sh")
         if (Regex("for n in 1 2 3; do").findAll(fa10).count() != 2) problems += "fa0-10.sh does not repeat the control and each mode three times"
@@ -495,6 +511,13 @@ class WorkflowHardeningTest {
             assertTrue(name, emulatorScripts(without("comun.sh", d, "$name() { echo 0; }")).isNotEmpty())
             assertTrue("$name twice", emulatorScripts(scripts + ("comun.sh" to scripts.getValue("comun.sh") + "$name() { echo 0; }\n")).isNotEmpty())
         }
+        for ((from, to) in listOf(
+            "for modo in no yes; do" to "for modo in yes; do",
+            "for modo in no yes; do" to "for modo in no; do",
+            "    espera_texto \"\$no_carga\" ||" to "true ||",
+            "= \"Night mode: \$modo\" ] || falla" to "= \"Night mode: \$modo\" ] || di",
+            "    adb_ shell am force-stop \"\$paquete\"\n" to "",
+        )) assertTrue(from, emulatorScripts(without("fa0-08.sh", from, to)).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-08.sh", "detectores_ven \"Control\"", "true \"Control\"")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "detectores_ven \"Control \$n\"", "true \"Control \$n\"")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "falla \"\$1: el detector de tombstones no ve el que hay", "di \"\$1: el detector de tombstones no ve el que hay")).isNotEmpty())
