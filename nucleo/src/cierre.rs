@@ -177,9 +177,7 @@ mod tests {
             "abort" => std::process::abort(),
             "nulo" => escribir_en_nulo(),
             "trampa" => trampa(),
-            "pila" => {
-                core::hint::black_box(sin_fondo(0));
-            }
+            "pila" => desbordar_la_pila(),
             otra => {
                 let senal: c_int = otra.parse().unwrap_or_default();
                 // SAFETY: `raise` solo manda la señal a este hilo.
@@ -188,7 +186,37 @@ mod tests {
         }
     }
 
-    /// Gasta la pila hasta la página de guarda.
+    /// Desborda la pila de un hilo propio, con una zona prohibida puesta aquí.
+    ///
+    /// No vale la que pone glibc: desde la 2.42 la pide con
+    /// `madvise(MADV_GUARD_INSTALL)`, y el modo usuario de QEMU (visto en 8.2.2 y
+    /// en 10.2.1) contesta que bien sin ponerla. La pila del hilo queda sin
+    /// guarda y la recursión sigue hacia abajo; con QEMU 10.2.1 y aarch64 suele
+    /// pisar la pila del propio QEMU, que muere con la señal 11 antes de entregar
+    /// ninguna al manejador (CI #169). QEMU sí respeta `mprotect`.
+    fn desbordar_la_pila() {
+        const PILA: usize = 1 << 20;
+        // Múltiplo de cualquier página (4, 16 o 64 KB).
+        const ZONA: usize = 64 << 10;
+        let hilo = std::thread::Builder::new().stack_size(PILA).spawn(|| {
+            let aqui = 0u8;
+            let zona = ((&raw const aqui).addr() - PILA / 2) & !(ZONA - 1);
+            // SAFETY: la zona está entera dentro de la pila de este hilo, unos
+            // 512 KB por debajo del marco actual, donde todavía no hay nada.
+            let r = unsafe {
+                libc::mprotect(
+                    core::ptr::without_provenance_mut(zona),
+                    ZONA,
+                    libc::PROT_NONE,
+                )
+            };
+            assert_eq!(r, 0);
+            core::hint::black_box(sin_fondo(0));
+        });
+        let _ = hilo.unwrap().join();
+    }
+
+    /// Gasta la pila hasta la zona prohibida.
     #[allow(unconditional_recursion)]
     fn sin_fondo(n: u64) -> u64 {
         let marco = core::hint::black_box([n; 128]);

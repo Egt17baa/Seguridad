@@ -181,6 +181,36 @@ La revisión independiente (`tarea-1.6-cierre-revision.md`) dio 0 Críticos, 0 I
 
 **Textos para el Abogado Digital:** ninguno de la app; la línea nueva es del arnés, que no se publica.
 
+## 9. El fallo del caso «pila» en la CI #169 (22-12-2026)
+
+**La guarda no falla: es del entorno.** En aarch64 bajo QEMU, el proceso hijo moría con la señal 11 porque la recursión del test pisaba la memoria del propio QEMU. `cierre.rs` solo cambia en sus tests.
+
+**Causa, medida:**
+
+1. Desde la 2.42, glibc pide la zona de guarda de la pila de un hilo con `madvise(MADV_GUARD_INSTALL)`; antes usaba `PROT_NONE` (`nptl/allocatestack.c`, leído en 2.39, 2.41, 2.42 y 2.43). El runner tiene glibc 2.43.
+2. El modo usuario de QEMU contesta 0 a ese consejo sin hacer nada (`linux-user/mmap.c`, `target_madvise`, leído en 8.2.2 y 10.2.1; en la traza, `madvise(…,65536,0x66) = 0`). El hilo se queda sin guarda.
+3. QEMU 10.2.1 coloca la pila del hilo justo encima de la de su propio hilo (en 8.2.2 va en otra zona). Con `gdb`: la pila del programa empieza en `0x7ffff6180000`, QEMU tiene su `rsp` en `0x7ffff617ea20`, su pila está llena de `0x7fd` (el contador de la recursión) y el fallo llega en `0x7ffff613fc80`. QEMU muere sin entregar ninguna señal al programa.
+
+| QEMU, con el test de antes (40 veces) | glibc 2.39 | glibc 2.43 |
+|---|---|---|
+| 8.2.2, aarch64 | 40 bien | 40 bien |
+| 10.2.1, aarch64 | 40 bien | **25 con la señal 11** |
+| 10.2.1, armv7 | 40 bien | 40 bien, también sin guarda |
+
+**Descartada: que el marco de la señal no quepa por SVE o SME.** Falla igual con `sve=off,sme=off` (28 de 40) y con `cortex-a57` (28 de 40). QEMU no da `AT_MINSIGSTKSZ`, pero el marco medido es de 4 736 bytes, y la pila alternativa de la `std`, de 16 384.
+
+**El arreglo:** el test desborda la pila de un hilo propio en el que él mismo pone la zona prohibida con `mprotect`, que QEMU sí respeta. Vale para todas las arquitecturas; no se toca la CPU ni la orden de la CI, y la señal 11 sigue siendo un fallo. Con él, 50 de 50 en cada combinación de los dos QEMU, las dos glibc, aarch64 y armv7. Quitando `SA_ONSTACK` de la guarda, el caso sigue en rojo en todas, así que prueba lo mismo que antes.
+
+**¿Puede pasar en un Android de verdad? Por esta causa, no; por el tamaño del marco, tampoco en un tamaño de vector realista. Todo leído, nada medido en un ARM con Android:**
+
+- La guarda de la pila la pone bionic con `PROT_NONE` de verdad (`pthread_create.cpp`, `android-16.0.0_r1`:230-247 y `android-8.0.0_r1`:145-146).
+- Cada hilo tiene su pila alternativa: 32 KB en 64 bits y 16 KB en 32 bits (`pthread_internal.h`:256-260, `android-16.0.0_r1`); en Android 8, 16 KB (`android-8.0.0_r1`:148).
+- El marco de Linux 6.12 en arm64 (`arch/arm64/kernel/signal.c`:1007-1095 y `sigcontext.h`), calculado aquí: unos 4,6 KB sin SVE o con vectores de 128 y 256 bits; 7,5 KB con SME de 512 bits; 21,6 KB con 1 024. Solo con el máximo de la arquitectura, 2 048 bits (unos 74 KB), no cabría en 32 KB. No conozco ningún móvil así (de memoria).
+
+**Lo que la CI no llegó a pasar, pasado aquí:** todos los pasos de `nucleo` que siguen, sacados del YAML: los tests en armv7, `cargo deny` (también con las dependencias de desarrollo), `cargo audit`, Miri, las `.so` de las tres ABI, `blake3`, los marcadores y el oráculo. Bien. El paso de los tests en *release*, entero con QEMU 8.2.2 y glibc 2.39, y sus dos pruebas de ARM tres veces seguidas con QEMU 10.2.1 y glibc 2.43. Queda para la CI: `prueba-abort` y `emulador`.
+
+**QEMU 10.2.1:** `qemu-user_10.2.1+ds-1ubuntu3.4_amd64.deb`, del archivo de Ubuntu, con su SHA-256 comprobado contra el índice firmado, extraído sin instalar. El runner usa la variante `amd64v3` del mismo paquete.
+
 ## Revisión experto-seguridad-cripto
 
 - La clave de subida no puede llegar: `needs` y `if` del trabajo (`.github/workflows/build-apk.yml`, `emulador`) y la huella en `scripts/emulador/comun.sh`, `comprobar_apk`. El control de FA0-08 firma su copia con `app/debug.keystore`, que es pública.
