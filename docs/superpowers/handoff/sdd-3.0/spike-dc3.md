@@ -78,7 +78,7 @@ La copia llama de verdad a todo: clave pública, sellar, abrir, exportar, firmar
 | Categoría | bc | rust | Casos |
 |---|---|---|---|
 | `normal` | sí | sí | 4 |
-| `normal` (otro mensaje, S = 0 o L−1, un bit de S) | no | no | 8 |
+| `normal` (otro mensaje, la firma del otro modo, S = 0 y S = L−1) | no | no | 8 |
 | `a-mixto` | sí | sí / **no** | 10 / **10** |
 | `r-mixto` | sí | **no** | **10** |
 | `a-mixto+r-mixto` | sí | sí / **no** | 41 / **58** |
@@ -101,7 +101,7 @@ La copia llama de verdad a todo: clave pública, sellar, abrir, exportar, firmar
 Leídos hoy en `www.ietf.org/archive/id/`: `draft-ietf-hpke-pq-03`, `-04` y `-05`. La 06 no existe (404).
 
 - **La 04 y la 05 dan los bytes de la 2.1.2.** El A.5 completo de cada una (clave, `enc`, secreto, 10 cifrados y 5 exportaciones) sale igual en Bouncy Castle 1.87 y en los crates.
-- **La 05 no cambia nada para esta *suite*.** El vector A.5 sí es otro (otras semillas), pero la construcción es la misma. Comparadas palabra a palabra, las diferencias del cuerpo de las dos son de redacción, de referencias, del registro de la IANA y un apartado 7.2 sobre los modos autenticados, que Clavero no usa.
+- **La 05 no cambia nada para esta *suite*.** El vector A.5 sí es otro (otras semillas), pero la construcción es la misma. Comparado palabra a palabra, el cuerpo de las dos (de la introducción a las referencias) solo cambia en las referencias: TurboSHAKE ya es la RFC 9861, y suben las versiones de los borradores que cita.
 - **No hace falta congelar la *suite* 1 en la 04.** Los textos pueden nombrar la 05.
 - La 03 no sirve de prueba: no trae esta *suite* (su híbrido con HKDF-SHA256 va con AES-128-GCM) y su `enc` impreso mide 32 bytes.
 - `hpke` 0.15.3 dice en su código que sigue la 03 (`src/kem/xwing.rs`); sus bytes son los de la 04 y la 05.
