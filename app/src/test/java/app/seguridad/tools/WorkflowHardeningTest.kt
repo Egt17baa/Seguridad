@@ -1195,15 +1195,30 @@ class WorkflowHardeningTest {
         )) assertTrue(run, pinnedSdk(yaml.replaceFirst(jvm, "\n  otro:\n    steps:\n      - run: $run\n$jvm")).isNotEmpty())
     }
 
-    /** 3.0, task P.4 (DP-4): one JDK, 21, wherever Gradle runs, and build says the exact one: whoever repeats the APK needs it. */
+    /** The steps of [job], each one with its lines without the indent, named or not. */
+    private fun steps(y: String, job: String): List<List<String>> {
+        val steps = mutableListOf<MutableList<String>>()
+        for (l in lines(y).filter { it.first == job }.map { it.second }) {
+            if (l.startsWith("      - ")) steps += mutableListOf(l.trim()) else if (l.startsWith("       ")) steps.lastOrNull()?.add(l.trim())
+        }
+        return steps
+    }
+
+    private val jdkStep = listOf("- uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880", "with:", "distribution: temurin", "java-version: 21")
+
+    /**
+     * 3.0, task P.4 (DP-4): one JDK, Temurin 21, wherever Gradle runs, and build says the exact one: whoever repeats the APK
+     * needs it. The step is these lines and no other, before any Gradle (m-1 of its review: another distribution, or `if: false`).
+     */
     private fun jdk(y: String): List<String> {
         val problems = mutableListOf<String>()
         val code = lines(y).map { it.first to it.second.trim() }
         for (job in code.mapNotNull { it.first }.toSet()) {
-            val l = code.filter { it.first == job }.map { it.second }
-            val versions = l.filter { it.startsWith("java-version") }
-            if (l.any { "gradlew" in it } && versions.isEmpty()) problems += "$job runs Gradle with the runner's JDK"
-            if (versions.any { it != "java-version: 21" }) problems += "$job: $versions"
+            val steps = steps(y, job!!)
+            val gradle = steps.indexOfFirst { s -> s.any { Regex("""\bgradlew?\b(?![/.-])""").containsMatchIn(it) } }
+            val java = steps.withIndex().filter { (_, s) -> s.any { "setup-java" in it || "java-version" in it } }
+            if (java.any { it.value != jdkStep } || java.size > 1) problems += "$job: ${java.map { it.value }}"
+            if (gradle >= 0 && (java.isEmpty() || java.first().index > gradle)) problems += "$job runs Gradle with the runner's JDK"
         }
         if (step(y, "build", "The exact JDK")?.map { it.trim() } != listOf("- name: The exact JDK", "run: java -version")) problems += "build does not say its JDK"
         return problems
@@ -1218,8 +1233,24 @@ class WorkflowHardeningTest {
             assertTrue(job, jdk(altered("java-version: 21\n", "java-version: 17\n")).isNotEmpty())
             assertTrue(job, jdk(altered("java-version: 21\n", "java-version: |\n            21\n            17\n")).isNotEmpty())
             assertTrue(job, jdk(altered("          java-version: 21\n", "")).isNotEmpty())
+            assertTrue(job, jdk(altered("distribution: temurin\n", "distribution: zulu\n")).isNotEmpty())
+            assertTrue(job, jdk(altered("          java-version: 21\n", "          java-version: 21\n        if: false\n")).isNotEmpty())
+            assertTrue(job, jdk(altered("      - uses: actions/setup-java@", "      - run: ./gradlew help\n\n      - uses: actions/setup-java@")).isNotEmpty())
         }
         assertTrue(jdk(yaml.replace("run: java -version", "run: true")).isNotEmpty())
+    }
+
+    /** m-1 of the review of P.4: the bytecode stays in 17 (DP-4), whatever JDK compiles it. */
+    private fun bytecode(gradle: String): Set<String> =
+        Regex("""\b(?:JvmTarget\.|JavaVersion\.)\w+|\bjvmToolchain\b""").findAll(gradle.lines().filter { !it.trimStart().startsWith("//") }.joinToString("\n")).map { it.value }.toSet()
+
+    @Test fun theBytecodeStaysIn17() {
+        val gradle = File(repo, "app/build.gradle.kts").readText()
+        val expected = setOf("JavaVersion.VERSION_17", "JvmTarget.JVM_17")
+        assertEquals(expected, bytecode(gradle))
+        assertTrue(bytecode(gradle.replace("JvmTarget.JVM_17", "JvmTarget.JVM_21")) != expected)
+        assertTrue(bytecode(gradle.replaceFirst("JavaVersion.VERSION_17", "JavaVersion.VERSION_21")) != expected)
+        assertEquals(listOf("sourceCompatibility = JavaVersion.VERSION_17", "targetCompatibility = JavaVersion.VERSION_17"), gradle.lines().map { it.trim() }.filter { "Compatibility" in it })
     }
 
     @Test fun workflowChecksTheBundleManifestAndTagOrder() {

@@ -37,12 +37,48 @@ class RegenerarMetadatosTest {
         assertTrue(setExecutable(true))
     }
 
-    private fun metadata(vararg sums: String) = "<v>\n   <components>\n" + sums.joinToString("") { "      <c $it/>\n" } + "   </components>\n</v>\n"
+    private val head = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.4.xsd">
+           <configuration>
+              <verify-metadata>true</verify-metadata>
+              <verify-signatures>false</verify-signatures>
+           </configuration>
+           <components>
+
+    """.trimIndent()
+    private val tail = "   </components>\n</verification-metadata>\n"
+
+    private fun metadata(vararg sums: String) = head + sums.joinToString("") { "      <c $it/>\n" } + tail
+
+    /** Review of P.4, B-1: whether [text] is sums and nothing else, that is, whether nothing in it relaxes the verification. */
+    private fun onlySums(text: String): Boolean =
+        text.startsWith(head) && text.endsWith(tail) && text.length >= head.length + tail.length &&
+            text.substring(head.length, text.length - tail.length).let { all -> listOf("<components", "<configuration", "trust").none { it in all } }
+
+    private val relaxed: List<Pair<String, String>> = listOf(
+        "<verify-metadata>true" to "<verify-metadata>false",
+        "      <verify-signatures>false</verify-signatures>\n" to
+            "      <verify-signatures>false</verify-signatures>\n      <trusted-artifacts>\n         <trust group=\".*\" regex=\"true\"/>\n      </trusted-artifacts>\n",
+        "   </components>\n" to "   </components>\n   <configuration><verify-metadata>false</verify-metadata></configuration>\n",
+    )
+
+    @Test fun theTwoFilesVerifyEverything() {
+        for (f in files) {
+            val text = File(repo, f).readText()
+            assertTrue(f, onlySums(text))
+            for ((from, to) in relaxed) {
+                assertTrue(from, from in text)
+                assertTrue("$f: $to", !onlySums(text.replace(from, to)))
+            }
+        }
+    }
 
     /** The script on a repository that has [app] and [jvm]; Gradle finds the sums a and b in each one. */
-    private fun regenerate(app: String, jvm: String, java: String = "21.0.9", fails: String = ""): Pair<Int, String> {
+    private fun regenerate(app: String, jvm: String?, java: String = "21.0.9", fails: String = "", before: String? = null): Pair<Int, String> {
         val dir = File(tmp.root, "repo").apply { deleteRecursively(); mkdirs() }
-        File(tmp.root, "result").deleteRecursively()
+        val result = File(tmp.root, "result").apply { deleteRecursively() }
+        before?.let { File(result, it).apply { mkdirs() }.resolve("mine").writeText("x") }
         executable("jdk/bin/java", "echo 'openjdk version \"$java\"' >&2")
         executable(
             "repo/gradlew",
@@ -53,14 +89,19 @@ class RegenerarMetadatosTest {
             for s in a b; do grep -q "<c ${'$'}s/>" "${'$'}f" || sed -i "s|^   </components>|      <c ${'$'}s/>\\n&|" "${'$'}f"; done
             """.trimIndent(),
         )
-        for ((f, text) in files.zip(listOf(app, jvm))) File(dir, f).apply { parentFile!!.mkdirs(); writeText(text) }
+        for ((f, text) in files.zip(listOf(app, jvm))) if (text != null) File(dir, f).apply { parentFile!!.mkdirs(); writeText(text) }
         File(dir, "scripts").mkdirs()
         File(dir, "scripts/regenerar-metadatos.sh").writeText(script)
         for (c in listOf("init -q", "add .", "-c user.name=x -c user.email=x@example.invalid commit -q -m x")) {
             val (code, text) = run(dir, "git", *c.split(" ").toTypedArray())
             assertEquals(text, 0, code)
         }
-        return run(dir, "bash", "scripts/regenerar-metadatos.sh", File(tmp.root, "result").path)
+        return run(dir, "bash", "scripts/regenerar-metadatos.sh", result.path).also { (_, text) ->
+            // Review of P.4, m-3: it writes nothing where it is run, and leaves only what has to be looked at.
+            assertEquals("", run(dir, "git", "status", "--porcelain").second)
+            for (left in listOf("clon", "cache-app", "cache-jvm") - listOfNotNull(before)) assertTrue("$left: $text", !File(result, left).exists())
+            before?.let { assertTrue("$it: $text", File(result, "$it/mine").isFile) }
+        }
     }
 
     @Test fun aMissingLeftOverOrChangedSumFails() {
@@ -78,6 +119,14 @@ class RegenerarMetadatosTest {
         assertEquals(text, 2, code)
         assertTrue(text, "hace falta el JDK 21" in text)
         for (f in files) regenerate(good, good, fails = f).let { (c, t) -> assertEquals(t, 2, c); assertTrue(t, "no se ha comparado" in t) }
+        fun not(why: String, result: Pair<Int, String>) { assertEquals(result.second, 2, result.first); assertTrue(result.second, why in result.second) }
+        for ((from, to) in relaxed) {
+            not("no verifica como debe", regenerate(good.replace(from, to), good))
+            not("no verifica como debe", regenerate(good, good.replace(from, to)))
+        }
+        not("no verifica como debe", regenerate(good, good.replace("<components>", "<other>")))
+        not("no se puede copiar", regenerate(good, null))
+        for (left in listOf("clon", "cache-app", "cache-jvm")) not("ya existe", regenerate(good, good, before = left))
     }
 
     @Test fun itRunsTheCommandsOfTheReadme() {

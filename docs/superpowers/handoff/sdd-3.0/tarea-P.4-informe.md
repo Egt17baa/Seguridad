@@ -53,6 +53,18 @@ Una ejecución con cachés vacías, sobre un clon con un componente inventado:
 - `emulador-subida` con el salto de 143 a 20103.
 - `build-firma` y `play-bundle` no corren en una rama.
 
+## Ronda de la revisión (`tarea-P.4-revision.md`)
+
+| Hallazgo | Qué se ha hecho | Rojo antes |
+|---|---|---|
+| B-1 | `RegenerarMetadatosTest.theTwoFilesVerifyEverything` exige en los dos archivos la configuración exacta y nada más que sumas; tres copias relajadas fallan. El guion hace lo mismo y sale con 2 | El guion daba 0 con `verify-metadata` a `false` y con un `<trust>` amplio |
+| B-2 | El APK inventado de `EarlyExitPipeTest` admite varios pares y una zona con dos tamaños distintos | Con `break` en el bucle, o sin el error de la zona ilegible, el test ahora falla |
+| m-1 | `everyGradleRunsOnJdk21` compara el paso de `setup-java` entero y exige que vaya antes de cualquier Gradle. `theBytecodeStaysIn17` fija el *bytecode* | Copias con `zulu`, `if: false`, un Gradle antes del paso y `JVM_21` |
+| m-3 | Sin `<components>`, sin un archivo o sin poder clonar sale 2. Rechaza `cache-app` y `cache-jvm` si ya estaban, y no las borra. El test mira que el árbol queda limpio y que no quedan ni el clon ni las cachés | Sin el `trap`, el test falla |
+| m-4 | La frase del README, con el texto propuesto | — |
+| m-5 | El comentario de `InvisibleTest`. **Se pierde la única ejecución con un Unicode antiguo (13.0)**: es el coste de DP-4 | — |
+| B-3, m-2 | En el plan: P.10 (las líneas 26, 90 y 94 de `PUBLICAR.md`), P.11 (no volver a un APK anterior de la misma versión con una bóveda real) y P.8 (una etiqueta que no es la versión) | — |
+
 ## Revisión experto-seguridad-cripto
 
 - **Cadena de suministro:** se quitan cuatro sumas y no entra ninguna. Un archivo sin suma se rechaza, así que quitarlas solo puede hacer fallar la compilación, nunca aceptar algo nuevo.

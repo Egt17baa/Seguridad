@@ -79,16 +79,17 @@ class EarlyExitPipeTest {
         assertTrue(text, "needs liblog.so" in text)
     }
 
-    /** A zip with [entry] and, before its central directory, an APK signing block with one pair of id [block]. */
-    private fun apk(entry: String, block: Int?): ByteArray {
+    /** A zip with [entry] and, before its central directory, an APK signing block with a pair for each id of [blocks]; [broken]: its two sizes differ. */
+    private fun apk(entry: String, blocks: List<Int>, broken: Boolean): ByteArray {
         val zip = ByteArrayOutputStream().also { out -> ZipOutputStream(out).use { it.putNextEntry(ZipEntry(entry)); it.write(1) } }.toByteArray()
-        if (block == null) return zip
+        if (blocks.isEmpty()) return zip
         val end = zip.size - 22
         val b = ByteBuffer.wrap(zip).order(ByteOrder.LITTLE_ENDIAN)
         val at = b.getInt(end + 16)
-        val size = 8L + 4 + 4 + 8 + 16
+        val size = blocks.size * (8L + 4 + 4) + 8 + 16
         val sig = ByteBuffer.allocate(size.toInt() + 8).order(ByteOrder.LITTLE_ENDIAN)
-            .putLong(size).putLong(8).putInt(block).putInt(0).putLong(size).put("APK Sig Block 42".toByteArray()).array()
+            .putLong(if (broken) size + 1 else size).apply { for (id in blocks) putLong(8).putInt(id).putInt(0) }
+            .putLong(size).put("APK Sig Block 42".toByteArray()).array()
         b.putInt(end + 16, at + sig.size)
         return zip.copyOfRange(0, at) + sig + zip.copyOfRange(at, zip.size)
     }
@@ -98,7 +99,8 @@ class EarlyExitPipeTest {
     private val name = Regex("""versionName = "([^"]*)"""").find(gradle)!!.groupValues[1]
 
     private fun checkManifest(
-        library: String, versionCode: String = code, versionName: String = name, entry: String = "classes.dex", block: Int? = null,
+        library: String, versionCode: String = code, versionName: String = name, entry: String = "classes.dex",
+        blocks: List<Int> = emptyList(), broken: Boolean = false,
     ): Pair<Int, String> {
         val permissions = Regex("(?s)EXPECTED_PERMISSIONS=\"(.*?)\"\n").find(File(repo, "scripts/check-manifest.sh").readText())!!.groupValues[1]
         File(tmp.root, "permissions.txt").writeText(permissions + "\n")
@@ -121,7 +123,7 @@ class EarlyExitPipeTest {
             """.trimMargin() + "\n" + "        E: meta-data (line=40)\n".repeat(60_000),
         )
         val aapt2 = tool("aapt2", "case \"${'$'}2\" in xmltree) cat '${tmp.root}/tree.txt' ;; permissions) cat '${tmp.root}/permissions.txt' ;; *) exit 3 ;; esac")
-        val apk = File(tmp.root, "app.apk").apply { writeBytes(this@EarlyExitPipeTest.apk(entry, block)) }
+        val apk = File(tmp.root, "app.apk").apply { writeBytes(this@EarlyExitPipeTest.apk(entry, blocks, broken)) }
         return bash(mapOf("AAPT2" to aapt2.path), "scripts/check-manifest.sh", "--release", apk.path)
     }
 
@@ -138,14 +140,18 @@ class EarlyExitPipeTest {
     /** 3.0, task P.4: a release has the version of Gradle and says nothing of its clone nor, for Google, of its dependencies. */
     @Test fun aReleaseHasItsVersionAndNoMetadata() {
         val none = "        E: meta-data (line=10)"
-        for (signature in listOf(null, 0x7109871a)) checkManifest(none, block = signature).let { (c, text) -> assertEquals(text, 0, c) }
+        val v2 = 0x7109871a
+        val padding = 0x42726577
+        for (signature in listOf(emptyList(), listOf(v2), listOf(v2, padding))) checkManifest(none, blocks = signature).let { (c, text) -> assertEquals(text, 0, c) }
         fun refused(why: String, result: Pair<Int, String>) {
             assertEquals(result.second, 1, result.first)
             assertTrue(result.second, why in result.second)
         }
         refused("versionCode 143", checkManifest(none, versionCode = "143"))
         refused("versionName 2.1.2", checkManifest(none, versionName = "2.1.2"))
-        refused("0x504b4453", checkManifest(none, block = 0x504b4453))
+        // In a real APK Google's block goes after the v2 one (review of P.4, B-2).
+        for (blocks in listOf(listOf(0x504b4453), listOf(v2, 0x504b4453), listOf(v2, padding, 0x504b4453))) refused("0x504b4453", checkManifest(none, blocks = blocks))
+        refused("no se puede leer la zona de firma del APK", checkManifest(none, blocks = listOf(v2), broken = true))
         refused("version-control-info", checkManifest(none, entry = "META-INF/version-control-info.textproto"))
         refused("version-control-info", checkManifest(none, entry = "base/root/META-INF/version-control-info.textproto"))
         refused("dependencies.pb", checkManifest(none, entry = "BUNDLE-METADATA/com.android.tools.build.libraries/dependencies.pb"))

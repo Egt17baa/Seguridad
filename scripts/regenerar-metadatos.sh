@@ -8,8 +8,9 @@
 # By hand, before a version (R15-1, point 6): the CI does not run it. It works on a clone of HEAD, with the commands of the
 # README («Verificación de dependencias»; RegenerarMetadatosTest keeps them equal), JDK 21 and an empty Gradle cache for each
 # project. Gradle only ever adds sums: without emptying the files first, one that nothing uses any more would stay for ever.
-# Exits 1 if a sum is missing, left over or different, and 2 if it could not compare (another JDK, or Gradle failed: with an
-# empty cache, a server that refuses is enough). The new files stay in the folder, to be reviewed as a security change.
+# Exits 1 if a sum is missing, left over or different, and 2 if it could not compare (another JDK, a file whose configuration
+# relaxes the verification, or Gradle failed: with an empty cache, a server that refuses is enough). The new files stay in the
+# folder, to be reviewed as a security change.
 set -euo pipefail
 raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 falla() { echo "regenerar-metadatos: $*" >&2; exit 2; }
@@ -17,35 +18,45 @@ destino="${1:-$(mktemp -d)}"
 mkdir -p "$destino"
 destino="$(cd "$destino" && pwd)"
 clon="$destino/clon"
-[ ! -e "$clon" ] || falla "ya existe $clon"
+# The caches have to be empty, and all three are deleted at the end: nothing that was already there is used.
+for d in "$clon" "$destino/cache-app" "$destino/cache-jvm"; do [ ! -e "$d" ] || falla "ya existe $d"; done
 version="$("${JAVA_HOME:+$JAVA_HOME/bin/}java" -version 2>&1)"
 grep -qE 'version "21[."]' <<< "$version" || falla "hace falta el JDK 21, el de la CI."
 trap 'rm -rf -- "$clon" "$destino/cache-app" "$destino/cache-jvm"' EXIT
-git clone -q --no-hardlinks "$raiz" "$clon"
-git -C "$clon" checkout -q --detach "$(git -C "$raiz" rev-parse HEAD)"
+git clone -q --no-hardlinks "$raiz" "$clon" && git -C "$clon" checkout -q --detach "$(git -C "$raiz" rev-parse HEAD)" || falla "no se puede clonar $raiz"
 
 archivos=(gradle/verification-metadata.xml jvm-check/gradle/verification-metadata.xml)
 vacia() {
     python3 -I - "$1" << 'PY'
-import re, sys
+import sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
-new, n = re.subn(r"(?s)<components>.*</components>", "<components>\n   </components>", s)
-if n != 1:
-    sys.exit(f"{p}: no tiene un solo <components>")
-open(p, "w", encoding="utf-8").write(new)
+# Nothing but this and the sums: another configuration, or a trusted artifact, would let a wrong sum through.
+head = """<?xml version="1.0" encoding="UTF-8"?>
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.4.xsd">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+   </configuration>
+   <components>
+"""
+tail = "   </components>\n</verification-metadata>\n"
+sums = s[len(head):len(s) - len(tail)]
+if not s.startswith(head) or not s.endswith(tail) or any(x in sums for x in ("<components", "<configuration", "trust")):
+    sys.exit(1)
+open(p, "w", encoding="utf-8").write(head + tail)
 PY
 }
 for f in "${archivos[@]}"; do
-    cp "$clon/$f" "$destino/${f//\//_}.antes"
-    vacia "$clon/$f"
+    cp "$clon/$f" "$destino/${f//\//_}.antes" || falla "no se puede copiar $f"
+    vacia "$clon/$f" || falla "$f no verifica como debe: su configuración no es la de siempre"
 done
 
 # compara <file>: against the one of the commit; each project as soon as it ends, so a failure in the second loses nothing.
 iguales=true
 compara() {
     local nuevo="$destino/${1//\//_}"
-    cp "$clon/$1" "$nuevo"
+    cp "$clon/$1" "$nuevo" || falla "no se puede copiar $1"
     if ! diff -u "$nuevo.antes" "$nuevo"; then
         echo "regenerar-metadatos: $1 no es el que sale de cero; el nuevo está en $nuevo" >&2
         iguales=false
