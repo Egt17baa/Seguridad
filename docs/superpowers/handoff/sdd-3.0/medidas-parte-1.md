@@ -2,6 +2,8 @@
 
 22-12-2026, en el contenedor de la nube: linux-x86_64, 4 CPU Intel Xeon a 2,10 GHz con AES-NI, VAES y AVX-512. **No es un móvil.**
 
+**Con la copia de `twofish` con tablas, la Cascada y Twofish-256 ya no superan ningún umbral en x86_64:** «Tras la 1.9 bis», al final. Lo que sigue es de antes de ese cambio y no se ha tocado.
+
 ## Lo que supera un umbral
 
 - **La Cascada (R-14).** El umbral del director es más de 3 veces la 2.1.x o más de 60 s por 100 MB, medido **en arm64**. En esta máquina, 100 MB tardan **47,6 s al cifrar y 51,6 s al abrir**, **17,5 y 16,3 veces** la `v2.1.2`. Pasa el primer criterio y se queda cerca del segundo. El 94 % del tiempo es la capa de Twofish. En arm64 está **sin medir**; es la puerta de la etiqueta `v3.0.0`, y la decisión es del dueño.
@@ -162,3 +164,70 @@ La diferencia es menor que la dispersión, pero coincide con lo que tarda un bor
 - **En la CI:** el trabajo `medidas-arm64` de `build-apk.yml`, a mano y fuera de `main`, corre los tests del núcleo y estos dos bancos en un *runner* Linux arm64 de GitHub. **No se ha ejecutado**: falta saber si el repositorio dispone de esos *runners*. Es un servidor, no un móvil.
 - **En un móvil:** README, «Pruebas de la 3.0, parte 1». Sigue siendo la puerta de la etiqueta `v3.0.0`.
 - **armeabi-v7a:** no hay medida posible sin un móvil de ese tipo.
+
+## Tras la 1.9 bis: Twofish con tablas
+
+22-12-2026, en la misma máquina. «Antes» es `5682c9ce`, con el `twofish` 0.8.0 publicado; «después», con la copia de `nucleo/terceros/twofish-tablas/`. Medido otra vez lo de antes, en la misma sesión.
+
+**O1 y O2 se cumplen en x86_64.** En arm64 falta el trabajo `medidas-arm64` de la CI, y O3 es del móvil.
+
+- **O1** (Twofish-256 al menos tan rápido como Serpent-256, en el núcleo): entre 1,8 y 2,2 veces más rápido en las cuatro comparaciones.
+- **O2** (la Cascada y Twofish-256, como mucho 1,0 veces la `v2.1.2`): la Cascada, 0,58 y 0,64; Twofish-256, 0,50 y 0,56.
+- **El indicador de O3** (la Cascada, como mucho 2,5 veces Serpent sola): 1,4 veces con 100 MB, al cifrar y al abrir.
+
+### 100 MB con «Cifrar archivos»
+
+Mediana y, entre paréntesis, mínimo y máximo (n = 5; n = 3 en lo que pasa de 20 s).
+
+| Cifrado | | Antes | Después | `v2.1.2` (con «después») | Después / `v2.1.2` |
+|---|---|---|---|---|---|
+| **Cascada** | cifrar | 52,2 s (51,9 a 53,7) | **1,99 s** (1,89 a 2,08) | 3,42 s (2,83 a 3,74) | **0,58** |
+| | abrir | 53,7 s (53,0 a 54,5) | **1,93 s** (1,88 a 2,00) | 3,03 s (2,76 a 3,26) | **0,64** |
+| **Twofish-256** | cifrar | 53,6 s (50,3 a 57,2) | **0,77 s** (0,72 a 0,82) | 1,55 s (1,19 a 1,76) | **0,50** |
+| | abrir | 54,5 s (53,1 a 56,7) | **0,73 s** (0,66 a 0,78) | 1,30 s (1,10 a 1,42) | **0,56** |
+| Serpent-256 | cifrar | 1,47 s (1,40 a 1,57) | 1,38 s (1,37 a 1,49) | 2,15 s (1,80 a 2,29) | 0,64 |
+| | abrir | 1,60 s (1,55 a 1,61) | 1,37 s (1,31 a 1,48) | 1,96 s (1,86 a 2,05) | 0,70 |
+| Camellia-256 | cifrar | 1,40 s (1,34 a 1,45) | 1,32 s (1,20 a 1,35) | 1,52 s (1,46 a 1,68) | 0,87 |
+| | abrir | 1,38 s (1,26 a 1,39) | 1,23 s (1,08 a 1,25) | 1,39 s (1,37 a 1,70) | 0,89 |
+| ChaCha20 | cifrar | 0,258 s (0,240 a 0,283) | 0,233 s (0,225 a 0,271) | 0,460 s (0,434 a 0,468) | 0,51 |
+| | abrir | 0,230 s (0,209 a 0,263) | 0,232 s (0,229 a 0,240) | 0,493 s (0,458 a 0,640) | 0,47 |
+| AES-256 | cifrar | 0,184 s (0,152 a 0,219) | 0,155 s (0,147 a 0,169) | 0,068 s (0,065 a 0,129) | 2,29 |
+| | abrir | 0,156 s (0,138 a 0,162) | 0,134 s (0,126 a 0,140) | 0,056 s (0,052 a 0,058) | 2,40 |
+
+- **La Cascada cifra 26 veces más rápido que antes** y abre 28 veces más rápido.
+- **El aviso de la Cascada** («Más lenta que las demás opciones») sigue siendo cierto: 1,5 y 1,6 veces Camellia-256, unas 8,5 veces ChaCha20 y unas 13 veces AES-256.
+- AES no cambia; lo suyo es de R14-8.
+
+### El núcleo solo, sin el puente (n = 9)
+
+| | 16 MiB, antes | 16 MiB, después | 64 KiB, antes | 64 KiB, después |
+|---|---|---|---|---|
+| Twofish-256, cifrar | 8 507 ms (7 704 a 9 033) | 94,3 ms (90,0 a 109,5) | 2,3 MB/s | 168 MB/s |
+| Twofish-256, abrir | 8 262 ms (7 700 a 9 040) | 91,2 ms (85,9 a 99,2) | 2,6 MB/s | 163 MB/s |
+| Serpent-256, cifrar | 175 ms (168 a 210) | 165 ms (157 a 198) | 112 MB/s | 87 MB/s |
+| Serpent-256, abrir | 198 ms (170 a 210) | 198 ms (188 a 216) | 100 MB/s | 92 MB/s |
+| Cascada, cifrar | 8 664 ms (8 241 a 9 440) | 335 ms (301 a 386) | 2,6 MB/s | 46 MB/s |
+| Cascada, abrir | 8 135 ms (7 356 a 9 227) | 313 ms (274 a 321) | 2,1 MB/s | 46 MB/s |
+
+- **Por capas,** al cifrar 16 MiB: AES 10,6 ms, Twofish 100 ms (31 % de la Cascada; antes, 97 %) y Serpent 190 ms (60 %). La más lenta es ahora Serpent.
+- **La autoprueba:** 0,75 ms antes y 0,91 después la primera vez, dentro de la dispersión; las siguientes, 0,42 y 0,69 ms. El límite son 50.
+- **La memoria nativa de una llamada** es la misma: dos veces la entrada. Las tablas son 4 KiB en la pila.
+
+### El tamaño
+
+`:app:assembleRelease -PfirmaDePrueba=true`:
+
+| | Antes (`647ce6a`) | Después | Diferencia |
+|---|---|---|---|
+| `.so` de arm64-v8a | 694 992 B | 694 736 B | −256 B |
+| `.so` de armeabi-v7a | 507 088 B | 508 448 B | +1 360 B |
+| `.so` de x86_64 | 880 688 B | 879 632 B | −1 056 B |
+| APK entero | 5 602 611 B | 5 618 211 B | +15 600 B |
+
+La diferencia del APK no viene de las `.so`; no se ha desglosado (hay textos de licencia nuevos, y las `.so` van alineadas a 16 KB).
+
+### El ruido
+
+- El emulador de otro trabajo ocupó una de las cuatro CPU todo el tiempo, y ese trabajo compiló a ratos.
+- La primera tanda de 100 MB del «después» coincidió con esas compilaciones (carga de 5 a 7, muchas muestras descartadas): la Cascada dio 2,04 y 2,12 s (0,63 y 0,68 veces la `v2.1.2`) y Twofish-256, 0,87 y 0,81 s (0,73 y 0,65). Se repitió con la máquina tranquila (carga 1,5, ninguna muestra descartada salvo tres de AES en la `v2.1.2`), y esas son las cifras de la tabla. O2 se cumple en las dos.
+- El «antes» de hoy dio 52 a 54 s y el de la 1.9, 48 a 52 s.
