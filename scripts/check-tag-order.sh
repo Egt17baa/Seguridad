@@ -5,7 +5,7 @@
 #
 #   GITHUB_REF_NAME=v2.1.2 GITHUB_SHA=<commit> bash scripts/check-tag-order.sh
 #
-# Run by build-firma and play-bundle (.github/workflows/build-apk.yml), on a pushed v* tag, before anything is built or
+# Run by the job firma (.github/workflows/build-apk.yml), on a pushed v* tag, before anything is
 # signed. The tags must already be in the checkout (fetch-depth 0, then git fetch --tags --force in the workflow).
 #
 # Fails (exit 1) if:

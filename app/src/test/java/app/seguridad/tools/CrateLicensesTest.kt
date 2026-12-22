@@ -289,7 +289,7 @@ class CrateLicensesTest {
         assertTrue("both layouts", "build/blake3/0/run/stdout" in step && "build/blake3-0/output" in step)
         assertTrue("a pure output passes", "CARGO_FEATURE_PURE" in step)
         assertTrue("an empty directory fails for that reason", "no build/blake3" in step)
-        val build = ci.substringAfter("\n  build:\n").substringBefore("\n  build-firma:")
+        val build = ci.substringAfter("\n  build:\n").substringBefore("\n  dependency-metadata:")
         assertTrue("the build job checks its own core", "run: bash scripts/nucleo/comprobar-blake3.sh nucleo/target/android" in build)
         assertTrue("blake3 is pure", "\"pure\"" in read("nucleo/Cargo.toml").lines().first { it.startsWith("blake3") })
     }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 import com.github.jk1.license.filter.LicenseBundleNormalizer
-import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -14,16 +13,9 @@ plugins {
 // 3.0, part 0: the Rust core (cargoHost for the JVM tests; cargoAndroid for the APK).
 apply(from = file("../gradle/nucleo.gradle.kts"))
 
-fun loadProps(name: String) = Properties().apply {
-    rootProject.file(name).takeIf { it.exists() }?.inputStream()?.use { load(it) }
-}
-
-// Upload key for Google Play: keystore.properties (never committed) or, on CI, environment variables.
-val keystoreProps = loadProps("keystore.properties")
-fun signingValue(key: String, env: String): String? = keystoreProps.getProperty(key) ?: System.getenv(env)
-val releaseStoreFile = signingValue("storeFile", "SEGURIDAD_KEYSTORE_FILE")
-// Without an upload key, a release APK or AAB is only built on request (-PfirmaDePrueba=true), signed with the public
-// debug key: anyone can sign an "update" with that key, so it must never be distributed by mistake. See checkReleaseKey.
+// 3.0, task P.5 (RP-22): Gradle does not know of the upload key. It runs the code of its plugins, so a release leaves here
+// without a signature, and scripts/publicar/firmar.sh signs it afterwards. On request (-PfirmaDePrueba=true), signed with the
+// public debug key: anyone can sign an "update" with that key, so that APK must never be distributed.
 val firmaDePrueba = providers.gradleProperty("firmaDePrueba").orNull == "true"
 
 android {
@@ -54,14 +46,6 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
-        if (releaseStoreFile != null) {
-            create("release") {
-                storeFile = rootProject.file(releaseStoreFile)
-                storePassword = signingValue("storePassword", "SEGURIDAD_KEYSTORE_PASSWORD")
-                keyAlias = signingValue("keyAlias", "SEGURIDAD_KEY_ALIAS")
-                keyPassword = signingValue("keyPassword", "SEGURIDAD_KEY_PASSWORD")
-            }
-        }
     }
 
     buildTypes {
@@ -72,10 +56,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Without an upload key the release build is signed with the debug key, so lintRelease, checkAssets and the
-            // other checks still configure; packaging it fails in checkReleaseKey unless -PfirmaDePrueba=true is given.
-            // Google Play rejects that signature, so a real upload always needs keystore.properties (or the CI secrets).
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = if (firmaDePrueba) signingConfigs.getByName("debug") else null
             // 3.0, task P.4 (DP-5): without the commit of the clone. AGP writes something else when it compiles the published
             // source archive, which has no .git, and that archive has to give the same APK.
             vcsInfo.include = false
@@ -175,24 +156,6 @@ licenseReport {
     filters = arrayOf(LicenseBundleNormalizer())
     allowedLicensesFile = rootProject.file("config/allowed-licenses.json")
 }
-
-// A10e: packaging a release APK or AAB without the upload key fails at execution time, so configuring the release
-// variant (lintRelease, checkLicense, checkAssets) still works without it. Only the packaging tasks depend on it.
-val checkReleaseKey = tasks.register("checkReleaseKey") {
-    group = "verification"
-    description = "Falla si se empaqueta una release sin clave de subida y sin -PfirmaDePrueba=true."
-    val missingKey = releaseStoreFile == null && !firmaDePrueba
-    doLast {
-        if (missingKey) {
-            throw GradleException(
-                "Sin clave de subida: usa keystore.properties o -PfirmaDePrueba=true para un APK de prueba firmado con la " +
-                    "clave pública de depuración",
-            )
-        }
-    }
-}
-val releasePackagingTasks = setOf("packageRelease", "packageReleaseBundle", "packageReleaseUniversalApk")
-tasks.matching { it.name in releasePackagingTasks }.configureEach { dependsOn(checkReleaseKey) }
 
 // Task 1.6 (the FA0-10 gate): the unit tests of the test variant pruebaAbort (src/testPruebaAbort: what its screen looks for
 // in the crash report). AGP 9 makes host tests only for the debug build type by default; this adds
