@@ -188,3 +188,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - Parada (dueño, 19-12-2026): el trabajo se detiene aquí, tras subir la 1.8 y lanzar su CI. Nada más hasta que el dueño diga que siga.
 - Task 1.8: CI #161 (`50508114293`) en verde sobre `c7a01fe` (`build`, `jvm-check`, `nucleo`, `dependency-metadata` y `prueba-abort`).
 - Owner decision (22-12-2026): «Continúa el proceso». Se levanta la parada del 19-12. El director sigue igual, con esfuerzo alto; todo lo demás (implementador, revisores, Abogado), con esfuerzo medio. Vuelve a valer la parada anterior: al terminar la parte 1, con su PR, no se empieza la parte 2 sin que lo diga el dueño.
+- Owner decision (22-12-2026): «No, ahora esa regla ya no está. Puedes continuar». Se retira la parada al final de la parte 1: el trabajo sigue con las partes siguientes en el orden del director. No cambia lo demás: el dueño fusiona cada PR y no se publica nada hasta la 3.0 entera.
