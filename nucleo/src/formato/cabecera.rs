@@ -17,8 +17,8 @@ use zeroize::Zeroizing;
 
 use crate::error::Codigo;
 use crate::prim::aead::Alg;
-use crate::prim::contrasena::{Uso, codificar};
-use crate::prim::kdf::{Coste, argon2id, comprobar};
+use crate::prim::contrasena::Uso;
+use crate::prim::kdf::{Coste, comprobar, derivar_contrasena};
 use crate::prim::resumen::hkdf_sha256;
 
 /// La marca con la que empiezan todos (`Dialect.SEGURIDAD`).
@@ -211,41 +211,30 @@ pub(crate) enum Secreta<'a> {
 }
 
 /// La clave de los datos (`keyForHeader`). Primero se mira si el secreto es del tipo que pide la cabecera:
-/// [`Codigo::PideContrasena`] o [`Codigo::PideClave`]. Después, con una contraseña y en el orden de `argon2id` de Kotlin,
-/// los errores del coste ([`comprobar`]) y [`Codigo::ContrasenaNoEsTexto`].
-///
-/// Quedarse sin memoria **al derivar** es aquí [`Codigo::KdfNoCabe`], no [`Codigo::SinMemoria`]: las llamadas que la usan
-/// reservan además los datos, y Kotlin tiene que decir `kdfOutOfMemoryText(p)` en el primer caso y dar un
-/// `OutOfMemoryError` en el segundo. No se confunde con el «no cabe» de [`comprobar`], que solo sale por encima de
-/// 64 MiB, donde los dos textos son el mismo.
+/// [`Codigo::PideContrasena`] o [`Codigo::PideClave`]. Después, con una contraseña, los errores de
+/// [`derivar_contrasena`], que también dice por qué quedarse sin memoria es ahí [`Codigo::KdfNoCabe`].
 pub(crate) fn derivar(
     c: &Cabecera,
     s: &Secreta<'_>,
     monton_kib: u64,
 ) -> Result<Zeroizing<[u8; 32]>, Codigo> {
-    let mut clave = Zeroizing::new([0u8; 32]);
     match (&c.derivacion, s) {
         (Derivacion::Argon2id(coste), Secreta::Contrasena(unidades, uso)) => {
-            comprobar(coste, monton_kib)?;
-            codificar(unidades, *uso)
-                .and_then(|utf8| argon2id(&utf8, &c.sal, coste, monton_kib, &mut clave[..]))
-                .map_err(|e| match e {
-                    Codigo::SinMemoria => Codigo::KdfNoCabe,
-                    otro => otro,
-                })?;
+            derivar_contrasena(unidades, *uso, &c.sal, coste, monton_kib)
         }
         (Derivacion::Directa, Secreta::Clave(directa)) => {
+            let mut clave = Zeroizing::new([0u8; 32]);
             hkdf_sha256(
                 &directa[..],
                 Some(&c.sal),
                 INFO_CLAVE_DIRECTA,
                 &mut clave[..],
             )?;
+            Ok(clave)
         }
-        (Derivacion::Argon2id(_), Secreta::Clave(_)) => return Err(Codigo::PideContrasena),
-        (Derivacion::Directa, Secreta::Contrasena(..)) => return Err(Codigo::PideClave),
+        (Derivacion::Argon2id(_), Secreta::Clave(_)) => Err(Codigo::PideContrasena),
+        (Derivacion::Directa, Secreta::Contrasena(..)) => Err(Codigo::PideClave),
     }
-    Ok(clave)
 }
 
 #[cfg(test)]

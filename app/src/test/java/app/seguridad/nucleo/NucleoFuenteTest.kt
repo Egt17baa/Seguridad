@@ -87,6 +87,51 @@ class NucleoFuenteTest {
         assertTrue(puenteDelCampo(lib, jni, puente, fuentes + ("Nucleo.kt" to fuentes.getValue("Nucleo.kt") + "// probarCampoCrear")).isNotEmpty())
     }
 
+    /**
+     * B-3 of the review of task 2.3: what [rust] registers with a signature whose function takes or gives something else. Neither
+     * the compiler nor JNI compares them (the function goes as a pointer), and a difference reads memory that is not there.
+     */
+    private fun punterosDistintos(rust: String): List<String> {
+        val tipos = mapOf(
+            "jlong" to "J", "jint" to "I", "jboolean" to "Z", "JCharArray" to "[C", "JByteArray" to "[B", "JLongArray" to "[J",
+            "JIntArray" to "[I", "JString" to "Ljava/lang/String;", "" to "V",
+        )
+        fun tipo(t: String) = tipos[t.trim().removeSuffix("<'local>")] ?: "«${t.trim()}»"
+        val funciones = Regex("""extern "system" fn (\w+)<'local>\(([^)]*)\)(?:\s*->\s*([^{]+))?\s*\{""").findAll(rust).associate {
+            val entran = it.groupValues[2].split(",").map(String::trim).filter(String::isNotEmpty).map { p -> p.substringAfter(":").trim().removePrefix("jni::").removePrefix("objects::") }
+            val deJni = if (entran.take(2) == listOf("EnvUnowned<'local>", "JClass<'local>")) entran.drop(2) else listOf("not env and class first") + entran
+            it.groupValues[1] to "(${deJni.joinToString("", transform = ::tipo)})${tipo(it.groupValues[3])}"
+        }
+        val registros = Regex("""from_raw_parts\(\s*jni_str!\("(\w+)"\),\s*jni_str!\("([^"]+)"\),\s*(?:super::|crate::\w+::)?(\w+) as \*mut c_void,?\s*\)""").findAll(rust).map { it.groupValues }.toList()
+        val problemas = registros.filter { (_, _, firma, puntero) -> funciones[puntero] != firma }
+            .map { (_, nombre, firma, puntero) -> "$nombre is registered as $firma and $puntero is ${funciones[puntero]}" }.toMutableList()
+        if (registros.size != Regex("""from_raw_parts\(""").findAll(rust).count()) problemas += "a method registered in a way this test does not read"
+        if (registros.map { it[3] }.toSet().size != registros.size) problemas += "one function registered twice"
+        return problemas
+    }
+
+    /** The native methods of the lanes that give a `Long` which is not a handle, as `Class.method`: none yet. */
+    private val noSonManejadores = emptySet<String>()
+
+    /**
+     * M-1 of the review of task 2.3: what gives a `Long` is a handle and its name says so (`…Nuevo…`, `…Nueva…`), or it is in
+     * [noSonManejadores]; and each kind of handle has its `…Soltar(id: Long)` in the same lane.
+     */
+    private fun manejadoresMalDeclarados(lane: String): List<String> {
+        val clase = Regex("""internal object (\w+)""").find(lane)?.groupValues?.get(1)
+        val metodos = Regex("""external fun (\w+)\(([^)]*)\)(?:: ([\w?]+))?""").findAll(lane).map { it.groupValues }.toList()
+        val sueltan = metodos.filter { (_, nombre, entran, sale) -> nombre.endsWith("Soltar") && Regex("""\w+: Long""").matches(entran.trim()) && sale.isEmpty() }.map { it[1] }
+        return metodos.mapNotNull { (_, nombre, _, sale) ->
+            val nuevo = Regex("""(\w*)Nuev[oa]\w*""").matchEntire(nombre)
+            when {
+                "$clase.$nombre" in noSonManejadores -> null
+                (sale == "Long") != (nuevo != null) -> "$nombre gives «$sale»: a handle is a Long, and its name has «Nuevo» or «Nueva»"
+                nuevo != null && "${nuevo.groupValues[1]}Soltar" !in sueltan -> "$nombre has no ${nuevo.groupValues[1]}Soltar(id: Long)"
+                else -> null
+            }
+        }
+    }
+
     /** The lanes of part 2: the Kotlin class with the native methods and the Rust file with their entries. */
     private val carriles = mapOf("NucleoFormatos" to "formatos", "NucleoBoveda" to "boveda", "NucleoPk" to "pk")
 
@@ -115,6 +160,8 @@ class NucleoFuenteTest {
             val fuente = rust["$carril.rs"].orEmpty()
             val registra = Regex("""from_raw_parts\(\s*jni_str!\("(\w+)"\),\s*jni_str!\("([^"]+)"\)""").findAll(fuente).associate { it.groupValues[1] to it.groupValues[2] }
             if (registra != declara) problemas += "$carril.rs registers $registra and $clase declares $declara"
+            problemas += punterosDistintos(fuente).map { "$carril.rs: $it" }
+            problemas += manejadoresMalDeclarados(texto).map { "$clase: $it" }
             for (entrada in fuente.split("extern \"system\" fn ").drop(1)) {
                 if ("entrada(&mut env" !in entrada.substringBefore("\n}\n")) problemas += "$carril.rs: ${entrada.substringBefore("<").substringBefore("(")} does not go through entrada"
             }
@@ -131,15 +178,29 @@ class NucleoFuenteTest {
         val kotlin = repoFile("app/src/main/java").walk().filter { it.isFile && it.extension == "kt" }.associate { it.name to it.readText() }
         val proguard = repoFile("app/proguard-rules.pro").readText()
         assertEquals(emptyList<String>(), puentePorCarriles(jni, rust, kotlin, proguard))
+        assertEquals("the first class too", emptyList<String>(), punterosDistintos(jni + repoFile("nucleo/src/prueba_abort.rs").readText()))
         // A lane with one method, as 2.4 will have, and what must be seen.
         val declara = "package app.seguridad.nucleo\n\ninternal object NucleoFormatos {\n    @JvmStatic external fun abrir(id: Long, clave: ByteArray?,\n        n: Int): ByteArray\n}\n"
-        val registra = "extern \"system\" fn abrir<'local>(mut env: EnvUnowned<'local>) {\n    entrada(&mut env, |env| Ok(()))\n}\nNativeMethod::from_raw_parts(\n  jni_str!(\"abrir\"),\n  jni_str!(\"(J[BI)[B\"),\n"
+        val registra = "extern \"system\" fn abrir_entrada<'local>(\n    mut env: EnvUnowned<'local>,\n    _: JClass<'local>,\n    id: jlong,\n    clave: JByteArray<'local>,\n    n: jint,\n) -> JByteArray<'local> {\n    entrada(&mut env, |env| Ok(()))\n}\n" +
+            "NativeMethod::from_raw_parts(\n  jni_str!(\"abrir\"),\n  jni_str!(\"(J[BI)[B\"),\n  abrir_entrada as *mut c_void,\n)\n"
         fun con(k: String, r: String) = puentePorCarriles(jni, rust + ("formatos.rs" to r), kotlin + ("NucleoFormatos.kt" to k), proguard)
         assertEquals(emptyList<String>(), con(declara, registra))
         assertTrue("another signature", con(declara, registra.replace("(J[BI)", "(J[CI)")).isNotEmpty())
         assertTrue("declared and not registered", con(declara, "").isNotEmpty())
         assertTrue("not static", con(declara.replace("@JvmStatic ", ""), registra).isNotEmpty())
         assertTrue("a panic could cross", con(declara, registra.replace("entrada(&mut env, |env| Ok(()))", "()")).isNotEmpty())
+        // B-3 of the review of task 2.3: JNI does not check the function behind the signature either.
+        for ((de, por) in listOf(
+            "id: jlong" to "id: jint", "clave: JByteArray" to "clave: JCharArray", "    n: jint,\n" to "", ") -> JByteArray" to ") -> JCharArray", ") -> JByteArray<'local>" to "",
+            "    _: JClass<'local>,\n" to "", "abrir_entrada as" to "otra as", "abrir_entrada as *mut c_void" to "puntero()",
+        )) assertTrue("$de -> $por", con(declara, registra.also { assertTrue(de, de in it) }.replaceFirst(de, por)).isNotEmpty())
+        // M-1: what gives a Long is a handle, by its name, and has its release.
+        val flujo = "package app.seguridad.nucleo\n\ninternal object NucleoFormatos {\n    @JvmStatic external fun flujoNuevo(): Long\n    @JvmStatic external fun flujoSoltar(id: Long)\n}\n"
+        fun entradaDe(nombre: String, entra: String, sale: String, firma: String) = "extern \"system\" fn $nombre<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>$entra)$sale {\n    entrada(&mut env, |env| Ok(()))\n}\nNativeMethod::from_raw_parts(jni_str!(\"$nombre\"), jni_str!(\"$firma\"), $nombre as *mut c_void)\n"
+        val soltar = entradaDe("flujoSoltar", ", id: jlong", "", "(J)V")
+        assertEquals(emptyList<String>(), con(flujo, entradaDe("flujoNuevo", "", " -> jlong", "()J") + soltar))
+        assertTrue("8, a handle without its name", con(flujo.replace("flujoNuevo", "flujoAbrir"), entradaDe("flujoAbrir", "", " -> jlong", "()J") + soltar).isNotEmpty())
+        assertTrue("without its release", con(flujo.replace("    @JvmStatic external fun flujoSoltar(id: Long)\n", ""), entradaDe("flujoNuevo", "", " -> jlong", "()J")).isNotEmpty())
         for (clase in carriles.keys) {
             assertTrue(clase, puentePorCarriles(jni.replace("/$clase\"", "/Otra\""), rust, kotlin, proguard).isNotEmpty())
             assertTrue(clase, puentePorCarriles(jni, rust, kotlin, proguard.replace("nucleo.$clase ", "nucleo.Otra ")).isNotEmpty())
@@ -158,14 +219,24 @@ class NucleoFuenteTest {
         return t.length
     }
 
+    /** The native methods of the lanes that take a password (a `CharArray` that is not a token or a text), as `Class.method`. */
+    private fun conContrasena(lanes: Collection<String>): Set<String> = lanes.flatMap { lane ->
+        val clase = Regex("""internal object (\w+)""").find(lane)?.groupValues?.get(1)
+        Regex("""external fun (\w+)\(([^)]*)\)""").findAll(lane).filter { it.groupValues[2].tomaContrasena() }.map { "$clase.${it.groupValues[1]}" }
+    }.toSet()
+
     /**
      * R16-8 of the director: a handle that is not released keeps a key alive, and with 64 of them nothing more can be encrypted
-     * until the app restarts. So each call of a lane whose name has «Nuevo» or «Nueva» is `val x = …`, directly or inside
-     * `Nucleo.llamar(…) { … }`; the next statement is a `try`, and its `finally` calls a `…Soltar(x)` or `…Cerrar(x)`. The only
-     * named exception is the identity, which lives as long as its [app.seguridad.crypto.pk.Identity]: `NucleoPk.identidadNueva`,
-     * only in Identity.kt, whose `close()` calls `NucleoPk.identidadSoltar`. [fuentes] is by path.
+     * until the app restarts. So a call of a lane whose name has «Nuevo» or «Nueva» is only in the `crear` of a
+     * [Nucleo.conManejador], written as `Nucleo.conManejador(crear = { … }, soltar = { Class.prefixSoltar(it) }) { id -> … }`,
+     * and `…Soltar` only in its `soltar`: the one of the same class and prefix, alone (M-1 of the review of task 2.3; a
+     * `…Cerrar` is no release, M-2). `crear` is the native call and nothing else, inside `Nucleo.llamar(…) { … }`,
+     * `KdfLock.deriveBlocking { … }`, `KdfLock.derive(…) { … }` or the two branches of an `if`. One of [derivan] is under the
+     * lock, except in the `else` of `if (x is Secret.Password)`. The only named exception is the identity, which lives as long
+     * as its [app.seguridad.crypto.pk.Identity]: `NucleoPk.identidadNueva`, only in Identity.kt, whose `close()` calls
+     * `NucleoPk.identidadSoltar`. [fuentes] is by path.
      */
-    private fun manejadoresSinSoltar(fuentes: Map<String, String>): List<String> {
+    private fun manejadoresSinSoltar(fuentes: Map<String, String>, derivan: Set<String>): List<String> {
         val problemas = mutableListOf<String>()
         val clases = carriles.keys.joinToString("|")
         // Strings and characters are emptied first, so a «//» or a brace inside one is not read as code.
@@ -175,63 +246,111 @@ class NucleoFuenteTest {
             val t = original.replace(ruido) { if (it.value.startsWith("/")) " " else "\"\"" }
                 .replace(Regex("(?m)^\\s*import app\\.seguridad\\.nucleo\\.(?:$clases)$"), "")
             for (m in Regex("\\b(?:$clases)\\b(?!\\s*\\.\\s*\\w+\\s*\\()").findAll(t)) problemas += "$ruta: a lane that is not called directly: ${t.substring(m.range.first).lines().first()}"
-            for (m in Regex("\\b($clases)\\s*\\.\\s*(\\w*[Nn]uev[oa]\\w*)\\s*\\(").findAll(t)) {
+            // Where a handle may be made and released: the calls of the helper that are well written.
+            val dentro = mutableListOf<IntRange>()
+            for (m in Regex("""\bNucleo\s*\.\s*conManejador\s*\(""").findAll(t)) {
+                val fin = cierra(t, m.range.last)
+                fun tras(patron: String, desde: Int) = Regex("\\G$patron").find(t, desde)?.range?.last
+                val crear = tras("""\s*crear\s*=\s*\{""", m.range.last + 1)
+                val soltar = crear?.let { tras("""\s*,\s*soltar\s*=\s*\{""", cierra(t, it)) }
+                val bien = soltar != null && tras("""\s*,?\s*\)""", cierra(t, soltar)) == fin - 1 && tras("""\s*\{""", fin) != null
+                val nuevo = if (bien) soloCrea(t.substring(crear + 1, cierra(t, crear) - 1), derivan, bajoCerrojo = false) else null
+                val suelta = if (bien) t.substring(soltar + 1, cierra(t, soltar) - 1).filterNot(Char::isWhitespace) else null
+                if (nuevo == null || suelta != "${nuevo.replace(Regex("Nuev[oa]\\w*$"), "")}Soltar(it)") problemas += "$ruta: a conManejador that makes $nuevo and releases with «$suelta»"
+                else dentro += m.range.first until fin
+            }
+            for (m in Regex("\\b($clases)\\s*\\.\\s*(\\w*(?:[Nn]uev[oa]\\w*|[Ss]oltar))\\s*\\(").findAll(t)) {
                 val nombre = "${m.groupValues[1]}.${m.groupValues[2]}"
-                if (nombre == "NucleoPk.identidadNueva") {
-                    val close = Regex("""override fun close\(\)[^{=]*\{""").find(t)?.let { t.substring(it.range.last, cierra(t, it.range.last)) }.orEmpty()
+                if (nombre == "NucleoPk.identidadNueva" || nombre == "NucleoPk.identidadSoltar") {
+                    val close = Regex("""override fun close\(\)[^{=]*\{""").find(t)?.let { it.range.last until cierra(t, it.range.last) } ?: IntRange.EMPTY
                     if (!ruta.endsWith("crypto/pk/Identity.kt")) problemas += "$ruta: $nombre outside Identity.kt"
-                    if (!Regex("""\bNucleoPk\s*\.\s*identidadSoltar\(""").containsMatchIn(close)) problemas += "$ruta: close() does not release $nombre"
-                    continue
+                    if (!Regex("""\bNucleoPk\s*\.\s*identidadSoltar\(""").containsMatchIn(t.substring(close))) problemas += "$ruta: close() does not release the identity"
+                } else if (dentro.none { m.range.first in it }) {
+                    problemas += "$ruta: $nombre outside Nucleo.conManejador"
                 }
-                val val_ = Regex("""\bval (\w+)(?:\s*:\s*Long)?\s*=\s*(Nucleo\s*\.\s*llamar\s*\((?:(?!\bval\b)[^;])*\{\s*)?$""").find(t.substring(0, m.range.first))
-                var i = cierra(t, m.range.last)
-                if (val_?.groupValues?.get(2)?.isNotEmpty() == true) i = Regex("""\G\s*\}""").find(t, i)?.let { it.range.last + 1 } ?: t.length
-                val soltado = val_ != null && Regex("""\G\s*try\s*\{""").find(t, i)?.let { intento ->
-                    var j = cierra(t, intento.range.last)
-                    while (true) j = cierra(t, (Regex("""\G\s*catch\s*\([^)]*\)\s*\{""").find(t, j) ?: break).range.last)
-                    val final = Regex("""\G\s*finally\s*\{""").find(t, j)?.range?.last
-                    final != null && Regex("""\b(?:$clases)\s*\.\s*\w*(?:[Ss]oltar|[Cc]errar)\w*\(\s*${val_.groupValues[1]}\s*\)""").containsMatchIn(t.substring(final, cierra(t, final)))
-                } == true
-                if (!soltado) problemas += "$ruta: $nombre without its release in the finally of the next statement"
             }
         }
         return problemas
+    }
+
+    /**
+     * The native method that [crear] calls, as `Class.method`, if that is all it does (see [manejadoresSinSoltar]) and, for one
+     * of [derivan], under the lock; if not, null.
+     */
+    private fun soloCrea(crear: String, derivan: Set<String>, bajoCerrojo: Boolean): String? {
+        val t = crear.trim()
+        fun abre(patron: String) = Regex("^$patron").find(t)?.range?.last
+        /** What is between the brace at [abre] and its own, when nothing comes after it. */
+        fun bloque(abre: Int?) = abre?.takeIf { cierra(t, it) == t.length }?.let { t.substring(it + 1, t.length - 1) }
+        fun trasParentesis(patron: String) = abre(patron)?.let { cierra(t, it) }
+        fun llave(desde: Int?) = desde?.let { Regex("""\G\s*\{""").find(t, it)?.range?.last }
+
+        abre("""(?:${carriles.keys.joinToString("|")})\s*\.\s*\w*[Nn]uev[oa]\w*\s*\(""")?.let { i ->
+            val nombre = t.substring(0, i).filterNot(Char::isWhitespace)
+            return nombre.takeIf { cierra(t, i) == t.length && (bajoCerrojo || it !in derivan) }
+        }
+        bloque(llave(trasParentesis("""Nucleo\s*\.\s*llamar\s*\(""")))?.let { return soloCrea(it, derivan, bajoCerrojo) }
+        bloque(abre("""KdfLock\s*\.\s*deriveBlocking\s*\{""") ?: llave(trasParentesis("""KdfLock\s*\.\s*derive\s*\(""")))?.let { return soloCrea(it, derivan, true) }
+        val si = trasParentesis("""if\s*\(""") ?: return null
+        val sinContrasena = Regex("""if\s*\(\s*\w+ is Secret\.Password\s*\)""").matches(t.substring(0, si))
+        // The «else» of this «if»: the one outside every brace of the first branch, which has no other «if» of its own there.
+        val otro = Regex("""\belse\b""").findAll(t).map { it.range.first }.firstOrNull { i -> t.substring(si, i).let { r -> r.count { it == '{' } == r.count { it == '}' } } } ?: return null
+        val una = soloCrea(t.substring(si, otro), derivan, bajoCerrojo)
+        val otra = soloCrea(t.substring(otro + "else".length), if (sinContrasena) emptySet() else derivan, bajoCerrojo)
+        return una.takeIf { it == otra }
     }
 
     @Test
     fun cadaManejadorSeSuelta() {
         val raiz = repoFile("app/src/main/java/app/seguridad")
         val fuentes = raiz.walk().filter { it.isFile && it.extension == "kt" }.associate { it.relativeTo(raiz).invariantSeparatorsPath to it.readText() }
-        assertEquals(emptyList<String>(), manejadoresSinSoltar(fuentes))
+        val derivan = conContrasena(carriles.keys.map { fuentes.getValue("nucleo/$it.kt") })
+        assertEquals("the ones with a password are read", setOf("NucleoFormatos.textoCifrar", "NucleoFormatos.textoAbrir"), derivan.filter { ".texto" in it }.toSet())
+        assertEquals(emptyList<String>(), manejadoresSinSoltar(fuentes, derivan))
+        // The helper itself: nothing between the handle and its try, and the release whatever happens (NucleoCargaTest runs it).
+        val ayudante = fuentes.getValue("nucleo/Nucleo.kt").substringAfter("inline fun <T> conManejador(", "").substringBefore("\n    }\n").replace(Regex("\\s+"), " ")
+        assertEquals("crear: () -> Long, soltar: (Long) -> Unit, usar: (Long) -> T): T { val id = crear() return try { usar(id) } finally { soltar(id) }", ayudante)
 
-        fun mira(t: String, ruta: String = "crypto/FileCrypto.kt") = manejadoresSinSoltar(mapOf(ruta to t))
-        val bien = """
-            import app.seguridad.nucleo.NucleoFormatos
-            fun f() {
-                val id = Nucleo.llamar(Nucleo.Contexto.Formato { null }) { NucleoFormatos.flujoNuevoCifrar(cabecera(1), "} // {") }
-                // Every record.
-                try {
-                    if (x) { y() }
-                } catch (e: Exception) {
-                    throw e
-                } finally {
-                    NucleoFormatos.flujoSoltar(id)
-                }
-            }
-        """
-        assertEquals(emptyList<String>(), mira(bien))
-        assertEquals("directly", emptyList<String>(), mira("val c: Long = NucleoPk.contactoNuevoAbrir(a)\ntry { x() } finally { NucleoPk.contactoCerrar(c) }"))
-        fun mal(de: String, a: String) = assertTrue("$de -> $a", mira(bien.also { assertTrue(de, de in it) }.replace(de, a)).isNotEmpty())
-        mal("finally {\n                    NucleoFormatos.flujoSoltar(id)\n                }", "") // the control of R16-8
-        mal("NucleoFormatos.flujoSoltar(id)", "")
-        mal("NucleoFormatos.flujoSoltar(id)", "// NucleoFormatos.flujoSoltar(id)")
-        mal("NucleoFormatos.flujoSoltar(id)", "NucleoFormatos.flujoSoltar(otro)")
-        mal("// Every record.", "leerAntes()") // what throws here leaves it alive
-        mal("val id = ", "")
-        mal("val id = ", "campo = ")
-        mal("nucleo.NucleoFormatos\n", "nucleo.NucleoFormatos as F\n")
-        assertTrue("a reference", mira("val nuevo = NucleoFormatos::flujoNuevoCifrar").isNotEmpty())
-        assertTrue("with a receiver", mira("with(NucleoFormatos) { flujoNuevoCifrar(a) }").isNotEmpty())
+        fun mira(t: String, ruta: String = "crypto/FileCrypto.kt") = manejadoresSinSoltar(mapOf(ruta to t), setOf("NucleoFormatos.flujoNuevoCifrar"))
+        val nuevo = "NucleoFormatos.flujoNuevoCifrar(cabecera(1), \"} // {\")"
+        fun forma(crear: String, soltar: String = "NucleoFormatos.flujoSoltar(it)") =
+            "import app.seguridad.nucleo.NucleoFormatos\nfun f() {\n    Nucleo.conManejador(\n        crear = { $crear }, // x\n        soltar = { $soltar },\n    ) { id ->\n        NucleoFormatos.flujoLote(id, a)\n    }\n}\n"
+        val conCerrojo = "KdfLock.deriveBlocking { Nucleo.llamar(c) { $nuevo } }"
+        for (bien in listOf(
+            conCerrojo,
+            "Nucleo.llamar(c) { KdfLock.deriveBlocking { $nuevo } }",
+            "Nucleo.llamar(c) { if (secret is Secret.Password) KdfLock.deriveBlocking { $nuevo } else $nuevo }",
+            "if (secret is Secret.Password) KdfLock.deriveBlocking { Nucleo.llamar(c) { $nuevo } } else Nucleo.llamar(c) { $nuevo }",
+        )) assertEquals(bien, emptyList<String>(), mira(forma(bien)))
+        val contacto = forma("Nucleo.llamar(c) { NucleoPk.contactoNuevoAbrir(a) }", "NucleoPk.contactoSoltar(it)").replace("flujoLote(id, a)", "flujoLote(id, a)\n        NucleoPk.contactoCerrar(id)")
+        assertEquals("nothing to derive, and the cryptographic end inside", emptyList<String>(), mira(contacto))
+        fun mal(nombre: String, t: String) = assertTrue(nombre, mira(t).isNotEmpty())
+        // The table of the review of task 2.3 (M-1, M-2). By hand, with the lock or without it, there is no form that is accepted.
+        fun aMano(crear: String, final: String = "NucleoFormatos.flujoSoltar(id)") = "fun f() {\n    val id = $crear\n    try { x(id) } finally { $final }\n}\n"
+        mal("1, by hand", aMano(conCerrojo))
+        mal("2, by hand", aMano("Nucleo.llamar(c) { KdfLock.deriveBlocking { $nuevo } }"))
+        mal("3, by hand", aMano("if (p) $conCerrojo else Nucleo.llamar(c) { $nuevo }"))
+        mal("4, by hand without the lock", aMano("Nucleo.llamar(c) { $nuevo }"))
+        mal("4, without the lock", forma("Nucleo.llamar(c) { $nuevo }"))
+        mal("4, without the lock for something else than a key", forma("if (p) $conCerrojo else Nucleo.llamar(c) { $nuevo }"))
+        mal("4, after the lock", forma("KdfLock.deriveBlocking { x() }\n Nucleo.llamar(c) { $nuevo }"))
+        mal("5, by hand", aMano(nuevo, "if (ok) NucleoFormatos.flujoSoltar(id)"))
+        mal("5, only sometimes", forma(conCerrojo, "if (ok) NucleoFormatos.flujoSoltar(it)"))
+        mal("6, by hand", aMano(nuevo, "output.close(); NucleoFormatos.flujoSoltar(id)"))
+        mal("6, after something that can fail", forma(conCerrojo, "output.close(); NucleoFormatos.flujoSoltar(it)"))
+        mal("7, by hand", aMano(nuevo, "NucleoPk.identidadSoltar(id)"))
+        mal("7, another class", forma(conCerrojo, "NucleoPk.flujoSoltar(it)"))
+        mal("7, another handle", forma(conCerrojo, "NucleoFormatos.otroSoltar(it)"))
+        mal("M-2, the cryptographic end", contacto.replace("contactoSoltar", "contactoCerrar"))
+        mal("M-2, by hand", aMano("NucleoPk.contactoNuevoAbrir(a)", "NucleoPk.contactoCerrar(id)"))
+        // 8, a handle with another name: elPuenteRegistraLasCuatroClases, by what the lane declares.
+        mal("another number", forma("$conCerrojo; 5L"))
+        mal("something between the handle and its try", forma("val id = $conCerrojo\n leer()\n id"))
+        mal("released by hand too", forma(conCerrojo) + "fun g() = NucleoFormatos.flujoSoltar(7)")
+        mal("commented", forma(conCerrojo, "/* NucleoFormatos.flujoSoltar(it) */"))
+        mal("another name", forma(conCerrojo).replace("nucleo.NucleoFormatos\n", "nucleo.NucleoFormatos as F\n"))
+        mal("a reference", "val nuevo = NucleoFormatos::flujoNuevoCifrar")
+        mal("with a receiver", "with(NucleoFormatos) { flujoNuevoCifrar(a) }")
         // The identity, only in its class and with its close().
         val identidad = "class Identity {\n init { manejador = NucleoPk.identidadNueva(s) }\n override fun close() { NucleoPk.identidadSoltar(manejador) }\n}"
         assertEquals(emptyList<String>(), mira(identidad, "crypto/pk/Identity.kt"))
@@ -580,3 +699,7 @@ class NucleoFuenteTest {
         }
     }
 }
+
+/** The parameters of a native method with a password: any `CharArray` but a `token` or a `texto`, which are what is opened or signed. */
+internal fun String.tomaContrasena(): Boolean =
+    Regex("""(\w+)\s*:\s*CharArray""").findAll(this).any { it.groupValues[1] !in setOf("token", "texto") }

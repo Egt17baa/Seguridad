@@ -187,12 +187,14 @@ class CryptoInventarioTest {
 
     // --- AD-16 ---
 
-    /** Every line of the app that calls `aead`, by file, and the source of its nonce (all 12 bytes). */
+    /** Every line of the app that calls `aead` or a lane of the bridge (M-4 of the review of task 2.3), by file, and the source of its nonce (all 12 bytes). */
     private val llamadasAead = mapOf(
         // The facade itself: the nonce is its caller's, one of these. The texts seal in the core since task 2.4: newHeader
         // draws NONCE_BYTES and Rust takes no other size (TextoDiferencialTest.argumentosQueNoValen).
         "crypto/Crypto.kt" to listOf(
             "return Nucleo.aead(alg.id.toInt(), encrypt, key, nonce, aad, input)",
+            "NucleoFormatos.textoCifrar(",
+            "val plain = Nucleo.llamar(contexto) { NucleoFormatos.textoAbrir(token.toCharArray(), secret.tipo, secret.contrasena, secret.clave, heapKiB) }",
         ),
         // streamNonce: ByteBuffer.allocate(NONCE_BYTES) with a 7-byte prefix, an Int and a byte.
         "crypto/FileCrypto.kt" to listOf(
@@ -221,7 +223,7 @@ class CryptoInventarioTest {
     /** What is wrong with the calls of `aead` in [de]: one not listed, one gone or repeated, or a way to hide one. */
     private fun problemasDeAead(de: Map<String, String>): List<String> =
         escondites(de) + diferencias(
-            llamadas(de, Regex("""\baead\s*\(|::\s*aead\b""")),
+            llamadas(de, Regex("""\baead\s*\(|::\s*aead\b|$DE_UN_CARRIL""")),
             llamadasAead.flatMap { (ruta, lineas) -> lineas.map { ruta to it } }.associateWith { 1 },
         )
 
@@ -280,6 +282,9 @@ class CryptoInventarioTest {
 
         /** In what calls it: this is a definition of `crypto/`, the vault or a reader, and every line that calls it is listed too. */
         EN_QUIEN_LA_LLAMA,
+
+        /** Nowhere: a method of a lane that derives nothing. It cannot take a password (M-4 of the review of task 2.3). */
+        NO_DERIVA,
     }
 
     private class Derivacion(val ruta: String, val linea: String, val donde: Guarda, val guarda: String = "", val veces: Int = 1)
@@ -362,7 +367,7 @@ class CryptoInventarioTest {
      */
     private val inicioDeDerivacion = Regex(
         """\bVaultCrypto\s*(\.|::)\s*($DE_LA_BOVEDA)\b|\b($DERIVAN)\s*\(|::\s*($DERIVAN)\b|\b(EXISTING_DERIVE|kekDerive|vaultKekDerive)\b|\bKdfLock\s*(\.|::)\s*(derive|deriveBlocking)\b|""" +
-            """\b($CARRILES)\s*(\.|::)\s*(?!$SOLO_SUELTAN\b)\w+""",
+            DE_UN_CARRIL,
     )
 
     /** The same inside vault/Vault.kt, where VaultCrypto calls its own without its name. */
@@ -380,7 +385,7 @@ class CryptoInventarioTest {
         }.fold(emptyMap()) { a, b -> a + b }
 
     /** What is wrong with the derivations in [de]: one not listed, gone or repeated, one without its lock, or a way to hide one. */
-    private fun problemasDeDerivacion(de: Map<String, String>): List<String> {
+    private fun problemasDeDerivacion(de: Map<String, String>, derivaciones: List<Derivacion> = this.derivaciones): List<String> {
         val problemas = (escondites(de) + diferencias(derivacionesDe(de), derivaciones.associate { (it.ruta to it.linea) to it.veces })).toMutableList()
         for (d in derivaciones) {
             val lineas = lineasDeCodigo(de).filter { it.first == d.ruta }.map { it.second }
@@ -390,6 +395,7 @@ class CryptoInventarioTest {
                     Guarda.EN_EL_ARCHIVO -> lineas.any { d.guarda in it }
                     Guarda.FILE_KEY -> FILE_KEY in de.getValue("crypto/FileCrypto.kt")
                     Guarda.EN_QUIEN_LA_LLAMA -> true
+                    Guarda.NO_DERIVA -> sinContrasena(lineas[i], de)
                 }
                 if (!conGuarda) problemas += "${d.ruta}: «${d.linea}» does not run under «${d.guarda}»"
             }
@@ -401,6 +407,16 @@ class CryptoInventarioTest {
         val motores = lineasDeCodigo(de).filter { (_, l) -> motor.containsMatchIn(l) && !delKeystore.containsMatchIn(l) }.map { it.first }.toSet()
         if (motores != setOf("imports/ImportKdf.kt", "tools/slip39/Slip39.kt")) problemas += "the files with a key derivation engine: $motores"
         return problemas
+    }
+
+    /** Whether [linea] only calls methods of the lanes, all declared without a password. */
+    private fun sinContrasena(linea: String, de: Map<String, String>): Boolean {
+        val metodos = Regex(DE_UN_CARRIL).findAll(linea).map { it.value.split(Regex("""\s*(\.|::)\s*""")) }.toList()
+        val soloCarriles = !Regex(inicioDeDerivacion.pattern.removeSuffix("|$DE_UN_CARRIL")).containsMatchIn(linea)
+        return soloCarriles && metodos.isNotEmpty() && metodos.all { (clase, metodo) ->
+            val entran = Regex("""external fun $metodo\(([^)]*)\)""").find(de.getValue("nucleo/$clase.kt"))?.groupValues?.get(1)
+            entran != null && !entran.tomaContrasena()
+        }
     }
 
     @Test
@@ -536,6 +552,21 @@ class CryptoInventarioTest {
             ).map { (forma, copia) -> "$clase, $forma" to copia }
         }
         assertEquals("not seen", emptyList<String>(), sondas.filter { (_, copia) -> problemasDeDerivacion(copia).isEmpty() }.map { it.first })
+        // M-4 of the review of task 2.3: they cipher too.
+        assertEquals("not seen by the ciphers", emptyList<String>(), sondas.filter { (_, copia) -> problemasDeAead(copia).isEmpty() }.map { it.first })
+        // M-2: what ends a file for a contact checks its signature, and is no release.
+        assertTrue("Cerrar", problemasDeDerivacion(con("vault/Trash.kt", "NucleoPk.contactoCerrar(id)")).isNotEmpty())
+        // M-4: a method with a password is not one that derives nothing, whatever the list says.
+        val carril = fuentes.getValue("nucleo/NucleoFormatos.kt")
+        val otros = fuentes + ("nucleo/NucleoFormatos.kt" to carril.trimEnd().removeSuffix("}") +
+            "    @JvmStatic external fun flujoLote(id: Long, a: ByteArray): Int\n    @JvmStatic external fun leer(token: CharArray): Int\n    @JvmStatic external fun otro(pw: CharArray?): Int\n}\n")
+        fun apuntada(linea: String) = problemasDeDerivacion(
+            otros + con("vault/Trash.kt", linea).filterKeys { it == "vault/Trash.kt" },
+            derivaciones + Derivacion("vault/Trash.kt", linea, Guarda.NO_DERIVA),
+        )
+        for (l in listOf("NucleoFormatos.flujoLote(id, a)", "NucleoFormatos.leer(t)")) assertEquals(l, emptyList<String>(), apuntada(l))
+        for (l in listOf("NucleoFormatos.textoAbrir(t, 0, pw)", "NucleoFormatos.otro(null)", "NucleoFormatos.noEsta(a)", "argon2id(NucleoFormatos.flujoLote(id, a))"))
+            assertTrue(l, apuntada(l).isNotEmpty())
         // Releasing a handle derives nothing, and neither does the import.
         assertEquals(emptyList<String>(), problemasDeDerivacion(con("vault/Trash.kt", "NucleoFormatos.flujoSoltar(id)", "import app.seguridad.nucleo.NucleoFormatos")))
     }
@@ -576,7 +607,10 @@ class CryptoInventarioTest {
         const val CARRILES = "NucleoFormatos|NucleoBoveda|NucleoPk"
 
         /** The members of a lane that release a handle, by the names NucleoFuenteTest asks for (`cadaManejadorSeSuelta`). */
-        const val SOLO_SUELTAN = "\\w*([Ss]oltar|[Cc]errar)"
+        const val SOLO_SUELTAN = "\\w*[Ss]oltar"
+
+        /** Any other member of a lane. */
+        const val DE_UN_CARRIL = "\\b($CARRILES)\\s*(\\.|::)\\s*(?!$SOLO_SUELTAN\\b)\\w+"
 
         /** The members of VaultCrypto that derive. */
         const val DE_LA_BOVEDA = "create|createWithData|unlock|changeMaster|afterMasterUnlock\\w*"

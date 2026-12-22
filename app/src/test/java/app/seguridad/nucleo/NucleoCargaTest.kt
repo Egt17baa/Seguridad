@@ -22,6 +22,30 @@ import java.util.concurrent.TimeUnit
  * into what Kotlin threw before (the table of «Restricciones» of part 1).
  */
 class NucleoCargaTest {
+    /** [Nucleo.conManejador]: the handle is released once, whatever happens, and what failed first is what comes out. */
+    @Test
+    fun elManejadorSeSueltaPaseLoQuePase() {
+        val visto = mutableListOf<String>()
+        fun <T> con(usar: (Long) -> T) = Nucleo.conManejador(crear = { visto += "crear"; 7L }, soltar = { visto += "soltar $it" }) { visto += "usar $it"; usar(it) }
+        val entero = listOf("crear", "usar 7", "soltar 7")
+        assertEquals("a", con { "a" })
+        assertEquals(entero, visto)
+        for (fallo in listOf(CryptoFailure("x"), OutOfMemoryError("y"))) {
+            visto.clear()
+            assertSame(fallo, runCatching { con { throw fallo } }.exceptionOrNull())
+            assertEquals(entero, visto)
+        }
+        // Leaving the caller from inside the use (it is inline) releases it too, and one that was not made is not released.
+        visto.clear()
+        fun sale(): Int = Nucleo.conManejador({ 7L }, { visto += "soltar $it" }) { return 3 }
+        assertEquals(3, sale())
+        assertEquals(listOf("soltar 7"), visto)
+        visto.clear()
+        val fallo = CryptoFailure("z")
+        assertSame(fallo, runCatching { Nucleo.conManejador({ throw fallo }, { visto += "soltar" }) { visto += "usar" } }.exceptionOrNull())
+        assertEquals(emptyList<String>(), visto)
+    }
+
     /**
      * In a child JVM, where nothing loaded the core before: the first call of the facade loads it (one attempt), and
      * the next calls, and [Nucleo.cargar] itself, do not load it again.

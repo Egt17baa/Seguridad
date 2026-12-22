@@ -439,6 +439,9 @@ private fun extractPrefixedToken(text: String, prefix: String, start: Int): Stri
 
 internal fun newHeader(kind: Byte, alg: Aead, secret: Secret, kdf: KdfParams, random: SecureRandom): Header {
     val raw = secret is Secret.RawKey
+    // Before Header.bytes(), which keeps the passes and the lanes in a byte: 257 would be written, and derived, as 1 (B-2 of
+    // the review of task 2.3). A key does not derive, and its cost is not used.
+    if (!raw) kdf.checkSane()
     return Header(
         kind = kind,
         alg = alg,

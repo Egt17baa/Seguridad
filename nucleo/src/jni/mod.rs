@@ -158,7 +158,7 @@ pub(crate) fn copiar_utf16(
 }
 
 /// [`copiar_utf16`] de una contraseña que se va a derivar en una entrada que reserva además otras cosas: aquí quedarse
-/// sin memoria es ya de la derivación ([`Codigo::KdfNoCabe`], como en `formato::cabecera::derivar`), y Kotlin dice el
+/// sin memoria es ya de la derivación ([`Codigo::KdfNoCabe`], como en `prim::kdf::derivar_contrasena`), y Kotlin dice el
 /// texto de su coste en vez de dar un `OutOfMemoryError`.
 fn copiar_contrasena(env: &Env<'_>, array: &JCharArray<'_>) -> Result<Secreto<Vec<u16>>, Codigo> {
     copiar_utf16(env, array).map_err(|e| match e {

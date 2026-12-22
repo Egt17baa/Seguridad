@@ -234,12 +234,16 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::{RecvTimeoutError, channel};
     use std::sync::{Arc, Barrier};
+    use std::thread::{sleep, spawn};
     use std::time::Duration;
 
     use super::{MAXIMO, Tabla};
     use crate::asignador::pruebas::borrados;
     use crate::error::Codigo;
     use crate::prim::fallos;
+
+    /// Lo más que se espera a algo que tiene que pasar: solo se agota si el test falla.
+    const PLAZO: Duration = Duration::from_secs(20);
 
     /// Un elemento que cuenta cuántas veces se suelta.
     struct Testigo {
@@ -597,5 +601,91 @@ mod tests {
         let antes = borrados();
         tabla.soltar(id);
         assert!(borrados() - antes >= 1000, "{} bytes", borrados() - antes);
+    }
+
+    /// B-4 de la revisión de la 2.3: al terminar un turno se despierta a todos los que esperan, no a uno, que podría esperar
+    /// a otro elemento. El que se despierta primero, si solo fuera uno, es el que lleva más tiempo esperando.
+    #[test]
+    fn manejador_al_terminar_se_enteran_todos() {
+        let tabla = Arc::new(Tabla::nueva());
+        let ids = [1u64, 2].map(|v| tabla.meter(v).expect("cabe"));
+        let dentro = |id: i64| {
+            let (tabla, (sigue, espera), (ha_entrado, entra)) =
+                (Arc::clone(&tabla), channel::<()>(), channel::<()>());
+            let hilo = spawn(move || {
+                tabla.con(id, |_| {
+                    let _ = ha_entrado.send(());
+                    let _ = espera.recv();
+                    Ok(())
+                })
+            });
+            entra.recv_timeout(PLAZO).expect("entra");
+            (sigue, hilo)
+        };
+        let ocupados = ids.map(dentro);
+        let (llega, llegan) = channel();
+        let esperando = ids.map(|id| {
+            let (tabla, llega) = (Arc::clone(&tabla), llega.clone());
+            let hilo = spawn(move || {
+                let r = tabla.con(id, |v| Ok(*v));
+                let _ = llega.send(id);
+                r
+            });
+            // Que el del primer elemento empiece a esperar antes que el del segundo.
+            sleep(Duration::from_millis(50));
+            hilo
+        });
+        // Se libera el segundo, y es el que espera a ese quien tiene que entrar, aunque llegara el último.
+        let [primero, segundo] = ocupados;
+        drop(segundo.0);
+        let visto = llegan.recv_timeout(PLAZO);
+        drop(primero.0);
+        assert_eq!(visto, Ok(ids[1]));
+        assert_eq!(llegan.recv_timeout(PLAZO), Ok(ids[0]));
+        for hilo in [primero.1, segundo.1] {
+            assert_eq!(hilo.join().expect("sin panic"), Ok(()));
+        }
+        for (hilo, v) in esperando.into_iter().zip([1u64, 2]) {
+            assert_eq!(hilo.join().expect("sin panic"), Ok(v));
+        }
+    }
+
+    /// B-4: cuando `soltar` vuelve, el elemento ya se ha soltado entero, también si lo estaba usando otro hilo y su `Drop`
+    /// tarda: el sitio queda libre después, no antes.
+    #[test]
+    fn manejador_soltar_espera_a_que_se_borre() {
+        struct Lento(Arc<AtomicUsize>);
+        impl Drop for Lento {
+            fn drop(&mut self) {
+                sleep(Duration::from_millis(100));
+                self.0.store(1, Ordering::SeqCst);
+            }
+        }
+        let borrado = Arc::new(AtomicUsize::new(0));
+        let tabla = Arc::new(Tabla::nueva());
+        let id = tabla.meter(Lento(Arc::clone(&borrado))).expect("cabe");
+        let (ha_entrado, entra) = channel::<()>();
+        let (sigue, espera) = channel::<()>();
+        let otra = Arc::clone(&tabla);
+        let hilo = spawn(move || {
+            otra.con(id, |_| {
+                let _ = ha_entrado.send(());
+                let _ = espera.recv();
+                Ok(())
+            })
+        });
+        entra.recv_timeout(PLAZO).expect("entra");
+        let suelta = spawn(move || {
+            tabla.soltar(id);
+            borrado.load(Ordering::SeqCst)
+        });
+        sleep(Duration::from_millis(50));
+        drop(sigue);
+        assert_eq!(
+            suelta.join().expect("sin panic"),
+            1,
+            "soltar ha vuelto antes"
+        );
+        assert_eq!(hilo.join().expect("sin panic"), Ok(()));
     }
 }

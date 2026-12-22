@@ -207,6 +207,21 @@ object Nucleo {
         }
     }
 
+    /**
+     * The only way to use a handle of the core (R16-8, M-1 of the review of task 2.3): [crear] makes it, [usar] works with it
+     * and [soltar] releases it whatever happens, with nothing in between that could fail and leave a key alive. [crear] is the
+     * native call alone, inside [llamar] and, with a password, under `KdfLock`; [soltar] is the `…Soltar` of the same class and
+     * kind, alone. What ends the cryptography and can fail (`contactoCerrar`) goes in [usar]. `NucleoFuenteTest` reads every use.
+     */
+    internal inline fun <T> conManejador(crear: () -> Long, soltar: (Long) -> Unit, usar: (Long) -> T): T {
+        val id = crear()
+        return try {
+            usar(id)
+        } finally {
+            soltar(id)
+        }
+    }
+
     /** Runs [f] with a secret [array] and always leaves the array at zero afterwards, also if [f] fails. */
     internal inline fun <T> conSecreto(array: ByteArray, f: (ByteArray) -> T): T =
         try {

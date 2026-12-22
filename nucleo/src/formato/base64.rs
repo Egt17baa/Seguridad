@@ -180,7 +180,10 @@ mod tests {
             }
             assert_eq!(jdk(&entero).as_deref(), Ok(&datos[..n]));
             assert_eq!(canonico(&entero).as_deref(), Ok(&datos[..n]));
-            assert!(entero.len() / 4 * 3 + 2 >= n);
+            // La única reserva basta: `extend_from_slice` no vuelve a pedir memoria, que sería abortar si no la hay.
+            let mut salida = Vec::new();
+            leer_como_el_jdk(entero.encode_utf16(), entero.len(), &mut salida).expect("vale");
+            assert_eq!(salida.capacity(), entero.len() / 4 * 3 + 2);
         }
     }
 

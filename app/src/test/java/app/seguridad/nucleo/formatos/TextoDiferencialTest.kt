@@ -2,9 +2,17 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.nucleo.formatos
 
+import app.seguridad.crypto.Aead
 import app.seguridad.crypto.CryptoFailure
+import app.seguridad.crypto.Header
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.crypto.KDF_OUT_OF_MEMORY
+import app.seguridad.crypto.KDF_PARAMS_INVALID
+import app.seguridad.crypto.KdfParams
+import app.seguridad.crypto.Secret
+import app.seguridad.crypto.encryptStream
+import app.seguridad.crypto.encryptText
+import app.seguridad.crypto.newHeader
 import app.seguridad.nucleo.Codigo
 import app.seguridad.nucleo.Nucleo
 import app.seguridad.nucleo.NucleoException
@@ -14,8 +22,11 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.OutputStream
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Base64
 import java.util.Random
 
@@ -218,5 +229,30 @@ class TextoDiferencialTest {
         val raros = "ff00eda080efbbbf61".hexToByteArray()
         val token = NucleoFormatos.textoCifrar(raros, 1, null, clave, 6, 0, 0, 0, Lado.MONTON, ByteArray(16), ByteArray(12))
         assertArrayEquals(raros, NucleoFormatos.textoAbrir(CharArray(token.size) { token[it].toInt().toChar() }, 1, null, clave, Lado.MONTON))
+    }
+
+    /**
+     * B-2 of the review of task 2.3: the header keeps the passes and the lanes in a byte, so 257 would be written as 1 and the
+     * core, which reads the header, would derive with one pass. A cost out of bounds never gets to a header.
+     */
+    @Test
+    fun unCosteQueNoCabeEnLaCabeceraNoLlegaAElla() {
+        val secreto = Secret.Password("contraseña".toCharArray())
+        val rng = SecureRandom()
+        for (p in listOf(KdfParams(8192, 257, 1), KdfParams(8192, 1, 257), KdfParams(8192, 256 + 3, 256 + 1), KdfParams(8192, 11, 1), KdfParams(7, 1, 1))) {
+            val casos = listOf<Pair<String, () -> Unit>>(
+                "the header of a text" to { newHeader(Header.KIND_TEXT, Aead.AES_256_GCM, secreto, p, rng) },
+                "the header of a file" to { newHeader(Header.KIND_FILE, Aead.AES_256_GCM, secreto, p, rng) },
+                "a text" to { encryptText("a", secreto, kdf = p) },
+                "a file" to { encryptStream(ByteArrayInputStream(ByteArray(1)), SinEscribir, "a.txt", secreto, kdf = p) },
+            )
+            for ((caso, f) in casos) assertEquals("$caso, $p", KDF_PARAMS_INVALID, (runCatching(f).exceptionOrNull() as? CryptoFailure)?.message)
+        }
+        // A key does not derive: its cost is not used, as always.
+        assertEquals(Header.KDF_RAW_KEY_HKDF, newHeader(Header.KIND_FILE, Aead.AES_256_GCM, Secret.RawKey(ByteArray(32)), KdfParams(8192, 257, 1), rng).kdfId)
+    }
+
+    private object SinEscribir : OutputStream() {
+        override fun write(b: Int) = error("nothing is written")
     }
 }

@@ -129,6 +129,31 @@ pub(crate) fn argon2id(
     derivar(contrasena, sal, &[], &[], coste, salida)
 }
 
+/// La clave de 32 bytes que sale de la contraseña `unidades` (UTF-16), codificada para `uso`, en una llamada que reserva
+/// además otras cosas: los formatos y la bóveda. Los errores, en el orden de `argon2id` de Kotlin: los del coste
+/// ([`comprobar`]) y [`Codigo::ContrasenaNoEsTexto`].
+///
+/// Quedarse sin memoria **aquí** es [`Codigo::KdfNoCabe`], no [`Codigo::SinMemoria`]: Kotlin tiene que decir
+/// `kdfOutOfMemoryText(p)`, y dar un `OutOfMemoryError` si falta para lo demás de la llamada. No se confunde con el «no
+/// cabe» de [`comprobar`], que solo sale por encima de 64 MiB, donde los dos textos son el mismo.
+pub(crate) fn derivar_contrasena(
+    unidades: &[u16],
+    uso: Uso,
+    sal: &[u8; LARGO_SAL],
+    coste: &Coste,
+    monton_kib: u64,
+) -> Result<Zeroizing<[u8; 32]>, Codigo> {
+    comprobar(coste, monton_kib)?;
+    let mut clave = Zeroizing::new([0u8; 32]);
+    codificar(unidades, uso)
+        .and_then(|utf8| argon2id(&utf8, sal, coste, monton_kib, &mut clave[..]))
+        .map_err(|e| match e {
+            Codigo::SinMemoria => Codigo::KdfNoCabe,
+            otro => otro,
+        })?;
+    Ok(clave)
+}
+
 /// `NucleoNativo.argon2id`: la contraseña `unidades` (UTF-16) se codifica para `uso` y se deriva en la misma llamada,
 /// así que su UTF-8 nunca sale de Rust. Recibe los tipos del puente y los comprueba en el orden de `argon2id` de
 /// Kotlin: la salida (de 4 a 1024 bytes, o [`Codigo::ArgumentoInvalido`]), el coste ([`Coste::del_puente`] y
