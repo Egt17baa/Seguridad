@@ -137,3 +137,87 @@ Solo la frontera vista desde Kotlin: solo cruzan copias, ningún puntero ni mane
 - **`KDF_OUT_OF_MEMORY` y `KDF_NO_MEMORY_NOW`** (`crypto/Crypto.kt:87-95`): «Cierra Clavero del todo» viene de cuando Argon2id usaba el montón de la app; ahora usa memoria nativa. El propio código ya lo deja para la revisión del final de la 3.0.
 - **`attachmentUnusable`** («quítalo de su entrada para poder hacer la copia»): en AU2-1 pide algo que no se puede hacer. Si se arregla AU2-1, el texto puede quedarse.
 - **Aviso para textos futuros:** no decir que con el núcleo en Rust los secretos «ya no están en la memoria de Java» ni que «se borran siempre».
+
+---
+
+## Repaso de la zona 2, parte 1
+
+**Veredicto: aprobado sobre `708b55e4`. Nada reabre la ronda.** No he conseguido que un `onDiskStill` atrasado pise datos nuevos. Queda un caso residual de CS-2, que pide tres escrituras fallidas y no pierde datos: va a la parte 3 como **Z2R-1**.
+
+## CS-2: el intento de romperlo
+
+Una sonda temporal hizo unas 3 400 secuencias al azar de 45 pasos, con bóvedas v4 y v3. Mezclaba:
+- cambios, adjuntos, papelera, «Recientes», bloqueos, huella y reinicios;
+- las dos copias, el paso a v4, importar y cambiar la maestra;
+- fallos de la marca y del guardado, y bloqueos antes, durante y justo después de escribir.
+
+En cada apertura comparaba las entradas con todo lo que la app dijo haber guardado, y el oráculo importaba cada copia.
+
+| Código | Resultado |
+|---|---|
+| El de la ronda | 0 pérdidas y 0 copias malas |
+| `save` sin olvidar `onDiskStill` | Pierde un cambio guardado (semilla 5): la sonda ve el riesgo |
+| `lock()` sin reponer el archivo | Copia que el oráculo rechaza (semilla 100210): la sonda ve CS-2 |
+
+Borrar la bóveda tras el fallo no entraba en la sonda. Lo cubre `borrarTrasElApunteFallidoNoDevuelveElArchivoViejo`, y por lectura es correcto.
+
+## Por hallazgo
+
+| ID | Estado | Nota |
+|---|---|---|
+| AU2-1 | Cerrado | `completeCoreLocked` y `commit` solo recogen adjuntos si se guardó |
+| AU2-2 | Cerrado | `Throwable` en `modifyData`, `changeMaster` y los demás sitios. He leído los `catch` cambiados: todos relanzan el `Error`, salvo `destroyLocked`, que sigue a propósito porque el archivo ya no está. No vi ningún hueco más; el detector pasa |
+| CR-6 | Cerrado como límite | El texto es cierto: en `writeBytesAtomically` no hay nada que falle después de `Files.move` |
+| CS-2 | Cerrado, con Z2R-1 | La matriz de R14-31 está entera. `VaultFileWritesSourceTest` cumple la condición |
+| CS-3 | Cerrado | `Locked` va antes de soltar la copia. Una exportación a mitad da `false` o una pareja que cuadra |
+| CS-4 | Cerrado | Los dos búferes y el trozo se borran en `finally` |
+| CS-5 | Cerrado, por lectura | Sin test propio, como dice el informe |
+| CS-6, R-9, O-6 | Cerrados | Literales de la adenda, cada uno en su diálogo. «Exportar» en Ajustes conserva el suyo |
+| CS-7 | Cerrado | Los tres comentarios son ciertos |
+| CS-8 | Cerrado | La copia sale igual, byte a byte, que la de la 2.1.2, en v3 y v4 |
+
+## Para la parte 3, con nombre
+
+**Z2R-1 (Menor, reproducido).** `commit` y `opened`, en `vault/VaultStore.kt:616-650`.
+- **Escenario:**
+  1. Fallan la marca y el apunte de la copia de antes de la 3.0.
+  2. Con la bóveda aún abierta, falla también un apunte de «Recientes», y durante ese guardado llega un bloqueo.
+  3. `lock()` repone el archivo del disco, pero `opened` vuelve a poner en `vault` el que no se guardó.
+- **Efecto:** al abrir sin reiniciar, «Exportar una copia antes» dice que ha ido bien y el oráculo rechaza la copia («falta o no coincide el adjunto»). Tras reiniciar, la copia es buena. No se pierde nada.
+- **Por qué no reabre:** R14-35 lo pide con un fallo o ninguno, y aquí hacen falta tres y un bloqueo a mitad.
+- **Arreglo propuesto, sin probar:** en `commit`, si no se guardó y hubo un bloqueo desde `since`, borrar la clave y dejar `vault` como lo dejó `lock()`.
+
+## Comprobaciones
+
+- **`jvm-check` entero sobre `708b55e4`:** 2 999 tests, 0 fallos, 0 errores y 0 saltados.
+- **Control de la sonda:** los dos cambios que estropean el código los hice solo en mi clon.
+
+## Lo no comprobado
+
+- La suite de la app con Gradle de Android y lint sobre `708b55e4`: no los he ejecutado. En ese commit el informe de la ronda aún tenía `@APP@` y `@JVM@` sin cifras. El registro del árbol principal ya cita la CI #174 en verde, pero no la he consultado.
+- Carreras reales entre hilos: la sonda mete los bloqueos en puntos fijos, en un solo hilo.
+- En la sonda, los guardados fallan antes de escribir. Un fallo después de escribir es CR-6.
+- Nada en ART, en un móvil ni en un emulador. CS-1 es de la zona 1.
+
+**Limpieza:** clon y archivos borrados, sin commits, sin push y sin tocar el árbol principal. Un bucle de espera mío llevaba `org.gradle` en su propia orden y siguió vivo unos 25 minutos: si otro agente esperaba con `pgrep -f org.gradle`, pudo quedarse parado por eso. Ya está cerrado.
+
+## Revisión experto-seguridad-cripto
+
+- El archivo y sus adjuntos salen de la misma foto al bloquear (`VaultStore.kt:1092-1110`) y al exportar (`:1809`, `:1902`), salvo en Z2R-1.
+- Las claves se borran también ante un `Error` (`VaultStore.kt:1203`, `Vault.kt:659`, `Crypto.kt:448-461`). Ningún formato ni primitiva cambia.
+- **Conforme.**
+
+## Revisión Ingeniero Móvil Senior
+
+- `onDiskStill` se pone y se repone bajo `opening`, y el desbloqueo lee `vault` bajo ese monitor (`VaultStore.kt:807`, `:955`).
+- Si `lock()` cae entre la escritura y el olvido, el guardado repone después el archivo nuevo (`:650`, `:1758`, `:1884`). La sonda lo cubre.
+- **Conforme, con Z2R-1 para la parte 3.**
+
+## Revisión Doctor Rust PhD
+
+- De Rust solo me tocaba el comentario de `nucleo/src/jni.rs:13-14`, que es cierto: `conSecreto` no tiene llamante en `app/src/main`.
+- **Conforme.**
+
+## Textos para el Abogado Digital (revisión final)
+
+- O-3, R-9 y O-6 están como los dictó. No hay textos nuevos.
