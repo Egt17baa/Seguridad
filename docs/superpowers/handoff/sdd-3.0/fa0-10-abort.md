@@ -201,8 +201,8 @@ Después se repite con los tres botones «… con la guarda», del mismo APK, y 
 |---|---|
 | «… de esta app. Patrón: encontrado N veces (pila: a, montón: b, registro: c).» | El control positivo funciona: el informe guarda memoria del núcleo. Los números dicen de qué sitios. Es lo que se espera **antes** del mecanismo. |
 | «… de esta app. Patrón: no encontrado.» | En el control, falla: la prueba no vale y se vuelve al director con la línea. |
-| «Cierre del … por la guarda: señal N (…), estado 128+N. Android no tiene ningún informe de él.» | Lo que se busca con la guarda puesta. |
-| «… Pero Android tiene un informe de él.» | La guarda no ha servido: se para (R6-3) y se vuelve al director. |
+| «Cierre del … por la guarda: señal N (…), estado 128+N. Android no da a la app ningún informe de él.» | Lo que se busca con la guarda puesta. La app mira todos sus cierres, por si hay un cierre nativo del mismo proceso. No prueba que Android no guarde nada: sin *root* no se ve `/data/tombstones`. |
+| «… Pero Android da a la app un informe de él.» | La guarda no ha servido: se para (R6-3) y se vuelve al director. |
 | «ART sigue bien con la guarda …» | ART trata sus propias señales antes que la guarda. Si dice «ART falla …» o la app se cierra, se para (R6-3). |
 | «El último cierre, del …, no es de esta prueba …» | La app se cerró por otra cosa. Repite los pasos 5 y 6. |
 | «… sin el nombre de esta app: puede que no sea el de esta prueba …» | Puede que el último cierre no sea el de la prueba. Repite los pasos 5 y 6; si sale tres veces seguidas, manda las líneas igualmente (los recuentos valen). |
@@ -218,7 +218,7 @@ Después se repite con los tres botones «… con la guarda», del mismo APK, y 
 
 **El control («antes»), en la CI (22-12-2026, ejecución #164, sobre `2a0ff744`, con KVM):** 3 de 3, «encontrado 23 veces (pila: 7, montón: 15, registro: 1)» cada vez, igual en la app y en el tombstone. Android 16 (API 36), x86_64, `aosp_atd` r1, emulador 37.3.10, adb 37.0.3; la app, recién instalada. El riesgo de FA0-10 es real.
 
-**El «después», en local (22-12-2026, el mismo emulador y la misma imagen, sin KVM):** 3 de 3 limpio en cada modo (abortar, escribir en nulo y la trampa): ni tombstone, ni línea «Fatal signal», ni entrada nueva en DropBox, y Android apunta `reason=1 (EXIT_SELF)` con `status=134`, `139` y `132`. ART pasa sus tres comprobaciones (sin compilar la app antes: aquí `dex2oat` no acaba en sus 10 minutos). Con `debug.ignoreappsignalhandler` a 1, el informe vuelve (`reason=5`). El control completo no cabe aquí en los topes de 10 s de Android; el detalle, en `tarea-1.6-emulador-informe.md`, §7.
+**El «después», en local (22-12-2026, el mismo emulador y la misma imagen, sin KVM):** 3 de 3 limpio en cada modo (abortar, escribir en nulo y la trampa): ni tombstone, ni línea «Fatal signal», ni entrada nueva en DropBox, y Android apunta `reason=1 (EXIT_SELF)` con `status=134`, `139` y `132`. ART pasa sus tres comprobaciones (sin compilar la app antes: aquí `dex2oat` no acaba en sus 10 minutos; así que esta pasada no asegura que ART usara señales, y lo exige la CI, que comprueba el estado `speed`). Con `debug.ignoreappsignalhandler` a 1, el informe vuelve (`reason=5`). El control completo no cabe aquí en los topes de 10 s de Android; el detalle, en `tarea-1.6-emulador-informe.md`, §7.
 
 **El «después», en la CI:** *(pendiente de lanzarla: el trabajo `emulador`, con el control y el «después» en la misma ejecución, y `emulador-16k`.)*
 

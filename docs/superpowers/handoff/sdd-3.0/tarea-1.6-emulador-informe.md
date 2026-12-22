@@ -143,6 +143,44 @@ El mismo emulador (37.3.10) y la misma imagen (`aosp_atd` r1, Android 16, x86_64
 - **`comprobar-so.sh`** acepta las tres `.so` del APK de *release* (compilado con `-PfirmaDePrueba=true`). `check-cabeceras.sh`, bien.
 - **Los tests, en rojo antes:** los de la guarda, con `instalar` sin hacer nada; los de fuente, sobre copias alteradas.
 
+## 8. La ronda de menores de la revisión (22-12-2026)
+
+La revisión independiente (`tarea-1.6-cierre-revision.md`) dio 0 Críticos, 0 Importantes, 7 Menores y 6 Info. `cierre.rs` no cambia. No se ha vuelto a montar ningún emulador: **los scripts nuevos no han corrido en Android; los prueba la CI.**
+
+| Id | Estado | Qué se ha hecho |
+|---|---|---|
+| CSI-1 | Arreglado | Los detectores leen primero y cuentan después: si `ls` o `logcat` falla, o el registro está vacío, la ejecución falla. `fa0-08.sh` manda `SIGABRT` a Clavero sin su núcleo, que no tiene la guarda, y exige que los tres detectores vean ese informe; así tienen control los dos trabajos, también `emulador-16k`. Las definiciones, fijadas en `WorkflowHardeningTest`: ni se cambian ni se definen dos veces |
+| CSI-2 | Arreglado | Tras compilar, `fa0-10.sh` exige `x86_64: [status=speed]` en `dumpsys package` y lo escribe en el log. `fa0-10-abort.md` §5 dice que la pasada local no asegura que ART usara señales |
+| CSI-3 | Arreglado | La app busca en toda la lista un `REASON_CRASH_NATIVE` del mismo PID. La línea dice «Android no da a la app ningún informe de él.» (la del §7.3 es la de entonces) |
+| CSI-4 | Arreglado | `/data/tombstones` se vacía justo antes de cada `SIGABRT`, y el fallo dice cuántos informes nombran el paquete. Un servicio que caiga en esos 20 s aún daría rojo, pero el mensaje lo distingue |
+| CSI-5 | Arreglado | El comentario de `Cargo.toml` dice que `libc` solo estaba en la `.so` de arm64 |
+| CSI-6 | Arreglado | El comentario de `SeguridadApp.kt` nombra la guarda |
+| CSI-7 | Arreglado | `comprobar-so.sh` exige `sigaction`, `sigfillset` y `_exit`. Antes se comprobó que nada más los importa: compiladas sin la llamada a `instalar`, ninguna de las tres `.so` tiene ninguno, y el script las rechaza |
+| CSI-8 | Arreglado | ` reason=1 ` y ` reason=5 `, con el espacio delante |
+| CSI-9 | Arreglado | El fallo «el detector de tombstones no ve el que hay» está ahora en `detectores_ven` (`comun.sh`), que usan los dos scripts, y el test lo fija |
+| CSI-10 | Se queda así | La máscara llena solo la fija `NucleoFuenteTest`. Basta: el manejador sale enseguida |
+| CSI-11 | Hecho | `libc`, solo para Android y linux. `Cargo.lock` y las licencias no cambian |
+| CSI-12 | Frase preparada, abajo | Va en el primer commit del cierre, no en esta ronda |
+| CSI-13 | Sin cambios | La primera prueba en un arm64 real sigue siendo puerta de la etiqueta |
+
+**Frase para R-16 (CSI-12):** «Con la guarda, un cierre nativo de Clavero no llega a Play vitals y, probablemente, Android no enseña su diálogo (sin medir): un fallo nativo que se repita en un móvil solo se sabrá si el usuario lo cuenta.»
+
+**En rojo antes:** los detectores y la marca, con un `adb` falso (los 5 fallos de CSI-1 y CSI-8 salen con los scripts de antes y ninguno con los nuevos; los 5 casos del control, también bien); la búsqueda por PID y la línea de la app, con la función sin hacer nada; `comprobar-so.sh`, con las tres `.so` sin la guarda. Las reglas de `WorkflowHardeningTest`, sobre copias alteradas.
+
+**Verificación:** 0 fallos en todo.
+
+- **Núcleo:** `fmt`, `clippy::pedantic` y `cargo deny`, bien; 83 tests, y 86 con `prueba-abort`.
+- **App** (la orden entera de `CLAUDE.md`): 3 056 tests. **`jvm-check`,** después: 2 922. **Variante `pruebaAbort`:** 15, y su APK.
+- **`comprobar-so.sh`** acepta las tres `.so` de *release* recién compiladas. `check-cabeceras.sh`, bien.
+
+**Las tres revisiones, en esta ronda:**
+
+- **experto-seguridad-cripto:** un detector que no puede leer ya no da cero (`scripts/emulador/comun.sh`, `hay_tombstones` a `senales_fatales`). El registro pasa por un archivo dentro del emulador, que se borra en la misma orden; fuera solo sale el número.
+- **Ingeniero Móvil Senior:** el control de FA0-08 es la misma app sin su núcleo, así que no lleva la guarda (`scripts/emulador/fa0-08.sh`). La forma de `[status=…]`, leída en AOSP (`DumpHelper.java` de ART, `android16-release`), no medida.
+- **Doctor Rust PhD:** ningún `.rs` cambia; `libc` pasa a dependencia por sistema (`nucleo/Cargo.toml`), con el mismo `cfg` que `mod cierre` (`nucleo/src/lib.rs:36`).
+
+**Textos para el Abogado Digital:** ninguno de la app; la línea nueva es del arnés, que no se publica.
+
 ## Revisión experto-seguridad-cripto
 
 - La clave de subida no puede llegar: `needs` y `if` del trabajo (`.github/workflows/build-apk.yml`, `emulador`) y la huella en `scripts/emulador/comun.sh`, `comprobar_apk`. El control de FA0-08 firma su copia con `app/debug.keystore`, que es pública.
