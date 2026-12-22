@@ -37,8 +37,10 @@ android {
         applicationId = "io.github.egt17baa.seguridad"
         minSdk = 26
         targetSdk = 36
-        // Every Play upload needs a higher versionCode: pass -PversionCode=N (CI uses the run number).
-        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
+        // 3.0, task P.4 (RP-24): major × 10000 + minor × 100 + patch of versionName; VersionTest ties them. Never the CI's run
+        // number again: it changes with every run, so the source would never give the same APK twice. There is no way back:
+        // 20103 is already above any run number, and Android refuses a lower one.
+        versionCode = 20103
         versionName = "2.1.3"
         // SHA-256 of the certificate in debug.keystore (public test key), for verifying the installed debug build.
         buildConfigField("String", "DEBUG_CERT_SHA256", "\"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\"")
@@ -74,6 +76,9 @@ android {
             // other checks still configure; packaging it fails in checkReleaseKey unless -PfirmaDePrueba=true is given.
             // Google Play rejects that signature, so a real upload always needs keystore.properties (or the CI secrets).
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // 3.0, task P.4 (DP-5): without the commit of the clone. AGP writes something else when it compiles the published
+            // source archive, which has no .git, and that archive has to give the same APK.
+            vcsInfo.include = false
         }
         // 3.0, part 1, task 1.6 (the FA0-10 gate): a test app that is never published, to see what Android's crash report
         // keeps when the core aborts (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). Its own applicationId, so it is
@@ -107,6 +112,12 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    // 3.0, task P.4: without the list of dependencies that AGP encrypts for Google Play (the block 0x504b4453 of the signing
+    // zone): only Google can read it, and it changes with every build, so no APK would ever be reproducible.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
     buildFeatures {
         compose = true
@@ -292,7 +303,7 @@ tasks.named("check") { dependsOn(checkAssets) }
 // resolved at configuration time: configuration-cache safe.
 tasks.withType<Test>().configureEach {
     // The tests that build a vault at its data limit (24 MiB) hold the vault, its copy and the vault read back at the
-    // same time: with Gradle's default 512 MiB they run out of memory on JDK 17, the one CI uses (PR #22). This is the
+    // same time: with Gradle's default 512 MiB they ran out of memory on JDK 17, the one CI used (PR #22). This is the
     // test JVM only; the app's own memory limits are the named risks of rows 51, 55 and 58 of pendientes.md.
     maxHeapSize = "1g"
     inputs.files(

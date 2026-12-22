@@ -177,7 +177,7 @@ Todas las acciones están fijadas por SHA y los permisos son de solo lectura sal
 
 Los tests, el lint y las comprobaciones se ejecutan en un paso sin secretos: solo el paso que empaqueta el APK o el AAB los recibe, y el almacén decodificado se borra al terminar, también si falla. Eso estrecha lo que puede leer la clave, pero no lo cierra: los scripts de Gradle y sus plugins se ejecutan también al empaquetar. Las comprobaciones de `main` y de la huella paran un error honrado (una etiqueta en otra rama, otro secreto), no a quien pueda cambiar `build-apk.yml` en `main` o meter código en `main`, porque cambiaría también esas comprobaciones. Lo que protege la clave son los ajustes de GitHub de [Entorno de firma](#entorno-de-firma).
 
-No renombres ni muevas `build-apk.yml`: su número de ejecución es el `versionCode` y volvería a empezar en 1 ([docs/PUBLICAR.md](docs/PUBLICAR.md#34-generar-y-subir-el-aab)).
+El `versionCode` está escrito en `app/build.gradle.kts` y sale de la versión: mayor × 10000 + menor × 100 + parche (20103 para la 2.1.3). Hasta la 2.1.3 era el número de ejecución de la CI. No renombres ni muevas `build-apk.yml`: los tests y los documentos lo citan.
 
 ### Verificación de dependencias
 

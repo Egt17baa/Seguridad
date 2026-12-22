@@ -7,8 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * AU1-1 of the audit of part 1 of 3.0: with `pipefail`, `if tool | grep -q x` is false now and then although x is there.
@@ -74,13 +79,35 @@ class EarlyExitPipeTest {
         assertTrue(text, "needs liblog.so" in text)
     }
 
-    private fun checkManifest(library: String): Pair<Int, String> {
+    /** A zip with [entry] and, before its central directory, an APK signing block with one pair of id [block]. */
+    private fun apk(entry: String, block: Int?): ByteArray {
+        val zip = ByteArrayOutputStream().also { out -> ZipOutputStream(out).use { it.putNextEntry(ZipEntry(entry)); it.write(1) } }.toByteArray()
+        if (block == null) return zip
+        val end = zip.size - 22
+        val b = ByteBuffer.wrap(zip).order(ByteOrder.LITTLE_ENDIAN)
+        val at = b.getInt(end + 16)
+        val size = 8L + 4 + 4 + 8 + 16
+        val sig = ByteBuffer.allocate(size.toInt() + 8).order(ByteOrder.LITTLE_ENDIAN)
+            .putLong(size).putLong(8).putInt(block).putInt(0).putLong(size).put("APK Sig Block 42".toByteArray()).array()
+        b.putInt(end + 16, at + sig.size)
+        return zip.copyOfRange(0, at) + sig + zip.copyOfRange(at, zip.size)
+    }
+
+    private val gradle = File(repo, "app/build.gradle.kts").readText()
+    private val code = Regex("""versionCode = ([0-9]+)""").find(gradle)?.groupValues?.get(1).orEmpty()
+    private val name = Regex("""versionName = "([^"]*)"""").find(gradle)!!.groupValues[1]
+
+    private fun checkManifest(
+        library: String, versionCode: String = code, versionName: String = name, entry: String = "classes.dex", block: Int? = null,
+    ): Pair<Int, String> {
         val permissions = Regex("(?s)EXPECTED_PERMISSIONS=\"(.*?)\"\n").find(File(repo, "scripts/check-manifest.sh").readText())!!.groupValues[1]
         File(tmp.root, "permissions.txt").writeText(permissions + "\n")
         val ns = "http://schemas.android.com/apk/res/android"
         File(tmp.root, "tree.txt").writeText(
             """
             |E: manifest (line=2)
+            |  A: $ns:versionCode(0x0101021b)=$versionCode
+            |  A: $ns:versionName(0x0101021c)="$versionName" (Raw: "$versionName")
             |    E: application (line=9)
             |$library
             |        E: activity (line=20)
@@ -94,7 +121,7 @@ class EarlyExitPipeTest {
             """.trimMargin() + "\n" + "        E: meta-data (line=40)\n".repeat(60_000),
         )
         val aapt2 = tool("aapt2", "case \"${'$'}2\" in xmltree) cat '${tmp.root}/tree.txt' ;; permissions) cat '${tmp.root}/permissions.txt' ;; *) exit 3 ;; esac")
-        val apk = File(tmp.root, "app.apk").apply { writeText("not a real one") }
+        val apk = File(tmp.root, "app.apk").apply { writeBytes(this@EarlyExitPipeTest.apk(entry, block)) }
         return bash(mapOf("AAPT2" to aapt2.path), "scripts/check-manifest.sh", "--release", apk.path)
     }
 
@@ -106,6 +133,22 @@ class EarlyExitPipeTest {
             assertEquals("$tag: $text", 1, code)
             assertTrue(text, "uses-library en el manifiesto final: org.example" in text)
         }
+    }
+
+    /** 3.0, task P.4: a release has the version of Gradle and says nothing of its clone nor, for Google, of its dependencies. */
+    @Test fun aReleaseHasItsVersionAndNoMetadata() {
+        val none = "        E: meta-data (line=10)"
+        for (signature in listOf(null, 0x7109871a)) checkManifest(none, block = signature).let { (c, text) -> assertEquals(text, 0, c) }
+        fun refused(why: String, result: Pair<Int, String>) {
+            assertEquals(result.second, 1, result.first)
+            assertTrue(result.second, why in result.second)
+        }
+        refused("versionCode 143", checkManifest(none, versionCode = "143"))
+        refused("versionName 2.1.2", checkManifest(none, versionName = "2.1.2"))
+        refused("0x504b4453", checkManifest(none, block = 0x504b4453))
+        refused("version-control-info", checkManifest(none, entry = "META-INF/version-control-info.textproto"))
+        refused("version-control-info", checkManifest(none, entry = "base/root/META-INF/version-control-info.textproto"))
+        refused("dependencies.pb", checkManifest(none, entry = "BUNDLE-METADATA/com.android.tools.build.libraries/dependencies.pb"))
     }
 
     /** The words of the command that starts at [from], up to what ends it, without its quotes. */

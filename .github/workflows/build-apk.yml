@@ -26,9 +26,6 @@ permissions:
 # a repository secret of the same name, so the repository secrets keep working until they are moved there.
 # A workflow that names an environment that does not exist creates it, with no protection rules and no secrets.
 # Setup steps: README, "Entorno de firma".
-#
-# Never rename or move this file: github.run_number, the versionCode of every APK and AAB, is counted per workflow
-# file and would start again at 1 (docs/PUBLICAR.md, 3.4).
 
 # SHA-256 of the upload key's certificate (public; docs/PUBLICAR.md, section 1). build-firma and play-bundle fail if what
 # they signed has another one. If the upload key is ever replaced (docs/PUBLICAR.md, section 4), change it here too.
@@ -150,9 +147,8 @@ jobs:
             test_key=(-PfirmaDePrueba=true)
           fi
 
-          # Same versionCode as the Play bundle of this run, so every published APK is newer than the one before.
           # -x cargoAndroid: the core was built in its own step, before the secrets (Minor 6 of the branch review).
-          ./gradlew :app:assembleRelease -x :app:cargoAndroid -PversionCode="$GITHUB_RUN_NUMBER" "${test_key[@]}" --no-daemon
+          ./gradlew :app:assembleRelease -x :app:cargoAndroid "${test_key[@]}" --no-daemon
 
       # Also when the build failed or was cancelled: the decoded keystore never stays on the runner.
       - name: Delete the keystore
@@ -988,7 +984,6 @@ jobs:
           SEGURIDAD_KEYSTORE_PASSWORD: ${{ secrets.SEGURIDAD_KEYSTORE_PASSWORD }}
           SEGURIDAD_KEY_ALIAS: ${{ secrets.SEGURIDAD_KEY_ALIAS }}
           SEGURIDAD_KEY_PASSWORD: ${{ secrets.SEGURIDAD_KEY_PASSWORD }}
-          VERSION_CODE: ${{ github.run_number }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "::error::Faltan los secretos de firma (SEGURIDAD_KEYSTORE_BASE64, ...). Google Play no acepta la clave de prueba. Ver docs/PUBLICAR.md"
@@ -997,7 +992,7 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/upload.jks"' EXIT
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
           export SEGURIDAD_KEYSTORE_FILE="$RUNNER_TEMP/upload.jks"
-          ./gradlew :app:bundleRelease -x :app:cargoAndroid -PversionCode="$VERSION_CODE" --no-daemon
+          ./gradlew :app:bundleRelease -x :app:cargoAndroid --no-daemon
 
       - name: Delete the keystore
         if: always()
