@@ -57,8 +57,11 @@ class LeakResults(
     /** One leaked login: [times] seen in leaks, and the [lastPasswordChange] of its entry when it was checked. */
     data class Found(val times: Int, val mark: Long)
 
-    /** How the last check ended: [NONE] while there is none (or it is running), else finished, cancelled or failed. */
-    /** [FAILED]: a request failed, usually the connection; [FAILED_INSIDE]: the core failed before the request of that password (RBB-4). */
+    /**
+     * How the last check ended: [NONE] while there is none (or it is running), [DONE] when finished, [CANCELLED], [FAILED]
+     * when a request failed (usually the connection), and [FAILED_INSIDE] when the core failed before the request of that
+     * password (RBB-4).
+     */
     enum class End { NONE, DONE, CANCELLED, FAILED, FAILED_INSIDE }
 
     /**

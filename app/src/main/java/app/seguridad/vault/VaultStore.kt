@@ -26,6 +26,7 @@ import java.nio.file.StandardCopyOption
 import app.seguridad.core.readAtMost
 import app.seguridad.core.writeTextAtomically
 import app.seguridad.crypto.CryptoFailure
+import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.crypto.KdfLock
 import app.seguridad.crypto.KdfParams
 import app.seguridad.crypto.randomBytes
@@ -507,13 +508,15 @@ class VaultStore(
      * already saved and the next collection tries again.
      */
     private suspend fun collectGarbage() {
-        // Every entry, those in the trash too: their attachments go only when the trash is emptied.
-        val entries = (_state.value as? VaultState.Unlocked)?.data?.entries ?: return
-        val live = entries.flatMapTo(HashSet()) { e -> e.attachments.map { it.id } }
         try {
+            // Every entry, those in the trash too: their attachments go only when the trash is emptied.
+            val entries = (_state.value as? VaultState.Unlocked)?.data?.entries ?: return
+            val live = entries.flatMapTo(HashSet()) { e -> e.attachments.map { it.id } }
             withContext(io) { attachments.collectGarbage(live) }
         } catch (e: Exception) {
             // Never affects the vault.
+        } catch (e: OutOfMemoryError) {
+            // Nor this one (RBB-7): the vault is already saved and open.
         }
     }
 
@@ -582,7 +585,8 @@ class VaultStore(
      * With [mustSave] false a failed write still opens the vault: [next] then only differs from the disk by
      * bookkeeping (the last master check, the format upgrade), which the next successful save writes out.
      * [read] is what [next] holds, sorted for the screens; null only when a lock since [since] keeps it closed. Nothing is
-     * read back here (3.0, RBB-2 of the branch review), so with [mustSave] this only fails when the save does.
+     * read back here (3.0, RBB-2 of the branch review), so with [mustSave] this only fails when the save does. Whatever
+     * makes it fail, an [Error] too (RBB-7), wipes [key]: it is the caller's own (for an open vault, a copy of its key).
      */
     private suspend fun commit(next: VaultFile, key: ByteArray, since: Int, mustSave: Boolean = true, read: VaultData?) = withContext(NonCancellable) {
         try {
@@ -592,8 +596,8 @@ class VaultStore(
             } else {
                 saveBookkeeping(next)
             }
-        } catch (e: Exception) {
-            if (mustSave) {
+        } catch (e: Throwable) {
+            if (mustSave || (e !is Exception && e !is OutOfMemoryError)) {
                 key.fill(0)
                 throw e
             }
@@ -650,10 +654,15 @@ class VaultStore(
      * nothing changes. Once Argon2id has run, a cancelled caller does not stop it: the vault is created (BOV-3).
      * A screen only calls it on an empty slot after AppContainer.mayFillEmptySlot (RT-22 (ii), through
      * `LocalEmptySlotGuard`; EmptySlotGuardSourceTest); the store itself does not check it, so `newVault` can.
+     * Out of memory throws [CryptoFailure] with [KDF_NO_MEMORY_NOW] (RBB-7), which the screens say: never an [Error].
      */
     suspend fun create(master: CharArray, name: String = "") {
         val since = epoch
-        mutex.withLock { withContext(NonCancellable) { createLocked(master, since, name) } }
+        try {
+            mutex.withLock { withContext(NonCancellable) { createLocked(master, since, name) } }
+        } catch (e: OutOfMemoryError) {
+            throw CryptoFailure(KDF_NO_MEMORY_NOW)
+        }
     }
 
     private suspend fun createLocked(master: CharArray, since: Int, name: String) {
@@ -665,23 +674,46 @@ class VaultStore(
         }
         val new = derive { VaultCrypto.createWithData(master, now(), kdf(), name = name) }
         val key = new.dek
-        val shown = withContext(compute) { new.data.sortedForShow() }
-        nextGeneration() // Before anything is turned off or written: a copy still being written is not this vault's.
+        val before = _revision.value // [changed] raises it once the file is saved.
+        var writing = false
         try {
-            beforeCreate()
-        } catch (e: Exception) {
-            key.fill(0)
-            throw e // Nothing moved or written: still no vault.
-        }
-        coreCopyNotNeeded() // 3.0, task 1.7: a new vault has no file of the 2.1.x to keep.
-        withContext(io) { keepAside() } // Only reached with no readable vault: whatever file is there is kept.
-        _state.value = VaultState.Locked
-        try {
+            val shown = withContext(compute) { new.data.sortedForShow() }
+            nextGeneration() // Before anything is turned off or written: a copy still being written is not this vault's.
+            beforeCreate() // If it fails, nothing moved or written: still no vault.
+            coreCopyNotNeeded() // 3.0, task 1.7: a new vault has no file of the 2.1.x to keep.
+            withContext(io) { keepAside() } // Only reached with no readable vault: whatever file is there is kept.
+            writing = true
+            _state.value = VaultState.Locked
             commit(new.file, key, since, read = shown)
-        } catch (e: Exception) {
-            _state.value = VaultState.NoVault // Nothing was written: back to creating one.
+        } catch (e: Throwable) { // An [Error] too (RBB-7): the key never stays behind.
+            creationFailed(new.file, key, writing, saved = _revision.value != before)
             throw e
         }
+    }
+
+    /**
+     * RBB-7: [createLocked] failed after making [key]: the key is wiped (unless the vault is open with it) and the state
+     * says what the disk does. Not [writing] yet: nothing changed. Else, with the file there (known [saved], or the failure
+     * came after its write) the vault exists and is locked; without it, back to creating one.
+     */
+    private suspend fun creationFailed(new: VaultFile, key: ByteArray, writing: Boolean, saved: Boolean) {
+        synchronized(opening) {
+            if (dek === key && _state.value is VaultState.Unlocked) return
+            if (dek === key) dek = null
+            key.fill(0)
+        }
+        if (!writing) return
+        if (vault == null) vault = if (saved) new else writtenVault(new)
+        _state.value = if (vault == null) VaultState.NoVault else VaultState.Locked
+    }
+
+    /** What the vault file holds after a failed write; [new] when there is a file and no memory to read it ([keepAside] left none). */
+    private suspend fun writtenVault(new: VaultFile): VaultFile? = try {
+        withContext(io) { if (file.exists()) VaultCrypto.decodeFile(file.readText()) else null }
+    } catch (e: Exception) {
+        null
+    } catch (e: OutOfMemoryError) {
+        new.takeIf { file.exists() }
     }
 
     /**
