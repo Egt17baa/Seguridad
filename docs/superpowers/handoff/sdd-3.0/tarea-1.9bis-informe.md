@@ -148,6 +148,8 @@ Con la base real (del 21-12-2026) da `advisories ok`. Si la línea de `deny.toml
 
 Pasa el control quien cambie a la vez la copia y el parche, o el manifiesto y el script. Los dos se ven en el PR.
 
+Tras el repaso (19B-10), el límite incluye también las órdenes y el entorno con que se llama a cargo (`--config`, `CARGO_HOME`). `CrateLicensesTest` comprueba que Gradle no usa `--config` y que en la CI solo lo usa `cargo deny`: visto en rojo con `--config` en `gradle/nucleo.gradle.kts`.
+
 ### Las comprobaciones
 
 | Qué | Resultado |

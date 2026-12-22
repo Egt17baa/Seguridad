@@ -215,6 +215,10 @@ class CrateLicensesTest {
         assertTrue("it fails closed", "          grep -qx 'exclude-dev = false' $copyOfDeny\n" in deny)
         assertTrue("only the advisories", "          cargo deny --locked --config $copyOfDeny check advisories\n" in deny)
         assertTrue("deny.toml keeps the line and the rules", listOf("exclude-dev = true", "yanked = \"deny\"", "unmaintained = \"all\"", "unsound = \"all\"").all { it in read("nucleo/deny.toml").lines() })
+        // 19B-10: --config in the command could replace the copy without the script seeing it. Only cargo deny has one.
+        assertTrue("no --config where Gradle builds the core", "--config" !in read("gradle/nucleo.gradle.kts"))
+        assertEquals("the only --config of the CI is the one of cargo deny",
+            listOf("cargo deny --locked --config $copyOfDeny check advisories"), ci.lines().filter { "--config" in it }.map { it.trim() })
         // A change in the copy builds the .so again and runs the licence check again (R-3).
         assertEquals("cargoHost, cargoAndroid and checkCrateLicenses", 3, Regex("""inputs\.dir\(File\(nucleoDir, "terceros"\)\)""").findAll(read("gradle/nucleo.gradle.kts")).count())
     }

@@ -22,8 +22,9 @@
 # - --tests also runs the crate's own tests (the official values of the Twofish paper and the chained ones) on the copy, in
 #   a directory of its own under nucleo/target, with the versions of the crate's own Cargo.lock, with and without zeroize.
 #
-# Named limit (R14-12): whoever changes at once the copy and the patch, or the manifest and this script, passes; both show
-# in the pull request. Of CAMBIOS.md it only checks that it is there and gives the checksum.
+# Named limit (R14-12): whoever changes at once the copy and the patch, or the manifest and this script, or
+# the commands or the environment cargo is called with (19B-10: --config, CARGO_HOME), passes; what changes in the tree
+# shows in the pull request. Of CAMBIOS.md it only checks that it is there and gives the checksum.
 # It never writes in the copy. It fails closed: anything that is missing, does not match or cannot be read is a failure.
 set -euo pipefail
 export LC_ALL=C
