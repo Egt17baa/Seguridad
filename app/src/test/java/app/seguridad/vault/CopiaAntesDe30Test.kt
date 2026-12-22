@@ -157,6 +157,9 @@ class CopiaAntesDe30Test {
     /** Runs inside an unlock, while it reads the trash's clock rule (inside the store's mutex and its NonCancellable block). */
     private var unlockHook: () -> Unit = {}
 
+    /** Runs before each write of the vault file, with the text; what it throws is a write that fails. */
+    private var saveHook: (String) -> Unit = {}
+
     /** What happened, in order: «copia:<prefix>» for each copy started in the folder, «bóveda» for each write of the file. */
     private val events = mutableListOf<String>()
 
@@ -203,7 +206,7 @@ class CopiaAntesDe30Test {
             // The trash's clock rule sees the vault in use yesterday, so an expired entry goes at this unlock.
             trashClockMark = { unlockHook(); clock - DAY_MS },
             beforeUpgrade = { auto!!.copyBeforeUpgrade() },
-            writeFile = { f, t -> events += "bóveda"; f.writeText(t) },
+            writeFile = { f, t -> events += "bóveda"; saveHook(t); f.writeText(t) },
             coreCopyDone = { marked },
             onCoreCopyDone = { marked = true; markHook() },
             beforeCore = { auto!!.copyBeforeCore() },
@@ -1017,5 +1020,139 @@ class CopiaAntesDe30Test {
         assertEquals(notice, s.coreCopyNotice.value)
         assertTrue(s.destroy())
         assertNull("nothing to tell of a vault that is gone", s.coreCopyNotice.value)
+    }
+
+    // ---- code-review de la parte 1 (CR-1 y CR-2) ----
+
+    /** CR-1: after the copy, out of memory writing what the opening held back: as a full disk, open, and the next save writes. */
+    private fun TestScope.abiertaSinMemoria(s: VaultStore, disk: ByteArray) {
+        runCurrent()
+        assertTrue(marked)
+        assertTrue("${s.state.value}", s.state.value is VaultState.Unlocked)
+        assertFalse(s.coreCopyBlocking.value)
+        assertEquals("the write was tried", listOf("bóveda"), events.filter { it == "bóveda" })
+        assertArrayEquals("the file of before", disk, vaultFile.readBytes())
+        saveHook = {}
+        runBlocking { s.upsert(note("n1")) }
+        s.lock()
+        runBlocking { s.unlock(master.toCharArray()) }
+        assertTrue((s.state.value as VaultState.Unlocked).entries.any { it.id == "n1" })
+    }
+
+    @Test fun sinMemoriaTrasLaCopiaAutomaticaSigueAbierta() = runTest {
+        oldVault()
+        val disk = vaultFile.readBytes()
+        val s = open(CopiesFolder(events))
+        saveHook = { throw OutOfMemoryError("test") }
+        s.unlock(master.toCharArray())
+        assertTrue("the copy is told", s.coreCopyNotice.value is CoreCopyNotice.Automatic)
+        abiertaSinMemoria(s, disk)
+    }
+
+    @Test fun sinMemoriaTrasElDialogoSigueAbierta() = runTest {
+        oldVault()
+        val disk = vaultFile.readBytes()
+        val s = open(null)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertTrue(s.coreCopyPending.value)
+        saveHook = { throw OutOfMemoryError("test") }
+        assertTrue(s.completeCoreCopy(s.lockEpoch))
+        abiertaSinMemoria(s, disk)
+    }
+
+    /** CR-1, the upgrade to v4: out of memory is a failed save: the file of before stays, the user is asked, and it can be tried again. */
+    @Test fun sinMemoriaEnElPasoAV4DejaLaEleccion() = runTest {
+        oldV3()
+        val disk = vaultFile.readBytes()
+        val s = open(CopiesFolder(events))
+        saveHook = { throw OutOfMemoryError("test") }
+        s.unlock(v143.toCharArray())
+        runCurrent()
+        assertTrue(s.state.value is VaultState.Unlocked)
+        assertTrue(s.pendingUpgrade.value)
+        assertFalse(s.upgradeCopying.value)
+        assertNull(s.upgradeDone.value)
+        assertFalse("the dialog's own try", s.completeUpgrade(s.lockEpoch))
+        assertTrue(s.pendingUpgrade.value)
+        assertEquals(UPGRADE_PENDING, refusal { s.upsert(note("n1")) })
+        assertArrayEquals(disk, vaultFile.readBytes())
+        saveHook = {}
+        assertTrue(s.completeUpgrade(s.lockEpoch))
+        assertFalse(s.pendingUpgrade.value)
+        assertEquals(VaultFile.VERSION, VaultCrypto.decodeFile(vaultFile.readText()).version)
+        s.upsert(note("n1"))
+    }
+
+    /**
+     * CR-2: a vault of the 2.1.x that could not be read at the start (here, a folder in its place) gives «Crea tu bóveda». Its
+     * file is still there (it could not be set aside) when the write of [fill] fails: the mark is not set, so its next
+     * opening still asks for the copy before 3.0.
+     */
+    private suspend fun TestScope.falloEnHuecoVacio(old: ByteArray, fill: suspend (VaultStore) -> Unit) {
+        vaultFile.delete()
+        attDir.deleteRecursively()
+        vaultFile.mkdirs()
+        marked = false
+        events.clear()
+        val s = open(null)
+        assertTrue(s.state.value is VaultState.NoVault)
+        saveHook = {
+            assertFalse("the mark is set before the vault is saved", marked)
+            vaultFile.writeBytes(old)
+            throw IOException("disco lleno")
+        }
+        assertTrue(runCatching { fill(s) }.exceptionOrNull() is IOException)
+        saveHook = {}
+        assertFalse(marked)
+        assertArrayEquals(old, vaultFile.readBytes())
+        val again = open(null)
+        again.unlock(master.toCharArray())
+        runCurrent()
+        assertTrue("the copy is asked for", again.coreCopyPending.value)
+        assertArrayEquals("nothing written before it", old, vaultFile.readBytes())
+    }
+
+    @Test fun crearQueFallaNoPoneLaMarca() = runTest {
+        oldVault()
+        falloEnHuecoVacio(vaultFile.readBytes()) { it.create("otra-maestra-de-prueba".toCharArray()) }
+    }
+
+    @Test fun importarSinAdjuntosQueFallaNoPoneLaMarca() = runTest {
+        oldVault()
+        val export = vaultFile.readText()
+        falloEnHuecoVacio(vaultFile.readBytes()) { it.importReplace(export, master.toCharArray()) }
+    }
+
+    @Test fun importarConAdjuntosQueFallaNoPoneLaMarca() = runTest {
+        oldVault(attachment = true)
+        val old = vaultFile.readBytes()
+        val s = open(null)
+        s.unlock(master.toCharArray())
+        runCurrent()
+        val copy = ByteArrayOutputStream().also { assertTrue(s.exportBeforeCore(it)) }.toByteArray()
+        falloEnHuecoVacio(old) { it.importReplace(copy.inputStream(), master.toCharArray()) }
+    }
+
+    /** CR-2: once saved the mark is set, both ways of importing (the new vault, [unaBovedaNuevaNoPide]). */
+    @Test fun importarGuardadoPoneLaMarca() = runTest {
+        oldVault()
+        val export = vaultFile.readText()
+        vaultFile.delete()
+        val s = open(null)
+        s.importReplace(export, master.toCharArray())
+        assertTrue(marked)
+        s.lock()
+        s.unlock(master.toCharArray())
+        runCurrent()
+        assertFalse(s.coreCopyPending.value)
+    }
+
+    /** CR-2: the mark comes after the save, so one that cannot be kept, also without memory, does not undo a vault already made. */
+    @Test fun crearSinPoderPonerLaMarcaDejaLaBovedaAbierta() = runTest {
+        val s = open(null)
+        markHook = { throw OutOfMemoryError("test") }
+        s.create(master.toCharArray())
+        assertTrue(s.state.value is VaultState.Unlocked)
     }
 }

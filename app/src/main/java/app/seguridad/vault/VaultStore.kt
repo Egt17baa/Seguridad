@@ -461,12 +461,19 @@ class VaultStore(
         false
     }
 
-    /** A vault this version writes from nothing ([create], an import): no file of the 2.1.x to keep, so it is born with the mark. */
+    /**
+     * A vault this version writes from nothing ([create], an import): no file of the 2.1.x to keep, so it gets the mark. Only
+     * once it is saved (CR-2 of the code review of part 1): if the save fails, a file of the 2.1.x may still be in its place
+     * and its next opening must ask for the copy. Nothing reads the mark before ([coreCopyDoneNow], at an opening, under the
+     * mutex); a process death between the two only asks for one copy more.
+     */
     private suspend fun coreCopyNotNeeded() {
         try {
             onCoreCopyDone()
         } catch (e: Exception) {
             // Asked again at its next opening: one copy more, of a file this version wrote.
+        } catch (e: OutOfMemoryError) {
+            // The same: the vault is already saved.
         }
     }
 
@@ -680,7 +687,6 @@ class VaultStore(
             val shown = withContext(compute) { new.data.sortedForShow() }
             nextGeneration() // Before anything is turned off or written: a copy still being written is not this vault's.
             beforeCreate() // If it fails, nothing moved or written: still no vault.
-            coreCopyNotNeeded() // 3.0, task 1.7: a new vault has no file of the 2.1.x to keep.
             withContext(io) { keepAside() } // Only reached with no readable vault: whatever file is there is kept.
             writing = true
             _state.value = VaultState.Locked
@@ -689,6 +695,7 @@ class VaultStore(
             creationFailed(new.file, key, writing, saved = _revision.value != before)
             throw e
         }
+        coreCopyNotNeeded() // 3.0, task 1.7: a new vault has no file of the 2.1.x to keep.
     }
 
     /**
@@ -871,6 +878,8 @@ class VaultStore(
                 saveBookkeeping(next)
             } catch (e: Exception) {
                 return@withContext false // The file on disk is the one of before: the next try, or the next unlock.
+            } catch (e: OutOfMemoryError) {
+                return@withContext false // The same (CR-1 of the code review of part 1).
             }
             synchronized(opening) {
                 // Saved: from here the file is the 4, also if a lock came after the save.
@@ -1833,6 +1842,8 @@ class VaultStore(
                 onCoreCopyDone()
             } catch (e: Exception) {
                 // Not kept (or the process dies first): the next opening asks again (one copy more, never one less).
+            } catch (e: OutOfMemoryError) {
+                // The same (CR-1 of the code review of part 1).
             }
             // A lock since the choice: nothing is saved after it; what was held back is done again at the next opening
             // (the file on disk is the one of before, which opens with the master password).
@@ -1843,6 +1854,8 @@ class VaultStore(
                     saveBookkeeping(held)
                 } catch (e: Exception) {
                     // The file on disk is the one of before, which opens with the master password.
+                } catch (e: OutOfMemoryError) {
+                    // The same: an open vault never closes the app for it (CR-1).
                 }
                 synchronized(opening) { vault = held }
             }
@@ -2022,9 +2035,6 @@ class VaultStore(
                 key.fill(0)
                 throw CryptoFailure(IMPORT_SETTINGS_FAILED) // Nothing written: the vault and its copies' list are as they were.
             }
-            // 3.0, task 1.7: the imported vault is written by this version (an open vault already passed the copy before
-            // 3.0, [checkCanReplace]); one imported into an empty slot has no file of the 2.1.x to keep.
-            coreCopyNotNeeded()
             // From here a failure before the save puts the settings back; [changed] (the revision) tells whether it saved.
             val before = _revision.value
             try {
@@ -2032,6 +2042,9 @@ class VaultStore(
                 if (vault == null) withContext(io) { keepAside() }
                 if (backup == null) {
                     commit(checked, key, since, read = shown)
+                    // 3.0, task 1.7: the imported vault is written by this version (an open vault already passed the copy
+                    // before 3.0, [checkCanReplace]); one imported into an empty slot has no file of the 2.1.x to keep.
+                    coreCopyNotNeeded()
                     onClockReset(now()) // Only once the copy is saved: a failed save lowers nothing.
                     tellCostKept(costKept)
                     return@withContext prepared.droppedRequest
@@ -2056,6 +2069,7 @@ class VaultStore(
             }
             onClockReset(now()) // Saved: the copy's master password was verified and it is the vault now.
             opened(checked, key, since, read = shown)
+            coreCopyNotNeeded() // As above, only now that it is saved.
             tellCostKept(costKept)
             collectGarbage() // The old vault's attachments the new one does not use.
             prepared.droppedRequest
