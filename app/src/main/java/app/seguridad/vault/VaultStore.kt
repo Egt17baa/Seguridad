@@ -535,7 +535,11 @@ class VaultStore(
      */
     private suspend fun <T> derive(block: () -> T): T = KdfLock.derive(compute, block)
 
-    private suspend fun save(v: VaultFile) = withContext(io) { writeFile(file, VaultCrypto.encodeFile(v)) }
+    /** [written] runs right after the write, still on [io]: a failure as this comes back does not hide that the file is there (CR-3). */
+    private suspend fun save(v: VaultFile, written: () -> Unit = {}) = withContext(io) {
+        writeFile(file, VaultCrypto.encodeFile(v))
+        written()
+    }
 
     /**
      * [save] for bookkeeping only (the last master check, a format upgrade): the file keeps the time of the last
@@ -2024,79 +2028,97 @@ class VaultStore(
             // RT-21, part c: the last defence; nothing has been written before this point.
             key.fill(0)
             throw CryptoFailure(COPY_NO_MEMORY)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             key.fill(0)
             throw e
         }
         withContext(NonCancellable) {
-            // All of the copy is fine: from here a copy still being written is of the vault being replaced (CADENAS-3).
-            // Bumped before the settings forget its copies, so such a copy can never list them again; if the import then
-            // fails, a copy in flight only stays unlisted (never deleted), which is the safe side.
-            nextGeneration()
-            val prepared = try {
-                beforeReplace()
-            } catch (e: Exception) {
-                key.fill(0)
-                throw CryptoFailure(IMPORT_SETTINGS_FAILED) // Nothing written: the vault and its copies' list are as they were.
-            } catch (e: Throwable) {
-                key.fill(0)
-                throw e
-            }
-            // R14-26 of the director: an [Error] (no memory) in what follows undoes the same as an exception, and goes on as it is.
-            // From here a failure before the save puts the settings back; [changed] (the revision) tells whether it saved.
-            val before = _revision.value
+            var prepared: ReplacePrepared? = null
+            var moved = emptyList<Moved>()
+            var written = false // The new file is on disk: set on [io], right after its write (CR-3).
+            var open = false // [opened] ended: the store has the key, or a lock meanwhile wiped it.
             try {
+                // All of the copy is fine: from here a copy still being written is of the vault being replaced (CADENAS-3).
+                // Bumped before the settings forget its copies, so such a copy can never list them again; if the import then
+                // fails, a copy in flight only stays unlisted (never deleted), which is the safe side.
+                nextGeneration()
+                val settings = try {
+                    beforeReplace()
+                } catch (e: Exception) {
+                    throw CryptoFailure(IMPORT_SETTINGS_FAILED) // Nothing written: the vault and its copies' list are as they were.
+                }
+                prepared = settings
                 // Importing with no readable vault (the "Crea tu bóveda" screen): a file that could not be read is kept, as in [create].
                 if (vault == null) withContext(io) { keepAside() }
-                if (backup == null) {
-                    commit(checked, key, since, read = shown)
-                    // 3.0, task 1.7: the imported vault is written by this version (an open vault already passed the copy
-                    // before 3.0, [checkCanReplace]); one imported into an empty slot has no file of the 2.1.x to keep.
-                    coreCopyNotNeeded()
-                    onClockReset(now()) // Only once the copy is saved: a failed save lowers nothing.
-                    tellCostKept(costKept)
-                    return@withContext prepared.droppedRequest
-                }
-                val moved = try {
-                    withContext(io) { moveIn(refs.mapTo(HashSet()) { it.id }, backup.first.attachments, backup.second) }
-                } catch (e: Throwable) {
-                    key.fill(0)
-                    throw e
+                if (backup != null) {
+                    // Kept from inside the block: a failure as it comes back still puts them back (CR-4).
+                    withContext(io) { moved = moveIn(refs.mapTo(HashSet()) { it.id }, backup.first.attachments, backup.second) }
                 }
                 try {
-                    save(checked)
-                    changed()
+                    save(checked) { written = true }
                 } catch (e: Throwable) {
-                    key.fill(0)
-                    withContext(io) { putBack(moved) }
-                    throw e
+                    if (!written) throw e // Else it is saved: the import goes on (CR-3).
                 }
-            } catch (e: Throwable) {
-                if (_revision.value == before) { // Not saved: still the old vault, with its list; and nobody has the new key.
+                changed()
+                // Before the clock's mark (CR-5): from here the vault in memory is the one on disk.
+                opened(checked, key, since, read = shown)
+                open = true
+                // Saved: the copy's master password was verified and it is the vault now. A failed save lowers nothing (A11).
+                onClockReset(now())
+                // 3.0, task 1.7: the imported vault is written by this version (an open vault already passed the copy before
+                // 3.0, [checkCanReplace]); one imported into an empty slot has no file of the 2.1.x to keep.
+                coreCopyNotNeeded()
+                tellCostKept(costKept)
+                collectGarbage() // The old vault's attachments the new one does not use.
+                settings.droppedRequest
+            } catch (e: Throwable) { // An [Error] (no memory) too, and it goes on as it is (R14-26 of the director).
+                if (!written) {
+                    // Still the old vault, with its attachments, its copies' list and its own key.
                     key.fill(0)
-                    undo(prepared)
+                    returnMoved(moved)
+                    prepared?.let { undo(it) }
+                } else if (!open) {
+                    importedNotOpened(checked, key)
                 }
                 throw e
             }
-            onClockReset(now()) // Saved: the copy's master password was verified and it is the vault now.
-            opened(checked, key, since, read = shown)
-            coreCopyNotNeeded() // As above, only now that it is saved.
-            tellCostKept(costKept)
-            collectGarbage() // The old vault's attachments the new one does not use.
-            prepared.droppedRequest
         }
     }
 
-    /** Puts the settings back after an import that was not saved; best effort (a full disk keeps the forget, which is safe). */
+    /** CR-5: an import was saved but could not be opened: locked, with [v] as the vault, and no key left; never the old one over it. */
+    private fun importedNotOpened(v: VaultFile, key: ByteArray) = synchronized(opening) {
+        lock()
+        key.fill(0)
+        vault = v
+        _state.value = VaultState.Locked
+    }
+
+    /** [putBack] on [io]; here, a few renames, if it cannot even get there (CR-4). */
+    private suspend fun returnMoved(moved: List<Moved>) {
+        if (moved.isEmpty()) return
+        try {
+            withContext(io) { putBack(moved) }
+        } catch (e: Throwable) {
+            putBack(moved)
+        }
+    }
+
+    /**
+     * Puts the settings back after an import that was not saved; best effort (a full disk keeps the forget, which is safe).
+     * Never throws, not even an [Error]: the failure of the import is the one that counts (CR-4).
+     */
     private suspend fun undo(prepared: ReplacePrepared) {
         try {
             prepared.undo()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             // The old vault's copies stay unlisted: never deleted, only no longer rotated.
         }
     }
 
-    /** An attachment file moved into place, and the file with the same id it displaced (kept in the temporary folder). */
+    /**
+     * An attachment file moved into place, and where the file with the same id it displaced goes (in the temporary folder).
+     * Noted before either move, so [displaced] may not be there yet: then [target] is still the old file.
+     */
     private class Moved(val target: File, val displaced: File?)
 
     /**
@@ -2111,8 +2133,9 @@ class VaultStore(
         try {
             for (id in ids.sorted()) {
                 val target = attachments.fileOf(id)
-                val displaced = if (target.exists()) File(aside, "$id.bin").also { move(target, it) } else null
-                done += Moved(target, displaced) // Before the move in, so a failure there still puts the old one back.
+                val displaced = if (target.exists()) File(aside, "$id.bin") else null
+                done += Moved(target, displaced) // Before both moves, so a failure after either still puts the old one back.
+                if (displaced != null) move(target, displaced)
                 move(files.getValue(id), target)
             }
         } catch (e: Throwable) {
@@ -2122,12 +2145,15 @@ class VaultStore(
         return done
     }
 
-    /** Undoes [moveIn]: takes the new files out and puts the displaced ones back. Best effort, never throws. */
+    /**
+     * Undoes [moveIn]: takes the new files out and puts the displaced ones back (one never set aside stays in its place).
+     * Best effort, never throws; done twice, the second time changes nothing.
+     */
     private fun putBack(moved: List<Moved>) {
         for (m in moved.asReversed()) {
             try {
-                if (m.displaced != null) move(m.displaced, m.target) else m.target.delete()
-            } catch (e: Exception) {
+                if (m.displaced == null) m.target.delete() else if (m.displaced.exists()) move(m.displaced, m.target)
+            } catch (e: Throwable) {
                 // Nothing more can be done; the rest are still put back.
             }
         }

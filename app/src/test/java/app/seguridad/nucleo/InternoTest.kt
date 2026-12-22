@@ -39,6 +39,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.security.SecureRandom
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
@@ -76,9 +77,22 @@ class InternoTest {
         writeFile: (File, String) -> Unit = { f, t -> f.writeText(t) },
         io: CoroutineDispatcher = Dispatchers.Unconfined,
         beforeReplace: suspend () -> ReplacePrepared = { ReplacePrepared(false) {} },
+        onClockSeen: (Long) -> Unit = {},
+        onClockReset: (Long) -> Unit = {},
+        archivo: File = boveda,
     ) = VaultStore(
-        boveda, io, compute, now = { 5_000L }, kdf = kdf, beforeCreate = beforeCreate, writeFile = writeFile, beforeReplace = beforeReplace,
+        archivo, io, compute, now = { 5_000L }, kdf = kdf, beforeCreate = beforeCreate, writeFile = writeFile, beforeReplace = beforeReplace,
+        onClockSeen = onClockSeen, onClockReset = onClockReset,
     )
+
+    /** Runs in place; the hop number [en] from now does its work and fails as it comes back (0: none). */
+    private class FallaAlVolver : CoroutineDispatcher() {
+        var en = 0
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            block.run()
+            if (en > 0 && --en == 0) throw OutOfMemoryError("test")
+        }
+    }
 
     /** Runs in place; while [falla] is true, going to it runs out of memory (only the next time with [unaVez]). */
     private class SinMemoria(private val unaVez: Boolean = false) : CoroutineDispatcher() {
@@ -342,13 +356,20 @@ class InternoTest {
     private class Importa(val s: VaultStore, val claves: () -> List<ByteArray>, val deshechos: () -> Int)
 
     /** A store whose import keeps its key for the test and counts each undo; [alEmpezar] runs in its settings' step. */
-    private fun importa(io: CoroutineDispatcher = Dispatchers.Unconfined, writeFile: (File, String) -> Unit = { f, t -> f.writeText(t) }, alEmpezar: () -> Unit): Importa {
+    private fun importa(
+        io: CoroutineDispatcher = Dispatchers.Unconfined,
+        writeFile: (File, String) -> Unit = { f, t -> f.writeText(t) },
+        onClockSeen: (Long) -> Unit = {},
+        onClockReset: (Long) -> Unit = {},
+        alDeshacer: () -> Unit = {},
+        alEmpezar: () -> Unit,
+    ): Importa {
         var claves = emptyList<ByteArray>()
         var deshechos = 0
-        val s = store(io = io, writeFile = writeFile, beforeReplace = {
+        val s = store(io = io, writeFile = writeFile, onClockSeen = onClockSeen, onClockReset = onClockReset, beforeReplace = {
             claves = clavesDeQuienLlama()
             alEmpezar()
-            ReplacePrepared(false) { deshechos++ }
+            ReplacePrepared(false) { deshechos++; alDeshacer() }
         })
         return Importa(s, { claves }, { deshechos })
     }
@@ -453,5 +474,193 @@ class InternoTest {
         assertTrue("${e.cause}", e.cause is OutOfMemoryError)
         assertEquals("el de antes", File(att, "$a.bin").readText())
         assertEquals(listOf("$a.bin"), att.list()!!.toList())
+    }
+
+    // ---- CR-3 to CR-5 (review of the delta): an import whose vault is already written, and what fails while undoing ----
+
+    private val otraMaestra get() = "maestra-de-la-copia".toCharArray()
+
+    /** The copy of another vault, with its own master and one note, «c»: a .sgbak with an attachment, or the JSON export. */
+    private suspend fun otraCopia(conAdjunto: Boolean = true): ByteArray {
+        val archivo = File(tmp.newFolder(), "vault.bin")
+        val s = store(archivo = archivo)
+        s.load()
+        s.create(otraMaestra)
+        s.upsert(VaultEntry("c", EntryType.NOTE, "De la copia", createdAt = 0, updatedAt = 0))
+        if (conAdjunto) assertTrue(s.addAttachment("c", ByteArrayInputStream(ByteArray(10) { 4 }), "c.txt"))
+        return if (!conAdjunto) archivo.readBytes() else ByteArrayOutputStream().also { assertTrue(s.exportBackup(it)) }.toByteArray()
+    }
+
+    private suspend fun VaultStore.conSuNota() {
+        load()
+        create(maestra)
+        upsert(VaultEntry("n", EntryType.NOTE, "Nota", createdAt = 0, updatedAt = 0))
+        assertTrue(addAttachment("n", ByteArrayInputStream(ByteArray(10) { 3 }), "a.txt"))
+    }
+
+    /** The imported vault is the open one and the one on disk, with its attachment if it brings one: here and after a restart. */
+    private suspend fun assertImportada(s: VaultStore, conAdjunto: Boolean) {
+        suspend fun mira(v: VaultStore) {
+            val e = (v.state.value as VaultState.Unlocked).entries.single()
+            assertEquals("c", e.id)
+            if (conAdjunto) assertArrayEquals(ByteArray(10) { 4 }, v.openAttachment("c", e.attachments.single().id))
+        }
+        mira(s)
+        assertEquals(if (conAdjunto) 1 else 0, adjuntos().size)
+        val otra = store().also { it.load(); it.unlock(otraMaestra) }
+        mira(otra)
+    }
+
+    /** CR-3: the memory runs out as the save comes back, with the file written: the import is saved, and nothing is undone. */
+    @Test fun importarConElArchivoYaEscritoNoSeDeshace() = runTest {
+        for ((conBoveda, conAdjunto) in listOf(false to true, true to true, false to false, true to false)) {
+            val caso = "with a vault open: $conBoveda, with an attachment: $conAdjunto"
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val copia = otraCopia(conAdjunto)
+            val io = FallaAlVolver()
+            // The hops to io after the settings: setting aside (no vault), moving (attachments) and the save.
+            val i = importa(io) { io.en = 1 + (if (conBoveda) 0 else 1) + (if (conAdjunto) 1 else 0) }
+            if (conBoveda) i.s.conSuNota() else i.s.load()
+            val e = runCatching { i.s.importReplace(ByteArrayInputStream(copia), otraMaestra) }.exceptionOrNull()
+            assertEquals("$caso: the hop that fails is reached", 0, io.en)
+            assertEquals(caso, null, e)
+            assertEquals("$caso: the settings stay", 0, i.deshechos())
+            assertImportada(i.s, conAdjunto)
+        }
+    }
+
+    /** CR-4: the move of the attachments is done and fails as it comes back: they go back all the same. */
+    @Test fun importarQueFallaAlVolverDeMoverDevuelveLosAdjuntos() = runTest {
+        val copia = otraCopia()
+        val io = FallaAlVolver()
+        val i = importa(io) { io.en = 1 }
+        i.s.conSuNota()
+        val antes = adjuntos()
+        val disco = boveda.readBytes()
+        assertTrue(runCatching { i.s.importReplace(ByteArrayInputStream(copia), otraMaestra) }.isFailure)
+        assertEquals("none of the copy's stays", antes, adjuntos())
+        assertArrayEquals(disco, boveda.readBytes())
+        assertEquals(1, i.deshechos())
+        assertClaveBorrada(i)
+        assertEquals("n", (i.s.state.value as VaultState.Unlocked).entries.single().id)
+    }
+
+    /** CR-4: what goes wrong while undoing never hides the first error. */
+    @Test fun unErrorAlDeshacerNoTapaElPrimero() = runTest {
+        var falla = false
+        val i = importa(writeFile = { f, t -> if (falla) throw OutOfMemoryError("test") else f.writeText(t) }, alDeshacer = { throw StackOverflowError("undo") }) { falla = true }
+        val copia = copiaConAdjunto(i.s)
+        assertImportarNoCambiaNada(i, copia, boveda.readBytes(), adjuntos())
+    }
+
+    private fun movido(target: File, displaced: File?): Any =
+        Class.forName("app.seguridad.vault.VaultStore\$Moved").declaredConstructors.first { it.parameterCount == 2 }.apply { isAccessible = true }.newInstance(target, displaced)
+
+    private fun devuelve(vararg moved: Any) {
+        VaultStore::class.java.getDeclaredMethod("putBack", List::class.java).apply { isAccessible = true }.invoke(store(), moved.toList())
+    }
+
+    /** CR-4: an [Error] with one attachment does not keep the others from going back; one noted and never set aside stays. */
+    @Test fun unErrorConUnAdjuntoNoImpideDevolverLosDemas() {
+        fun f(name: String, text: String? = null) = File(tmp.root, name).apply { if (text != null) writeText(text) }
+        val roto = object : File(tmp.root, "roto") { override fun toPath(): java.nio.file.Path = throw OutOfMemoryError("test") }
+        roto.writeText("x")
+        val quieto = f("quieto.bin", "el de antes")
+        val a = f("a.bin", "el nuevo")
+        devuelve(movido(a, f("a.prev", "el de antes")), movido(quieto, f("no-llego.prev")), movido(f("b.bin", "nuevo"), roto))
+        assertEquals("el de antes", a.readText())
+        assertEquals("noted, never moved", "el de antes", quieto.readText())
+    }
+
+    /** CR-4: the first move, setting the old file aside, fails: it stays in its place. */
+    @Test fun siNoSePuedeApartarUnAdjuntoSigueEnSuSitio() {
+        val a = "a".repeat(32)
+        val att = File(tmp.root, "att").apply { mkdirs() }
+        File(att, "$a.bin").writeText("el de antes")
+        val temp = File(tmp.root, "import-x")
+        File(temp, "prev/$a.bin/x").apply { parentFile!!.mkdirs(); writeText("x") } // In the way: nothing can be moved over it.
+        val nuevo = File(temp, a).apply { writeText("el nuevo") }
+        val mueve = VaultStore::class.java.getDeclaredMethod("moveIn", Set::class.java, Map::class.java, File::class.java).apply { isAccessible = true }
+        assertThrows(java.lang.reflect.InvocationTargetException::class.java) { mueve.invoke(store(), setOf(a), mapOf(a to nuevo), temp) }
+        assertEquals("el de antes", File(att, "$a.bin").readText())
+    }
+
+    /** CR-5: the clock's mark fails after the save: the imported vault is already the open one, and the next save is of it. */
+    @Test fun importarQueFallaAlBajarElRelojDejaAbiertaLaImportada() = runTest {
+        for (conAdjunto in listOf(true, false)) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val copia = otraCopia(conAdjunto)
+            val i = importa(onClockReset = { throw OutOfMemoryError("test") }) {}
+            i.s.conSuNota()
+            assertTrue(runCatching { i.s.importReplace(ByteArrayInputStream(copia), otraMaestra) }.exceptionOrNull() is OutOfMemoryError)
+            assertEquals(0, i.deshechos())
+            i.s.upsert(VaultEntry("d", EntryType.NOTE, "Después", createdAt = 0, updatedAt = 0))
+            val otra = store().also { it.load(); it.unlock(otraMaestra) }
+            assertEquals(setOf("c", "d"), (otra.state.value as VaultState.Unlocked).entries.map { it.id }.toSet())
+        }
+    }
+
+    /** CR-5: it fails while it opens, once saved: locked, the key wiped, and never the vault of before over the new file. */
+    @Test fun importarQueFallaAlAbrirQuedaBloqueadaConLaImportada() = runTest {
+        for ((conBoveda, conAdjunto) in listOf(true to true, true to false, false to true, false to false)) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val copia = otraCopia(conAdjunto)
+            var falla = false
+            val i = importa(onClockSeen = { if (falla) throw OutOfMemoryError("test") }) { falla = true }
+            if (conBoveda) i.s.conSuNota() else i.s.load()
+            assertTrue(runCatching { i.s.importReplace(ByteArrayInputStream(copia), otraMaestra) }.exceptionOrNull() is OutOfMemoryError)
+            assertClaveBorrada(i)
+            assertEquals(0, i.deshechos())
+            assertTrue("${i.s.state.value}", i.s.state.value is VaultState.Locked)
+            falla = false
+            val disco = boveda.readBytes()
+            runCatching { i.s.upsert(VaultEntry("x", EntryType.NOTE, "X", createdAt = 0, updatedAt = 0)) }
+            assertArrayEquals("nothing is saved with it closed", disco, boveda.readBytes())
+            i.s.unlock(otraMaestra)
+            assertImportada(i.s, conAdjunto)
+        }
+    }
+
+    /** A11 with that order: only an import that is saved lowers the clock's mark, and lowering it is the last thing said. */
+    @Test fun laImportacionBajaElRelojSoloDespuesDeGuardar() = runTest {
+        for (conAdjunto in listOf(true, false)) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val copia = otraCopia(conAdjunto)
+            val pasos = mutableListOf<String>()
+            var falla = true
+            val i = importa(
+                writeFile = { f, t -> if (falla) throw IOException("disco lleno"); f.writeText(t); pasos += "guarda" },
+                onClockSeen = { pasos += "sube" }, onClockReset = { pasos += "baja" },
+            ) {}
+            i.s.load()
+            assertTrue(runCatching { i.s.importReplace(ByteArrayInputStream(copia), otraMaestra) }.isFailure)
+            assertEquals("a failed save lowers nothing", emptyList<String>(), pasos)
+            falla = false
+            i.s.importReplace(ByteArrayInputStream(copia), otraMaestra)
+            assertEquals(listOf("guarda", "sube", "baja"), pasos)
+        }
+    }
+
+    /**
+     * RBB-7 with DIR-1: the new file is written and there is no memory to read it back: «Crea tu bóveda». After a restart it
+     * opens with its master; and creating another one without a restart sets the first one aside whole.
+     */
+    @Test fun creadaYSinMemoriaParaLeerlaNoSePierde() = runTest {
+        val io = SinMemoria()
+        var falla = true
+        val s = store(io = io, writeFile = { f, t -> f.writeText(t); if (falla) { io.falla = true; throw OutOfMemoryError("test") } })
+        s.load()
+        assertEquals(KDF_NO_MEMORY_NOW, runCatching { s.create(maestra) }.exceptionOrNull()?.message)
+        assertTrue("${s.state.value}", s.state.value is VaultState.NoVault)
+        io.falla = false
+        falla = false
+        val primera = boveda.readBytes()
+        val reiniciada = store().also { it.load() }
+        assertTrue(reiniciada.state.value is VaultState.Locked)
+        val copiaDelDisco = File(tmp.newFolder(), "vault.bin").apply { writeBytes(primera) }
+        store(archivo = copiaDelDisco).also { it.load(); it.unlock(maestra) }.let { assertTrue(it.state.value is VaultState.Unlocked) }
+        s.create(otraMaestra)
+        assertTrue(s.state.value is VaultState.Unlocked)
+        assertArrayEquals(primera, File(tmp.root, "vault.bin.bad-5000").readBytes())
     }
 }
