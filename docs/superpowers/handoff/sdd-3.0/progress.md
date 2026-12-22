@@ -323,3 +323,21 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - El plan de la parte 2, en borrador (16 tareas, 2.0 a 2.15; sin decisiones para el dueño), enviado a la vez al Abogado (visto bueno del principio) y al director. Entra en el repositorio con lo que digan.
 - Revisión de 0b.2 (`tarea-0b.2-revision.md`): **aprobada**; ningún resto del secreto ni diferencia en 40 000 secuencias al azar. H-1 (Importante, del plan): la fila 6 de B1 no se puede cumplir, porque con texto en composición el campo de hoy borra de ella y el nuevo, como la plataforma, no; al director, antes de medir. H-3 a H-6, Bajas e Info: las aplica la 0b.3 en un commit aparte; la tabla fija de H-3, a la parte 4.
 - Parte P: ronda de P.7 hecha (`59e76de8` a `df50020a`: H-1 a H-7 arreglados, 78 casos y 50 controles), en repaso; P.2 (`5a5999d2`) y P.3 (`a5186afe`) confirmadas, a falta del informe final de su autor; empezada P.1 (la subida desde la 2.1.2, R6-8), que la sonda permite.
+- Ruling (director, 22-12-2026, R16-1 a R16-14): **el plan de la parte 2, aprobado con cambios.** Empiezan ya la 2.0 y la 2.2. La 2.3 espera solo a la 0b.3 cerrada, y no a la 2.1. Los carriles A y B salen de la 2.3. El C espera al Ruling del *spike* y a la 2.1.
+- Cambios al plan:
+  - la 2.7 («la forma de una copia») pasa a la parte 3, con el código 28 y su objetivo de *fuzzing*;
+  - S6 sale del *spike*, y S4 se amplía: 10 000 firmas del oráculo aceptadas, una categoría por caso frontera y la API estricta de *ph*;
+  - la 2.13, sin trabajo en la CI: los 30 minutos por objetivo son puerta del cierre de la parte y del PR final;
+  - el paso 3 de la 2.14 va a la lista de la parte 3;
+  - en la 2.15, la revisión de la rama va dentro de las dos zonas de la auditoría;
+  - añadidos: el test de la tarjeta guardada que deja de leerse; una bóveda v4 con identidad y contacto en `DatosFijosTest`; la lista de espacios comprobada en el emulador, o como límite con nombre; un test de fuente para el `soltar` de cada manejador; la lista de crates desde `cargo tree` (17) y `getrandom` fuera del grafo.
+- Decisiones:
+  - DD-1, (a): `verify_strict` y clave canónica, sin aviso en la app y con una línea en el README y en las notas;
+  - DD-2: `ml-kem` `=0.3.7`, a revisar en la parte 7;
+  - DD-3: el ZIP se queda en `java.util.zip` toda la 3.0, con nota de corrección en la §9 del diseño;
+  - DD-4 a DD-8: sí. M-14 pasa a la parte 3.
+- El NFC (R16-10): aceptable y no se evita. Alcanza también al nombre de una tarjeta guardada. Se dice en el README y en las notas. Si `nfcComoLaJvm` cuenta una escritura de uso corriente, vuelve al director.
+- R-3 del Abogado (R16-11): el criterio son los bytes de la 2.1.2. El *spike* apunta qué versión del borrador los reproduce y si la 05 los cambia. Los textos nombran el borrador y su versión.
+- Para el dueño: nada que decidir. Una frase para su conocimiento (R16-14).
+- Vuelve al director: el informe del *spike*; un `=0.3.7` que no resuelva; una firma del oráculo rechazada por `verify_strict`.
+- Abogado, al principio de la parte 2 (`abogado-parte-2-inicio.md`): visto bueno, con cambios (O-1 a O-5, R-1 a R-6). Árbol de la parte 2: `/home/user/clavero-formatos`, rama local `local/parte-2`.
