@@ -134,14 +134,15 @@ class CryptoInventarioTest {
         }
     }
 
-    /** The core's own two files declare the calls; what goes through them is looked for everywhere else. */
-    private val delNucleo = setOf("nucleo/Nucleo.kt", "nucleo/NucleoNativo.kt")
+    /** The core's own files declare the calls; what goes through them is looked for everywhere else. */
+    private val delNucleo = (listOf("Nucleo", "NucleoNativo") + CARRILES.split("|")).map { "nucleo/$it.kt" }.toSet()
 
     /**
      * The ways a call could hide from a search by its name: an import with another name of anything an inventory looks for,
      * a member of [Nucleo] or of VaultCrypto imported by itself, VaultCrypto as a value (`with`, `apply`, a typealias, an
      * extension…: anything but the name of one of its members after it), and [Nucleo]'s AEAD and derivations, or the bridge,
-     * used past `crypto/`.
+     * used past `crypto/`. The lanes of part 2 are called from the formats themselves, so only their other names, their members
+     * imported and their values hide a call; each call is listed ([inicioDeDerivacion]).
      */
     private fun escondites(de: Map<String, String>): List<String> {
         val suelto = Regex("""(?<!\bobject )\bVaultCrypto\b(?!\s*(\.|::)\s*(${miembrosDeVaultCrypto(de).joinToString("|")})\b)""")
@@ -152,9 +153,10 @@ class CryptoInventarioTest {
         when {
             Regex("""^import\s.*\bVaultCrypto\s*\.""").containsMatchIn(l) -> "$ruta: a member of VaultCrypto: $l"
             !l.startsWith("import ") && suelto.containsMatchIn(l) -> "$ruta: VaultCrypto as a value: $l"
-            Regex("""^import\s+app\.seguridad\.\S*\.($NOMBRES|VaultCrypto|KdfLock|Nucleo|NucleoNativo)\s+as\s""").containsMatchIn(l) -> "$ruta: another name: $l"
-            Regex("""^import\s+app\.seguridad\.nucleo\.Nucleo(Nativo)?\.""").containsMatchIn(l) -> "$ruta: a member of the core: $l"
+            Regex("""^import\s+app\.seguridad\.\S*\.($NOMBRES|VaultCrypto|KdfLock|Nucleo|NucleoNativo|$CARRILES)\s+as\s""").containsMatchIn(l) -> "$ruta: another name: $l"
+            Regex("""^import\s+app\.seguridad\.nucleo\.(Nucleo|NucleoNativo|$CARRILES)\.""").containsMatchIn(l) -> "$ruta: a member of the core: $l"
             Regex("""\bNucleoNativo\b""").containsMatchIn(l) -> "$ruta: the bridge: $l"
+            !l.startsWith("import ") && Regex("""\b($CARRILES)\b(?!\s*(\.|::)\s*\w)""").containsMatchIn(l) -> "$ruta: a lane as a value: $l"
             !ruta.startsWith("crypto/") && Regex("""\bNucleo\s*(\.|::)\s*(aead|argon2id\w*|scrypt|pbkdf2)\b""").containsMatchIn(l) -> "$ruta: past crypto/: $l"
             else -> null
         }
@@ -355,9 +357,13 @@ class CryptoInventarioTest {
         Derivacion("ui/screens/SecretShareScreen.kt", "runs.combine({ check -> slip.combineShares(r.parts, pass, check) }) { pass.fill('\\u0000') }", Guarda.AQUI, "runs.combine({"),
     )
 
-    /** Where a derivation can start, or its lock is taken: qualified or not, called or as a reference. */
+    /**
+     * Where a derivation can start, or its lock is taken: qualified or not, called or as a reference. Of a lane, any member but
+     * those that only release a handle.
+     */
     private val inicioDeDerivacion = Regex(
-        """\bVaultCrypto\s*(\.|::)\s*($DE_LA_BOVEDA)\b|\b($DERIVAN)\s*\(|::\s*($DERIVAN)\b|\b(EXISTING_DERIVE|kekDerive|vaultKekDerive)\b|\bKdfLock\s*(\.|::)\s*(derive|deriveBlocking)\b""",
+        """\bVaultCrypto\s*(\.|::)\s*($DE_LA_BOVEDA)\b|\b($DERIVAN)\s*\(|::\s*($DERIVAN)\b|\b(EXISTING_DERIVE|kekDerive|vaultKekDerive)\b|\bKdfLock\s*(\.|::)\s*(derive|deriveBlocking)\b|""" +
+            """\b($CARRILES)\s*(\.|::)\s*(?!$SOLO_SUELTAN\b)\w+""",
     )
 
     /** The same inside vault/Vault.kt, where VaultCrypto calls its own without its name. */
@@ -506,6 +512,35 @@ class CryptoInventarioTest {
         assertEquals(emptyList<String>(), problemasDeDerivacion(con("ui/screens/ImportScreen.kt", "input.read()")))
     }
 
+    /**
+     * 3.0, part 2: the lanes of the bridge (task 2.3) derive too, so every member of theirs that is used is listed, unless its
+     * name says that it only releases a handle. A new one fails here until it is listed, whether it derives or not.
+     */
+    @Test
+    fun losCarrilesDelPuenteSeVen() {
+        val sondas = listOf("NucleoFormatos" to "textoAbrir", "NucleoBoveda" to "bovedaAbrirClave", "NucleoPk" to "loQueSea").flatMap { (clase, metodo) ->
+            val import = "import app.seguridad.nucleo.$clase"
+            listOf(
+                "called" to con("vault/Trash.kt", "$clase.$metodo(t, 0, pw)", import),
+                "qualified" to con("vault/Trash.kt", "app.seguridad.nucleo.$clase.$metodo(t, 0, pw)"),
+                "in crypto/" to con("crypto/Crypto.kt", "Nucleo.llamar(Nucleo.Contexto.OTRA) { $clase.$metodo(t, 0, pw) }"),
+                "in the vault" to con("vault/Vault.kt", "$clase.$metodo(t, 0, pw)"),
+                "in two lines" to con("vault/Trash.kt", "$clase\n        .$metodo(t, 0, pw)"),
+                "a reference" to con("vault/Trash.kt", "val f = $clase::$metodo"),
+                "another name" to con("vault/Trash.kt", "C.$metodo(t, 0, pw)", "$import as C"),
+                "a member imported" to con("vault/Trash.kt", "$metodo(t, 0, pw)", "$import.$metodo"),
+                "all its members imported" to con("vault/Trash.kt", "$metodo(t, 0, pw)", "$import.*"),
+                "with" to con("vault/Trash.kt", "with($clase) { $metodo(t, 0, pw) }"),
+                "run" to con("vault/Trash.kt", "$clase.run { $metodo(t, 0, pw) }"),
+                "a value" to con("vault/Trash.kt", "val c = $clase\n    c.$metodo(t, 0, pw)"),
+                "a typealias" to fuentes + ("vault/Trash.kt" to fuentes.getValue("vault/Trash.kt") + "\ntypealias Caja = app.seguridad.nucleo.$clase\n"),
+            ).map { (forma, copia) -> "$clase, $forma" to copia }
+        }
+        assertEquals("not seen", emptyList<String>(), sondas.filter { (_, copia) -> problemasDeDerivacion(copia).isEmpty() }.map { it.first })
+        // Releasing a handle derives nothing, and neither does the import.
+        assertEquals(emptyList<String>(), problemasDeDerivacion(con("vault/Trash.kt", "NucleoFormatos.flujoSoltar(id)", "import app.seguridad.nucleo.NucleoFormatos")))
+    }
+
     /** What is not a call stays out: a comment that names one, and a listed call with a comment or in two lines. */
     @Test
     fun unComentarioNoEsUnaLlamada() {
@@ -537,6 +572,12 @@ class CryptoInventarioTest {
         /** The functions that derive a key from a password, or call one that does. */
         const val DERIVAN = "encryptText|decryptText|encryptStream|decryptStream|keyForHeader|fileKey|argon2id\\w*|scrypt\\w*|pbkdf2\\w*|" +
             "readImport|openAegis|openTwoFas|openBitwarden|splitSecret|combineShares|feistel"
+
+        /** The classes of the bridge of part 2, one per lane (task 2.3). */
+        const val CARRILES = "NucleoFormatos|NucleoBoveda|NucleoPk"
+
+        /** The members of a lane that release a handle, by the names NucleoFuenteTest asks for (`cadaManejadorSeSuelta`). */
+        const val SOLO_SUELTAN = "\\w*([Ss]oltar|[Cc]errar)"
 
         /** The members of VaultCrypto that derive. */
         const val DE_LA_BOVEDA = "create|createWithData|unlock|changeMaster|afterMasterUnlock\\w*"

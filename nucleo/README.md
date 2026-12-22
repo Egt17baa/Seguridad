@@ -25,7 +25,7 @@ cargo +nightly-2026-11-15 miri test --locked --test asignador   # Miri, donde ha
 cargo +nightly-2026-11-15 miri test --locked --lib secreto
 cargo +nightly-2026-11-15 miri test --locked --lib prim::kdf
 cargo +nightly-2026-11-15 miri test --locked --lib borra        # lo que queda de un cifrado al soltarlo, y de un manejador
-cargo +nightly-2026-11-15 miri test --locked --lib manejador    # la tabla de manejadores entera; todavía no está en la CI
+cargo +nightly-2026-11-15 miri test --locked --lib manejador    # la tabla de manejadores entera, con sus hilos
 export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"   # para las cuatro siguientes
 cargo +nightly-2026-11-15 miri test --locked --lib prim::contrasena
 cargo +nightly-2026-11-15 miri test --locked --lib prim::resumen

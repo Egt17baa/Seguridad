@@ -305,12 +305,13 @@ class WorkflowHardeningTest {
             grep -F 'must be built with panic = "unwind"' "@RUNNER_TEMP/abort.txt"
         """,
         // The audit of part 1: the passwords and the digests too, with few cases of proptest and Miri's isolation in place.
+        // Part 2: the table of handles.
         "Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)" to """
             working-directory: nucleo
             run: |
             set -o pipefail
             export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
+            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
             cargo +nightly-2026-11-15 miri test --locked @tests | tee "@RUNNER_TEMP/miri.txt"
             if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "@RUNNER_TEMP/miri.txt"; then
             echo "::error::Miri ran no test with «@tests»"
@@ -336,6 +337,7 @@ class WorkflowHardeningTest {
             "if CARGO_PROFILE_DEV_PANIC=abort cargo check" to "if cargo check",
             "            exit 1\n          fi\n          grep -F 'must be built" to "          fi\n          grep -F 'must be built",
             " \"--lib borra\" " to " ",
+            " \"--lib manejador\" " to " ",
             " \"--lib prim::contrasena\" " to " ",
             " \"--lib prim::resumen\" " to " ",
             " \"--features prueba-campo --lib campo\" " to " ",

@@ -526,12 +526,13 @@ jobs:
       # and a filter that finds no test (a module renamed) fails instead of passing. The passwords and the digests, from the
       # audit of part 1, with 8 cases per property (2000 without Miri), given to proptest without taking Miri's isolation off.
       # Part 0 bis: also the buffer of the test field, which only exists with its feature.
+      # Part 2: the table of handles, with its threads.
       - name: Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)
         working-directory: nucleo
         run: |
           set -o pipefail
           export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
+          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
             cargo +nightly-2026-11-15 miri test --locked $tests | tee "$RUNNER_TEMP/miri.txt"
             if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "$RUNNER_TEMP/miri.txt"; then
               echo "::error::Miri ran no test with «$tests»"
