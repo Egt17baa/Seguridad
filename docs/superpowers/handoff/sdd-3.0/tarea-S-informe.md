@@ -19,7 +19,7 @@ Cada caso se vio primero en rojo, con el guion de antes, contra el `adb` falso.
 
 **S4:** el registro no permite saber la causa. La línea añade ahora lo que la distingue: `emulador.py fila` da cuántas teclas tiene la fila de la «a» y el nombre de la última, y salen la de borrar y los nodos antes y durante la pulsación. No se ha hecho ningún otro intento.
 
-**Probado en esta ronda:** `autoprueba`, `bash -n`, `shellcheck -S warning` y el `adb` falso con el caso bueno y los fallos de la ronda y de antes. `theEmulatorJobIsManualReadOnlyAndHasItsControls` falló primero y ahora pasa. En el árbol compartido, `WorkflowHardeningTest` tenía además dos tests en rojo de la 0b.3, que estaba a medias; no son de esta tarea ni están en su commit.
+**Probado en esta ronda:** `autoprueba`, `bash -n`, `shellcheck -S warning` y el `adb` falso con el caso bueno y los fallos de la ronda y de antes. `theEmulatorJobIsManualReadOnlyAndHasItsControls` falló primero y ahora pasa. En el árbol compartido, `WorkflowHardeningTest` tenía además dos tests en rojo de la 0b.3, que estaba a medias; no son de esta tarea ni están en su commit. Sobre un árbol limpio con solo lo confirmado, `./gradlew -p jvm-check test --tests 'app.seguridad.tools.*'` pasa entero, y `check-cabeceras.sh` también.
 
 Lo que sigue es el informe de antes de la CI #176, con la frase de I-1 corregida.
 
