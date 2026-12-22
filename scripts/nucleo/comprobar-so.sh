@@ -10,6 +10,8 @@
 #   - the .so carries a marker of a test feature (I-1): CLAVERO_FEATURE_TEST_RNG, CLAVERO_FEATURE_CANARIO or (3.0, part 1,
 #     task 1.6) CLAVERO_FEATURE_PRUEBA_ABORT, the feature of the test variant pruebaAbort, which is never published;
 #   - it needs liblog or imports __android_log*, or exports any dynamic symbol other than JNI_OnLoad;
+#   - it does not import sigaction, sigfillset and _exit from libc: the guard against crash reports (src/cierre.rs, 3.0, part
+#     1, task 1.6), the only code of the core that uses them, is not in it;
 #   - it carries a path of the machine that built it (/home/, /root/ or /Users/: FA0-09);
 #   - with a target, `cargo tree -e features` (the build without --features, that is, the default features) shows
 #     test-rng, canario or prueba-abort enabled for it: it catches a test feature added to `default`, not one passed by hand;
@@ -72,6 +74,13 @@ if [ "$exportados" != "JNI_OnLoad " ]; then
     fallo=1
 fi
 
+for simbolo in sigaction sigfillset _exit; do
+    if ! grep -E -q "^UND $simbolo(@|$)" <<< "$simbolos"; then
+        echo "comprobar-so: $so does not import $simbolo: the guard of nucleo/src/cierre.rs is not in it" >&2
+        fallo=1
+    fi
+done
+
 # 4. No path of the build machine (its user name) in the .so.
 if grep -a -E -q '/(home|root|Users)/' "$so"; then
     echo "comprobar-so: $so carries a path of the machine that built it: $(grep -a -o -E '/(home|root|Users)/[^/]*' "$so" | sort -u | head -3 | tr '\n' ' ')" >&2
@@ -114,4 +123,4 @@ fi
 if [ "$fallo" -ne 0 ]; then
     exit 1
 fi
-echo "comprobar-so: OK $so ($(wc -l <<< "$loads") LOAD, 16 KB, sin marcadores de prueba, sin logcat, solo JNI_OnLoad$arm64)"
+echo "comprobar-so: OK $so ($(wc -l <<< "$loads") LOAD, 16 KB, sin marcadores de prueba, sin logcat, solo JNI_OnLoad, con la guarda de cierre.rs$arm64)"

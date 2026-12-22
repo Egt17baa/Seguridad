@@ -20,9 +20,6 @@ jni = "0.22"
 # features every log call of `jni` is removed at compile time, so nothing can reach logcat even if a logger appeared.
 log = { version = "0.4", features = ["max_level_off", "release_max_level_off"] }
 zeroize = "1.9"
-# 3.0, parte 1 (tarea 1.6, R6-1 del director): `sigaction` y `_exit` del cierre sin informe (src/cierre.rs). Ya venía en
-# la `.so` con otras dependencias, con esta misma versión: no entra ningún crate.
-libc = { version = "0.2.191", default-features = false }
 # 3.0, part 1 (task 1.1): the RustCrypto primitives; the core's own code only composes them (DC-3), never a primitive.
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
@@ -53,6 +50,12 @@ sha3 = { version = "0.12.0", default-features = false, features = ["zeroize"] }
 blake2 = { version = "0.11.0", default-features = false, features = ["zeroize"] }
 blake3 = { version = "1.8.9", default-features = false, features = ["pure", "zeroize"] }
 subtle = { version = "2.6.1", default-features = false }
+
+# 3.0, parte 1 (tarea 1.6, R6-1 del director): `sigaction` y `_exit` del cierre sin informe (src/cierre.rs), que solo se
+# compila en Android y en linux. Ya estaba en Cargo.lock, con esta misma versión, y en la `.so` de arm64 (por
+# `cpufeatures`): no entra ningún crate, pero sí es nuevo en las `.so` de armv7 y x86_64.
+[target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
+libc = { version = "0.2.191", default-features = false }
 
 [dev-dependencies]
 static_assertions = "1.1"

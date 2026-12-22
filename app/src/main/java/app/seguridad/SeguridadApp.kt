@@ -52,8 +52,8 @@ class SeguridadApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // 3.0, part 0: the core first (System.loadLibrary; its JNI_OnLoad only registers the native methods). Task
-        // 1.8 (R-C): cargar also runs the core's known-answer self-test, off the main thread (I-2); the main thread waits
+        // 3.0, part 0: the core first (System.loadLibrary; its JNI_OnLoad installs the guard of nucleo/src/cierre.rs,
+        // which takes eight signals of the whole process, and registers the native methods). Task 1.8 (R-C): cargar also runs the core's known-answer self-test, off the main thread (I-2); the main thread waits
         // for its answer, because nothing may be created or touched before it (some ms, like reading the settings).
         nucleoListo = runBlocking(Dispatchers.Default) { Nucleo.cargar() }
         if (!nucleoListo) {

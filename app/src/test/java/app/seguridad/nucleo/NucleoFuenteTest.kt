@@ -96,6 +96,8 @@ class NucleoFuenteTest {
         for (f in repoFile("nucleo/src").walk().filter { it.isFile && it.extension == "rs" && it.name != "cierre.rs" }) {
             assertFalse("${f.name} touches signals", "libc::" in f.readText())
         }
+        // CSI-7 of the review: nothing else in the .so imports these three, so comprobar-so.sh sees the guard in each ABI.
+        assertTrue("for simbolo in sigaction sigfillset _exit; do" in repoFile("scripts/nucleo/comprobar-so.sh").readText())
     }
 
     /**
