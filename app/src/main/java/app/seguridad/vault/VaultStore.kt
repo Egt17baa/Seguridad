@@ -700,8 +700,9 @@ class VaultStore(
 
     /**
      * RBB-7: [createLocked] failed after making [key]: the key is wiped (unless the vault is open with it) and the state
-     * says what the disk does. Not [writing] yet: nothing changed. Else, with the file there (known [saved], or the failure
-     * came after its write) the vault exists and is locked; without it, back to creating one.
+     * says what the disk does. Not [writing] yet: nothing changed. Else, with the file there (known [saved], or read back
+     * when the failure came after its write) the vault exists and is locked; without it, or if it cannot be read, back to
+     * creating one, which sets aside first whatever file is there ([keepAside]).
      */
     private suspend fun creationFailed(new: VaultFile, key: ByteArray, writing: Boolean, saved: Boolean) {
         synchronized(opening) {
@@ -710,17 +711,20 @@ class VaultStore(
             key.fill(0)
         }
         if (!writing) return
-        if (vault == null) vault = if (saved) new else writtenVault(new)
+        if (vault == null) vault = if (saved) new else writtenVault()
         _state.value = if (vault == null) VaultState.NoVault else VaultState.Locked
     }
 
-    /** What the vault file holds after a failed write; [new] when there is a file and no memory to read it ([keepAside] left none). */
-    private suspend fun writtenVault(new: VaultFile): VaultFile? = try {
+    /**
+     * What the vault file holds after a failed write; null when there is none or it cannot be read, also without memory: what
+     * is on disk is never supposed (DIR-1 of the director), as it can be an older vault that [keepAside] could not move.
+     */
+    private suspend fun writtenVault(): VaultFile? = try {
         withContext(io) { if (file.exists()) VaultCrypto.decodeFile(file.readText()) else null }
     } catch (e: Exception) {
         null
     } catch (e: OutOfMemoryError) {
-        new.takeIf { file.exists() }
+        null
     }
 
     /**
@@ -2034,7 +2038,11 @@ class VaultStore(
             } catch (e: Exception) {
                 key.fill(0)
                 throw CryptoFailure(IMPORT_SETTINGS_FAILED) // Nothing written: the vault and its copies' list are as they were.
+            } catch (e: Throwable) {
+                key.fill(0)
+                throw e
             }
+            // R14-26 of the director: an [Error] (no memory) in what follows undoes the same as an exception, and goes on as it is.
             // From here a failure before the save puts the settings back; [changed] (the revision) tells whether it saved.
             val before = _revision.value
             try {
@@ -2051,20 +2059,23 @@ class VaultStore(
                 }
                 val moved = try {
                     withContext(io) { moveIn(refs.mapTo(HashSet()) { it.id }, backup.first.attachments, backup.second) }
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     key.fill(0)
                     throw e
                 }
                 try {
                     save(checked)
                     changed()
-                } catch (e: Exception) {
-                    withContext(io) { putBack(moved) }
+                } catch (e: Throwable) {
                     key.fill(0)
+                    withContext(io) { putBack(moved) }
                     throw e
                 }
-            } catch (e: Exception) {
-                if (_revision.value == before) undo(prepared) // Not saved: still the old vault, with its list.
+            } catch (e: Throwable) {
+                if (_revision.value == before) { // Not saved: still the old vault, with its list; and nobody has the new key.
+                    key.fill(0)
+                    undo(prepared)
+                }
                 throw e
             }
             onClockReset(now()) // Saved: the copy's master password was verified and it is the vault now.
@@ -2104,7 +2115,7 @@ class VaultStore(
                 done += Moved(target, displaced) // Before the move in, so a failure there still puts the old one back.
                 move(files.getValue(id), target)
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             putBack(done)
             throw e
         }
