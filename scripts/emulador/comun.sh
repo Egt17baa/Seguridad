@@ -103,9 +103,9 @@ detectores_ven() {
 
 # The newest close Android has on record of a package (ApplicationExitInfo #0), whole.
 ultimo_cierre() {
-    adb_ shell dumpsys activity exit-info "$1" | tr -d '\r' | awk '/ApplicationExitInfo #0:/ { dentro = 1; next } /ApplicationExitInfo #1:/ { exit } dentro' || true
+    adb_ shell dumpsys activity exit-info "$1" | tr -d '\r' | awk '/ApplicationExitInfo #0:/ { dentro = 1; next } /ApplicationExitInfo #1:/ { dentro = 0 } dentro' || true
 }
-marca_de() { grep -o 'reason=.*status=-\?[0-9]*' <<< "$1" | head -n 1 || true; }
+marca_de() { grep -o 'reason=.*status=-\?[0-9]*' <<< "$1" | sed -n 1p || true; }
 
 # sin_informe <what> <package> <pid> <signal> <entries in DropBox before>: that process was closed by the core's guard
 # (nucleo/src/cierre.rs: an exit of its own with status 128 + signal) and Android kept no report of it. Twenty seconds,

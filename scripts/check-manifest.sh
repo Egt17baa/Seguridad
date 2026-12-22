@@ -212,7 +212,8 @@ done <<< "$components"
 # Task 1.1 bis (the director's ruling of 9-12-2026, and review M-5): no <uses-library> nor <uses-native-library> at
 # all, whatever its required.
 uses_library="$(printf '%s\n' "$tree" | grep -E '^ *E: uses-(native-)?library( |$)' -A3 | grep -oE 'name\(0x01010003\)="[^"]*"' | sed 's/^name(0x01010003)=//; s/"//g' || true)"
-if printf '%s\n' "$tree" | grep -qE '^ *E: uses-(native-)?library( |$)'; then
+# Never «printf … | grep -q»: with pipefail, its early exit skipped this check now and then (AU1-1 of the audit of part 1).
+if grep -qE '^ *E: uses-(native-)?library( |$)' <<< "$tree"; then
   fail "uses-library en el manifiesto final: $(printf '%s\n' "$uses_library" | paste -sd ',' - | sed 's/,/, /g') (cuenta también uses-native-library; ninguna biblioteca más puede cargarse en el proceso de Clavero)"
 fi
 

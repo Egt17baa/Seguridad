@@ -172,7 +172,8 @@ jobs:
           for so in "$RUNNER_TEMP"/so/lib/*/libclavero_nucleo.so; do bash scripts/nucleo/comprobar-so.sh "$so"; done
           # Ruling of task 0.6: a 32-bit x86 device installs the app (lib/x86/ of AndroidX) and sees NUCLEO_ABI. If that
           # library goes, such a device can no longer install it: the ruling has to be looked at again.
-          if ! unzip -l app/build/outputs/apk/release/app-release.apk | grep -q ' lib/x86/'; then
+          contenido="$(unzip -l app/build/outputs/apk/release/app-release.apk)"
+          if ! grep -q ' lib/x86/' <<< "$contenido"; then
             echo "::error::El APK ya no lleva lib/x86/: un móvil x86 de 32 bits no podrá instalarlo (Ruling de la tarea 0.6)."
             exit 1
           fi
@@ -521,12 +522,14 @@ jobs:
         run: cargo audit
 
       # RA-3 and RA-4 of the branch review of part 1: also the tests that read the memory of a cipher after it is dropped,
-      # and a filter that finds no test (a module renamed) fails instead of passing.
-      - name: Miri (the allocator, the secrets, the key derivations and the wiping)
+      # and a filter that finds no test (a module renamed) fails instead of passing. The passwords and the digests, from the
+      # audit of part 1, with 8 cases per property (2000 without Miri), given to proptest without taking Miri's isolation off.
+      - name: Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)
         working-directory: nucleo
         run: |
           set -o pipefail
-          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra"; do
+          export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
+          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib prim::contrasena" "--lib prim::resumen"; do
             cargo +nightly-2026-11-15 miri test --locked $tests | tee "$RUNNER_TEMP/miri.txt"
             if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "$RUNNER_TEMP/miri.txt"; then
               echo "::error::Miri ran no test with «$tests»"

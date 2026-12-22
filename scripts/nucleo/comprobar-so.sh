@@ -20,6 +20,8 @@
 #     0.7 build them on aarch64 by default and pick them at run time (`cpufeatures`), with a software fallback; this
 #     catches a `--cfg aes_backend="soft"` / `polyval_backend="soft"` or a crate change that drops them.
 # llvm-readelf and llvm-objdump: from $ANDROID_NDK_HOME, or on the PATH.
+# No output goes into «| grep -q»: its early exit fails the pipe now and then (SIGPIPE, with pipefail) and an `if` would skip
+# the check (AU1-1 of the audit of part 1). Read whole into a variable, a tool that fails stops the script (EarlyExitPipeTest).
 set -euo pipefail
 
 so="${1:?usage: comprobar-so.sh <so> [target]}"
@@ -59,7 +61,8 @@ for marca in CLAVERO_FEATURE_TEST_RNG CLAVERO_FEATURE_CANARIO CLAVERO_FEATURE_PR
 done
 
 # 3. Nothing reaches logcat, and the only entry is JNI_OnLoad (the others are registered with RegisterNatives).
-if "$readelf" -dW "$so" | grep -E -q 'NEEDED.*\[liblog\.so\]'; then
+dinamica="$("$readelf" -dW "$so")"
+if grep -E -q 'NEEDED.*\[liblog\.so\]' <<< "$dinamica"; then
     echo "comprobar-so: $so needs liblog.so" >&2
     fallo=1
 fi
@@ -83,7 +86,7 @@ done
 
 # 4. No path of the build machine (its user name) in the .so.
 if grep -a -E -q '/(home|root|Users)/' "$so"; then
-    echo "comprobar-so: $so carries a path of the machine that built it: $(grep -a -o -E '/(home|root|Users)/[^/]*' "$so" | sort -u | head -3 | tr '\n' ' ')" >&2
+    echo "comprobar-so: $so carries a path of the machine that built it: $(grep -a -o -E '/(home|root|Users)/[^/]*' "$so" | sort -u | sed -n '1,3p' | tr '\n' ' ')" >&2
     fallo=1
 fi
 
@@ -100,7 +103,8 @@ fi
 # 6. arm64: AES and GHASH with the processor's instructions (aese, aesmc, pmull). Fails closed: no llvm-objdump, or
 # a disassembly without instructions, is a failure. Only the mnemonic column is read, word for word.
 arm64=""
-if "$readelf" -hW "$so" | grep -E -q 'Machine:[[:space:]]+AArch64'; then
+cabecera="$("$readelf" -hW "$so")"
+if grep -E -q 'Machine:[[:space:]]+AArch64' <<< "$cabecera"; then
     arm64=", AES y GHASH con aese, aesmc y pmull"
     objdump="$(herramienta llvm-objdump)"
     if [ -z "$objdump" ]; then
