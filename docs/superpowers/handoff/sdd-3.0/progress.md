@@ -360,3 +360,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - Los textos nombran `draft-ietf-hpke-pq-05` como borrador. Se retira el riesgo de congelar la 04 (R16-11).
 - La autoprueba de la 2.14 lleva también Ed25519ph.
 - Parte 2: los 636 casos de S3 quedan como vectores del repositorio (`2ad7c644`; 636 de 636 con el sondeo) y R17, en el plan (`124de7ec`). Empezada la 2.1.
+- CI #177 (`51085681761`, `1a5cdf23`, rama de publicación): **todo en verde**. P.2 vista en las dos imágenes del emulador: la pantalla sin núcleo sale con los dos temas. P.3: `build`, `nucleo` y `prueba-abort` compilan con el SDK de suma comprobada. P.2, cerrada; P.3, a falta de la ronda H-1 a H-5, que verá la siguiente CI de esa rama.
