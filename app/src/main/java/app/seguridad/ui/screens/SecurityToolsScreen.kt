@@ -67,6 +67,7 @@ import app.seguridad.crypto.Aead
 import app.seguridad.crypto.Bip39
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.ENCRYPTED_EXTENSION
+import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.crypto.KdfLock
 import app.seguridad.crypto.KdfParams
 import app.seguridad.crypto.MAX_TEXT_FILE_BYTES
@@ -92,6 +93,7 @@ import app.seguridad.crypto.passwordEntropy
 import app.seguridad.crypto.safeFileName
 import app.seguridad.crypto.strength
 import app.seguridad.net.PwnedPasswords
+import app.seguridad.nucleo.NucleoException
 import app.seguridad.tools.BREACH_SHORT
 import app.seguridad.tools.GENERATOR_EFF_SHORT
 import app.seguridad.tools.cipher.BreachSession
@@ -315,6 +317,13 @@ private class TextCryptoViewModel(
                 if (s.isCurrent(run)) {
                     s.error = if (useKeyNow && e.message == CryptoFailure().message) "Clave incorrecta o texto dañado" else e.message
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 3.0, RBB-1: a failure inside the core (NucleoException) is no CryptoFailure, and out of here it closes the app.
+                if (s.isCurrent(run)) s.error = if (encryptNow) "No se pudo cifrar el texto." else "No se pudo descifrar el texto."
+            } catch (e: OutOfMemoryError) {
+                if (s.isCurrent(run)) s.error = KDF_NO_MEMORY_NOW
             } finally {
                 secret.wipe()
                 // The operation has consumed the entered password; never leave it in the form after use.
@@ -1044,6 +1053,9 @@ private class BreachViewModel(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: NucleoException) {
+                // 3.0, RBB-4: the SHA-1 failed inside the core, before the network was used.
+                false to "No se pudo comprobar."
             } catch (e: Exception) {
                 false to "No se pudo comprobar. Revisa la conexión."
             } finally {

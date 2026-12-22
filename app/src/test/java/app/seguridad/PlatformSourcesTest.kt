@@ -248,8 +248,9 @@ class PlatformSourcesTest {
         // Review I-2: a save opens what it wrote, never decrypting the vault again on the caller's thread.
         val store = code("vault/VaultStore.kt")
         assertTrue("commit(next, key, since, mustSave = !bookkeeping, read = saved)" in store)
-        // Branch review, A m-3: and sorted there too.
-        assertTrue("withContext(compute) { VaultCrypto.read(next, key).sortedForShow() }" in store)
+        // Branch review, A m-3: and sorted there too. 3.0 (R14-18): a new vault is not read back either.
+        assertTrue("withContext(compute) { new.data.sortedForShow() }" in store)
+        assertFalse("VaultCrypto.read(next" in store)
     }
 
     /**
@@ -1646,5 +1647,27 @@ class PlatformSourcesTest {
         assertEquals(rename, 1, Regex("""\bdoc = """).findAll(rename).count())
         // Exactly these two calls: one per URI the provider gives back.
         assertEquals(c, 2, Regex("""documentOfTree\(""").findAll(c).count())
+    }
+
+    /**
+     * 3.0, the round of the branch review of part 1 (RBB-1 and RBB-4; R14-17 and R14-19): the view models that call the core
+     * catch any failure, in this order, with fixed texts: one out of `viewModelScope.launch` closes the app. The name of
+     * the exception's code never reaches the screen, and a failure inside the core does not blame the connection.
+     */
+    @Test fun `3_0 a failure of the core never closes «Cifrar texto» nor blames the connection`() {
+        val c = code("ui/screens/SecurityToolsScreen.kt")
+        val run = c.substringAfter("val result = KdfLock.derive(Dispatchers.Default) {").substringBefore("} finally {")
+        val order = listOf("} catch (e: CryptoFailure) {", "} catch (e: CancellationException) {", "} catch (e: Exception) {", "} catch (e: OutOfMemoryError) {").map { run.indexOf(it) }
+        assertTrue("$order", order.all { it >= 0 } && order == order.sorted())
+        assertEquals("throw e", run.substring(order[1], order[2]).substringAfter("{").trim())
+        assertEquals(
+            "if (s.isCurrent(run)) s.error = if (encryptNow) \"No se pudo cifrar el texto.\" else \"No se pudo descifrar el texto.\"",
+            run.substring(order[2], order[3]).substringAfter("{").trim(),
+        )
+        assertEquals("if (s.isCurrent(run)) s.error = KDF_NO_MEMORY_NOW", run.substring(order[3]).substringAfter("{").trim())
+        val check = c.substringAfter("val n = pwned.times(pw)").substringBefore("} finally {")
+        val nucleo = check.indexOf("} catch (e: NucleoException) {\n                false to \"No se pudo comprobar.\"\n")
+        val red = check.indexOf("} catch (e: Exception) {\n                false to \"No se pudo comprobar. Revisa la conexión.\"\n")
+        assertTrue("$nucleo $red", nucleo >= 0 && red > nucleo)
     }
 }

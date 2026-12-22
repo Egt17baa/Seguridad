@@ -13,9 +13,9 @@ import kotlin.coroutines.EmptyCoroutineContext
 /**
  * One key derivation of large memory at a time in the whole process (ruling R38, branch review B of 1.4.0, M-4).
  * [KdfParams.checkSane] lets one Argon2id take up to 128 MiB when it fits in three quarters of the heap: it is sized for
- * one derivation. Two at once (a «Comprobar una copia» stopped during its Argon2id, which cannot be cut, and the unlock
- * with the master right after it) could run out of heap and say [KDF_OUT_OF_MEMORY], which would not be true: the phone
- * has the memory for one, and a retry works.
+ * one derivation, and the core (3.0) keeps that bound with native memory. Two at once (a «Comprobar una copia» stopped
+ * during its Argon2id, which cannot be cut, and the unlock with the master right after it) could run out of memory and
+ * say [KDF_OUT_OF_MEMORY], which would not be true: the phone has the memory for one, and a retry works.
  *
  * Who takes it:
  * - every Argon2id of [app.seguridad.vault.VaultStore] (create, unlock, the master's confirmation, the rewrap after it,
@@ -51,9 +51,9 @@ object KdfLock {
 
     /**
      * Runs [block] on [context] holding the lock. A caller cancelled while it waits never runs [block]. Once [block]
-     * starts it runs to its end, the lock held until then even if the caller is cancelled meanwhile (Bouncy Castle's
-     * derivations cannot be interrupted), and what it made is returned to the caller all the same, so a key it derives
-     * always reaches the code that wipes it (BOV-3).
+     * starts it runs to its end, the lock held until then even if the caller is cancelled meanwhile (neither the core's
+     * derivations nor the ones still made with Bouncy Castle can be interrupted), and what it made is returned to the
+     * caller all the same, so a key it derives always reaches the code that wipes it (BOV-3).
      */
     suspend fun <T> derive(context: CoroutineContext, block: () -> T): T =
         mutex.withLock { withContext(NonCancellable) { withContext(context) { block() } } }

@@ -13,6 +13,7 @@ import app.seguridad.crypto.aead
 import app.seguridad.crypto.randomBytes
 import app.seguridad.crypto.safeFileName
 import app.seguridad.crypto.secureRandom
+import app.seguridad.nucleo.NucleoException
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -148,7 +149,8 @@ class AttachmentStore(val dir: File, private val random: SecureRandom = secureRa
 
     /**
      * The content of [ref], after checking the file's SHA-256 (in constant time) and the GCM tag. Any problem
-     * (missing, cut, changed or swapped file, bad reference) is [CryptoFailure] with [ATTACHMENT_DAMAGED].
+     * (missing, cut, changed or swapped file, bad reference) is [CryptoFailure] with [ATTACHMENT_DAMAGED]. A failure
+     * inside the core is not one of them: its [NucleoException] goes on, for the screen's generic text (RBB-3).
      * The caller wipes the result when done.
      */
     fun open(ref: AttachmentRef): ByteArray {
@@ -168,6 +170,8 @@ class AttachmentStore(val dir: File, private val random: SecureRandom = secureRa
                 throw CryptoFailure()
             }
             return plain
+        } catch (e: NucleoException) {
+            throw e
         } catch (e: Exception) {
             // One message for every cause: it says nothing about which check failed.
             throw CryptoFailure(ATTACHMENT_DAMAGED)

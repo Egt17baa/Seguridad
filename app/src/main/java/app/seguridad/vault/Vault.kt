@@ -386,13 +386,19 @@ object VaultCrypto {
         kdf: KdfParams = KdfParams(),
         random: SecureRandom = secureRandom,
         name: String = "",
-    ): Pair<VaultFile, ByteArray> {
+    ): Pair<VaultFile, ByteArray> = createWithData(master, now, kdf, random, name).let { it.file to it.dek }
+
+    /** [create], with the [data] the new file holds: [VaultStore] shows it without reading back what it has just saved. */
+    internal class NewVault(val file: VaultFile, val dek: ByteArray, val data: VaultData)
+
+    internal fun createWithData(master: CharArray, now: Long, kdf: KdfParams, random: SecureRandom = secureRandom, name: String = ""): NewVault {
         // 2.0, task 2: the name goes inside the encrypted blob, with the rest of the vault's data.
         VaultData(name = name).checkStructure()
         val dek = randomBytes(KEY_BYTES, random)
         try {
-            return wrap(dek, VaultData(vaultTag = newVaultTag(random), name = name), master, PasswordUse.NEW, now, kdf, random) to dek
-        } catch (e: Exception) {
+            val data = VaultData(vaultTag = newVaultTag(random), name = name)
+            return NewVault(wrap(dek, data, master, PasswordUse.NEW, now, kdf, random), dek, data)
+        } catch (e: Throwable) { // An OutOfMemoryError too: the key never stays behind.
             dek.fill(0)
             throw e
         }

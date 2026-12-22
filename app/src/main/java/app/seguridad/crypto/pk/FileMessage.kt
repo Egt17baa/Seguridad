@@ -15,6 +15,7 @@ import app.seguridad.crypto.readFully
 import app.seguridad.crypto.safeFileName
 import app.seguridad.crypto.secureRandom
 import app.seguridad.crypto.streamNonce
+import app.seguridad.nucleo.NucleoException
 import org.bouncycastle.crypto.signers.Ed25519phSigner
 import java.io.InputStream
 import java.io.OutputStream
@@ -340,11 +341,13 @@ private fun sealRecord(key: ByteArray, header: ByteArray, streamPrefix: ByteArra
 
 /**
  * Abre el registro sellado [sealed]; con [failure] si no se autentica (`aead` dice «Contraseña incorrecta», que aquí no
- * tiene sentido) o si Bouncy Castle lanza otra cosa.
+ * tiene sentido). Un fallo interno del núcleo no dice nada del archivo: su [NucleoException] sigue (RBB-3).
  */
 private fun openRecord(key: ByteArray, header: ByteArray, streamPrefix: ByteArray, counter: Int, last: Boolean, sealed: ByteArray, failure: String): ByteArray =
     try {
         aead(Aead.CHACHA20_POLY1305, false, key, streamNonce(streamPrefix, counter, last), header, sealed)
+    } catch (e: NucleoException) {
+        throw e
     } catch (e: Exception) {
         throw CryptoFailure(failure)
     }

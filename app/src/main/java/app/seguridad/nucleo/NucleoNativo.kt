@@ -121,7 +121,7 @@ internal object NucleoNativo {
      */
     @JvmStatic external fun autoprueba()
 
-    /** The self-test with case [romper] (0 to 18; -1 none) expected one bit off: 0 if it passes, else INTERNO's value. */
+    /** The self-test with case [romper] (0 to 20; -1 none) expected one bit off: 0 if it passes, else INTERNO's value. */
     @JvmStatic external fun probarAutoprueba(romper: Int): Int
 
     /** Makes the next [autoprueba] calls of this process expect case [i] one bit off (-1 undoes it): test-rng only. */

@@ -50,12 +50,13 @@ data class KdfParams(val memoryKiB: Int = DEFAULT_KDF_MEMORY_KIB, val iterations
         // Hard bounds, the same on every phone: no header may ask for more than MAX_KDF_MEMORY_KIB (128 MiB),
         // 10 passes or 4 lanes, however big the heap is.
         val outOfBounds = memoryKiB !in 8 * parallelism..MAX_KDF_MEMORY_KIB || iterations !in 1..10 || parallelism !in 1..4
-        // Above the default, refuse only what cannot fit: Bouncy Castle's Argon2 takes memoryKiB of the heap
-        // (plus about 3 % of object overhead) and the app needs room for itself, so a quarter of the heap stays
-        // free. «Alto» (128 MiB) then opens on any phone with at least 171 MiB per app, also on one that does not
-        // offer it for new data (see KdfProfile.availableOn); a 128 MiB phone could never run it, so it is refused
-        // before any work. Inside this bound an OutOfMemoryError is still possible and [argon2id] turns it into a
-        // CryptoFailure. The default is always accepted, or a phone with a small heap could not open its own data.
+        // Above the default, refuse only what cannot fit. The bound comes from Bouncy Castle's Argon2, which until 3.0
+        // took memoryKiB of the heap (plus about 3 % of object overhead) while the app needs room for itself, so a
+        // quarter of the heap stays free; the core's memory is native, and the bound is kept ([appHeapKiB]). «Alto»
+        // (128 MiB) then opens on any phone with at least 171 MiB per app, also on one that does not offer it for new
+        // data (see KdfProfile.availableOn); a 128 MiB phone could never run it, so it is refused before any work.
+        // Inside this bound running out of memory is still possible and [argon2id] turns it into a CryptoFailure.
+        // The default is always accepted, or a phone with a small heap could not open its own data.
         val cannotFit = memoryKiB > DEFAULT_KDF_MEMORY_KIB && memoryKiB > heapKiB * 3 / 4
         // 2.0, task 10, phase C, ronda 2 (n-1): two answers. Out of bounds first (a header no Clavero writes): the
         // parameters are not valid. Within bounds but more than this phone can give: it has no memory for them.
@@ -80,7 +81,8 @@ const val KDF_PARAMS_INVALID = "Parámetros de cifrado no válidos"
 /**
  * Shown when Argon2id runs out of memory instead of crashing the app, for a cost above the default (branch review, row
  * 38: «Alto», or a header with between 64 and 128 MiB; [KdfParams.checkSane]'s «cannot fit» is always above it). With the
- * default or less it is [KDF_NO_MEMORY_NOW]. No «close other apps»: Argon2id takes Clavero's own heap.
+ * default or less it is [KDF_NO_MEMORY_NOW]. No «close other apps»: the text is of when Argon2id
+ * took Clavero's own heap. Since 3.0 its memory is native; the Abogado looks at the text again at the end of 3.0.
  */
 const val KDF_OUT_OF_MEMORY =
     "No hay memoria suficiente para este coste de Argon2id, más alto que «Estándar». Cierra Clavero del todo, vuelve a " +
@@ -123,7 +125,7 @@ enum class PasswordUse {
 
 /**
  * How [utf8Of] treats a password that is not valid UTF-16. Task 1.8 of 3.0: the «?» of Have I Been Pwned is now encoded
- * by the core (`sha1HexChars`, `Uso::Reemplazo` in `nucleo/src/prim/contrasena.rs`), so only these two are left here.
+ * by the core (`sha1HexChars`, `Uso::Reemplazando` in `nucleo/src/prim/contrasena.rs`), so only these two are left here.
  */
 private enum class LoneSurrogates { REFUSE, BC_1_80 }
 

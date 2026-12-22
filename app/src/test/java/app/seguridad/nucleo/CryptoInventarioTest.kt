@@ -310,12 +310,13 @@ class CryptoInventarioTest {
         Derivacion("vault/Vault.kt", "val kek = argon2id(master, salt, kdf, use = PasswordUse.EXISTING)", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("vault/Vault.kt", "derive: KekDerive = EXISTING_DERIVE,", Guarda.EN_QUIEN_LA_LLAMA, veces = 2),
         Derivacion("vault/Vault.kt", "): VaultFile = afterMasterUnlockWithData(file, dek, master, now, kdf, random, prepare, derive, onCostKept).file", Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("vault/Vault.kt", "): Pair<VaultFile, ByteArray> = createWithData(master, now, kdf, random, name).let { it.file to it.dek }", Guarda.EN_QUIEN_LA_LLAMA),
         // The two defaults that only tests change: the Argon2id of VaultStore's wrap again, run inside its derive.
         Derivacion("vault/VaultStore.kt", "private val kekDerive: KekDerive = EXISTING_DERIVE,", Guarda.EN_EL_ARCHIVO, "val unlocked = derive {"),
         Derivacion("AppContainer.kt", "private val vaultKekDerive: app.seguridad.vault.KekDerive = app.seguridad.vault.EXISTING_DERIVE,", Guarda.EN_QUIEN_LA_LLAMA),
         // VaultStore.derive is KdfLock.derive(compute, block): create, unlock, confirm, delete, change, import.
         Derivacion("vault/VaultStore.kt", "private suspend fun <T> derive(block: () -> T): T = KdfLock.derive(compute, block)", Guarda.AQUI, "KdfLock.derive(compute, block)"),
-        Derivacion("vault/VaultStore.kt", "val (v, key) = derive { VaultCrypto.create(master, now(), kdf(), name = name) }", Guarda.AQUI, "derive { VaultCrypto.create("),
+        Derivacion("vault/VaultStore.kt", "val new = derive { VaultCrypto.createWithData(master, now(), kdf(), name = name) }", Guarda.AQUI, "derive { VaultCrypto.createWithData("),
         Derivacion("vault/VaultStore.kt", "val key = derive { VaultCrypto.unlock(v, master) }", Guarda.AQUI, "derive { VaultCrypto.unlock(", veces = 3),
         Derivacion("vault/VaultStore.kt", "derive { VaultCrypto.changeMaster(v, key, newMaster, now(), kdf()) }", Guarda.AQUI, "derive { VaultCrypto.changeMaster("),
         Derivacion("vault/VaultStore.kt", "val key = derive { VaultCrypto.unlock(incoming, master) }", Guarda.AQUI, "derive { VaultCrypto.unlock("),
@@ -538,7 +539,7 @@ class CryptoInventarioTest {
             "readImport|openAegis|openTwoFas|openBitwarden|splitSecret|combineShares|feistel"
 
         /** The members of VaultCrypto that derive. */
-        const val DE_LA_BOVEDA = "create|unlock|changeMaster|afterMasterUnlock\\w*"
+        const val DE_LA_BOVEDA = "create|createWithData|unlock|changeMaster|afterMasterUnlock\\w*"
 
         /** The function values that derive and have a common name, each in its file only. */
         val VALORES = mapOf("vault/BackupCheck.kt" to "unlock", "ui/screens/ImportScreen.kt" to "read")

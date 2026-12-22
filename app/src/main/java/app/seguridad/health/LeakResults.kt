@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.health
 
+import app.seguridad.nucleo.NucleoException
 import app.seguridad.vault.EntryType
 import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.lastPasswordChange
@@ -57,7 +58,8 @@ class LeakResults(
     data class Found(val times: Int, val mark: Long)
 
     /** How the last check ended: [NONE] while there is none (or it is running), else finished, cancelled or failed. */
-    enum class End { NONE, DONE, CANCELLED, FAILED }
+    /** [FAILED]: a request failed, usually the connection; [FAILED_INSIDE]: the core failed before the request of that password (RBB-4). */
+    enum class End { NONE, DONE, CANCELLED, FAILED, FAILED_INSIDE }
 
     /**
      * The last check of [epoch] and of the vault [vault] ([vaultIdentity] when it started): the logins it found leaked
@@ -171,6 +173,8 @@ class LeakResults(
                 } catch (e: CancellationException) {
                     if (stillOpen()) publish(r) { it.copy(running = false, end = End.CANCELLED) } else drop(r)
                     throw e
+                } catch (e: NucleoException) {
+                    if (stillOpen()) publish(r) { it.copy(running = false, end = End.FAILED_INSIDE) } else drop(r)
                 } catch (e: Exception) {
                     if (stillOpen()) publish(r) { it.copy(running = false, end = End.FAILED) } else drop(r)
                 } finally {
@@ -221,6 +225,7 @@ class LeakResults(
                 End.DONE -> "Comprobación terminada: ${s.found.size} ${if (s.found.size == 1) "acceso filtrado" else "accesos filtrados"}."
                 End.CANCELLED -> "Comprobación cancelada (${s.done} de ${s.total})."
                 End.FAILED -> "No se pudo completar la comprobación (${s.done} de ${s.total}). Revisa la conexión."
+                End.FAILED_INSIDE -> "No se pudo completar la comprobación (${s.done} de ${s.total})."
             }
             if (left == s.found.size) return base
             return base + " " + when (left) {

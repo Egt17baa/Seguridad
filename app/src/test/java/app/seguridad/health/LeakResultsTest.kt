@@ -6,6 +6,8 @@ import app.seguridad.vault.EntryType
 import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.lastPasswordChange
 import app.seguridad.vault.withVersion
+import app.seguridad.nucleo.Codigo
+import app.seguridad.nucleo.NucleoException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -222,6 +224,21 @@ class LeakResultsTest {
         assertEquals(LeakResults.End.FAILED, s.end)
         assertEquals(mapOf("a" to 7, "c" to 7), leaks.breached(vault))
         assertEquals("No se pudo completar la comprobación (1 de 3). Revisa la conexión.", LeakResults.message(s))
+    }
+
+    /** RBB-4 (branch review of part 1 of 3.0): the core fails before the network is used, so the line does not blame it. */
+    @Test fun aFailureInsideTheCoreDoesNotBlameTheConnection() = runTest(StandardTestDispatcher()) {
+        val leaks = newLeaks()
+        var calls = 0
+        leaks.start(
+            vault, { chars -> calls++; if (calls == 2) throw NucleoException(Codigo.INTERNO); if (String(chars) == "uno") 7 else 0 },
+            isOpen = { open }, awaitClosed = { awaitCancellation() },
+        )
+        advanceUntilIdle()
+        val s = leaks.current()
+        assertFalse(s.running)
+        assertEquals(mapOf("a" to 7, "c" to 7), leaks.breached(vault))
+        assertEquals("No se pudo completar la comprobación (1 de 3).", LeakResults.message(s))
     }
 
     /**

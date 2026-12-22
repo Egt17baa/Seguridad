@@ -581,8 +581,10 @@ class VaultStore(
      * (otherwise disk and memory could disagree, and the next save would write the old file and key back).
      * With [mustSave] false a failed write still opens the vault: [next] then only differs from the disk by
      * bookkeeping (the last master check, the format upgrade), which the next successful save writes out.
+     * [read] is what [next] holds, sorted for the screens; null only when a lock since [since] keeps it closed. Nothing is
+     * read back here (3.0, RBB-2 of the branch review), so with [mustSave] this only fails when the save does.
      */
-    private suspend fun commit(next: VaultFile, key: ByteArray, since: Int, mustSave: Boolean = true, read: VaultData? = null) = withContext(NonCancellable) {
+    private suspend fun commit(next: VaultFile, key: ByteArray, since: Int, mustSave: Boolean = true, read: VaultData?) = withContext(NonCancellable) {
         try {
             if (mustSave) {
                 save(next)
@@ -596,17 +598,7 @@ class VaultStore(
                 throw e
             }
         }
-        // 2.0, review I-2 of task 4: with no [read], the file is decrypted and decoded here, off the caller's thread.
-        val data = read ?: if (epoch != since) null else try {
-            withContext(compute) { VaultCrypto.read(next, key).sortedForShow() }
-        } catch (e: CryptoFailure) {
-            key.fill(0)
-            throw e
-        } catch (e: OutOfMemoryError) {
-            key.fill(0)
-            throw CryptoFailure(VAULT_NO_MEMORY) // RT-21, part c: what was saved stays; the vault stays locked.
-        }
-        opened(next, key, since, read = data)
+        opened(next, key, since, read = read)
         // After a failed save that did not have to succeed, the disk differs only by bookkeeping: same attachments.
         collectGarbage()
     }
@@ -671,7 +663,9 @@ class VaultStore(
             if (_state.value is VaultState.NoVault) _state.value = VaultState.Locked
             throw IllegalStateException("A vault already exists")
         }
-        val (v, key) = derive { VaultCrypto.create(master, now(), kdf(), name = name) }
+        val new = derive { VaultCrypto.createWithData(master, now(), kdf(), name = name) }
+        val key = new.dek
+        val shown = withContext(compute) { new.data.sortedForShow() }
         nextGeneration() // Before anything is turned off or written: a copy still being written is not this vault's.
         try {
             beforeCreate()
@@ -683,7 +677,7 @@ class VaultStore(
         withContext(io) { keepAside() } // Only reached with no readable vault: whatever file is there is kept.
         _state.value = VaultState.Locked
         try {
-            commit(v, key, since)
+            commit(new.file, key, since, read = shown)
         } catch (e: Exception) {
             _state.value = VaultState.NoVault // Nothing was written: back to creating one.
             throw e
