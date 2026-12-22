@@ -20,6 +20,9 @@ jni = "0.22"
 # features every log call of `jni` is removed at compile time, so nothing can reach logcat even if a logger appeared.
 log = { version = "0.4", features = ["max_level_off", "release_max_level_off"] }
 zeroize = "1.9"
+# 3.0, parte 1 (tarea 1.6, R6-1 del director): `sigaction` y `_exit` del cierre sin informe (src/cierre.rs). Ya venía en
+# la `.so` con otras dependencias, con esta misma versión: no entra ningún crate.
+libc = { version = "0.2.191", default-features = false }
 # 3.0, part 1 (task 1.1): the RustCrypto primitives; the core's own code only composes them (DC-3), never a primitive.
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }

@@ -6,7 +6,8 @@
 //!   como `NucleoException(INTERNO)`; un `Err(c)`, como `NucleoException(c)`.
 //!   El mensaje de un *panic* nunca sale de Rust.
 //! - `JNI_OnLoad` instala un *hook* de *panic* vacío: nada se escribe en
-//!   `stderr` ni en `logcat`.
+//!   `stderr` ni en `logcat`. En Android instala además el cierre sin informe
+//!   (`cierre.rs`).
 //! - Un secreto entra con `Get*ArrayRegion` (una copia a memoria de Rust) y
 //!   sale con `Set*ArrayRegion`; nunca con `Get*ArrayElements` ni un `jstring`.
 //!   Kotlin pone su array a cero al volver (`Nucleo.conSecreto`).
@@ -757,11 +758,11 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     // Tarea 1.6 (FA0-10): solo en la `.so` de la variante pruebaAbort.
     #[cfg(feature = "prueba-abort")]
     metodos.push(
-        // SAFETY: `probar_abort` es (EnvUnowned, JClass) -> (), estático `()V`.
+        // SAFETY: `probar_abort` es (EnvUnowned, JClass, jint) -> (), estático `(I)V`.
         unsafe {
             NativeMethod::from_raw_parts(
                 jni_str!("probarAbort"),
-                jni_str!("()V"),
+                jni_str!("(I)V"),
                 crate::prueba_abort::probar_abort as *mut c_void,
             )
         },
@@ -774,11 +775,19 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
 
 /// Lo llama la JVM al cargar la `.so` (`System.loadLibrary`).
 ///
-/// Instala el *hook* de *panic* vacío y registra las entradas.
+/// Instala el *hook* de *panic* vacío y, en Android, el cierre sin informe
+/// (`cierre.rs`), y registra las entradas.
 #[unsafe(no_mangle)]
 pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut c_void) -> jint {
     let resultado = catch_unwind(AssertUnwindSafe(|| {
         std::panic::set_hook(Box::new(|_| {}));
+        // R6-1: antes de registrar nada, así que antes de que entre un secreto.
+        // Nunca en la `.so` de linux de los tests: la JVM de escritorio usa
+        // `SIGSEGV`. Si una señal no se pudiera poner (con estas ocho,
+        // `sigaction` no tiene por qué fallar), la app sigue como hasta la
+        // 2.1.x: no arrancar sería peor que un informe.
+        #[cfg(target_os = "android")]
+        let _ = crate::cierre::instalar();
         if vm.is_null() {
             return Err(Codigo::Interno);
         }

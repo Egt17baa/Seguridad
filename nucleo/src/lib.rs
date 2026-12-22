@@ -32,6 +32,9 @@ compile_error!(
 );
 
 pub mod asignador;
+// Con las señales de Linux; en otro sistema (los tests en macOS) no hay nada que instalar.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+mod cierre;
 pub mod error;
 mod jni;
 mod marcadores;

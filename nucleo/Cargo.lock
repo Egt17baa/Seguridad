@@ -194,6 +194,7 @@ dependencies = [
  "hkdf",
  "hmac",
  "jni",
+ "libc",
  "log",
  "pbkdf2",
  "poly1305",

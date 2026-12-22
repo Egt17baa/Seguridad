@@ -59,6 +59,46 @@ class NucleoFuenteTest {
     }
 
     /**
+     * R6-1 of the director (task 1.6): JNI_OnLoad puts the guard against crash reports before it registers anything, only on
+     * Android (the desktop JVM uses SIGSEGV itself), with libc's sigaction (libsigchain keeps ART's handlers first), and the
+     * handler only calls _exit. Nothing else in the core touches signals, and only the test feature can take it away.
+     */
+    private fun cierreSinInforme(jni: String, cierre: String): List<String> {
+        val problemas = mutableListOf<String>()
+        val onLoad = jni.substringAfter("fn JNI_OnLoad(", "").substringBefore("\n}\n")
+        val instala = Regex("""#\[cfg\(target_os = "android"\)]\s*let _ = crate::cierre::instalar\(\);""").find(onLoad)
+        if (instala == null) problemas += "JNI_OnLoad does not install it, or not only on Android"
+        if (Regex("""cierre::instalar\(""").findAll(jni).count() != 1) problemas += "installed somewhere else"
+        if (instala != null && instala.range.first > onLoad.indexOf("attach_current_thread(registrar)")) problemas += "installed after registrar"
+        val codigo = cierre.substringBefore("#[cfg(test)]\nmod tests").lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+        val manejador = codigo.substringAfter("extern \"C\" fn cerrar(", "").substringAfter("{\n").substringBefore("\n}").trim()
+        if (manejador != "unsafe { libc::_exit(senal.wrapping_add(128)) }") problemas += "the handler does something else: $manejador"
+        for (malo in listOf("syscall", "SIGQUIT", "SIG_DFL", "sigaction64", "asm!(\"svc")) if (malo in codigo) problemas += "cierre.rs uses $malo"
+        if ("libc::SA_SIGINFO | libc::SA_ONSTACK" !in codigo || "sigfillset" !in codigo) problemas += "flags or mask"
+        if (!Regex("""#\[cfg\(feature = "prueba-abort"\)]\npub\(crate\) fn restaurar""").containsMatchIn(codigo)) problemas += "restaurar outside prueba-abort"
+        return problemas
+    }
+
+    @Test
+    fun elCierreSinInformeSoloEnAndroidYAntesDeRegistrar() {
+        val jni = repoFile("nucleo/src/jni.rs").readText()
+        val cierre = repoFile("nucleo/src/cierre.rs").readText()
+        assertEquals(emptyList<String>(), cierreSinInforme(jni, cierre))
+        fun mal(texto: String, de: String, a: String) = texto.also { assertTrue(de, de in it) }.replace(de, a)
+        val gate = "        #[cfg(target_os = \"android\")]\n        let _ = crate::cierre::instalar();\n"
+        assertTrue(cierreSinInforme(mal(jni, gate, ""), cierre).isNotEmpty())
+        assertTrue(cierreSinInforme(mal(jni, gate, "        let _ = crate::cierre::instalar();\n"), cierre).isNotEmpty())
+        val registra = "        vm.attach_current_thread(registrar)\n"
+        assertTrue(cierreSinInforme(mal(mal(jni, gate, ""), registra, registra + gate), cierre).isNotEmpty())
+        assertTrue(cierreSinInforme(jni, mal(cierre, "unsafe { libc::_exit(", "unsafe { libc::raise(senal); libc::_exit(")).isNotEmpty())
+        assertTrue(cierreSinInforme(jni, mal(cierre, "libc::SA_SIGINFO | libc::SA_ONSTACK", "libc::SA_SIGINFO")).isNotEmpty())
+        assertTrue(cierreSinInforme(jni, mal(cierre, "    libc::SIGTRAP,\n", "    libc::SIGTRAP,\n    libc::SIGQUIT,\n")).isNotEmpty())
+        for (f in repoFile("nucleo/src").walk().filter { it.isFile && it.extension == "rs" && it.name != "cierre.rs" }) {
+            assertFalse("${f.name} touches signals", "libc::" in f.readText())
+        }
+    }
+
+    /**
      * R-2 of the licence gate of part 1: blake3's `Hash::to_hex`, `Hash::from_hex`, `FromStr` and `Display` come from
      * wireguard-tools' encoding.c (GPL-2.0-OR-MIT, Copyright (C) 2015-2026 Jason A. Donenfeld). The core works with the
      * bytes (`as_bytes`) and never turns a blake3 hash into text or back with them. The reason (task 1.7 bis, RP-20 of the
