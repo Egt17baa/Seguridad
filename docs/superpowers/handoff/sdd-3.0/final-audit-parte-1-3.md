@@ -206,3 +206,161 @@ Consultados 411 componentes de Maven y 100 crates (los del *lock* y los de la bi
 - `README.md:219`, si se aplica AU3-5: nombra crates y dice que no van en la `.so`.
 - La protección de `apache-2.0-final` (AU3-2) afecta a lo que afirma `NOTICE:22`. El texto es cierto hoy.
 - GitHub enseña Apache-2.0 como licencia del repositorio porque `main` aún no tiene el cambio. Conviene comprobar que pasa a GPL-3.0 tras el PR final.
+
+---
+
+## Repaso de la zona 3 y de los documentos, parte 1
+
+22-12-2026, sobre `708b55e4`, frente a `07970ba2`. Los commits posteriores, hasta `d39d24c7`, solo tocan registros de `sdd-3.0/`.
+
+## Veredicto
+
+- **Zona 3: aprobada.** AU3-1 a AU3-6 y `httpclient` quedan cerrados o, si son ajustes de GitHub, apuntados para el dueño. Nada cumple las condiciones de R14-35 para reabrir.
+- **Documentos: faltan listas.** Muchas tareas con nombre de la parte 1 solo están en `progress.md` y en los informes. El plan general solo tiene lista para la parte 3, incompleta, y otra para la licencia del PR final. Faltan las de las partes 2, 4, P y 0 bis. P, 4 bis y E no tienen ni fila en el índice.
+- **Para el cierre:** hay que aplicar los cambios D-1 a D-7 en la pasada final de documentos (R14-35, punto 6). D-8 a D-10 son menores.
+
+## Los hallazgos
+
+| Id | Estado | Comprobado |
+|---|---|---|
+| AU3-1 | Cerrado | `README.md:150-171` y `PUBLICAR.md` §3.4, contra cada `if` y `needs` de `build-apk.yml` y contra `avisos.yml`. Coincide todo, también la tabla |
+| AU3-2 | Apuntado para el dueño | `PUBLICAR.md` §3.7. Nombra también `web-apache-2.0-final` |
+| AU3-3 | Cerrado | `fa0-10-abort.md:238` cita la CI #170 |
+| AU3-4 | Cerrado | `PUBLICAR.md` §3.7: antes de fusionar, con `main` dentro, y se repite si entra otro commit |
+| AU3-5 | Cerrado | `README.md:227`. `Cargo.lock` menos los 52 crates de `licencias-crates.sh`: todos los que sobran están nombrados y ninguno de los nombrados va en la `.so` |
+| AU3-6 | Apuntado para el dueño | `PUBLICAR.md` §3.7 |
+| `httpclient` | Cerrado, medido por mí | `:app:dependencies`: solo sale en `androidLintTool`. En `releaseRuntimeClasspath` no hay nada de `httpcomponents` |
+
+**Lo demás cambiado en mi zona:**
+- **El diseño, R-23:** coincide con la tabla de AU1-2 del plan.
+- **Los scripts y el paso de Miri:** por lectura, los cambios no aflojan ningún control. Los repasa a fondo la zona 1.
+- **Ejecutado sobre `708b55e4`:** `check-cabeceras.sh` (573 archivos) y `check-etiqueta-licencia.sh`, bien. `NOTICE` y `notice.txt`, idénticos.
+
+## Cambios en documentos
+
+| # | Dónde | Qué |
+|---|---|---|
+| D-1 | `CLAUDE.md:48` | Al cerrar, el estado de la parte 1 (texto abajo) |
+| D-2 | `CLAUDE.md:49` | Los pendientes con nombre y RP-22 (texto abajo) |
+| D-3 | `CLAUDE.md:35`, `:41` | En el título, «la parte 1 en su cierre» → «la parte 1 cerrada en la rama». En los prefijos, tras `seguridad-antes-de-2-0-`: «y, desde la 3.0, `seguridad-antes-de-3-0-`» |
+| D-4 | Plan general, tabla de `:314-323` | Tres filas nuevas: P, 4 bis y E |
+| D-5 | Plan general, tras la tabla | Listas de P, 0 bis, 2, 4, 5, 6 y 7 |
+| D-6 | Plan general, «Pendientes para la parte 3» | Añadir lo que falta |
+| D-7 | Plan general, «Lista del PR final» | Hoy solo tiene la licencia: añadir las demás puertas |
+| D-8 | Plan general `:13` | «Gradle 9.6 y AGP 9.5» → «Gradle 9.9.3 y AGP 9.5.3». Quitar `subtle` o decir «cuando algo lo use (AD-08)» |
+| D-9 | Diseño `:247` | Tras «y su suma»: «*[Nota (22-12-2026, AD-11): hoy solo está fijada la versión; la suma, en la parte P.]*» |
+| D-10 | Plan de la parte 1, `:20` y `:594-603` | Quitar `subtle`. Marcar los pasos de la 1.10 al cerrar y añadir arriba: «Hechas las tareas 1.0 a 1.9 bis; el estado, en `progress.md`» (todas las casillas siguen vacías) |
+
+El README no necesita nada más para cerrar la parte. La copia de antes de la 3.0 ya está en sus pruebas (`:571`), y el resto espera a la parte 7 (O-9).
+
+**D-1, texto propuesto** (sustituye desde «El cierre no lleva PR»):
+
+> Cerrada en la rama, sin PR (`sdd-3.0/director-1.6-cierre.md` §6.2), en `[hash]`, con la CI #[n] en verde: revisión de la rama, `code-review`, `security-review`, auditoría en tres zonas con su ronda (`sdd-3.0/final-audit-parte-1-ronda.md`), el Abogado sobre los textos de la parte y el director (R14-35). Sin Críticos ni Altos abiertos.
+
+Y al principio, «**Parte 1 en su cierre**» → «**Parte 1 cerrada**».
+
+**D-2, texto propuesto** (al final de la línea):
+
+> Lo que la parte 1 deja para cada una está en el plan general, «Pendientes para la parte …», y es puerta de su cierre. Hasta que la parte P esté hecha y ensayada, el dueño no aprueba ninguna ejecución del entorno `firma` (RP-22).
+
+**D-4, filas propuestas:**
+
+> | **P. Publicación** (RP-23) | `…-parte-P.md` | La firma en un trabajo aparte, la *release* con su archivo de fuentes, `versionCode` fijo, el SDK y el NDK con su suma, y `PUBLICAR.md` nuevo. F-Droid es una opción, no un compromiso (dueño, 19-12-2026). | El Abogado al principio y al final. Ensayada antes de la parte 7. |
+> | **4 bis. Plataforma** (RP-21) | `…-parte-4-bis.md` | Compose BOM 2026.12.00, `compileSdk` 37.2 y `targetSdk` 37. | «¿Filtrada?» con red (N-04) y Gboard, repetidos. |
+> | **E. Estilo** (RP-26) | `…-parte-E.md` | El estilo nuevo, con su propio diseño. | El dueño y el Abogado, sobre el diseño. |
+
+**D-5, listas propuestas:**
+
+- **Parte P**
+  - **R6-8, su primera tarea:** la subida desde la `v2.1.2` en el emulador, con la copia `seguridad-antes-de-3-0-`.
+  - **RP-22 y RA-5:** la firma en un trabajo aparte, sin compilar allí, con `needs: [nucleo, jvm-check]`.
+  - **AD-13 y O-7:** la *release* se crea al final, con todos sus archivos y el de fuentes.
+  - **AD-11:** SDK, NDK y build-tools con SHA-256 fijado.
+  - **OSV semanal** de Maven y de las acciones. Incluye R-6 y `httpclient`.
+  - **RP-24:** `versionCode` escrito, con su test.
+  - **Compilación reproducible:** comprobar que la ruta de `CARGO_HOME` no entra en la `.so`.
+  - **RB-4:** ver en el emulador la pantalla sin núcleo con tema claro.
+  - **`dependenciesInfo`, `docs/PUBLICAR.md` y `SECURITY.md`,** más las preguntas al Abogado sobre países y metadatos.
+- **Parte 0 bis**
+  - **R6-9:** la automatización de Gboard y de copiar y cortar, con «Buscar» como control.
+  - **R-24:** medir en el emulador la parte de la app.
+  - **Cómo se prueba sin instalar un APK en el móvil del dueño** (`director-1.7-y-plan.md` §E.3). La fila del índice (`:316`) aún dice «El dueño lo prueba».
+- **Parte 2**
+  - **R6-8 (R-22):** puerta de su cierre. La subida en el emulador, en verde.
+  - **R14-8, condicional:** agrupar registros por llamada del puente si AES en el móvil pasa de 2 veces la 2.1.x o baja de 100 MB/s. Esa medida es puerta de la etiqueta y llega después de la parte 2. Hay que decir quién la hace si sale mal.
+- **Parte 4**
+  - **Los ocho controles que TalkBack no asocia a su texto:** cuatro en `EntryFields.kt`, «Favorito» en `VaultEntryScreen.kt`, uno en `CodesScreen.kt`, «Firmar con mi identidad» en `PkActionsScreen.kt` y `Option` en `SecurityToolsScreen.kt`.
+  - **R-24 y R6-9:** Gboard y copiar y cortar sobre el campo propio, y otra vez tras la 4 bis.
+- **Parte 5**
+  - **R-15 y RA-6, antes de empezar:** scrypt puede abortar, y scrypt y PBKDF2 no tienen tope de tiempo. Entra también la nota de R8-8 sobre la sonda en 32 bits.
+  - **`ImportKdf.kt`:** su GCM de Bouncy Castle y los tests de `ImportGcmTest`.
+  - **N-3:** sigue lo que decida la 3.
+- **Parte 6**
+  - **`KdfLock`:** revisar la guarda de Rust y decidir si el cerrojo pasa a Rust (`director-1.5.md` §1).
+- **Parte 7**
+  - **N-3:** no empieza con `NUCLEO_INTERNO` sin usar.
+  - **R6-8:** repetir la subida.
+  - **RP-4 y RB-6:** la política, con la licencia y el prefijo de la copia de la 3.0.
+  - **`README.md:54`, `docs/PUBLICAR.md:100` y el manual:** los cifrados que se ofrecen.
+  - **RP-18 y R-7:** el enlace y el botón al código de la versión.
+  - **Licencias:** cargar los textos fuera del hilo principal.
+  - **El tamaño de la `.so`** (las trazas de *panic*) y `crtbegin_so` y `crtend_so` (R-2 de la parte 0).
+  - **EgtKorin:** avisar cuando haya un APK firmado, antes de la etiqueta.
+  - **7.W:** la web y la copia de la política, después de publicar.
+
+**D-6, lo que falta en la lista de la parte 3:**
+
+- **N-3:** `NUCLEO_INTERNO` se conecta, con lo que sabe cada pantalla, o se quita avisando al Abogado (R14-16).
+- **Guardar o importar sin memoria:** qué dice la app y en qué estado queda (R14-26, OBS-2). Entran `AutoBackup.attempt` y `rotate`, que hoy acaban en «sin copia».
+- **`keepAside`:** mirar el resultado de `renameTo`. Hoy una bóveda nueva puede escribirse encima de una antigua ilegible.
+- **CR-6 y su familia:** un `Error` justo después de escribir, en `replace`, `changeMaster` o `commit`.
+- **La clave sin borrar** si falta memoria justo cuando `derive` la devuelve.
+- **R14-31:** `onDiskStill` no cubre `commit`. La sesión nueva debe hacerlo innecesario.
+- **CS-1 en ART** y los 64 MiB seguidos en armv7: sin medir.
+- **El asignador:** su prueba real con el canario (Ruling 0.3) y su coste en ARM.
+- **AD-19:** los restos de `hmac` y `hkdf`, con el canario.
+- **R6-8:** repetir la subida en el emulador.
+
+**D-7, lo que falta en la lista del PR final:**
+
+- **Los dos emuladores** en verde sobre el último commit, con `main` dentro (`PUBLICAR.md` §3.7).
+- **`avisos.yml`:** lanzarlo a mano el día de la fusión y reactivarlo.
+- **R-24:** Gboard y copiar y cortar.
+- **RP-15:** la declaración de O-1 y el `Signed-off-by`, del dueño.
+- **Los informes de cada parte,** enlazados en la descripción (R6-10).
+- **Puertas de la etiqueta, no del PR:** arm64 real (R-14, R-16, R-22), abrir la bóveda de siempre y la *release* con borrador.
+
+`security-review` ya corrió como skill, según el commit `d39d24c7`, así que no hace falta llevarla a esta lista (R14-33).
+
+## Lo no comprobado
+
+- **La CI #174** (`51054224716`, sobre `dd966724`) seguía en marcha en mi última consulta: solo había acabado `dependency-metadata`. No cubre los commits posteriores.
+- **Las suites enteras:** no las he repetido. Las cifras son del informe de la ronda.
+- **La frase «única configuración del proyecto»** de `httpclient`: la he medido en `:app`, no en los demás proyectos de Gradle. En `releaseRuntimeClasspath` cuento 133 módulos y la nota dice 134; no he buscado la diferencia, y no cambia la conclusión.
+- **Los ajustes de GitHub** del dueño.
+- **Las listas** salen de buscar las menciones a otras partes en los informes de `sdd-3.0/`, no de releerlos enteros.
+
+**Limpieza:** clon y temporales borrados. Sin commits ni cambios en el árbol principal.
+
+## Revisión experto-seguridad-cripto
+
+- La nota de `httpclient` y R-6 no rebajan el riesgo: son herramientas de la compilación, y RP-22 es lo que las aparta de la clave. Por eso conviene que RP-22 esté en `CLAUDE.md` (D-2).
+- R-23 nombra lo medido en la pila y no promete el borrado (`diseño`, §13).
+- El pendiente de más peso sin lista es `keepAside`: puede perder una bóveda antigua.
+
+## Revisión Ingeniero Móvil Senior
+
+- `README.md:158-160` describe bien los tres trabajos del emulador y de la app de prueba.
+- Los ocho controles sin nombre para TalkBack solo están hoy en `progress.md:250` y en `tarea-1.10-informe.md`.
+- La fila de la 0 bis pide una prueba que el dueño no puede hacer. Hay que decidirla al escribir su plan.
+
+## Revisión Doctor Rust PhD
+
+- La lista de crates del README coincide con `cargo tree`. `rand_core` lo usa `chacha20` solo por la *feature* `rng`, que activa `rand` en los tests, y no llega a la `.so`.
+- El paso de Miri conserva la comprobación de que cada filtro ejecuta algún test (`build-apk.yml`, «Miri»).
+- R-15 y la guarda de derivación necesitan sitio en las listas de las partes 5 y 6.
+
+## Textos para el Abogado Digital (revisión final)
+
+- `README.md:150-171` y `:227`, y las tres casillas nuevas de `PUBLICAR.md` §3.7: son ciertos y no tienen efecto legal nuevo.
+- D-1 a D-10 son internos. La fila de P repite la decisión del dueño sobre F-Droid sin comprometer nada.
