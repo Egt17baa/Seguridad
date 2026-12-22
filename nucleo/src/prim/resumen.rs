@@ -56,7 +56,8 @@ impl Resumen {
 }
 
 /// El resumen `D` de `datos`, escrito directamente en `salida` (que mide justo lo que da `D`). El estado de `D` se
-/// borra al soltarse (`zeroize` de `sha1`, `sha2`, `sha3` y `blake2`).
+/// borra al soltarse (`zeroize` de `sha1`, `sha2`, `sha3` y `blake2`). Límite con nombre (R-23): las copias de los datos
+/// que el crate deja en la pila al trabajar no se borran; si los datos son un secreto, queda ahí entero o en parte.
 fn con<D: Digest>(datos: &[u8], salida: &mut [u8]) -> Result<(), Codigo> {
     let destino = <&mut Output<D>>::try_from(salida).map_err(|_| Codigo::Interno)?;
     let mut d = D::new();
@@ -104,7 +105,8 @@ const HEX_MAYUSCULAS: &[u8; 16] = b"0123456789ABCDEF";
 
 /// El SHA-1 de la contraseña `unidades` (UTF-16) en hex ASCII en mayúsculas, lo que pide Have I Been Pwned
 /// (`sha1HexChars` de `crypto/Hashes.kt` de `v2.1.2`): la contraseña se codifica con [`Uso::Reemplazando`] (un
-/// sustituto suelto es «?», como siempre). La codificación, el resumen y el hex se ponen a cero al soltarse.
+/// sustituto suelto es «?», como siempre). La codificación, el resumen y el hex se ponen a cero al soltarse. Límite con
+/// nombre (R-23): en la pila queda una copia de la contraseña, entera o casi, que deja `sha1`; la parte 3 tiene que borrarla (I-5).
 pub(crate) fn sha1_hex_contrasena(unidades: &[u16]) -> Result<Zeroizing<Vec<u8>>, Codigo> {
     let utf8 = codificar(unidades, Uso::Reemplazando)?;
     let mut resumen = Zeroizing::new([0u8; 20]);

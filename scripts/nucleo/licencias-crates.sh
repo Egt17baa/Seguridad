@@ -6,8 +6,9 @@
 #   bash scripts/nucleo/licencias-crates.sh
 #
 # From `cargo tree` for each of the three ABIs of the APK (aarch64-linux-android, armv7-linux-androideabi and
-# x86_64-linux-android), united: the dependencies by platform are not the same (cpufeatures and libc enter on aarch64
-# and x86_64, libc only on aarch64), so one ABI alone would leave a crate unattributed. `cargo tree` follows the features
+# x86_64-linux-android), united: the dependencies by platform are not the same (cpufeatures enters on aarch64 and
+# x86_64 and not on armv7; libc, on the three since task 1.6 of part 1, for src/cierre.rs), so one ABI alone could leave a
+# crate unattributed. `cargo tree` follows the features
 # that are on, like rustc does; `cargo metadata` lists optional dependencies that are off (password-hash and phc, through
 # argon2), so it is used only for the licences. The normal dependencies of clavero_nucleo, transitively, without the
 # procedural macros and what only they use (they run at compile time and are not in the .so). When a crate offers several

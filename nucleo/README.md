@@ -1,11 +1,12 @@
 # El núcleo de Clavero en Rust (3.0, en construcción)
 
-`clavero_nucleo` es el núcleo nuevo de Clavero. Se compila como `libclavero_nucleo.so` y la app lo carga con `System.loadLibrary` desde `app.seguridad.nucleo.Nucleo`. La 3.0 se hace por partes (diseño `docs/superpowers/specs/2026-12-08-clavero-3.0-nucleo-rust-design.md`, plan `docs/superpowers/plans/2026-12-08-clavero-3.0.md`). La parte 0 solo pone los cimientos:
+`clavero_nucleo` es el núcleo nuevo de Clavero. Se compila como `libclavero_nucleo.so` y la app lo carga con `System.loadLibrary` desde `app.seguridad.nucleo.Nucleo`. La 3.0 se hace por partes (diseño `docs/superpowers/specs/2026-12-08-clavero-3.0-nucleo-rust-design.md`, plan `docs/superpowers/plans/2026-12-08-clavero-3.0.md`). La parte 0 puso los cimientos y la parte 1, las primitivas:
 - `src/error.rs`: los códigos que cruzan a Kotlin (`Codigo`), sin texto.
 - `src/secreto.rs`: `Secreto<T>`, que se pone a cero al soltarse, y `BufferUtf16`.
 - `src/asignador.rs`: el asignador global, que pone a cero cada bloque al liberarlo y al moverlo con `realloc`.
 - `src/jni.rs`: `JNI_OnLoad`, `RegisterNatives` y las entradas, que nunca dejan salir un *panic* a la JVM y no escriben nada en `logcat`.
 - `src/cierre.rs`: el cierre sin informe (parte 1, tarea 1.6): en Android, ante un fallo nativo, el proceso se cierra con `_exit(128 + señal)` antes de que el sistema escriba su informe. Quien necesite la traza de un cierre: `adb shell setprop debug.ignoreappsignalhandler 1`, y volver a abrir la app.
+- `src/prim/`: las primitivas (parte 1), sobre los crates de RustCrypto: `aead.rs` (los cifrados y la Cascada), `kdf.rs` (Argon2id, scrypt y PBKDF2, con la guarda que las pone en fila), `resumen.rs` (los resúmenes, HMAC y HKDF), `contrasena.rs` (la codificación de las contraseñas) y `autoprueba.rs` (la autoprueba al arrancar).
 - `src/marcadores.rs`: las marcas de las *features* de prueba, que la CI busca en la `.so` de *release* (I-1).
 
 ## Compilar y probar
@@ -18,6 +19,11 @@ cargo test --locked --features canario
 cargo test --locked --features prueba-abort
 cargo +nightly-2026-11-15 miri test --locked --test asignador   # Miri, donde hay unsafe
 cargo +nightly-2026-11-15 miri test --locked --lib secreto
+cargo +nightly-2026-11-15 miri test --locked --lib prim::kdf
+cargo +nightly-2026-11-15 miri test --locked --lib borra        # lo que queda de un cifrado al soltarlo
+export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"   # para las dos siguientes
+cargo +nightly-2026-11-15 miri test --locked --lib prim::contrasena
+cargo +nightly-2026-11-15 miri test --locked --lib prim::resumen
 bash ../scripts/nucleo/comprobar-twofish.sh --tests   # la copia de twofish: el crate publicado más el parche, y sus tests
 cargo deny --locked check                       # licencias, fuentes y crates prohibidos
 ```
@@ -31,5 +37,5 @@ La *feature* `prueba-abort` (tarea 1.6 de la parte 1, la puerta FA0-10) solo la 
 - La versión de Rust la fija `rust-toolchain.toml`; el NDK, `gradle/nucleo.gradle.kts`. Si cambia alguna, se repasan `NOTICE`, la pantalla de licencias y `app/src/main/assets/licenses/` (`CrateLicensesTest` falla hasta entonces).
 - Solo crates de crates.io con las licencias de `deny.toml`, y cada crate nuevo se atribuye en el mismo PR (`NOTICE`, bloque «--- crates ---», que comprueba `checkCrateLicenses`). La única excepción es `terceros/twofish-tablas/`, una copia modificada del crate `twofish` 0.8.0 (`CAMBIOS.md`, dentro): nunca se edita a mano sin el parche `terceros/twofish-tablas.patch`, y `scripts/nucleo/comprobar-twofish.sh` comprueba que son lo mismo, que su `Cargo.toml` es el de siempre, que el núcleo compila esa copia y que no entra ningún otro crate por `path` ni un `.cargo/`. Límite con nombre: pasa quien cambie a la vez la copia y el parche, o el `Cargo.toml` de la copia y el script, o las órdenes o el entorno con que se llama a cargo (`--config`, `CARGO_HOME`); lo que cambia en el repositorio se ve en el PR.
 - Nada de red ni de registros: `deny.toml` prohíbe esos crates, y `log` solo entra a través de `jni`, apagado al compilar.
-- Cada `unsafe` lleva su comentario `SAFETY`. Los del asignador y de `secreto.rs` se prueban con Miri en la CI; los de `jni.rs` hablan con la JVM, que Miri no puede ejecutar, y los cubren los tests de la JVM (`NucleoPuenteTest`). Los de `cierre.rs` instalan manejadores de señales, que Miri tampoco ejecuta: los cubren sus tests, con un proceso hijo, y el emulador (`scripts/emulador/fa0-10.sh`).
+- Cada `unsafe` lleva su comentario `SAFETY`. Los del asignador, de `secreto.rs`, de `prim/kdf.rs` y de los tests de borrado de `prim/aead.rs` se prueban con Miri en la CI, que también pasa los tests de `prim/contrasena.rs` y `prim/resumen.rs`; los de `jni.rs` hablan con la JVM, que Miri no puede ejecutar, y los cubren los tests de la JVM (`NucleoPuenteTest`). Los de `cierre.rs` instalan manejadores de señales, que Miri tampoco ejecuta: los cubren sus tests, con un proceso hijo, y el emulador (`scripts/emulador/fa0-10.sh`).
 - Las primitivas criptográficas, solo de la lista aprobada (la regla de `CLAUDE.md`, «Solo primitivas estándar»).

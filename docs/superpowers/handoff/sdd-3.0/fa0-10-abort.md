@@ -235,5 +235,5 @@ Después se repite con los tres botones «… con la guarda», del mismo APK, y 
 ## 6. Condición de parada (paso 4)
 
 - **Control:** visto (§5). Si en una ejecución no sale, el «después» de esa ejecución no vale.
-- **Mecanismo:** aprobado por el director (R6-1). Falta el «después» en verde en la CI.
+- **Mecanismo:** aprobado por el director (R6-1); el «después», en verde en la CI #170 (§5).
 - **Si el «después» encuentra un informe en cualquier modo, o falla ART o FA0-08, no se ajusta el mecanismo (R6-3):** se quita (la línea de `JNI_OnLoad`), queda la regla A y R-16 con su texto anterior, y se vuelve al director.

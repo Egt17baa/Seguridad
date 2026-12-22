@@ -87,7 +87,9 @@ const CASCADA: [Capa; 3] = [
 /// GCM con *nonce* de 96 bits y etiqueta de 128 sobre un cifrado de bloque de 128 bits. Se construye desde el cifrado
 /// (`AesGcm::from`) porque `serpent` 0.6.0 declara una clave de 16 bytes y `new_from_slice` de `AesGcm` no acepta 32.
 /// La clave expandida del cifrado y la subclave H de GHASH se borran al soltarse (`zeroize` de `aes-gcm`, que llega a
-/// `aes`, `ghash` y `polyval`, y el de `twofish`, `serpent` y `camellia`).
+/// `aes`, `ghash` y `polyval`, y el de `twofish`, `serpent` y `camellia`). Límite con nombre (R-23): eso es el objeto que
+/// se suelta. Al construirlo y moverlo quedan en la pila copias de la clave de cifrado que ningún `Drop` borra (medido con
+/// AES, `ChaCha20`, Serpent y la Cascada); la parte 3 tiene que borrarlas (I-5).
 fn gcm<C>(clave: &[u8; 32]) -> Result<AesGcm<C, U12>, Codigo>
 where
     C: BlockCipherEncrypt + BlockSizeUser<BlockSize = U16> + KeyInit,
@@ -702,7 +704,8 @@ mod tests {
     /// subclave H), y lo dice su tipo: si una versión nueva de un crate dejara de hacerlo, esto no compilaría. La copia
     /// de la clave que llega por el puente es `Zeroizing` (`copiar_fijo` de `jni.rs`), y las claves de capa de la
     /// cascada también ([`en_orden`]). `ChaCha20Poly1305` declara `ZeroizeOnDrop` sin contar la clave de un solo uso de
-    /// Poly1305, que no se borra del todo (R-23, en [`poly1305_borra_el_estado_que_suelta`]).
+    /// Poly1305, que no se borra del todo (R-23, en [`poly1305_borra_el_estado_que_suelta`]). Esto prueba el tipo, no la
+    /// pila: las copias de la clave de cifrado que quedan ahí al construir y mover el cifrado siguen (R-23).
     #[test]
     fn los_cifrados_borran_su_clave_al_soltarse() {
         // Con rutas enteras: la macro hace un `const` que no ve los `use` de esta función.
@@ -734,7 +737,8 @@ mod tests {
     ///
     /// Límite con nombre (R-23, RR-1 del repaso): esto es todo lo que se comprueba, y la clave no se borra del todo.
     /// `chacha20poly1305` pasa ese estado por valor, y las copias que deja en la pila al moverlo no las borra ningún
-    /// `Drop`. Sirven para falsificar la etiqueta de ese mensaje; no son la clave de cifrado ni el texto.
+    /// `Drop`. Sirven para falsificar la etiqueta de ese mensaje. No son la clave de cifrado, que también queda en la pila,
+    /// por su lado (R-23).
     #[test]
     fn poly1305_borra_el_estado_que_suelta() {
         // El control: algo que no se borra se ve.
