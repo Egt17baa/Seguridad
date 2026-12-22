@@ -193,6 +193,62 @@ class CrateLicensesTest {
                 "the one of curve25519-dalek includes the notice of The Go Authors." in notice)
     }
 
+    /**
+     * 3.0, part 2 (M-2 of the review of task 2.1): the features that are on are the reviewed ones, and checkCrateLicenses
+     * compares them. A feature turned on out of the line of [dependencies] brings no new crate, so the list of NOTICE does not
+     * see it: the script runs here on changed copies of nucleo/ and has to refuse them, naming the feature.
+     */
+    @Test
+    fun lasFuncionesActivasSonLasRevisadas() {
+        val gradle = read("gradle/nucleo.gradle.kts").substringAfter("tasks.register(\"checkCrateLicenses\")")
+        assertTrue("checkCrateLicenses runs the script and has the list as input", "funciones-crates.sh" in gradle && "funciones-revisadas.txt" in gradle)
+        val reviewed = read("scripts/nucleo/funciones-revisadas.txt").lines().filter { it.isNotBlank() && !it.startsWith("#") }
+        val features = reviewed.flatMap { it.substringAfter("[").substringBefore("]").split(",") }
+        for (name in listOf("lizard", "legacy_compatibility", "getrandom", "sys_rng", "serde")) assertTrue("$name is not on", name !in features)
+
+        val copy = java.nio.file.Files.createTempDirectory("nucleo").toFile()
+        try {
+            val source = File(repo, "nucleo")
+            source.walk().onEnter { it != File(source, "target") }.filter { it.isFile }
+                .forEach { it.copyTo(File(copy, it.relativeTo(source).path)) }
+            fun run(): Pair<Int, String> {
+                val process = ProcessBuilder("bash", File(repo, "scripts/nucleo/funciones-crates.sh").path, copy.path).directory(repo).redirectErrorStream(true).start()
+                val out = process.inputStream.bufferedReader().readText()
+                return process.waitFor() to out
+            }
+            val manifest = File(copy, "Cargo.toml")
+            val lock = File(copy, "Cargo.lock")
+            val same = run()
+            assertEquals("the unchanged copy passes: ${same.second}", 0, same.first)
+
+            fun refuses(feature: String, change: () -> Unit) {
+                val before = manifest.readText() to lock.readText()
+                change()
+                assertTrue("the copy changes", before != manifest.readText() to lock.readText())
+                val bad = run()
+                assertTrue("it refuses $feature: ${bad.second}", bad.first != 0 && Regex("""(?m)^\+\S+ \S+ \[[^]]*\b$feature\b""").containsMatchIn(bad.second))
+                manifest.writeText(before.first)
+                lock.writeText(before.second)
+            }
+            refuses("lizard") {
+                manifest.appendText("\n[target.\"cfg(unix)\".dependencies]\ncurve25519-dalek = { version = \"5.1.0\", default-features = false, features = [\"lizard\"] }\n")
+            }
+            // Only for one ABI of the three.
+            refuses("legacy_compatibility") {
+                manifest.appendText("\n[target.armv7-linux-androideabi.dependencies]\ned25519-dalek = { version = \"3.0.0\", default-features = false, features = [\"legacy_compatibility\"] }\n")
+            }
+            refuses("sys_rng") {
+                manifest.writeText(manifest.readText().replace("\"chacha\", \"alloc\"]", "\"chacha\", \"alloc\", \"getrandom\"]"))
+                val text = lock.readText()
+                val hpke = text.indexOf("name = \"hpke\"\n")
+                val at = text.indexOf(" \"hkdf\",\n", hpke)
+                lock.writeText(text.substring(0, at) + " \"getrandom\",\n" + text.substring(at))
+            }
+        } finally {
+            copy.deleteRecursively()
+        }
+    }
+
     /** The bytes of [path] in the published crate [name] [version], from the sources that cargo has for nucleo/Cargo.lock. */
     private fun published(name: String, version: String, path: String): ByteArray {
         val manifest = Regex("\"manifest_path\":\"([^\"]*/${Regex.escape("$name-$version")})/Cargo\\.toml\"").find(metadata)
