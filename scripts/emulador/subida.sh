@@ -14,7 +14,10 @@
 #
 # A screen that could not be read is never taken for one without the text: each reading ends in yes, no or unreadable, and a
 # failure says how many there were of each. It also says the step, what was expected and which screen there was, by its
-# package, its counts, the fixed texts of `conocidos` and the ids of another app's buttons: never a title or a password.
+# package, its counts, the fixed texts of `conocidos`, Clavero's buttons by the texts in its code, and the ids of another
+# app's buttons. Nothing read from the vault or
+# from the screen, and never a password; the invented names and text written here (UNA, DOS and TEXTO) do come out, as what
+# was expected.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
@@ -27,6 +30,7 @@ MAESTRA="kaluvo-remit-9402-zendra-tupi"
 OTRA_MAESTRA="ferdo-lanix-7731-quombe-asil"
 UNA="Prueba-uno"
 DOS="Prueba-dos"
+TEXTO="Nota-inventada-5083"
 CARPETA="ClaveroCopias"
 antes="$trabajo/antes.bin"
 copia="$trabajo/copia.sgbak"
@@ -219,9 +223,23 @@ lee_ficha() {
     read -r VERSION PRIMERA <<< "$sale"
 }
 
-# Every file with that name in the shared storage, wherever the picker opened; `find` reads whole or prints nothing.
+# Every file with that name in the shared storage, wherever the picker opened.
 busca_archivos() { echo "find /data/media/0 -path /data/media/0/Android -prune -o -type f -name '$1' -print"; }
-cuantos_hay() { cuenta "los archivos «$1»" "f=\"\$($(busca_archivos "$1"))\" && echo \"\$f\" | grep -c ."; }
+# lista_archivos <name>: their paths. `find` fails if a file goes away while it reads, so it is tried three times; what was
+# read by a `find` that failed is never used.
+lista_archivos() {
+    local rutas
+    for _ in 1 2 3; do
+        if rutas="$(adb_ shell "$(busca_archivos "$1")" 2> /dev/null)"; then tr -d '\r' <<< "$rutas"; return 0; fi
+        sleep 1
+    done
+    aqui_falla "no se han podido buscar los archivos «$1» en tres intentos"
+}
+cuantos_hay() {
+    local rutas
+    rutas="$(lista_archivos "$1")" || exit 1
+    grep -c . <<< "$rutas" || true
+}
 
 # copias_de_antes <n>: how many copies from before 3.0 there are, automatic or exported by hand.
 copias_de_antes() {
@@ -251,7 +269,7 @@ lee_boveda() {
 copia_igual() {
     local ruta sale
     PASO="comparar la copia con la bóveda de la 2.1.2"
-    ruta="$(adb_ shell "$(busca_archivos "$1")" 2> /dev/null | tr -d '\r')" || ruta=""
+    ruta="$(lista_archivos "$1")" || exit 1
     [[ "$ruta" =~ ^/data/media/0/[A-Za-z0-9/._-]+$ ]] || aqui_falla "no hay una sola copia «$1»"
     if [ -n "${2:-}" ] && [ "$(basename "$(dirname "$ruta")")" != "$2" ]; then aqui_falla "la copia no está en la carpeta elegida"; fi
     trae "$ruta" "$copia"
@@ -262,13 +280,16 @@ copia_igual() {
 # desde_cero <apk>: a clean install; nothing of the case before is left, neither its copies nor the folder the picker remembers.
 # The only place that deletes the app: between the 2.1.2 and the new one, never.
 desde_cero() {
-    local sale hay
+    local sale hay viejas ruta
     PASO="instalar la 2.1.2 desde cero"
     NOTA=""
     adb_ uninstall "$paquete" > /dev/null 2>&1 || true
     sale="$(adb_ shell "pm path $paquete; echo fin" 2> /dev/null | tr -d '\r')" || sale=""
     [ "$sale" = fin ] || aqui_falla "no se sabe si Clavero sigue instalado, o sigue"
-    adb_ shell "$(busca_archivos "*.sgbak") | while read -r f; do rm -f \"\$f\"; done" > /dev/null 2>&1 || true
+    viejas="$(lista_archivos "*.sgbak")"
+    while read -r ruta; do
+        if [[ "$ruta" =~ ^/data/media/0/[A-Za-z0-9/._-]+$ ]]; then adb_ shell "rm -f '$ruta'" < /dev/null > /dev/null 2>&1 || true; fi
+    done <<< "$viejas"
     hay="$(cuantos_hay "*.sgbak")"
     [ "$hay" = 0 ] || aqui_falla "siguen ahí $hay copias del caso anterior"
     adb_ shell pm clear "$selector" > /dev/null 2>&1 || true
@@ -319,13 +340,17 @@ crea_boveda() {
     pulsa "$paquete" "Crear bóveda" nodo "$paquete" "$crear_primera"
 }
 
-# crea_entrada <button that asks what to keep> <name>: a note, the shortest form.
+# crea_entrada <button that asks what to keep> <name> [<text>]: a note, the shortest form.
 crea_entrada() {
     PASO="guardar una entrada"
     pulsa "$paquete" "$1" nodo "$paquete" "$que_guardar"
     baja_hasta nodo "$paquete" "Nota"
     pulsa "$paquete" "Nota" nodo "$paquete" "Nueva entrada"
     escribe "Nombre (p. ej. «Correo» o «Cartera»)" "$2"
+    if [ -n "${3:-}" ]; then
+        baja_hasta campo "$paquete" "Nota"
+        escribe "Nota" "$3"
+    fi
     baja_hasta nodo "$paquete" "Guardar"
     # A name typed in a field does not count (subida.py): this is the one in the list.
     pulsa "$paquete" "Guardar" nodo "$paquete" "$2"
@@ -376,18 +401,31 @@ rechaza_otra_maestra() {
     copias_de_antes 0
 }
 
-# segunda_entrada: the vault keeps working: another entry, a lock, and the two are there with no other copy nor question.
+# mira_la_nota <when>: from the list, the text inside the first entry (I-2 of the review): its name alone could be there with
+# its content lost. A note is hidden until «Mostrar».
+mira_la_nota() {
+    PASO="leer la nota de la primera entrada, $1"
+    pulsa "$paquete" "$UNA" nodo "$paquete" "Atrás"
+    baja_hasta nodo "$paquete" "Mostrar"
+    pulsa "$paquete" "Mostrar" nodo "$paquete" "$TEXTO"
+    di "$CASO: el texto de la primera entrada está entero, $1."
+}
+
+# segunda_entrada: the vault keeps working: another entry, a lock, and the two are there with no other copy nor question. Between
+# the lock and the master password, a new process (I-1 of the review): the old one opens the vault it has in memory, and
+# only a new one reads the file that the new version wrote.
 segunda_entrada() {
     crea_entrada "Añadir" "$DOS"
-    PASO="bloquear y volver a abrir"
+    PASO="bloquear, cerrar Clavero y volver a abrir"
     pulsa "$paquete" "Bloquear" nodo "$paquete" "$bloqueada"
+    abre
     abre_con "$MAESTRA" nodo "$paquete" "$UNA"
     # A dialog is a window of its own: with one on top, the entries would not be in the active window.
     sleep 5
     espera_ver cualquiera nodo "$paquete" "$UNA"
     espera_ver cualquiera nodo "$paquete" "$DOS"
     copias_de_antes 1
-    di "$CASO: otra maestra se rechaza; una segunda entrada se guarda, y al bloquear y abrir están las dos, sin otra copia."
+    di "$CASO: otra maestra se rechaza; una segunda entrada se guarda, y al cerrar Clavero y abrirlo están las dos, sin otra copia."
 }
 
 # --- The cases ---
@@ -397,7 +435,7 @@ caso_a() {
     titulo "$CASO: con carpeta de copias automáticas"
     desde_cero "$firmado"
     crea_boveda
-    crea_entrada "$crear_primera" "$UNA"
+    crea_entrada "$crear_primera" "$UNA" "$TEXTO"
     elige_carpeta
     copias_de_antes 0
     lee_boveda
@@ -410,7 +448,11 @@ caso_a() {
     copia_igual "$prefijo*.sgbak" "$CARPETA"
     PASO="cerrar el aviso de la copia"
     pulsa "$paquete" "Entendido" nodo "$paquete" "$UNA"
+    mira_la_nota "tras actualizar"
+    PASO="volver a la lista"
+    pulsa "$paquete" "Atrás" nodo "$paquete" "Bloquear"
     segunda_entrada
+    mira_la_nota "tras cerrar Clavero y abrirlo"
     di "$CASO: bien."
 }
 
@@ -452,10 +494,14 @@ caso_c() {
     abre_con "$MAESTRA" nodo "$paquete" "$pregunta"
     PASO="seguir sin copia"
     pulsa "$paquete" "$sin_copia" nodo "$paquete" "$UNA"
-    # Long enough for a copy that should not be made to be there.
+    PASO="cerrar Clavero y volver a abrir, sin que pregunte otra vez"
+    abre
+    abre_con "$MAESTRA" nodo "$paquete" "$UNA"
+    # Long enough for a question, or for a copy that should not be made, to be there.
     sleep 5
+    espera_ver cualquiera nodo "$paquete" "$UNA"
     copias_de_antes 0
-    di "$CASO: bien. La entrada se ve y no hay ninguna copia."
+    di "$CASO: bien. La entrada se ve, también al cerrar Clavero y abrirlo; no pregunta otra vez y no hay ninguna copia."
 }
 
 control_de_la_firma() {
@@ -479,6 +525,10 @@ titulo "La subida desde la 2.1.2 publicada"
 sub autoprueba
 for apk in "$publicado" "$firmado"; do [ -f "$apk" ] || falla "No está el APK $(basename "$apk")."; done
 comprobar_apk "$nuevo" "$paquete"
+version_nueva="$("$(herramienta aapt2)" dump badging "$nuevo" | sed -n "s/^package: name='[^']*' versionCode='\([0-9]*\)' versionName='\([^']*\)'.*/versionCode \1, versionName \2/p")"
+[ -n "$version_nueva" ] || falla "aapt2 no da la versión del APK nuevo."
+suma_nueva="$(sha256sum < "$nuevo")"
+di "APK probado: $version_nueva, SHA-256 ${suma_nueva%% *}."
 selector="$(paquete_del_selector)" || falla "No se encuentra el selector de archivos de Android."
 medida="$(adb_ shell wm size 2> /dev/null | tr -d '\r' | sed -n 's/^.* size: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | sed -n '$p')" || medida=""
 [[ "$medida" =~ ^[1-9][0-9]*\ [1-9][0-9]*$ ]] || falla "Android no dice cuánto mide la pantalla."

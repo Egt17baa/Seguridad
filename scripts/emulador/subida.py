@@ -12,8 +12,10 @@
 #   subida.py campo <ui.xml> <package> <label>   «x y length» of the text field with that label
 #   subida.py enfocado <ui.xml> <package> <label>  «x y 1|0»: whether that field has the focus
 #   subida.py donde <ui.xml> <package> <text>... which screen it is: the packages, how many nodes and fields they have,
-#                                                which of those fixed texts are there and, only in a window that is not of
-#                                                that package, the ids of its buttons. No other text of the window
+#                                                which of those fixed texts are there, the buttons of that package by the
+#                                                texts written in the app's code (the others are only counted, and one with
+#                                                no name is said by its place) and the ids of the other packages' buttons.
+#                                                No other text of the window
 #   subida.py instalado <dumpsys package> <package>  «versionCode firstInstallTime»
 #
 # Exit 0: yes. Exit 1: read well, and no. Exit 3: it could not be read, which is never a «no».
@@ -25,6 +27,7 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+from pathlib import Path
 
 NO, ILEGIBLE = 1, 3
 CAMPO = "android.widget.EditText"
@@ -168,7 +171,49 @@ def enfocado(raiz, paquete, etiqueta):
     return *medio(caja(n)), int(n.get("focused") == "true")
 
 
-def donde(raiz, propio, *conocidos):
+def fijos_de(fuente):
+    """The whole texts written in the app's code, without those with a part put in at run time."""
+    return {t for t in re.findall(r'"((?:[^"\\\n]|\\.)*)"', fuente) if t.strip() and "$" not in t and "\\" not in t}
+
+
+def textos_fijos():
+    fijos = set()
+    for f in (Path(__file__).resolve().parents[2] / "app/src/main/java").rglob("*.kt"):
+        fijos |= fijos_de(f.read_text(encoding="utf-8"))
+    return fijos
+
+
+def rotulos(boton):
+    """What names a button: its texts and those of its children, up to another button or a field."""
+    todos = [t for t in (boton.get("text"), boton.get("content-desc")) if t]
+    for h in boton:
+        if h.get("clickable") != "true" and h.get("class") != CAMPO:
+            todos += rotulos(h)
+    return todos
+
+
+def botones_propios(raiz, propio, fijos):
+    """The app's buttons by its own fixed texts; the others only counted, and one with no name at all by its place."""
+    dichos, ajenos = [], 0
+    for n, activo in recorre(raiz):
+        if n.get("package") != propio or n.get("clickable") != "true" or n.get("class") == CAMPO or not caja(n):
+            continue
+        todos = rotulos(n)
+        apagado = "" if activo else " (desactivado)"
+        suyos = [f"«{t}»" for t in todos if t in fijos]
+        if suyos:
+            dichos.append(" ".join(suyos) + apagado)
+        elif todos:
+            ajenos += 1
+        else:
+            dichos.append("sin nombre en {},{}".format(*medio(caja(n))) + apagado)
+    dichos = list(dict.fromkeys(dichos))[:40]
+    if not dichos and not ajenos:
+        return ""
+    return "; botones de Clavero: " + (", ".join(dichos) or "ninguno conocido") + (f"; y {ajenos} con un texto que no es fijo" if ajenos else "")
+
+
+def donde(raiz, propio, *conocidos, fijos=frozenset()):
     cuenta, vistos, botones = {}, [], []
     for n, activo in recorre(raiz):
         p = n.get("package") or ""
@@ -184,7 +229,7 @@ def donde(raiz, propio, *conocidos):
             botones.append(ident.removeprefix(p + ":id/") + apagado)
     ventana = ", ".join(f"{p} ({n} nodos, {c} campos)" for p, (n, c) in sorted(cuenta.items()))
     texto = f"En la ventana: {ventana}; de los textos conocidos: {', '.join(dict.fromkeys(vistos)) or 'ninguno'}"
-    return texto + (f"; botones: {', '.join(list(dict.fromkeys(botones))[:20])}" if botones else ""),
+    return texto + botones_propios(raiz, propio, fijos) + (f"; botones: {', '.join(list(dict.fromkeys(botones))[:20])}" if botones else ""),
 
 
 # --- Android's record of the app ---
@@ -217,6 +262,12 @@ APP = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rota
 <node text="USE THIS FOLDER" content-desc="" package="app.selector" resource-id="android:id/button1" clickable="true" class="android.widget.Button" enabled="false" bounds="[0,1900][1000,2000]" />
 <node text="Allow Prueba to access files in Copias-1?" content-desc="" package="app.selector" class="android.widget.TextView" enabled="true" bounds="[0,900][1000,1000]" />
 </node></hierarchy>"""
+BOTONES = """<h><node package="app.prueba" clickable="true" bounds="[0,0][9,9]"><node package="app.prueba" text="Bloquear" /></node>
+<node package="app.prueba" clickable="true" enabled="false" bounds="[0,0][9,9]"><node package="app.prueba" content-desc="Más" /></node>
+<node package="app.prueba" clickable="true" bounds="[700,1800][900,1900]"><node package="app.prueba" /></node>
+<node package="app.prueba" clickable="true" bounds="[0,0][9,9]"><node package="app.prueba" text="un título" /></node>
+<node package="app.prueba" clickable="true" class="android.widget.EditText" text="escrito" bounds="[0,0][9,9]"><node package="app.prueba" text="Etiqueta" /></node>
+<node package="app.prueba" text="Guardar" bounds="[0,0][9,9]" /></h>"""
 FICHA = """Packages:
   Package [app.prueba] (abc):
     versionCode=143 minSdk=26 targetSdk=36
@@ -290,6 +341,9 @@ def autoprueba():
         ("enfocado, no", sale(enfocado, app, "app.prueba", "Repítela"), (500, 350, 0)),
         ("donde", donde(app, "app.prueba", "Crear", "Correo", "Use this folder", "Allow"), ("En la ventana: app.prueba (10 nodos, 3 campos), app.selector (2 nodos, 0 campos); "
          "de los textos conocidos: «Crear» (desactivado), «Use this folder» (desactivado); botones: android:id/button1 (desactivado)",)),
+        ("donde, los botones propios", donde(ET.fromstring(BOTONES), "app.prueba", "x", fijos={"Bloquear", "Más", "Guardar", "Etiqueta"})[0].partition("ninguno; ")[2],
+         "botones de Clavero: «Bloquear», «Más» (desactivado), sin nombre en 800,1850; y 1 con un texto que no es fijo"),
+        ("los textos fijos", sorted(fijos_de('a("Uno", "Dos $x") // "\\"Tres\\""\n"${y} z"')), ["Uno"]),
         ("donde, nada conocido", donde(ET.fromstring('<h><node package="app.prueba" text="secreto" /></h>'), "app.prueba", "Crear"),
          ("En la ventana: app.prueba (1 nodos, 0 campos); de los textos conocidos: ninguno",)),
         ("volcado cortado", sale(lee_ventana, APP.encode()[:300]), "ilegible"),
@@ -333,7 +387,7 @@ def ficha(ruta, paquete):
 ORDENES = {
     "autoprueba": (autoprueba, 0, 0), "entradas": (entradas, 2, 2), "copia": (copia, 2, 2),
     "nodo": (pantalla(nodo), 3, 9), "empieza": (pantalla(empieza), 3, 3), "nombra": (pantalla(nombra), 3, 3),
-    "campo": (pantalla(campo), 3, 3), "enfocado": (pantalla(enfocado), 3, 3), "donde": (pantalla(donde), 3, 99), "instalado": (ficha, 2, 2),
+    "campo": (pantalla(campo), 3, 3), "enfocado": (pantalla(enfocado), 3, 3), "donde": (pantalla(lambda *args: donde(*args, fijos=textos_fijos())), 3, 99), "instalado": (ficha, 2, 2),
 }
 
 

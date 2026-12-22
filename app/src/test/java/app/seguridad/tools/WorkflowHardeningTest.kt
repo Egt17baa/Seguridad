@@ -477,6 +477,59 @@ class WorkflowHardeningTest {
     }
 
     /**
+     * M-1 of the review of task P.1: the lines that make each check binding, whole, with the failure at their end, and the
+     * functions the rest trusts, whole too: with «falla» turned into «di», the text of the check would still be there.
+     */
+    private val bindingOfTheApk = """
+        curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 300 -o "§publicado" "§URL" \
+        || falla "No se ha podido descargar el APK publicado de la 2.1.2."
+        suma_bien "§publicado" || falla "El APK descargado no tiene la suma SHA-256 de la 2.1.2 publicada."
+        certs="§("§(herramienta apksigner)" verify --print-certs "§1")" || falla "apksigner no da por buena la firma de §(basename "§1")."
+        [[ "§huella" =~ ^[0-9A-F]{64}§ ]] || falla "§(basename "§1") no tiene un solo firmante."
+        [ "§huella" = "§HUELLA_DE_SUBIDA" ] || falla "El APK publicado no está firmado con la clave de subida."
+        grep -q "^package: name='io.github.egt17baa.seguridad' versionCode='143' versionName='2.1.2' " <<< "§ficha" || falla "El APK publicado no es Clavero 2.1.2 con versionCode 143."
+        grep -Eq "^ *revision: \"§COMMIT\"\§" <<< "§control" || falla "El APK publicado no sale del commit de la v2.1.2."
+        [ "§huella" = "§HUELLA_DE_PRUEBA" ] || falla "La copia no está firmada con la clave pública de prueba."
+        iguales="§(sub entradas "§publicado" "§firmado")" || falla "La copia firmada de nuevo no tiene las entradas del APK publicado."
+        if suma_bien "§alterado"; then falla "Control: la suma acepta un APK con un byte cambiado."; fi
+        if [ "§salida" != 1 ] || [[ "§motivo" != "1 de "*" entradas son distintas" ]]; then falla "Control: las entradas no distinguen un APK con otro classes.dex."; fi
+    """.trimIndent().replace("§", "${'$'}").lines()
+
+    private val bindingOfTheUpdate = """
+        trap borra EXIT
+        comprobar_apk "§nuevo" "§paquete"
+        falla "§CASO, paso «§PASO»: §1.§NOTA §donde"
+        if [ "§modo" = cualquiera ] || [ "§DATO" = 1 ]; then return 0; fi; apagado=§((apagado + 1)) ;;
+        aqui_falla "en §ESPERA s no se ha visto §que (§buenas lecturas sin él, §malas fallidas)"
+        [ §((solas + a_mano)) = "§1" ] || aqui_falla "hay §solas copias automáticas de antes de la 3.0 y §a_mano a mano, y tenía que haber §1 en total"
+        sale="§(sub copia "§copia" "§antes" 2>&1)" || aqui_falla "§sale"
+        sale="§(sub instalado "§trabajo/ficha.txt" "§paquete" 2>&1)" || aqui_falla "§sale"
+        [ "§hay" = 0 ] || aqui_falla "siguen ahí §hay copias del caso anterior"
+        adb_ install -r "§nuevo" > "§trabajo/instala.txt" 2>&1 || aqui_falla "Android no actualiza la 2.1.2 (§(codigo_de_instalar))"
+        [ "§PRIMERA" = "§primera" ] || aqui_falla "la fecha de la primera instalación ha cambiado: no es una actualización"
+        [ "§VERSION" -gt "§version" ] || aqui_falla "el versionCode no sube (§version y §VERSION)"
+        [ "§codigo" = INSTALL_FAILED_UPDATE_INCOMPATIBLE ] || aqui_falla "Android no lo rechaza por la firma (§codigo)"
+    """.trimIndent().replace("§", "${'$'}").lines()
+
+    private val exactFunctions = mapOf(
+        "mira" to """
+            local sale r=0
+            pantalla || return 2
+            sale="§(sub "§1" "§trabajo/ui.xml" "§{@:2}" 2> /dev/null)" || r=§?
+            [ "§r" != 1 ] || return 1
+            [ "§r" = 0 ] && [[ "§sale" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)§ ]] || return 2
+            X="§{BASH_REMATCH[1]}" Y="§{BASH_REMATCH[2]}" DATO="§{BASH_REMATCH[3]}"
+        """,
+        "trae" to """
+            local alli aqui
+            alli="§(adb_ shell "sha256sum '§1'" 2> /dev/null | tr -d '\r')" || alli=""
+            adb_ exec-out "cat '§1'" > "§2" 2> /dev/null || aqui_falla "no se ha podido leer un archivo del emulador"
+            aqui="§(sha256sum < "§2")"
+            [[ "§{alli%% *}" =~ ^[0-9a-f]{64}§ ]] && [ "§{alli%% *}" = "§{aqui%% *}" ] || aqui_falla "un archivo del emulador no ha llegado entero"
+        """,
+    ).mapValues { (_, b) -> b.trimIndent().replace("§", "${'$'}").lines().joinToString("\n") { "    $it" } }
+
+    /**
      * Task P.1 of 3.0 (R6-8): the 2.1.2 is the one published, checked before anything else reads it and downloaded with no
      * credential, and every case goes from a clean install of it to `install -r` of the new one, with nothing in between that
      * deletes the app or its data: a reinstall would make the whole test pass without any update.
@@ -495,6 +548,27 @@ class WorkflowHardeningTest {
         if (order.any { it < 0 } || order != order.sorted()) problems += "apk-2.1.2.sh checks in another order: $order"
         if (Regex("falla \"Control: ").findAll(apk).count() < 2) problems += "apk-2.1.2.sh without its two controls"
         for (bad in listOf("Authorization", "TOKEN", "--user", "--netrc", "--insecure", " -k ", "gh api")) if (bad in apk) problems += "apk-2.1.2.sh uses $bad"
+
+        for ((name, script, binding) in listOf(Triple("apk-2.1.2.sh", apk, bindingOfTheApk), Triple("subida.sh", update, bindingOfTheUpdate))) {
+            val lines = script.lines().map { it.trim() }
+            for (b in binding) if (b !in lines && lines.none { it == "0) $b" || it == "1) $b" }) problems += "$name without the whole line: $b"
+            if (Regex("""\bexit\s+0\b|\bexit\s*(;|$)""", RegexOption.MULTILINE).containsMatchIn(script)) problems += "$name can end well before its end"
+            val twice = Regex("""(?m)^\s*(\w+)\(\) \{""").findAll(script).map { it.groupValues[1] }.groupingBy { it }.eachCount().filter { it.value > 1 }.keys
+            if (twice.isNotEmpty()) problems += "$name defines twice: $twice"
+        }
+        for ((name, b) in exactFunctions) if (body(update, name) != b) problems += "subida.sh: $name is not the reviewed one"
+        // I-1 and I-2: what the new version wrote is read by a new process, and the entry's content is looked at, not only its name.
+        fun inOrder(name: String, vararg steps: String) {
+            var from = 0
+            for (s in steps) {
+                val at = body(update, name).indexOf("\n    $s", from)
+                if (at < 0) problems += "subida.sh, $name without, in its order: $s" else from = at + 1
+            }
+        }
+        inOrder("segunda_entrada", "pulsa \"\$paquete\" \"Bloquear\"", "abre\n", "abre_con \"\$MAESTRA\"", "sleep 5", "espera_ver cualquiera nodo \"\$paquete\" \"\$UNA\"", "espera_ver cualquiera nodo \"\$paquete\" \"\$DOS\"", "copias_de_antes 1")
+        inOrder("caso_a", "crea_entrada \"\$crear_primera\" \"\$UNA\" \"\$TEXTO\"", "actualiza ", "mira_la_nota", "segunda_entrada", "mira_la_nota")
+        inOrder("caso_c", "pulsa \"\$paquete\" \"\$sin_copia\"", "abre\n", "abre_con \"\$MAESTRA\"", "sleep 5", "espera_ver cualquiera nodo \"\$paquete\" \"\$UNA\"", "copias_de_antes 0")
+        if ("nodo \"\$paquete\" \"\$TEXTO\"" !in body(update, "mira_la_nota")) problems += "subida.sh does not look at the note"
 
         if (Regex("uninstall").findAll(update).count() != 1 || "adb_ uninstall" !in body(update, "desde_cero")) problems += "subida.sh deletes the app outside desde_cero"
         for (bad in listOf("pm clear \"\$paquete\"", "pm uninstall", "    instala ", "/data/data/\$paquete/files -", "cat \"\$trabajo", "di \"\$(cat", " pull ")) if (bad in update) problems += "subida.sh uses $bad"
@@ -615,6 +689,31 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("subida.sh", "\ncaso_b\n", "\n")).isNotEmpty())
         assertTrue(emulatorScripts(without("subida.sh", "\nMAESTRA=\"kaluvo", "\nMAESTRA=\"a a")).isNotEmpty())
         assertTrue(emulatorScripts(without("subida.sh", "    copias_de_antes 1", "    true")).isNotEmpty())
+        // M-1 of its review: what empties the gate without taking its texts away.
+        for ((from, to) in listOf(
+            "sale=\"\$(sub copia \"\$copia\" \"\$antes\" 2>&1)\" || aqui_falla \"\$sale\"" to "sale=\"\$(sub copia \"\$copia\" \"\$antes\" 2>&1)\" || true",
+            "[ \"\$PRIMERA\" = \"\$primera\" ] || aqui_falla" to "[ \"\$PRIMERA\" = \"\$primera\" ] || di",
+            "[ \"\$VERSION\" -gt \"\$version\" ] || aqui_falla" to "true || aqui_falla",
+            "|| aqui_falla \"Android no actualiza la 2.1.2" to "|| di \"Android no actualiza la 2.1.2",
+            "\nmira() {\n" to "\nmira() {\n    return 0\n",
+            "    [ \$((solas + a_mano)) = \"\$1\" ] || aqui_falla" to "    true || aqui_falla",
+            " && [ \"\${alli%% *}\" = \"\${aqui%% *}\" ] || aqui_falla" to " || aqui_falla",
+            "\ncomprobar_apk \"\$nuevo\" \"\$paquete\"\n" to "\n",
+            "\ncaso_a\ncaso_b\n" to "\nexit 0\ncaso_a\ncaso_b\n",
+            "trap borra EXIT" to "trap 'borra; exit 0' EXIT",
+            "\ncaso_b\ncaso_c\n" to "\ncaso_b || true\ncaso_c\n",
+            "\ndi \"Casos A, B y C: bien.\"" to "\ncat \"\$trabajo/ui.xml\"\ndi \"Casos A, B y C: bien.\"",
+            "\n    abre\n    abre_con \"\$MAESTRA\" nodo \"\$paquete\" \"\$UNA\"" to "\n    abre_con \"\$MAESTRA\" nodo \"\$paquete\" \"\$UNA\"",
+            "\n    mira_la_nota" to "",
+            "\ncaso_a() {\n" to "\nmira() { return 0; }\ncaso_a() {\n",
+        )) assertTrue("subida.sh: $to", emulatorScripts(without("subida.sh", from, to)).isNotEmpty())
+        for ((from, to) in listOf(
+            "suma_bien \"\$publicado\" || falla" to "suma_bien \"\$publicado\" || di",
+            "[ \"\$huella\" = \"\$HUELLA_DE_SUBIDA\" ] || falla" to "true || falla",
+            "<<< \"\$ficha\" || falla" to "<<< \"\$ficha\" || di",
+            "<<< \"\$control\" || falla" to "<<< \"\$control\" || di",
+            "|| falla \"La copia firmada de nuevo" to "|| di \"La copia firmada de nuevo",
+        )) assertTrue("apk-2.1.2.sh: $to", emulatorScripts(without("apk-2.1.2.sh", from, to)).isNotEmpty())
         // The counter's patterns are the ones the harness writes (InformeDeCierreTest fixes the same bytes).
         val python = scripts.getValue("emulador.py")
         for (sitio in 1..2) {
