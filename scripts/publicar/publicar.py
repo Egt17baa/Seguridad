@@ -1,0 +1,538 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
+# 3.0, part P (task P.7, AD-13, O-7): publishes a release on GitHub, whole or not at all. The v2.1.3 was published
+# before its APK was attached and, being immutable, stayed empty for ever. Only Python's standard library.
+#
+#   GITHUB_TOKEN=… python3 -I publicar.py --api https://api.github.com --repo owner/repo --etiqueta vX.Y.Z \
+#       --commit <40 hex> --notas <file> --bloque <file> --archivos <folder>
+#   GITHUB_TOKEN=… python3 -I publicar.py --solo-mirar --api … --repo … --etiqueta vX.Y.Z      (only step 1; read token)
+#
+#   1. no release has that tag, published or draft;       5. uploads the six files;
+#   2. the tag exists and is that commit;                 6. reads the draft back and compares every file;
+#   3. the six files are there, whole; the notes, filled; 7. repeats 1 and 2;
+#   4. creates the draft, titled «INCOMPLETO…»;           8. one single request publishes, and is the last that writes;
+#                                                         9. reads it back: published, whole and immutable.
+#
+# - Before 8, any failure or cancellation deletes the draft this run made, and only that one (by its id, after reading
+#   that it is still a draft), so the job can be run again. From 8 on, nothing is ever deleted or sent again.
+# - Only reads are tried again. What is uploaded is what was checked: each file is read once.
+# - The token comes only in GITHUB_TOKEN, goes only to the API's own server (no redirect is followed) and is never
+#   printed. The bloque takes {etiqueta}, {version} and {sumas} (lines «sha256  name», as sha256sum writes them).
+# Exit 0 only if it ended published, whole and immutable (with --solo-mirar, if there is no release); 1 otherwise.
+# In the workflow it runs with `exec`: a cancellation only signals the step's first process.
+import argparse
+import hashlib
+import http.client
+import json
+import os
+import re
+import secrets
+import signal
+import ssl
+import stat
+import sys
+import time
+import urllib.parse
+from pathlib import Path
+
+LECTURAS = 6  # how many times it reads something that may take a moment to show
+INTENTOS = 4  # how many times one read is tried when GitHub or the network fails
+ESPERA_MAXIMA = 60  # seconds it accepts to wait for a rate limit
+TOPE_ARCHIVO = 200 * 1024 * 1024
+TOPE_RESPUESTA = 32 * 1024 * 1024
+TIPOS = {".apk": "application/vnd.android.package-archive", ".gz": "application/gzip"}
+
+testigo = ""
+
+
+class Fallo(Exception):
+    pass
+
+
+class FalloHttp(Fallo):
+    """`estado` is None when no answer arrived, so it is not known whether the request was applied."""
+
+    def __init__(self, texto, estado=None):
+        super().__init__(texto)
+        self.estado = estado
+
+    def rechazada(self):
+        return self.estado is not None and 400 <= self.estado < 500
+
+
+class Cancelado(BaseException):
+    pass
+
+
+def en_una_linea(texto, tope=300):
+    """What comes from GitHub, safe for the log: no token, one line (so no workflow command) and short."""
+    texto = str(texto)
+    if testigo:
+        texto = texto.replace(testigo, "***")
+    return "".join(c if c.isprintable() else " " for c in texto)[:tope]
+
+
+def di(texto):
+    print(en_una_linea(texto, 2000), flush=True)
+
+
+class GitHub:
+    def __init__(self, api, repo, espera):
+        self.api, self.base, self.espera = api, f"{api}/repos/{repo}", espera
+
+    def pide(self, metodo, url, datos=None, tipo="application/json", al_enviar=None):
+        """One request. Its JSON (None if empty), or FalloHttp. `al_enviar` runs once connected, just before sending."""
+        partes = urllib.parse.urlsplit(url)
+        que = f"{metodo} /{partes.path.split('/', 4)[4]}"  # without /repos/owner/repo
+        if partes.scheme == "https":
+            con = http.client.HTTPSConnection(partes.netloc, timeout=120, context=ssl.create_default_context())
+        else:
+            con = http.client.HTTPConnection(partes.netloc, timeout=120)
+        cabeceras = {"Authorization": f"Bearer {testigo}", "Accept": "application/vnd.github+json",
+                     "User-Agent": "clavero-publicar", "X-GitHub-Api-Version": "2022-11-28"}
+        if datos is not None:
+            cabeceras["Content-Type"] = tipo
+        try:
+            con.connect()
+            if al_enviar:
+                al_enviar()
+            con.request(metodo, partes.path + (f"?{partes.query}" if partes.query else ""), datos, cabeceras)
+            r = con.getresponse()
+            cuerpo = r.read(TOPE_RESPUESTA + 1)
+        except (OSError, http.client.HTTPException) as x:
+            raise FalloHttp(f"{que}: sin respuesta de GitHub ({type(x).__name__})") from None
+        finally:
+            con.close()
+        if len(cuerpo) > TOPE_RESPUESTA:
+            raise FalloHttp(f"{que}: respuesta demasiado grande")
+        try:
+            valor = json.loads(cuerpo) if cuerpo else None
+            entendida = True
+        except (ValueError, RecursionError):
+            valor, entendida = None, False
+        if not 200 <= r.status < 300:
+            fallo = FalloHttp(f"{que}: GitHub responde {r.status}{detalle(valor)}", r.status)
+            fallo.pausa = pausa(r)
+            raise fallo
+        if not entendida:
+            raise FalloHttp(f"{que}: la respuesta de GitHub no se entiende")
+        return valor
+
+    def lee(self, ruta):
+        """A read, tried again if GitHub or the network fails. Never used to write."""
+        for intento in range(1, INTENTOS + 1):
+            try:
+                return self.pide("GET", self.base + ruta)
+            except FalloHttp as x:
+                limite = getattr(x, "pausa", None)
+                if limite is not None and limite > ESPERA_MAXIMA:
+                    raise FalloHttp(f"{x}. Es el límite de peticiones: hay que esperar {limite} s", x.estado) from None
+                if intento == INTENTOS or (x.rechazada() and limite is None):
+                    raise
+            time.sleep(self.espera * intento if limite is None else limite)
+
+    def releases(self):
+        """Every release, over all the pages: until one is empty, however few the others hold."""
+        todas = []
+        for pagina in range(1, 101):
+            trozo = self.lee(f"/releases?per_page=100&page={pagina}")
+            if not isinstance(trozo, list) or not all(isinstance(r, dict) and isinstance(r.get("id"), int) for r in trozo):
+                raise Fallo("la lista de releases de GitHub no se entiende")
+            if not trozo:
+                return todas
+            todas += trozo
+        raise Fallo("hay demasiadas releases para mirarlas todas")
+
+    def release(self, ident):
+        r = self.lee(f"/releases/{ident}")
+        if not isinstance(r, dict) or r.get("id") != ident or not isinstance(r.get("draft"), bool):
+            raise Fallo("la release que devuelve GitHub no se entiende")
+        return r
+
+
+def detalle(valor):
+    if not isinstance(valor, dict):
+        return ""
+    partes = [valor.get("message")]
+    if isinstance(valor.get("errors"), list):
+        partes += [" ".join(str(v) for v in x.values()) if isinstance(x, dict) else x for x in valor["errors"][:3]]
+    return ": " + en_una_linea("; ".join(str(p) for p in partes if p))
+
+
+def pausa(r):
+    """Seconds GitHub asks to wait, if this is a rate limit; None if it is not."""
+    if r.status not in (403, 429):
+        return None
+    for valor, menos in ((r.getheader("Retry-After"), 0),
+                         (r.getheader("X-RateLimit-Reset") if r.getheader("X-RateLimit-Remaining") == "0" else None, time.time())):
+        if valor and re.fullmatch(r"[0-9]{1,12}", valor):
+            return max(0, int(int(valor) - menos) + (1 if menos else 0))
+    return 60 if r.status == 429 else None
+
+
+# ---- Steps 1 to 3: nothing is written ----
+def sin_release(gh, etiqueta, propia=None):
+    """Step 1. Returns our own draft as the list shows it, if `propia` is its id."""
+    mia = None
+    for r in gh.releases():
+        if r["id"] == propia:
+            mia = r
+        elif r.get("tag_name") == etiqueta:
+            cual = f"(id {r['id']}, «{en_una_linea(r.get('name'), 80)}»)"
+            if r.get("draft"):
+                raise Fallo(f"ya hay un borrador con la etiqueta {etiqueta} {cual}. No se toca. Si es el resto de una "
+                            "ejecución que se cortó, bórralo a mano en Releases y repite el trabajo")
+            cuantos = len(r.get("assets") or [])
+            raise Fallo(f"ya hay una release publicada con la etiqueta {etiqueta} {cual}, "
+                        f"{f'con {cuantos} archivos' if cuantos else 'vacía'}. No se toca. "
+                        "Si es inmutable, ese nombre ya no sirve: hace falta otra versión")
+    return mia
+
+
+def comprueba_etiqueta(gh, etiqueta, commit):
+    """Step 2: the tag, followed to its commit."""
+    try:
+        ref = gh.lee(f"/git/ref/tags/{etiqueta}")
+    except FalloHttp as x:
+        if x.estado == 404:
+            raise Fallo(f"la etiqueta {etiqueta} no existe en GitHub") from None
+        raise
+    if not isinstance(ref, dict) or ref.get("ref") != f"refs/tags/{etiqueta}":
+        raise Fallo(f"la etiqueta {etiqueta} que devuelve GitHub no se entiende")
+    for _ in range(5):
+        objeto = ref.get("object") if isinstance(ref, dict) else None
+        if not isinstance(objeto, dict) or not re.fullmatch(r"[0-9a-f]{40}", str(objeto.get("sha"))):
+            break
+        if objeto.get("type") == "commit":
+            if objeto["sha"] != commit:
+                raise Fallo(f"la etiqueta {etiqueta} apunta a {objeto['sha']} y no a {commit}")
+            return
+        if objeto.get("type") != "tag":
+            break
+        ref = gh.lee(f"/git/tags/{objeto['sha']}")
+    raise Fallo(f"la etiqueta {etiqueta} no lleva a un commit")
+
+
+def lee_archivo(ruta):
+    """The bytes of a regular file, not empty, read once."""
+    try:
+        descriptor = os.open(ruta, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        raise Fallo(f"falta {ruta.name}") from None
+    except OSError:
+        raise Fallo(f"{ruta.name} no es un archivo normal que se pueda leer") from None
+    with os.fdopen(descriptor, "rb") as f:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise Fallo(f"{ruta.name} no es un archivo normal que se pueda leer")
+        datos = f.read(TOPE_ARCHIVO + 1)
+    if not datos:
+        raise Fallo(f"{ruta.name} está vacío")
+    if len(datos) > TOPE_ARCHIVO:
+        raise Fallo(f"{ruta.name} es demasiado grande")
+    return datos
+
+
+def lee_seis(carpeta, etiqueta):
+    """Step 3: {name: (bytes, sha256)}, exactly the six."""
+    apk, fuentes = f"Clavero-{etiqueta}.apk", f"Clavero-{etiqueta[1:]}-source.tar.gz"
+    nombres = [apk, apk + ".sha256", fuentes, fuentes + ".sha256", "LICENSE.txt", "NOTICE.txt"]
+    try:
+        hay = os.listdir(carpeta)
+    except OSError:
+        raise Fallo("la carpeta de --archivos no se puede leer") from None
+    if sobran := sorted(set(hay) - set(nombres)):
+        raise Fallo(f"en la carpeta sobra {', '.join(sobran)}")
+    archivos = {}
+    for nombre in nombres:
+        datos = lee_archivo(carpeta / nombre)
+        archivos[nombre] = (datos, hashlib.sha256(datos).hexdigest())
+    for nombre in (apk, fuentes):
+        if archivos[nombre + ".sha256"][0] != f"{archivos[nombre][1]}  {nombre}\n".encode():
+            raise Fallo(f"{nombre}.sha256 no cuadra con {nombre}")
+    return archivos
+
+
+def redacta(notas, bloque, etiqueta, archivos):
+    """The body of the release: the notes and, after them, the bloque filled in."""
+    try:
+        texto, plantilla = (lee_archivo(ruta).decode("utf-8").strip() for ruta in (notas, bloque))
+    except UnicodeDecodeError:
+        raise Fallo("las notas o el bloque no son UTF-8") from None
+    if not texto or not plantilla:
+        raise Fallo("las notas o el bloque están vacías")
+    sumas = "\n".join(f"{suma}  {nombre}" for nombre, (_, suma) in archivos.items() if not nombre.endswith(".sha256"))
+    valores = {"{etiqueta}": etiqueta, "{version}": etiqueta[1:], "{sumas}": sumas}
+    if faltan := [hueco for hueco in valores if hueco not in plantilla]:
+        raise Fallo(f"al bloque le falta {', '.join(faltan)}")
+    cuerpo = texto + "\n\n" + re.sub("|".join(map(re.escape, valores)), lambda m: valores[m[0]], plantilla) + "\n"
+    if hueco := re.search(r"\{[^{}\n]*\}", cuerpo):
+        raise Fallo(f"en las notas queda sin rellenar {hueco[0]}")
+    return cuerpo
+
+
+# ---- Steps 4 to 9 ----
+class Publicacion:
+    def __init__(self, gh, etiqueta, commit, archivos, cuerpo):
+        self.gh, self.etiqueta, self.commit, self.archivos = gh, etiqueta, commit, archivos
+        self.titulo = f"Clavero {etiqueta[1:]}"
+        self.provisional = f"INCOMPLETO, no publicar: {self.titulo}"
+        # An HTML comment, not shown on the page: it tells our draft from anyone else's if the answer that brought its id
+        # is lost.
+        self.marca = f"<!-- publicar.py {secrets.token_hex(16)} -->"
+        self.cuerpo = cuerpo + "\n" + self.marca + "\n"
+        self.ident = None
+        self.crear_enviado = self.publicar_enviado = False
+
+    def crea(self):
+        def enviado():
+            self.crear_enviado = True
+        datos = {"tag_name": self.etiqueta, "target_commitish": self.commit, "name": self.provisional,
+                 "body": self.cuerpo, "draft": True, "prerelease": False}
+        try:
+            r = self.gh.pide("POST", f"{self.gh.base}/releases", json.dumps(datos).encode(), al_enviar=enviado)
+        except FalloHttp as x:
+            if x.rechazada():
+                self.crear_enviado = False
+            if x.estado in (403, 404):
+                raise Fallo(f"{x}. Puede faltar el permiso contents: write, o el commit cambia .github/workflows "
+                            "respecto a la rama principal") from None
+            raise
+        if not isinstance(r, dict) or type(r.get("id")) is not int:
+            raise Fallo("la respuesta al crear el borrador no se entiende")
+        self.ident = r["id"]
+        di(f"Borrador creado (id {self.ident}).")
+        self.subida = self.direccion_de_subida(r.get("upload_url"))
+
+    def direccion_de_subida(self, plantilla):
+        """GitHub says where to upload; the token goes there only if it is GitHub's own upload server, and this release."""
+        base = self.gh.base.replace("https://api.github.com/", "https://uploads.github.com/", 1)
+        esperada = f"{base}/releases/{self.ident}/assets"
+        if not isinstance(plantilla, str) or plantilla.split("{")[0] != esperada:
+            raise Fallo("la dirección de subida que da GitHub no es la suya")
+        return esperada
+
+    def sube(self):
+        for nombre, (datos, _) in self.archivos.items():
+            time.sleep(min(1, self.gh.espera))  # GitHub asks for a second between requests that write
+            tipo = TIPOS.get(Path(nombre).suffix, "text/plain; charset=utf-8")
+            self.gh.pide("POST", f"{self.subida}?name={urllib.parse.quote(nombre)}", datos, tipo)
+            di(f"Subido {nombre} ({len(datos)} bytes).")
+
+    def diferencias(self, r):
+        """What of the release's files is not exactly what was uploaded; None if nothing."""
+        assets = r.get("assets")
+        if not isinstance(assets, list) or not all(isinstance(a, dict) for a in assets):
+            return "la lista de archivos no se entiende"
+        nombres = [str(a.get("name")) for a in assets]
+        if sorted(nombres) != sorted(self.archivos):
+            faltan, sobran = set(self.archivos) - set(nombres), [n for n in nombres if n not in self.archivos]
+            return f"no tiene los seis archivos (faltan: {', '.join(sorted(faltan)) or 'ninguno'}; sobran: {', '.join(sobran) or 'ninguno'})"
+        for a in assets:
+            datos, suma = self.archivos[a["name"]]
+            if a.get("state") != "uploaded":
+                return f"{a['name']} está en estado {a.get('state')}"
+            if a.get("size") != len(datos):
+                return f"{a['name']} tiene otro tamaño"
+            if not a.get("digest"):
+                return f"{a['name']} no trae digest"
+            if a["digest"] != "sha256:" + suma:
+                return f"{a['name']} no es el que se subió: su digest es otro"
+        return None
+
+    def problema_del_borrador(self, r):
+        if r.get("draft") is not True:
+            return "la release ya no es un borrador: alguien la ha publicado"
+        if r.get("tag_name") != self.etiqueta or r.get("name") != self.provisional or r.get("prerelease"):
+            return "alguien ha cambiado el borrador"
+        return self.diferencias(r)
+
+    def hasta_que_cuadre(self, mira):
+        """Calls `mira` until it returns None; what it says may take GitHub a moment. The last problem, a Fallo."""
+        for vez in range(LECTURAS):
+            if vez:
+                time.sleep(self.gh.espera)
+            problema = mira()
+            if problema is None:
+                return
+        raise Fallo(problema)
+
+    def relee_el_borrador(self):
+        self.hasta_que_cuadre(lambda: self.problema_del_borrador(self.gh.release(self.ident)))
+        di("Releído: los seis archivos, enteros.")
+
+    def repite_1_y_2(self):
+        def mira():
+            mia = sin_release(self.gh, self.etiqueta, self.ident)
+            # If the list does not show our own draft, it would not show another one either.
+            return "la lista de releases no enseña el borrador" if mia is None else self.problema_del_borrador(mia)
+        self.hasta_que_cuadre(mira)
+        comprueba_etiqueta(self.gh, self.etiqueta, self.commit)
+
+    def publica(self):
+        """Step 8: the only request that publishes, sent once."""
+        def enviado():
+            sin_sennales()  # from here on, a cancellation would only hide the result
+            self.publicar_enviado = True
+        datos = json.dumps({"name": self.titulo, "draft": False, "make_latest": "true"}).encode()
+        try:
+            self.gh.pide("PATCH", f"{self.gh.base}/releases/{self.ident}", datos, al_enviar=enviado)
+        except FalloHttp as x:
+            if not self.publicar_enviado:
+                raise
+            di(f"{x}. Se relee para saber si se ha publicado.")
+            return x
+        return None
+
+    def relee_lo_publicado(self, fallo):
+        """Step 9. Only reads."""
+        for vez in range(LECTURAS):
+            if vez:
+                time.sleep(self.gh.espera)
+            try:
+                r = self.gh.release(self.ident)
+            except Fallo as x:
+                r, problema = None, x
+                continue
+            if r["draft"]:
+                problema = "sigue en borrador"
+                if fallo and fallo.rechazada():
+                    break
+            elif problema := self.diferencias(r):
+                pass
+            elif r.get("tag_name") != self.etiqueta or r.get("name") != self.titulo:
+                problema = "su etiqueta o su título no son los pedidos"
+            elif r.get("immutable") is not True:
+                problema = "no inmutable"
+            else:
+                di(f"Publicada: {self.titulo}, inmutable y con los seis archivos. {r.get('html_url')}")
+                return
+        if r is None:
+            raise Fallo(f"se ha pedido publicar y no se sabe si se ha hecho ({problema}). Míralo en Releases antes de repetir nada")
+        if r["draft"]:
+            raise Fallo(f"se ha pedido publicar y la release (id {self.ident}) sigue en borrador"
+                        f"{f' ({fallo})' if fallo else ''}. No se ha borrado, por si la petición llega tarde. "
+                        "Si pasados unos minutos sigue igual, borra ese borrador a mano y repite el trabajo")
+        if problema == "no inmutable":
+            raise Fallo("publicada, pero no inmutable: mirar el ajuste «Enable release immutability»")
+        raise Fallo(f"publicada, pero {problema}. No se borra nada: míralo en Releases")
+
+    def limpia(self):
+        """Deletes the draft this run made, and only that one, while it is a draft. Never after asking to publish."""
+        if self.publicar_enviado or not (self.ident or self.crear_enviado):
+            return
+        problema = "no aparece"
+        for vez in range(LECTURAS):
+            if vez:
+                time.sleep(self.gh.espera)
+            try:
+                if self.ident is None:
+                    self.ident = next((r["id"] for r in self.gh.releases() if self.marca in str(r.get("body"))), None)
+                    if self.ident is None:
+                        continue
+                try:
+                    if not self.gh.release(self.ident)["draft"]:
+                        di(f"::error::La release (id {self.ident}) ya no es un borrador: alguien la ha publicado a mano y no se borra. Míralo en Releases.")
+                        return
+                    self.gh.pide("DELETE", f"{self.gh.base}/releases/{self.ident}")
+                except FalloHttp as x:
+                    if x.estado != 404:
+                        raise
+                di(f"El borrador de esta ejecución (id {self.ident}) está borrado: se puede repetir el trabajo.")
+                return
+            except Fallo as x:
+                problema = str(x)
+        if self.ident is None:
+            di(f"::error::No se sabe si se llegó a crear el borrador ({problema}). Si en Releases hay uno llamado «{self.provisional}», bórralo a mano antes de repetir el trabajo.")
+        else:
+            di(f"::error::No se ha podido borrar el borrador de esta ejecución (id {self.ident}): {problema}. Bórralo a mano en Releases antes de repetir el trabajo.")
+
+    def ejecuta(self):
+        try:
+            self.crea()
+            self.sube()
+            self.relee_el_borrador()
+            self.repite_1_y_2()
+            fallo = self.publica()
+        except BaseException:
+            sin_sennales()
+            self.limpia()
+            raise
+        self.relee_lo_publicado(fallo)
+
+
+def sin_sennales():
+    for s in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(s, signal.SIG_IGN)
+
+
+def cancela(*_):
+    raise Cancelado()
+
+
+def argumentos():
+    p = argparse.ArgumentParser(allow_abbrev=False)
+    p.add_argument("--solo-mirar", action="store_true")
+    for nombre in ("api", "repo", "etiqueta"):
+        p.add_argument("--" + nombre, required=True)
+    p.add_argument("--commit", default="")
+    for nombre in ("notas", "bloque", "archivos"):
+        p.add_argument("--" + nombre, type=Path)
+    p.add_argument("--espera", type=float, default=5, help="seconds between two reads")
+    a = p.parse_args()
+    # The token goes to GitHub's API over TLS, or to the rehearsal's server on this same machine; nowhere else.
+    if not re.fullmatch(r"https://api\.github\.com|http://127\.0\.0\.1:[0-9]{1,5}", a.api):
+        raise Fallo("--api tiene que ser https://api.github.com (o http://127.0.0.1:<puerto>, en el ensayo)")
+    if not re.fullmatch(r"[A-Za-z0-9-]+/(?!\.{1,2}$)[A-Za-z0-9._-]+", a.repo):
+        raise Fallo("--repo no es <dueño/repo>")
+    if not re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", a.etiqueta):
+        raise Fallo("--etiqueta no es de la forma vX.Y.Z")
+    if not a.solo_mirar:
+        if not re.fullmatch(r"[0-9a-f]{40}", a.commit):
+            raise Fallo("--commit no es un commit entero (40 cifras hexadecimales)")
+        if not (a.notas and a.bloque and a.archivos):
+            raise Fallo("faltan --notas, --bloque o --archivos")
+    return a
+
+
+def trabaja():
+    global testigo
+    a = argumentos()
+    valor = os.environ.get("GITHUB_TOKEN", "")
+    # Checked here: http.client would put a malformed one in its error.
+    if not re.fullmatch(r"[\x21-\x7e]+", valor):
+        raise Fallo("GITHUB_TOKEN falta o no tiene forma de testigo")
+    testigo = valor
+    gh = GitHub(a.api, a.repo, a.espera)
+    sin_release(gh, a.etiqueta)
+    if a.solo_mirar:
+        di(f"Ninguna release con la etiqueta {a.etiqueta}. Con un testigo de solo lectura no se ven los borradores.")
+        return
+    comprueba_etiqueta(gh, a.etiqueta, a.commit)
+    archivos = lee_seis(a.archivos, a.etiqueta)
+    cuerpo = redacta(a.notas, a.bloque, a.etiqueta, archivos)
+    di(f"{a.etiqueta}: sin release, en su commit y con los seis archivos.")
+    Publicacion(gh, a.etiqueta, a.commit, archivos, cuerpo).ejecuta()
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    for s in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(s, cancela)
+    try:
+        trabaja()
+        return 0
+    except Fallo as x:
+        di(f"::error::publicar: {x}.")
+    except Cancelado:
+        di("::error::publicar: cancelado.")
+    except Exception as x:  # its text might carry anything: only its type and where
+        traza = x.__traceback__
+        while traza.tb_next:
+            traza = traza.tb_next
+        di(f"::error::publicar: error inesperado ({type(x).__name__}, línea {traza.tb_lineno}).")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
