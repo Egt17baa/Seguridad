@@ -1,6 +1,6 @@
 # La puerta FA0-10: lo que queda al abortar (tarea 1.6 de la parte 1)
 
-**Estado (22-12-2026):** el control positivo sale en la CI (§5) y el director eligió el mecanismo, el **«cierre sin informe»** (candidato C del §2; `director-1.6-cierre.md`, R6-1 a R6-7), que está en `nucleo/src/cierre.rs`. El «después» sale limpio en local (§5); la puerta se cierra con él en verde en la CI. La prueba ya no depende del móvil del dueño: la hace el trabajo `emulador`.
+**Estado (22-12-2026):** el control positivo sale en la CI (§5) y el director eligió el mecanismo, el **«cierre sin informe»** (candidato C del §2; `director-1.6-cierre.md`, R6-1 a R6-7), que está en `nucleo/src/cierre.rs`. **La puerta está cerrada:** el control y el «después» pasan en la misma ejecución de la CI (#170, §5). Quedan sin medir arm64, armv7 y Android 8 a 15 (R-16); el arm64 real es puerta de la etiqueta `v3.0.0`. La prueba ya no depende del móvil del dueño: la hace el trabajo `emulador`.
 
 *(Los §0, §1 y §3 son del 9-12-2026: sus números de línea y el arnés son los de entonces. Lo que cambió en el arnés, al final del §3.)*
 
@@ -220,7 +220,15 @@ Después se repite con los tres botones «… con la guarda», del mismo APK, y 
 
 **El «después», en local (22-12-2026, el mismo emulador y la misma imagen, sin KVM):** 3 de 3 limpio en cada modo (abortar, escribir en nulo y la trampa): ni tombstone, ni línea «Fatal signal», ni entrada nueva en DropBox, y Android apunta `reason=1 (EXIT_SELF)` con `status=134`, `139` y `132`. ART pasa sus tres comprobaciones (sin compilar la app antes: aquí `dex2oat` no acaba en sus 10 minutos; así que esta pasada no asegura que ART usara señales, y lo exige la CI, que comprueba el estado `speed`). Con `debug.ignoreappsignalhandler` a 1, el informe vuelve (`reason=5`). El control completo no cabe aquí en los topes de 10 s de Android; el detalle, en `tarea-1.6-emulador-informe.md`, §7.
 
-**El «después», en la CI:** *(pendiente de lanzarla: el trabajo `emulador`, con el control y el «después» en la misma ejecución, y `emulador-16k`.)*
+**El «después», en la CI (22-12-2026, ejecución #170, `51005566769`, sobre `20735d54`, con KVM):** la puerta pasa. En la misma ejecución del trabajo `emulador`:
+
+- **Control, sin la guarda:** 3 de 3, «encontrado 21 veces (pila: 5, montón: 15, registro: 1)», igual en la app y en el tombstone; lo ven también el registro y DropBox.
+- **Con la guarda:** 3 de 3 limpio en cada modo (abortar, escribir en nulo y la trampa): `reason=1 (EXIT_SELF)` con `status=134`, `139` y `132`, ningún tombstone, ninguna línea «Fatal signal» y ninguna entrada nueva en DropBox. La app dice que Android no le da ningún informe.
+- **ART,** con la app de prueba compilada antes (`x86_64: [status=speed]`): el acceso a nulo, la pila desbordada y el recolector, bien.
+- **El APK de *release*** (FA0-08): arranca, su autoprueba pasa y, con `SIGABRT`, `status=134` sin informe. El mismo APK sin su núcleo sí deja informe, y lo ven los tres detectores.
+- **Informativo:** con `debug.ignoreappsignalhandler` a 1, que se pone con `adb`, el informe vuelve (`reason=5`).
+
+`emulador-16k`, con páginas de 16384 bytes, da lo mismo con el APK de *release* (FA0-08), también en la #169.
 
 **Sin medir:** arm64, armv7 y Android 8 a 15.
 
