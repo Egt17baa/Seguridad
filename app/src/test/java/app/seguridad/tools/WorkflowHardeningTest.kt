@@ -461,8 +461,8 @@ class WorkflowHardeningTest {
                 run: |
                 set -o pipefail
                 apk=app/build/outputs/apk/pruebaCampo/app-pruebaCampo.apk
-                build_tools="@(ls -d "@ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
-                badging="@("@{build_tools}aapt2" dump badging "@apk")"
+                build_tools="@ANDROID_HOME/build-tools/37.0.0"
+                badging="@("@build_tools/aapt2" dump badging "@apk")"
                 if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebacampo'" <<< "@badging"; then
                 echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebacampo."
                 exit 1
@@ -476,7 +476,7 @@ class WorkflowHardeningTest {
                 echo "::error::check-manifest.sh --release no ha rechazado la app de prueba, o no por ser la de prueba: @salida"
                 exit 1
                 fi
-                certs="@("@{build_tools}apksigner" verify --print-certs "@apk")"
+                certs="@("@build_tools/apksigner" verify --print-certs "@apk")"
                 fp="@(grep -m 1 'certificate SHA-256 digest' <<< "@certs" | awk '{print toupper(@NF)}')"
                 if [ "@fp" != "C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834" ]; then
                 echo "::error::La app de prueba no está firmada con la clave pública de depuración (@fp)."
@@ -553,7 +553,7 @@ class WorkflowHardeningTest {
         val steps = code.filter { it.startsWith("      - ") }.map { it.trim().removePrefix("- ").substringBefore("@") }
         val expectedSteps = listOf(
             "uses: actions/checkout", "name: Check the Gradle wrapper (see the build job)", "uses: actions/setup-java",
-            "name: Install the Rust core's toolchain, cargo-ndk, the NDK and the Android 37 platform",
+            "name: Install the Rust core's toolchain and cargo-ndk", "name: Install the Android SDK and NDK, each with its SHA-256",
             "name: Test the bridge and the rules of the field", "name: Build the test app", "name: Check the test app", "uses: actions/upload-artifact",
         )
         if (steps != expectedSteps) problems += "steps: $steps"
@@ -1067,7 +1067,7 @@ class WorkflowHardeningTest {
      * in scripts/emulador/arrancar.sh. Any Gradle but jvm-check's builds the app, whatever its options and tasks (H-2 of the
      * review), and [anotherSdk] refuses the other ways of choosing an SDK.
      */
-    private val sdkJobs = listOf("build", "nucleo", "prueba-abort", "play-bundle")
+    private val sdkJobs = listOf("build", "nucleo", "prueba-abort", "play-bundle", "prueba-campo")
     private val sdkStepName = "Install the Android SDK and NDK, each with its SHA-256"
     private val sdkStep = """
         run: |
