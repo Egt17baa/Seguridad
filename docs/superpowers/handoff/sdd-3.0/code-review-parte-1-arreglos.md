@@ -90,9 +90,64 @@ Sobre `94692b12`:
 
 `nucleo/` y `.github/` no cambian, y no se han repetido sus comprobaciones.
 
+## Ronda del repaso (CR-3, CR-4, CR-5 y el test que faltaba)
+
+Todo en `vault/VaultStore.kt` e `InternoTest`. Esta sección sustituye a lo anterior donde hable de los `catch` de `replace`: ahora hay uno solo desde `beforeReplace` hasta el final, y los dos caminos (con adjuntos y sin ellos) comparten el mismo código.
+
+- **CR-3:** `save` avisa justo después de `writeFile`, dentro de `io`. Con el archivo escrito no se deshace nada y la importación sigue como guardada.
+- **CR-4:**
+  - `putBack` y `undo` recogen `Throwable`, y sale siempre el error original.
+  - `moveIn` apunta el movimiento antes de apartar el archivo, y `putBack` deja en su sitio lo apuntado y no movido.
+  - Dos casos más: si `moveIn` acaba bien y el error llega al volver de `io`, los adjuntos también se devuelven; y si no se puede volver a `io` para devolverlos, se devuelven en el hilo actual.
+- **CR-5:** `opened` va antes que `onClockReset`. Si falla al abrir con el archivo ya guardado, queda bloqueada, sin clave y con la bóveda importada como la suya. El test en rojo confirmó el daño: el siguiente guardado escribía la bóveda antigua encima y la importada ya no se abría con su maestra.
+- **La regla del reloj (A11) no cambia.** La marca solo baja con la bóveda guardada, y ahora es lo último: guardar, abrir (que sube la marca a la hora actual, si es mayor) y bajarla. El valor final es el mismo que antes. Si falla justo antes de bajarla, queda alta y la huella pide la maestra, que es el lado seguro.
+
+### `replace`, tramo a tramo
+
+«Vuelven» y «se deshacen» quieren decir como antes de importar. «La de antes» es la bóveda abierta, o `NoVault` en un hueco vacío.
+
+| Tramo | Qué falla | Adjuntos | Ajustes | Clave nueva | Estado | Disco | Prueba |
+|---|---|---|---|---|---|---|---|
+| 1. Comprobar la copia | Cualquier cosa | Sin tocar | Sin tocar | Borrada | La de antes | Sin tocar | Los tests de antes; un `Error` que no sea de memoria, por lectura |
+| 2. `beforeReplace` | Excepción o `Error` | Sin tocar | Los suyos: no hay nada que deshacer | Borrada | La de antes | Sin tocar | `importarSinMemoriaEnLosAjustesBorraLaClave` |
+| 3. `keepAside` (solo hueco vacío) | Al ir a `io` | Sin tocar | Se deshacen | Borrada | `NoVault` | Sin tocar | `importarSinMemoriaAlApartarElArchivoDeshaceLosAjustes` |
+| 3 bis. | Al volver de `io` | Apartados con su archivo | Se deshacen | Borrada | `NoVault` | El archivo ilegible, entero en `.bad-…` | Por lectura |
+| 4. `moveIn` | Antes o a mitad | Vuelven | Se deshacen | Borrada | La de antes | El de antes | `importarSinMemoriaAlMoverLosAdjuntosDeshaceTodo`, `sinMemoriaAMitadDeMoverLosAdjuntosVuelvenLosDeAntes`, `siNoSePuedeApartarUnAdjuntoSigueEnSuSitio` |
+| 4 bis. | Al volver de `io`, ya movidos | Vuelven | Se deshacen | Borrada | La de antes | El de antes | `importarQueFallaAlVolverDeMoverDevuelveLosAdjuntos` |
+| 5. Guardar | Antes de escribir | Vuelven | Se deshacen | Borrada | La de antes | El de antes | `importarSinMemoriaAlGuardarConAdjuntosDeshaceTodo` y `…SinAdjuntosDeshaceLosAjustes` |
+| 5 bis. | Con el archivo ya escrito | Los nuevos | Se quedan | En uso | Abierta la importada; no sale ningún error | El nuevo | `importarConElArchivoYaEscritoNoSeDeshace` (cuatro casos) |
+| 6. `opened` | A mitad | Los nuevos | Se quedan | Borrada, y la de antes también | `Locked`, la importada | El nuevo | `importarQueFallaAlAbrirQuedaBloqueadaConLaImportada` (cuatro casos) |
+| 7. `onClockReset` | `Error` | Los nuevos | Se quedan | En uso | Abierta la importada; sale el error | El nuevo | `importarQueFallaAlBajarElRelojDejaAbiertaLaImportada` |
+| 8. La marca de la copia y la limpieza | Excepción o falta de memoria | Los nuevos | Se quedan | En uso | Abierta la importada; no sale nada | El nuevo | La captura es la de crear (`crearSinPoderPonerLaMarcaDejaLaBovedaAbierta`); la limpieza, por lectura |
+| 9. Al deshacer (3 a 5) | Un segundo error | Vuelven los demás | Lo que se pueda | Ya borrada | La de antes | El de antes | `unErrorConUnAdjuntoNoImpideDevolverLosDemas`, `unErrorAlDeshacerNoTapaElPrimero` |
+
+**Bloqueo a mitad:** en los tramos 5 a 8, `opened` borra la clave y deja `Locked` con la importada, como antes.
+
+**Lo que la tabla no cubre, por lectura:**
+- La falta de memoria en los pocos objetos que se reservan entre comprobar la copia y entrar en el `try`, o al devolver `derive` la clave: ahí no llega ningún `catch`, y la clave quedaría sin borrar.
+- Si un adjunto antiguo no se puede devolver ni al segundo intento, se pierde con la carpeta temporal. Es «lo que se pueda», como ya era.
+- El borrado de esa carpeta, fuera de `replace`: si falla por memoria, sale ese error aunque la importación esté hecha. La carpeta se borra en el siguiente arranque.
+- El `renameTo` de `keepAside`, que va a la parte 3.
+
+### Rojo primero
+
+Nueve tests nuevos, contando el que faltaba. Fallaban siete: los de 4 bis, 5 bis, 6 y 7, los dos de deshacer y `laImportacionBajaElRelojSoloDespuesDeGuardar`, que fija el orden nuevo. Los otros, `siNoSePuedeApartarUnAdjuntoSigueEnSuSitio` y `creadaYSinMemoriaParaLeerlaNoSePierde`, son controles: pasaban ya. Este último es el que faltaba de DIR-1 y RBB-7: queda `NoVault`, al reiniciar se abre con su maestra, y crear otra sin reiniciar aparta la primera entera, byte a byte. El orden de `moveIn` (apuntar antes de apartar) no se puede romper justo en medio desde un test: se prueba que `putBack` aguanta lo apuntado y no movido, y el orden, por lectura.
+
+Ningún test anterior cambia un valor esperado, y no hay textos nuevos.
+
+### Desvíos de la ronda
+
+1. **El camino sin adjuntos ya no pasa por `commit`:** usa el mismo código que el otro. Hacía falta para CR-3, porque `commit` borra la clave y lanza aunque el archivo esté escrito.
+2. **El tramo 1 recoge también un `Error` que no sea de memoria,** para borrar la clave.
+3. **En los tests, el error al volver de `io` llega como `IllegalStateException`,** porque así lo entrega la biblioteca de corrutinas. Los `catch` son de `Throwable`, así que el camino es el mismo.
+
+### Comprobaciones de la ronda
+
+Sobre `39873644`, a la primera: la orden completa de la app, 3 103 tests y 0 fallos; después, `jvm-check`, 2 969 tests y 0 fallos; `check-cabeceras.sh`, bien (570 archivos). El test de tiempo de `RedTeam20Recheck2Test` ha pasado en las dos. `nucleo/` y `.github/` no cambian.
+
 ## Revisión experto-seguridad-cripto
 
-La garantía de I-6 («una copia más, nunca una menos») se cumple ahora también cuando falla crear o importar en un hueco vacío. Una importación que falla, por lo que sea, después de comprobar la copia ya no deja su clave en memoria, y una bóveda que no se escribió ya no puede pisar otra. No cambia ninguna primitiva ni formato.
+La garantía de I-6 («una copia más, nunca una menos») se cumple ahora también cuando falla crear o importar en un hueco vacío. Una importación que falla ya no deja su clave en memoria, salvo en los límites que dice la ronda del repaso, y una bóveda que no se escribió ya no puede pisar otra. No cambia ninguna primitiva ni formato.
 
 ## Revisión Ingeniero Móvil Senior
 
