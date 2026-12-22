@@ -41,7 +41,7 @@ El NDK y la plataforma que instala el script son iguales, archivo a archivo, a l
 
 ## A tener en cuenta
 
-- **AGP intenta instalar `platform-tools`** porque no está, y no puede porque en esa carpeta no hay ninguna licencia aceptada. Deja un aviso en el registro. En un SDK con la licencia aceptada sí lo bajaría, sin suma. Se puede cerrar del todo con `android.builder.sdkDownload=false` en `gradle.properties`; no estaba en el encargo.
+- **AGP ya no baja nada del SDK:** `android.builder.sdkDownload=false` en `gradle.properties` (ronda de arreglos, H-1). Sin `platform-tools` deja un aviso y compila igual.
 - **`stripReleaseDebugSymbols` dice que no puede quitar símbolos,** porque AGP busca su NDK por defecto y no el 30. No cambia nada en este APK: ninguna de sus `.so` lleva `.symtab` ni `.debug`.
 - **En el SDK compartido de esta máquina** (`/home/user/android-sdk`) se han añadido las build-tools 37.0.0 con el script y `--solo build-tools`: sin ellas, AGP las habría bajado sin comprobar la suma. Lo que había sigue igual.
 - **El README (línea 119) y `docs/PUBLICAR.md` (línea 26)** no nombran las build-tools 37.0.0 o citan las 36.0.0. Propuesta: el primero en P.4, que ya repasa esa frase, y el segundo en P.10.
@@ -52,12 +52,26 @@ El NDK y la plataforma que instala el script son iguales, archivo a archivo, a l
 - Que los cuatro trabajos compilan con el SDK de `$RUNNER_TEMP`. `play-bundle` y `build-firma` no corren en una rama: no se verán hasta una ejecución de confianza, o los sustituye P.5.
 - El espacio en disco del *runner*: el SDK ocupa 2,6 GB, y mientras se instala hace falta además el zip del NDK (739 MB).
 
+## Ronda de arreglos (H-1, H-2 y H-5 de `tarea-P.2-P.3-revision.md`)
+
+| Hallazgo | Arreglo | Rojo antes |
+|---|---|---|
+| H-1 | `android.builder.sdkDownload=false` en `gradle.properties`, que es entrada de los tests en los dos `build.gradle.kts`. `agpNeverDownloadsAPartOfTheSdk` exige esa única línea, y ningún flujo puede nombrar `sdkDownload` | El test falla sin la línea; además, cuatro copias alteradas |
+| H-2 | En `pinnedSdk`, cuenta como compilación de la app todo `gradlew` o `gradle` que no sea `./gradlew -p jvm-check`, en los trabajos de la lista y en los demás. `local.properties` y `sdk.dir`, prohibidos en los flujos | Con la regla de antes se escapaban las tres formas de la revisión, `gradle assembleRelease` y un `./gradlew` detrás del de `jvm-check` |
+| H-5 | `android-sdk.sh` solo da un paquete por instalado si tiene la marca **y** `source.properties` | `theMarkAloneIsNotAnInstalledPackage` |
+
+- **H-1, compilado de verdad** (`:app:lintRelease :app:assembleRelease`, clave de prueba), con un SDK aparte que tiene la licencia aceptada y no tiene `platform-tools`:
+  - con `false`, compila y solo avisa: «platform-tools package is not installed»;
+  - con `true`, como control, AGP bajó e instaló `platform-tools` 37.0.3 sin mirar ninguna suma nuestra. El hallazgo era real.
+- `jvm-check` no lleva esa línea: no usa el plugin de Android ni el SDK.
+- H-6 queda para la 0b.10, por encargo.
+
 ## Revisión experto-seguridad-cripto
 
 - **Amenaza:** un zip cambiado en el camino o en el servidor, o un componente que el *runner* o AGP ponen sin que nadie lo mire. La suma se comprueba antes de descomprimir (`android-sdk.sh:75`), y nada llega a su sitio hasta que han pasado los tres (`:140`).
 - **Origen de la confianza:** Google solo publica SHA-1. El SHA-256 fija los bytes vistos hoy por TLS; no prueba quién los hizo. Desde aquí, cualquier cambio falla.
 - **Falla cerrado:** suma ausente, vacía, repetida o de otra longitud, otro servidor, `http:`, una versión con ruta y un zip de otra versión: todos paran, y los de valores mal puestos, antes de descargar.
-- **La marca `.sha256`** dice qué instaló el script; no vuelve a comprobar los archivos ya puestos. En la CI la carpeta es nueva cada vez.
+- **La marca `.sha256`** dice qué instaló el script. Desde la ronda (H-5) no vale sola, porque se exige también `source.properties`, pero los archivos ya puestos no se vuelven a comprobar. En la CI la carpeta es nueva cada vez.
 - Ningún secreto cambia de sitio (`signingSecretsOnlyInTrustedRuns`, en verde).
 
 ## Revisión Ingeniero Móvil Senior

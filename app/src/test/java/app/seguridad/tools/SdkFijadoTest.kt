@@ -134,6 +134,15 @@ class SdkFijadoTest {
         assertEquals("nothing is downloaded again", 3, calls.size)
     }
 
+    /** H-5 of the review: a directory with only the mark is not an installed package. */
+    @Test fun theMarkAloneIsNotAnInstalledPackage() {
+        File(sdk, "ndk/30.0.16248370/.sha256").apply { parentFile!!.mkdirs(); writeText(sha256(ndk) + "\n") }
+        val (code, text) = install()
+        assertEquals(text, 0, code)
+        assertTrue("ndk/30.0.16248370/toolchains/llvm/x" in installed())
+        assertEquals(3, calls.size)
+    }
+
     @Test fun aZipWithAnotherSumLeavesNothingInstalled() {
         val good = mapOf("platform.zip" to platform, "bt.zip" to buildTools, "ndk.zip" to ndk)
         for (name in good.keys) {

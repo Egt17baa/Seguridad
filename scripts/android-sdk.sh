@@ -66,7 +66,7 @@ de() {
 listos=()
 prepara() {
     local sitio="$1" zip="$tmp/zip" dentro
-    if [ -f "$dir/$sitio/.sha256" ] && [ "$(cat "$dir/$sitio/.sha256")" = "$3" ]; then
+    if [ -f "$dir/$sitio/source.properties" ] && [ -f "$dir/$sitio/.sha256" ] && [ "$(cat "$dir/$sitio/.sha256")" = "$3" ]; then
         echo "android-sdk: $sitio ya está." >&2
         return 0
     fi

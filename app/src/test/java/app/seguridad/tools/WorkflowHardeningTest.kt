@@ -755,7 +755,8 @@ class WorkflowHardeningTest {
      * 3.0, task P.3 (AD-11): what compiles the APK takes the SDK, the build-tools and the NDK from scripts/android-sdk.sh,
      * which checks each SHA-256 of sdk-versions.properties, before any Gradle or cargo-ndk, and nothing after that points
      * to another SDK. The runner brings ANDROID_SDK_ROOT set, and AGP refuses two different paths. sdkmanager is left only
-     * in scripts/emulador/arrancar.sh.
+     * in scripts/emulador/arrancar.sh. Any Gradle but jvm-check's builds the app, whatever its options and tasks (H-2 of the
+     * review), and [anotherSdk] refuses the other ways of choosing an SDK.
      */
     private val sdkJobs = listOf("build", "nucleo", "prueba-abort", "play-bundle")
     private val sdkStepName = "Install the Android SDK and NDK, each with its SHA-256"
@@ -770,8 +771,30 @@ class WorkflowHardeningTest {
         } >> "@GITHUB_ENV"
     """.trimIndent()
 
+    private fun buildsTheApp(l: String): Boolean =
+        Regex("""\bgradlew?\b(?![/.-])|\bcargo\s+ndk\b""").containsMatchIn(l.replace("./gradlew -p jvm-check ", ""))
+
+    /** H-1 and H-2: local.properties also tells AGP where the SDK is, and no command changes what gradle.properties says. */
+    private fun anotherSdk(y: String): List<String> =
+        listOf("sdkDownload", "local.properties", "sdk.dir").filter { bad -> lines(y).any { (_, l) -> bad in l } }
+
+    /** H-1: with an accepted licence, AGP downloads by itself what the SDK lacks, with no SHA-256. The last value would win. */
+    private fun sdkDownload(properties: String): List<String> =
+        properties.lines().filter { !it.trimStart().startsWith("#") && "sdkDownload" in it }
+
+    @Test fun agpNeverDownloadsAPartOfTheSdk() {
+        val properties = File(repo, "gradle.properties").readText()
+        val only = listOf("android.builder.sdkDownload=false")
+        assertEquals(only, sdkDownload(properties))
+        for (copy in listOf(
+            properties.replace("android.builder.sdkDownload=false\n", ""), properties.replace("sdkDownload=false", "sdkDownload=true"),
+            properties.replace("android.builder.sdkDownload", "#android.builder.sdkDownload"), properties + "\nandroid.builder.sdkDownload=true\n",
+        )) assertTrue(sdkDownload(copy) != only)
+        for ((name, y) in workflows) assertEquals(name, emptyList<String>(), anotherSdk(y))
+    }
+
     private fun pinnedSdk(y: String): List<String> {
-        val problems = mutableListOf<String>()
+        val problems = anotherSdk(y).toMutableList()
         val code = lines(y)
         if (code.any { (_, l) -> "sdkmanager" in l }) problems += "sdkmanager in the workflow"
         val ndk = Regex("""(?m)^ndk=(\S+)$""").find(File(repo, "sdk-versions.properties").takeIf { it.isFile }?.readText().orEmpty())?.groupValues?.get(1)
@@ -784,14 +807,14 @@ class WorkflowHardeningTest {
             if (found != expected) problems += "$job installs the SDK with: $found"
             val steps = code.filter { it.first == job }.map { it.second.trim() }
             val at = steps.indexOf("- name: $sdkStepName")
-            val first = steps.indexOfFirst { "./gradlew :app" in it || it.startsWith("cargo ndk") || " cargo ndk " in it }
+            val first = steps.indexOfFirst(::buildsTheApp)
             if (first in 0 until at) problems += "$job builds before it installs the SDK"
             val names = Regex("""\b(ANDROID_HOME|ANDROID_SDK_ROOT|ANDROID_NDK_HOME)[=:]""")
             val sets = steps.count { names.containsMatchIn(it) }
             if (sets != 3) problems += "$job sets the SDK or the NDK $sets times"
         }
         // A job that is not of the list and builds the app would do it with the runner's SDK.
-        val others = code.filter { (j, l) -> j !in sdkJobs && ("./gradlew :app" in l || "cargo ndk" in l) }.map { it.first }.toSet()
+        val others = code.filter { (j, l) -> j !in sdkJobs && buildsTheApp(l) }.map { it.first }.toSet()
         if (others.isNotEmpty()) problems += "jobs that build with the runner's SDK: $others"
         if (code.any { (j, l) -> (j == null) && "ANDROID_" in l }) problems += "the whole workflow sets an ANDROID_ variable"
         return problems
@@ -807,6 +830,9 @@ class WorkflowHardeningTest {
                 "bash scripts/android-sdk.sh \"\$sdk\"" to "yes | \"\$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager\" \"platforms;android-37.0\"",
                 "            echo \"ANDROID_SDK_ROOT=\$sdk\"\n" to "",
                 "- name: $sdkStepName\n" to "- name: Before\n        run: ./gradlew :app:cargoAndroid\n\n      - name: $sdkStepName\n",
+                "- name: $sdkStepName\n" to "- name: Before\n        run: ./gradlew --no-daemon cargoAndroid\n\n      - name: $sdkStepName\n",
+                "- name: $sdkStepName\n" to "- name: Before\n        run: echo \"sdk.dir=/usr/local/lib/android/sdk\" > local.properties\n\n      - name: $sdkStepName\n",
+                "- name: $sdkStepName\n" to "- name: Before\n        run: echo \"android.builder.sdkDownload=true\" >> gradle.properties\n\n      - name: $sdkStepName\n",
                 "- name: $sdkStepName\n" to "- name: Before\n        run: echo \"ANDROID_HOME=/usr/local/lib/android/sdk\" >> \"\$GITHUB_ENV\"\n\n      - name: $sdkStepName\n",
             )) {
                 assertTrue("$job: $from", yaml.indexOf(from, at) >= 0)
@@ -818,7 +844,10 @@ class WorkflowHardeningTest {
         assertTrue(pinnedSdk(yaml.replaceFirst(apksigner, "\"\$(ls -d \"\$ANDROID_HOME\"/build-tools/*/ | tail -n 1)apksigner\"")).isNotEmpty())
         val jvm = "\n  jvm-check:\n"
         assertTrue(jvm in yaml)
-        assertTrue(pinnedSdk(yaml.replaceFirst(jvm, "\n  otro:\n    steps:\n      - run: ./gradlew :app:assembleRelease\n$jvm")).isNotEmpty())
+        for (run in listOf(
+            "./gradlew :app:assembleRelease", "./gradlew assembleRelease", "./gradlew --no-daemon :app:assembleRelease", "gradle assembleRelease",
+            "./gradlew -p jvm-check test && ./gradlew assembleRelease", "cargo ndk build",
+        )) assertTrue(run, pinnedSdk(yaml.replaceFirst(jvm, "\n  otro:\n    steps:\n      - run: $run\n$jvm")).isNotEmpty())
     }
 
     @Test fun workflowChecksTheBundleManifestAndTagOrder() {
