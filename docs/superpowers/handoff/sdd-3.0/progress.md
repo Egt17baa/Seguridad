@@ -359,3 +359,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - Tamaño, conforme: entre 262 y 337 KB por ABI. Se mide otra vez en la 2.14.
 - Los textos nombran `draft-ietf-hpke-pq-05` como borrador. Se retira el riesgo de congelar la 04 (R16-11).
 - La autoprueba de la 2.14 lleva también Ed25519ph.
+- Parte 2: los 636 casos de S3 quedan como vectores del repositorio (`2ad7c644`; 636 de 636 con el sondeo) y R17, en el plan (`124de7ec`). Empezada la 2.1.
