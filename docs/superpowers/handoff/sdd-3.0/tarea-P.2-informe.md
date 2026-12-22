@@ -26,6 +26,11 @@
 - Que la pantalla sale con los dos temas en `emulador` (`aosp_atd`) y en `emulador-16k` (`google_apis_ps16k`): los dos usan `fa0-08.sh`.
 - El emulador se queda en oscuro para el resto del guion. Las comprobaciones siguientes buscan textos, no colores.
 
+## Ronda de arreglos (H-3 y H-4 de `tarea-P.2-P.3-revision.md`)
+
+- **H-3:** `NucleoAbiSourceTest` compara la lista exacta de `import` de `NucleoAbi.kt`, exige un solo `MaterialTheme(` y un solo `Surface(Modifier.fillMaxSize())`, y rechaza `background`, `alpha`, `LocalContentColor`, `provides` y los nombres completos de `androidx.`. Rojo antes: con las expresiones anteriores se escapaban las cinco copias de la revisión. Hay una sexta, con un `import` de más.
+- **H-4, sin cambios.** `am get-config` escribe la configuración global del sistema (`ActivityManagerShellCommand.runGetConfig`, `android16-release`), no la de la actividad. No probaría con qué tema arranca la app, y aquí no hay emulador para ver si añade algo a `cmd uimode night`.
+
 ## Revisión experto-seguridad-cripto
 
 - No hay criptografía ni secretos. Al registro salen textos fijos; la pantalla no se vuelca ni se captura.
