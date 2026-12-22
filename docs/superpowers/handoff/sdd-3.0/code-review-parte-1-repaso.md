@@ -84,3 +84,93 @@ El delta no toca `nucleo/` ni el puente.
 
 ## Textos para el Abogado Digital (revisión final)
 Ninguno.
+
+---
+
+## Repaso de CR-3 a CR-5, parte 1
+
+Commit `39873644`, leído entero desde `replace` hasta `putBack` y probado en un clon ya borrado. Rutas y líneas: `/home/user/Seguridad/app/src/main/java/app/seguridad/vault/VaultStore.kt`.
+
+**Veredicto: CR-3, CR-4 y CR-5, cerrados. `39873644` vale como candidato para la auditoría.** Solo hay un hallazgo nuevo, informativo y prácticamente inalcanzable (CR-6). No pide otro delta: puede ir a la ronda de la auditoría.
+
+## 1. Los tres hallazgos
+
+| | Estado | Prueba |
+|---|---|---|
+| CR-3 | Cerrado | `importarConElArchivoYaEscritoNoSeDeshace` (4 casos): falla con el `VaultStore.kt` de `94692b12` y pasa con el nuevo. Mi reproducción literal, con el error *dentro* de `writeFile`, sigue deshaciendo: es CR-6. |
+| CR-4 | Cerrado | Mi reproducción (un `Error` con un adjunto) está ahora como test: `unErrorConUnAdjuntoNoImpideDevolverLosDemas`. También `unErrorAlDeshacerNoTapaElPrimero` y `importarQueFallaAlVolverDeMoverDevuelveLosAdjuntos`. Los tres fallan con el código anterior. |
+| CR-5 | Cerrado | `importarQueFallaAlBajarElRelojDejaAbiertaLaImportada` y `importarQueFallaAlAbrirQuedaBloqueadaConLaImportada`. Los dos fallan con el código anterior. |
+
+**Ejecuciones:**
+- **Con el código nuevo:** `app.seguridad.vault.*` e `InternoTest`, 1 106 tests y 0 fallos (incluye mis 4 sondas; una, P1, solo imprime lo que pasa). `CopiaAntesDe30Test` pasó aparte con `InternoTest`: 80 y 0.
+- **Con el `VaultStore.kt` de `94692b12`:** fallan 7 tests, los mismos que dice el informe.
+
+## 2. La tabla, tramo a tramo
+
+Coincide con el código. De lo que estaba «por lectura», he probado:
+- **3 bis, volver de `keepAside`** (con adjuntos y sin ellos):
+  - la clave se borra, los ajustes se deshacen una vez y el estado queda en `NoVault`;
+  - el archivo ilegible y su carpeta de adjuntos quedan enteros en `.bad-…`;
+  - después se puede crear otra bóveda.
+- **4, entre los dos movimientos del mismo adjunto** (el antiguo apartado, el nuevo sin mover): vuelve el de antes.
+
+Siguen solo por lectura:
+- el orden «apuntar y después apartar» de `moveIn` (l. 2129), que es correcto;
+- el `Error` que no es de memoria en el tramo 1;
+- la limpieza del tramo 8.
+
+## 3. El camino normal
+
+Sondas con bóveda abierta y con hueco vacío, con adjuntos y sin ellos, en cuatro momentos (16 casos):
+
+| Momento | Resultado |
+|---|---|
+| Bloqueo en los ajustes o al escribir | `Locked` con la importada, clave borrada, nada deshecho; el reloj solo baja |
+| Bloqueo al bajar el reloj | `Locked`, clave borrada |
+| Quien llama se cancela en los ajustes | La importación termina y queda abierta |
+
+En los 16 casos la revisión sube 1, y la importada se abre después con su maestra y su adjunto, también al reiniciar.
+
+Por lectura:
+- **Época y generación:** sin cambios. `nextGeneration()` sigue antes que los ajustes.
+- **Reloj (A11):** con adjuntos, el orden pasa de «baja, abre» a «abre, baja», como ya era sin adjuntos. `resetClock` fija la hora actual (`AppContainer.kt:349`), así que el valor final es el mismo.
+- **Marca de la copia y recogida de adjuntos:** siempre después de guardar y abrir. La recogida solo actúa con la bóveda abierta.
+
+## 4. Límites declarados
+
+Ninguno es peor de lo que dice el informe. Falta una consecuencia, inocua: si falla `onClockReset` (tramo 7), tampoco se pone la marca ni se recogen los adjuntos. El efecto es una copia de más y una limpieza que queda para después.
+
+## Hallazgos
+
+| | Gravedad | Dónde | Escenario | Estado | Arreglo |
+|---|---|---|---|---|---|
+| CR-6 | Info | `save`, l. 539; `core/AtomicFile.kt`, `Files.move` | El archivo ya está renombrado y salta un `Error` antes de que vuelva `writeFile`. `written` sigue en `false` y se deshace con el archivo nuevo en el disco. En un hueco vacío queda `NoVault`, y al reiniciar aparece la importada sin sus adjuntos. | Reproducido solo con un `writeFile` de prueba que escribe y después lanza. En producción no veo nada tras el renombrado que reserve memoria. | Ninguno ahora. Basta con añadirlo a los límites declarados. |
+
+**CR-6 frente a la 2.1.3:** con una `Exception` pasa lo mismo. Con un `Error`, la 2.1.3 no devolvía los adjuntos (su `catch` era de `Exception`), así que en esa ventana teórica la rama es algo peor. A cambio, arregla los fallos por memoria antes de escribir, que sí son alcanzables. No justifica otro delta.
+
+## No comprobado
+
+- La falta de memoria real en un móvil.
+- La orden completa de la app, `lintDebug` y `assembleDebug`: no los he repetido.
+- Al terminar, `HEAD` estaba en `e1e8daeb` y había cambios ajenos sin confirmar en CI, scripts y tests. No los he mirado ni tocado. El código de la app no ha cambiado desde `39873644`.
+
+## Revisión experto-seguridad-cripto
+
+- Si la importación no se guarda, la clave nueva se borra (l. 2075). Si se guarda y no se puede abrir, se borran la nueva y la antigua (l. 2089).
+- La bóveda antigua ya no puede escribirse sobre la importada: `opened` va antes que el reloj (l. 2064).
+- El reloj solo baja con la bóveda guardada. No cambia ninguna primitiva ni formato.
+- Queda el límite ya declarado de la clave sin borrar si falta memoria justo al devolverla `derive`.
+
+## Revisión Ingeniero Móvil Senior
+
+- Un solo `try` dentro de `NonCancellable` cubre los dos caminos, y la cancelación no lo corta.
+- `importedNotOpened` llama a `lock()` con el mismo monitor, que es reentrante: no hay bloqueo mutuo.
+- `returnMoved` (l. 2097) puede hacer unos pocos renombrados en el hilo que llama, solo si no se puede ir a `io`. Es aceptable.
+
+## Revisión Doctor Rust PhD
+
+Sin cambios en `nucleo/` ni en el puente.
+
+## Textos para el Abogado Digital (revisión final)
+
+Ninguno.
