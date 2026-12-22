@@ -12,7 +12,8 @@
 #   2. the tag exists and is that commit;                 6. reads the draft back and compares every file;
 #   3. the six files are there, whole; the notes, filled; 7. repeats 1 and 2;
 #   4. creates the draft, titled «INCOMPLETO…»;           8. one single request publishes, and is the last that writes;
-#                                                         9. reads it back: published, whole and immutable.
+#                                                         9. reads it back: published, whole, immutable and at
+#                                                            that commit, with those notes.
 #
 # - Before 8, any failure or cancellation deletes the draft this run made, and only that one (by its id, after reading
 #   that it is still a draft), so the job can be run again. From 8 on, nothing is ever deleted or sent again.
@@ -38,6 +39,8 @@ from pathlib import Path
 
 LECTURAS = 6  # how many times it reads something that may take a moment to show
 INTENTOS = 4  # how many times one read is tried when GitHub or the network fails
+TIEMPO = 120  # seconds without a byte before giving a connection up
+PLAZO = 8  # seconds for the clean-up after a cancellation: Actions kills the process 10 s after its first signal
 ESPERA_MAXIMA = 60  # seconds it accepts to wait for a rate limit
 TOPE_ARCHIVO = 200 * 1024 * 1024
 TOPE_RESPUESTA = 32 * 1024 * 1024
@@ -58,7 +61,16 @@ class FalloHttp(Fallo):
         self.estado = estado
 
     def rechazada(self):
-        return self.estado is not None and 400 <= self.estado < 500
+        """Whether GitHub said for certain that it did not do it. A 408 does not say it."""
+        return self.estado is not None and 400 <= self.estado < 500 and self.estado != 408
+
+
+class SinTiempo(Fallo):
+    pass
+
+
+class NoSeBorra(Fallo):
+    pass
 
 
 class Cancelado(BaseException):
@@ -80,15 +92,35 @@ def di(texto):
 class GitHub:
     def __init__(self, api, repo, espera):
         self.api, self.base, self.espera = api, f"{api}/repos/{repo}", espera
+        self.hasta = None  # after a cancellation, when it has to have finished
+
+    def date_prisa(self):
+        if self.hasta is None:
+            self.hasta, self.espera = time.monotonic() + PLAZO, min(1, self.espera)
+
+    def queda(self):
+        """Seconds a connection may stay silent."""
+        if self.hasta is None:
+            return TIEMPO
+        if (queda := self.hasta - time.monotonic()) <= 0:
+            raise SinTiempo("no ha dado tiempo")
+        return min(3, queda)
+
+    def duerme(self, segundos):
+        """In short steps, so that a cancellation that arrives meanwhile shortens it."""
+        inicio = time.monotonic()
+        while (pasado := time.monotonic() - inicio) < (segundos if self.hasta is None else min(segundos, self.espera)):
+            self.queda()
+            time.sleep(min(0.1, segundos - pasado))
 
     def pide(self, metodo, url, datos=None, tipo="application/json", al_enviar=None):
         """One request. Its JSON (None if empty), or FalloHttp. `al_enviar` runs once connected, just before sending."""
         partes = urllib.parse.urlsplit(url)
         que = f"{metodo} /{partes.path.split('/', 4)[4]}"  # without /repos/owner/repo
         if partes.scheme == "https":
-            con = http.client.HTTPSConnection(partes.netloc, timeout=120, context=ssl.create_default_context())
+            con = http.client.HTTPSConnection(partes.netloc, timeout=self.queda(), context=ssl.create_default_context())
         else:
-            con = http.client.HTTPConnection(partes.netloc, timeout=120)
+            con = http.client.HTTPConnection(partes.netloc, timeout=self.queda())
         cabeceras = {"Authorization": f"Bearer {testigo}", "Accept": "application/vnd.github+json",
                      "User-Agent": "clavero-publicar", "X-GitHub-Api-Version": "2022-11-28"}
         if datos is not None:
@@ -97,6 +129,7 @@ class GitHub:
             con.connect()
             if al_enviar:
                 al_enviar()
+                con.sock.settimeout(self.queda())
             con.request(metodo, partes.path + (f"?{partes.query}" if partes.query else ""), datos, cabeceras)
             r = con.getresponse()
             cuerpo = r.read(TOPE_RESPUESTA + 1)
@@ -128,9 +161,9 @@ class GitHub:
                 limite = getattr(x, "pausa", None)
                 if limite is not None and limite > ESPERA_MAXIMA:
                     raise FalloHttp(f"{x}. Es el límite de peticiones: hay que esperar {limite} s", x.estado) from None
-                if intento == INTENTOS or (x.rechazada() and limite is None):
+                if intento == INTENTOS or self.hasta is not None or (x.rechazada() and limite is None):
                     raise
-            time.sleep(self.espera * intento if limite is None else limite)
+            self.duerme(self.espera * intento if limite is None else limite)
 
     def releases(self):
         """Every release, over all the pages: until one is empty, however few the others hold."""
@@ -272,6 +305,16 @@ def redacta(notas, bloque, etiqueta, archivos):
 
 
 # ---- Steps 4 to 9 ----
+# GitHub asks for this both to create a release and to publish it, and its answer does not say it.
+PISTA = ("Puede faltar el permiso contents: write, o el commit cambia .github/workflows respecto a la rama principal "
+         "(por ejemplo, porque la rama principal ha avanzado)")
+
+
+def mismas_notas(una, otra):
+    """Without counting blanks: GitHub does not document whether it changes the line ends."""
+    return str(una).split() == str(otra).split()
+
+
 class Publicacion:
     def __init__(self, gh, etiqueta, commit, archivos, cuerpo):
         self.gh, self.etiqueta, self.commit, self.archivos = gh, etiqueta, commit, archivos
@@ -283,6 +326,7 @@ class Publicacion:
         self.cuerpo = cuerpo + "\n" + self.marca + "\n"
         self.ident = None
         self.crear_enviado = self.publicar_enviado = False
+        self.visto = self.borrado = False  # of the draft, while cleaning up
 
     def crea(self):
         def enviado():
@@ -295,10 +339,11 @@ class Publicacion:
             if x.rechazada():
                 self.crear_enviado = False
             if x.estado in (403, 404):
-                raise Fallo(f"{x}. Puede faltar el permiso contents: write, o el commit cambia .github/workflows "
-                            "respecto a la rama principal") from None
+                raise Fallo(f"{x}. {PISTA}") from None
             raise
-        if not isinstance(r, dict) or type(r.get("id")) is not int:
+        # If it is not certainly ours, its id is not taken: the clean-up looks for the mark.
+        if (not isinstance(r, dict) or type(r.get("id")) is not int or r.get("draft") is not True
+                or r.get("tag_name") != self.etiqueta or self.marca not in str(r.get("body"))):
             raise Fallo("la respuesta al crear el borrador no se entiende")
         self.ident = r["id"]
         di(f"Borrador creado (id {self.ident}).")
@@ -314,7 +359,7 @@ class Publicacion:
 
     def sube(self):
         for nombre, (datos, _) in self.archivos.items():
-            time.sleep(min(1, self.gh.espera))  # GitHub asks for a second between requests that write
+            self.gh.duerme(min(1, self.gh.espera))  # GitHub asks for a second between requests that write
             tipo = TIPOS.get(Path(nombre).suffix, "text/plain; charset=utf-8")
             self.gh.pide("POST", f"{self.subida}?name={urllib.parse.quote(nombre)}", datos, tipo)
             di(f"Subido {nombre} ({len(datos)} bytes).")
@@ -343,7 +388,7 @@ class Publicacion:
     def problema_del_borrador(self, r):
         if r.get("draft") is not True:
             return "la release ya no es un borrador: alguien la ha publicado"
-        if r.get("tag_name") != self.etiqueta or r.get("name") != self.provisional or r.get("prerelease"):
+        if r.get("tag_name") != self.etiqueta or r.get("name") != self.provisional or r.get("prerelease") or not mismas_notas(r.get("body"), self.cuerpo):
             return "alguien ha cambiado el borrador"
         return self.diferencias(r)
 
@@ -351,7 +396,7 @@ class Publicacion:
         """Calls `mira` until it returns None; what it says may take GitHub a moment. The last problem, a Fallo."""
         for vez in range(LECTURAS):
             if vez:
-                time.sleep(self.gh.espera)
+                self.gh.duerme(self.gh.espera)
             problema = mira()
             if problema is None:
                 return
@@ -370,25 +415,35 @@ class Publicacion:
         comprueba_etiqueta(self.gh, self.etiqueta, self.commit)
 
     def publica(self):
-        """Step 8: the only request that publishes, sent once."""
+        """Step 8: the only request that publishes, sent once. It sets everything, whatever the draft says by now."""
         def enviado():
             sin_sennales()  # from here on, a cancellation would only hide the result
             self.publicar_enviado = True
-        datos = json.dumps({"name": self.titulo, "draft": False, "make_latest": "true"}).encode()
+        datos = json.dumps({"tag_name": self.etiqueta, "target_commitish": self.commit, "name": self.titulo, "body": self.cuerpo,
+                            "draft": False, "prerelease": False, "make_latest": "true"}).encode()
         try:
             self.gh.pide("PATCH", f"{self.gh.base}/releases/{self.ident}", datos, al_enviar=enviado)
         except FalloHttp as x:
             if not self.publicar_enviado:
                 raise
+            if x.estado in (403, 404):
+                x = FalloHttp(f"{x}. {PISTA}", x.estado)
             di(f"{x}. Se relee para saber si se ha publicado.")
             return x
+        return None
+
+    def problema_de_la_etiqueta(self):
+        try:
+            comprueba_etiqueta(self.gh, self.etiqueta, self.commit)
+        except Fallo as x:
+            return str(x)
         return None
 
     def relee_lo_publicado(self, fallo):
         """Step 9. Only reads."""
         for vez in range(LECTURAS):
             if vez:
-                time.sleep(self.gh.espera)
+                self.gh.duerme(self.gh.espera)
             try:
                 r = self.gh.release(self.ident)
             except Fallo as x:
@@ -400,10 +455,13 @@ class Publicacion:
                     break
             elif problema := self.diferencias(r):
                 pass
-            elif r.get("tag_name") != self.etiqueta or r.get("name") != self.titulo:
-                problema = "su etiqueta o su título no son los pedidos"
+            elif (r.get("tag_name") != self.etiqueta or r.get("name") != self.titulo or r.get("prerelease")
+                  or not mismas_notas(r.get("body"), self.cuerpo)):
+                problema = "su etiqueta, su título, sus notas o su marca de prerelease no son los pedidos"
             elif r.get("immutable") is not True:
                 problema = "no inmutable"
+            elif problema := self.problema_de_la_etiqueta():
+                pass
             else:
                 di(f"Publicada: {self.titulo}, inmutable y con los seis archivos. {r.get('html_url')}")
                 return
@@ -417,35 +475,65 @@ class Publicacion:
             raise Fallo("publicada, pero no inmutable: mirar el ajuste «Enable release immutability»")
         raise Fallo(f"publicada, pero {problema}. No se borra nada: míralo en Releases")
 
+    def relee_para_borrar(self):
+        """Runs with the connection of the DELETE already open: as little as possible between reading and deleting."""
+        r = self.gh.pide("GET", f"{self.gh.base}/releases/{self.ident}")
+        if not isinstance(r, dict) or r.get("id") != self.ident:
+            raise Fallo("la release que devuelve GitHub no se entiende")
+        if r.get("draft") is not True:
+            raise NoSeBorra(f"La release (id {self.ident}) ya no es un borrador: alguien la ha publicado a mano y no se borra. Míralo en Releases")
+        if self.marca not in str(r.get("body")):
+            raise NoSeBorra(f"El borrador (id {self.ident}) no lleva la marca de esta ejecución y no se borra. "
+                            f"Si en Releases hay uno llamado «{self.provisional}», bórralo a mano antes de repetir el trabajo")
+        self.visto = True
+
+    def borra(self):
+        """One try. A 404 alone proves nothing: GitHub also answers it when it is late or when the token cannot see drafts."""
+        antes, recibido = self.visto, 204
+        self.visto = False
+        try:
+            self.gh.pide("DELETE", f"{self.gh.base}/releases/{self.ident}", al_enviar=self.relee_para_borrar)
+            self.borrado = True
+        except FalloHttp as x:
+            if x.estado != 404:
+                self.visto = self.visto or antes
+                raise
+            recibido = 404
+        recien_visto, self.visto = self.visto, self.visto or antes
+        if any(r["id"] == self.ident for r in self.gh.releases()):
+            raise Fallo(f"GitHub responde {recibido}, pero sigue en la lista")
+        # Gone for sure: GitHub said it had deleted it, or it was seen in one try and not in a later one.
+        if not self.borrado and (recien_visto or not antes):
+            raise Fallo("GitHub no lo enseña y no se puede saber si sigue ahí")
+
     def limpia(self):
         """Deletes the draft this run made, and only that one, while it is a draft. Never after asking to publish."""
         if self.publicar_enviado or not (self.ident or self.crear_enviado):
             return
         problema = "no aparece"
         for vez in range(LECTURAS):
-            if vez:
-                time.sleep(self.gh.espera)
             try:
+                if vez:
+                    self.gh.duerme(self.gh.espera)
                 if self.ident is None:
                     self.ident = next((r["id"] for r in self.gh.releases() if self.marca in str(r.get("body"))), None)
                     if self.ident is None:
                         continue
-                try:
-                    if not self.gh.release(self.ident)["draft"]:
-                        di(f"::error::La release (id {self.ident}) ya no es un borrador: alguien la ha publicado a mano y no se borra. Míralo en Releases.")
-                        return
-                    self.gh.pide("DELETE", f"{self.gh.base}/releases/{self.ident}")
-                except FalloHttp as x:
-                    if x.estado != 404:
-                        raise
+                self.borra()
                 di(f"El borrador de esta ejecución (id {self.ident}) está borrado: se puede repetir el trabajo.")
                 return
+            except NoSeBorra as x:
+                di(f"::error::{x}.")
+                return
+            except SinTiempo:
+                problema += "; no ha dado tiempo a más"
+                break
             except Fallo as x:
                 problema = str(x)
         if self.ident is None:
             di(f"::error::No se sabe si se llegó a crear el borrador ({problema}). Si en Releases hay uno llamado «{self.provisional}», bórralo a mano antes de repetir el trabajo.")
         else:
-            di(f"::error::No se ha podido borrar el borrador de esta ejecución (id {self.ident}): {problema}. Bórralo a mano en Releases antes de repetir el trabajo.")
+            di(f"::error::No se ha podido borrar el borrador de esta ejecución (id {self.ident}): {problema}. Míralo en Releases y, si sigue ahí, bórralo a mano antes de repetir el trabajo.")
 
     def ejecuta(self):
         try:
@@ -454,8 +542,12 @@ class Publicacion:
             self.relee_el_borrador()
             self.repite_1_y_2()
             fallo = self.publica()
-        except BaseException:
-            sin_sennales()
+        except BaseException as x:
+            for s in (signal.SIGINT, signal.SIGTERM):  # a cancellation from now on hurries the clean-up, never cuts it
+                signal.signal(s, lambda *_: self.gh.date_prisa())
+            if isinstance(x, Cancelado):
+                self.gh.date_prisa()
+                di(f"Cancelado: se intenta borrar el borrador, si se llegó a crear. Si no sale «está borrado», bórralo a mano en Releases (se llama «{self.provisional}»).")
             self.limpia()
             raise
         self.relee_lo_publicado(fallo)

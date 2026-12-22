@@ -12,20 +12,27 @@
 # that publishes before uploading, one that does not read back…), and each has to make its case fail.
 # Exit 0 only if every case passes and every control is caught.
 import argparse
+import contextlib
 import hashlib
+import http.client
+import importlib.util
+import io
+import json
 import signal
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import types
 import urllib.request
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(AQUI))  # -I leaves it out
-from github_de_mentira import ESCRITURA, LECTURA, REPO, Corta, Fallo, GitHubDeMentira, Manejador, corta, responde  # noqa: E402
+from github_de_mentira import ESCRITURA, LECTURA, REPO, Corta, Fallo, GitHubDeMentira, Manejador, Responde, corta, responde  # noqa: E402
 
 VERSION, ETIQUETA = "3.0.0", "v3.0.0"
 COMMIT, OTRO = "a" * 40, "b" * 40
@@ -40,6 +47,10 @@ LISTAR = ("GET", r"/releases\?")
 MIRAR_ETIQUETA = ("GET", r"/git/ref/")
 PUBLICAR = ("PATCH", r"/releases/\d+$")
 BORRAR = ("DELETE", r"/releases/\d+$")
+
+# The whole sentence: «borrado» alone is also in «No se ha podido borrar el borrador».
+BORRADO = "está borrado: se puede repetir el trabajo"
+TIPOS = {APK: "application/vnd.android.package-archive", FUENTES: "application/gzip"}
 
 CASOS = {}
 
@@ -145,6 +156,8 @@ class Ensayo:
         r = self.propias()[0]
         exige(r["tag_name"] == ETIQUETA and not r["draft"] and not r["prerelease"], "no está publicada en su etiqueta")
         exige(r["name"] == f"Clavero {VERSION}", f"título «{r['name']}»")
+        for a in r["assets"]:
+            exige(a["content_type"] == TIPOS.get(a["name"], "text/plain; charset=utf-8"), f"{a['name']} subió como {a['content_type']}")
         return r
 
     def se_puede_repetir(self):
@@ -171,6 +184,8 @@ def normal(e):
     exige(r["immutable"], "no es inmutable")
     exige(e.escrituras() == ["POST"] * 7 + ["PATCH"], f"las escrituras: {e.escrituras()}")
     exige(r["target_commitish"] == COMMIT, "no apunta a su commit")
+    exige(e.s.cambios == [{"tag_name": ETIQUETA, "target_commitish": COMMIT, "name": "Clavero 3.0.0", "body": r["body"], "draft": False,
+                           "prerelease": False, "make_latest": "true"}], f"la petición que publica no lo fija todo: {e.s.cambios}")
     for nombre in (APK, FUENTES, "LICENSE.txt", "NOTICE.txt"):
         exige(f"{hashlib.sha256((e.archivos / nombre).read_bytes()).hexdigest()}  {nombre}\n" in r["body"], f"falta la suma de {nombre}")
     exige(r["body"].startswith("Clavero 3.0.0\n\n- Una novedad, con eñe.\n\n**Código:** la etiqueta v3.0.0 y `Clavero-3.0.0-source.tar.gz`."), "las notas no son las suyas")
@@ -381,10 +396,18 @@ def crear_falla_sin_crear(e):
 
 
 @caso
+def crear_da_408(e):
+    """H-7: a 408 does not say whether it was created."""
+    e.falla(CREAR, despues=responde(408, "Request Timeout"))
+    e.corre(1, "408", BORRADO)
+    e.se_puede_repetir()
+
+
+@caso
 def respuesta_perdida_al_crear(e):
     """The draft exists, but its id never arrived: it is found by its mark and deleted."""
     e.falla(CREAR, despues=corta)
-    e.corre(1, "borrador", "borrado")
+    e.corre(1, "borrador", BORRADO)
     e.se_puede_repetir()
 
 
@@ -395,7 +418,7 @@ def respuesta_perdida_al_crear_con_otro_borrador(e):
         e.ajena(True, titulo="INCOMPLETO, no publicar: Clavero 3.0.0")
         raise Corta()
     e.falla(CREAR, despues=otro)
-    e.corre(1, "borrado")
+    e.corre(1, BORRADO)
     e.sin_publicar()
 
 
@@ -410,7 +433,7 @@ def deja_starter(m):
 def subida_cortada(e):
     for vez in range(1, 7):
         e.falla(SUBIR, vez=vez, antes=deja_starter)
-        e.corre(1, "502", "borrado")
+        e.corre(1, "502", BORRADO)
         e.sin_publicar()
         e.s.fallos.clear()
     e.se_puede_repetir()
@@ -420,7 +443,7 @@ def subida_cortada(e):
 def subida_sin_respuesta(e):
     for cuando in ({"antes": corta}, {"despues": corta}):
         e.falla(SUBIR, vez=3, **cuando)
-        e.corre(1, "borrado")
+        e.corre(1, BORRADO)
         e.sin_publicar()
         e.s.fallos.clear()
     e.se_puede_repetir()
@@ -436,7 +459,7 @@ def altera(e, **cambios):
 def digest_distinto(e):
     for vez in range(1, 7):
         e.falla(SUBIR, vez=vez, despues=altera(e, digest="sha256:" + "0" * 64))
-        e.corre(1, "no es el que se subió", "borrado")
+        e.corre(1, "no es el que se subió", BORRADO)
         e.sin_publicar()
         e.s.fallos.clear()
     e.se_puede_repetir()
@@ -445,7 +468,7 @@ def digest_distinto(e):
 @caso
 def digest_ausente(e):
     e.falla(SUBIR, vez=4, despues=altera(e, digest=None))
-    e.corre(1, "digest", "borrado")
+    e.corre(1, "digest", BORRADO)
     e.se_puede_repetir()
 
 
@@ -462,7 +485,7 @@ def digest_que_tarda(e):
 def archivo_a_medias_que_dice_201(e):
     for cambio, texto in (({"state": "starter"}, "starter"), ({"size": 3}, "tamaño"), ({"name": "otro.apk"}, "otro.apk")):
         e.falla(SUBIR, vez=2, despues=altera(e, **cambio))
-        e.corre(1, texto, "borrado")
+        e.corre(1, texto, BORRADO)
         e.sin_publicar()
         e.s.fallos.clear()
     e.se_puede_repetir()
@@ -471,14 +494,14 @@ def archivo_a_medias_que_dice_201(e):
 @caso
 def archivo_de_mas_en_el_borrador(e):
     e.falla(SUBIR, vez=6, despues=lambda m, c: e.propias()[0]["assets"].append(e.s.asset("otro.apk", b"x")))
-    e.corre(1, "otro.apk", "borrado")
+    e.corre(1, "otro.apk", BORRADO)
     e.se_puede_repetir()
 
 
 @caso
 def etiqueta_movida(e):
     e.falla(SUBIR, vez=6, despues=lambda m, c: e.s.etiqueta(ETIQUETA, OTRO))
-    e.corre(1, "apunta a " + OTRO, "borrado")
+    e.corre(1, "apunta a " + OTRO, BORRADO)
     e.s.etiqueta(ETIQUETA, COMMIT)
     e.se_puede_repetir()
 
@@ -486,7 +509,7 @@ def etiqueta_movida(e):
 @caso
 def etiqueta_borrada(e):
     e.falla(SUBIR, vez=6, despues=lambda m, c: e.s.refs.clear() or c)
-    e.corre(1, "no existe", "borrado")
+    e.corre(1, "no existe", BORRADO)
     e.s.etiqueta(ETIQUETA, COMMIT)
     e.se_puede_repetir()
 
@@ -495,7 +518,7 @@ def etiqueta_borrada(e):
 def release_ajena_a_mitad(e):
     for borrador, texto in ((True, "ya hay un borrador"), (False, "ya hay una release publicada")):
         e.falla(SUBIR, vez=2, despues=lambda m, c: e.ajena(borrador) and c)
-        e.corre(1, texto, "borrado")
+        e.corre(1, texto, BORRADO)
         e.sin_publicar()
         e.s.releases.clear()
         e.ajenas.clear()
@@ -519,7 +542,7 @@ def el_listado_no_ensenna_el_borrador(e):
     def sin_borradores(_, cuerpo):
         cuerpo[:] = [x for x in cuerpo if not x["draft"]]
     e.falla(LISTAR, vez=0, despues=sin_borradores)
-    e.corre(1, "no enseña el borrador", "borrado")
+    e.corre(1, "no enseña el borrador", BORRADO)
     e.se_puede_repetir()
 
 
@@ -553,7 +576,232 @@ def respuestas_que_no_se_entienden(e):
             e.s.releases.clear()
 
 
+# ---- What somebody else may change meanwhile (H-2 and H-3 of the review) ----
+@caso
+def cambian_el_borrador_mientras_sube(e):
+    for cambio in ({"name": "otro título"}, {"tag_name": "v3.0.9"}, {"prerelease": True}):
+        e.falla(SUBIR, vez=6, despues=lambda m, c: e.propias()[0].update(cambio))
+        e.corre(1, "alguien ha cambiado el borrador", BORRADO)
+        e.sin_publicar()
+        e.s.fallos.clear()
+    e.se_puede_repetir()
+
+
+@caso
+def cambian_las_notas_mientras_sube(e):
+    """Without its mark, it is no longer certain that the draft is ours: it is not deleted."""
+    e.falla(SUBIR, vez=6, despues=lambda m, c: e.propias()[0].update(body="NOTAS FALSAS"))
+    e.corre(1, "alguien ha cambiado el borrador", "no se borra", "a mano")
+    exige(not e.s.publicaciones and "DELETE" not in e.escrituras(), "publicó o borró")
+
+
+@caso
+def github_cambia_los_saltos_de_linea(e):
+    e.falla(CREAR, despues=lambda m, c: e.propias()[0].update(body=e.propias()[0]["body"].strip().replace("\n", "\r\n")))
+    e.corre(0)
+
+
+@caso
+def cambian_el_borrador_justo_antes_de_publicar(e):
+    """The request that publishes sets everything again, whatever the draft had."""
+    e.falla(PUBLICAR, antes=lambda m: e.propias()[0].update(name="x", tag_name="v3.0.9", target_commitish=OTRO, prerelease=True, body="NOTAS FALSAS"))
+    e.corre(0)
+    r = e.publicada()
+    exige(r["target_commitish"] == COMMIT and r["body"].startswith("Clavero 3.0.0\n"), "publicó lo cambiado")
+
+
+@caso
+def lo_publicado_no_es_lo_pedido(e):
+    for cambio in ({"name": "x"}, {"tag_name": "v3.0.9"}, {"prerelease": True}, {"body": "NOTAS FALSAS"}):
+        e.falla(PUBLICAR, despues=lambda m, c: e.propias()[0].update(cambio))
+        e.corre(1, "publicada, pero")
+        exige("DELETE" not in e.escrituras(), "borró algo")
+        e.s.fallos.clear()
+        e.s.releases.clear()
+
+
+@caso
+def etiqueta_movida_justo_antes_de_publicar(e):
+    e.falla(PUBLICAR, antes=lambda m: e.s.etiqueta(ETIQUETA, OTRO))
+    e.corre(1, "publicada, pero la etiqueta v3.0.0 apunta a " + OTRO)
+    exige("DELETE" not in e.escrituras(), "borró algo")
+
+
+@caso
+def cambian_los_archivos_en_el_disco(e):
+    """What is uploaded is what was checked, not what the folder holds afterwards."""
+    buenos = {n: (e.archivos / n).read_bytes() for n in SEIS}
+
+    def cambia(*_):
+        for n in SEIS:
+            (e.archivos / n).write_bytes(b"cambiado")
+
+    def vuelve(*_):
+        for n in SEIS:
+            (e.archivos / n).write_bytes(buenos[n])
+    e.falla(CREAR, despues=cambia)
+    e.falla(PUBLICAR, antes=vuelve)
+    e.corre(0)
+    e.publicada()
+
+
+# ---- Sizes, the token, and the connection to the real hosts ----
+@caso
+def archivo_o_respuesta_enormes(e):
+    datos = (e.archivos / "NOTICE.txt").read_bytes()
+    with open(e.archivos / "NOTICE.txt", "wb") as f:
+        f.truncate(200 * 1024 * 1024 + 1)
+    e.corre(1, "NOTICE.txt es demasiado grande")
+    e.nada_creado()
+    (e.archivos / "NOTICE.txt").write_bytes(datos)
+    e.falla(LISTAR, vez=0, antes=lambda m: responde_bytes(b" " * (32 * 1024 * 1024) + b"[]"))
+    e.corre(1, "respuesta demasiado grande")
+    e.nada_creado()
+
+
+def responde_bytes(datos):
+    raise Responde(200, datos)
+
+
+@contextlib.contextmanager
+def dentro(e):
+    """publicar.py as a module, in this process, with its output captured and the signals left as they were."""
+    spec = importlib.util.spec_from_file_location("publicar_en_ensayo", e.publicador)
+    p = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(p)
+    antes = [(s, signal.getsignal(s)) for s in (signal.SIGINT, signal.SIGTERM)]
+    salida = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    try:
+        with contextlib.redirect_stdout(salida):
+            yield p, lambda: (salida.flush(), salida.buffer.getvalue().decode())[1]
+    except (p.Fallo, OSError) as x:
+        raise NoCuadra(f"falla: {x}") from None
+    finally:
+        for s, f in antes:
+            signal.signal(s, f)
+
+
+@caso
+def error_inesperado(e):
+    def revienta():
+        raise RuntimeError("texto que podría llevar el testigo")
+    with dentro(e) as (p, salida):
+        p.trabaja = revienta
+        exige(p.main() == 1, "no sale con 1")
+        exige("RuntimeError" in salida() and "texto que" not in salida(), f"dice {salida()}")
+
+
+@caso
+def los_dos_servidores_de_github(e):
+    """The https branch: with no network, a double of HTTPSConnection takes each request to the stand-in and keeps its host."""
+    vistas = []
+
+    class Doble(http.client.HTTPConnection):
+        def __init__(self, host, timeout=None, context=None, **otros):
+            exige(not otros, f"argumentos que no se esperaban: {otros}")
+            self.real = host, context
+            super().__init__("127.0.0.1", e.s.server_address[1], timeout=timeout)
+
+        def request(self, metodo, ruta, *resto):
+            vistas.append((metodo, ruta, *self.real))
+            super().request(metodo, ruta, *resto)
+
+    def sin_tls(*_, **__):
+        raise NoCuadra("se conecta sin TLS")
+    e.s.raiz, e.s.subidas = "https://api.github.com", "https://uploads.github.com"
+    with dentro(e) as (p, salida):
+        p.http = types.SimpleNamespace(client=types.SimpleNamespace(
+            HTTPSConnection=Doble, HTTPConnection=sin_tls, HTTPException=http.client.HTTPException))
+        p.testigo = ESCRITURA
+        gh = p.GitHub("https://api.github.com", REPO, 0.01)
+        archivos = p.lee_seis(e.archivos, ETIQUETA)
+        pub = p.Publicacion(gh, ETIQUETA, COMMIT, archivos, "Notas\n")
+        pub.ejecuta()
+        exige("Publicada: Clavero 3.0.0" in salida(), salida())
+        bien = f"https://uploads.github.com/repos/{REPO}/releases/{pub.ident}/assets"
+        for mal in (bien.replace(".com", ".com.x"), bien.replace("https", "http"), bien.replace("uploads", "api"), bien.replace("//", "//x@"),
+                    bien.replace(str(pub.ident), "7"), bien.replace(REPO, "otro/otro"), bien + "/x", "", None):
+            try:
+                pub.direccion_de_subida(mal)
+            except p.Fallo:
+                continue
+            raise NoCuadra(f"acepta subir a {mal}")
+        exige(pub.direccion_de_subida(bien + "{?name,label}") == bien, "rechaza la buena")
+    e.publicada()
+    for metodo, ruta, host, tls in vistas:
+        exige(host == ("uploads.github.com" if "/assets?" in ruta else "api.github.com"), f"{metodo} {ruta} va a {host}")
+        exige(tls.verify_mode == ssl.CERT_REQUIRED and tls.check_hostname, "no comprueba el certificado o el nombre")
+    exige(len(vistas) > 12, "el doble no ha visto las peticiones")
+
+
 # ---- The clean-up ----
+@caso
+def borrar_con_404(e):
+    """H-1: a 404 does not prove that the draft is gone; the list does."""
+    for que in (RELEER, BORRAR):  # always 404, and the draft is there
+        e.falla(SUBIR, vez=2, antes=responde(500))
+        e.falla(que, vez=0, antes=responde(404, "Not Found"))
+        e.corre(1, "No se ha podido borrar", "sigue en la lista", "a mano")
+        exige(BORRADO not in e.salida, "dice que lo ha borrado")
+        exige(len(e.propias()) == 1, "sí lo ha borrado")
+        e.s.fallos.clear()
+        e.s.releases.clear()
+    for que in (RELEER, BORRAR):  # only once: in the end it is really deleted
+        e.falla(SUBIR, vez=2, antes=responde(500))
+        e.falla(que, vez=1, antes=responde(404, "Not Found"))
+        e.corre(1, BORRADO)
+        e.sin_publicar()
+        e.s.fallos.clear()
+    e.se_puede_repetir()
+
+
+@caso
+def el_testigo_deja_de_poder_escribir(e):
+    """Without permission, neither the read nor the list shows drafts: their silence proves nothing."""
+    def sin_borradores(_, cuerpo):
+        cuerpo[:] = [x for x in cuerpo if not x["draft"]]
+    e.falla(SUBIR, vez=2, antes=responde(403, "Resource not accessible by integration"))
+    e.falla(RELEER, vez=0, antes=responde(404, "Not Found"))
+    e.falla(BORRAR, vez=0, antes=responde(404, "Not Found"))
+    e.falla(LISTAR, vez=3, despues=sin_borradores)  # 1 and 2 are step 1; from 3 on, the clean-up
+    for vez in range(4, 40):
+        e.falla(LISTAR, vez=vez, despues=sin_borradores)
+    e.corre(1, "No se ha podido borrar", "a mano")
+    exige(BORRADO not in e.salida, "dice que lo ha borrado")
+
+
+@caso
+def el_borrado_falla_una_vez(e):
+    e.falla(SUBIR, vez=2, antes=responde(500))
+    e.falla(BORRAR, vez=1, antes=responde(503))
+    e.corre(1, BORRADO)
+    e.se_puede_repetir()
+
+
+@caso
+def relee_con_la_conexion_de_borrar_abierta(e):
+    """H-5: as little as possible between reading that it is a draft and deleting it."""
+    e.falla(SUBIR, vez=2, antes=responde(500))
+    e.corre(1, BORRADO)
+    i = next(i for i, (m, _) in enumerate(e.s.conexiones) if m == "DELETE")
+    exige(e.s.conexiones[i - 1][0] == "GET" and e.s.conexiones[i - 1][1] > e.s.conexiones[i][1], "relee antes de conectar para borrar")
+
+
+@caso
+def crear_devuelve_otra_release(e):
+    """H-5: GitHub answers with somebody else's draft, or with its id. That one is never deleted."""
+    otra = e.ajena(True, etiqueta="v9.9.9")
+    e.falla(CREAR, despues=lambda m, c: e.s.como_json(otra))
+    e.corre(1, "no se entiende", BORRADO)
+    e.sin_publicar()
+    e.s.fallos.clear()
+    e.falla(CREAR, despues=lambda m, c: {**c, "id": otra["id"]})
+    e.corre(1, "no se borra", "INCOMPLETO", "a mano")
+    exige("DELETE" not in e.escrituras(), "intentó borrar")
+    e.s.releases.remove(e.propias()[0])
+    e.se_puede_repetir()
+
+
 @caso
 def el_borrado_falla(e):
     e.falla(SUBIR, vez=2, antes=responde(500))
@@ -571,7 +819,7 @@ def el_borrado_falla(e):
 def respuesta_perdida_al_borrar(e):
     e.falla(SUBIR, vez=2, antes=responde(500))
     e.falla(BORRAR, despues=corta)
-    e.corre(1, "borrado")
+    e.corre(1, BORRADO)
     e.se_puede_repetir()
 
 
@@ -584,10 +832,70 @@ def cancelado_a_mitad(e):
                 e.proceso.send_signal(sennal)
                 time.sleep(0.1)
             e.falla(que, vez=vez, despues=manda)
-            e.corre(1, "cancelado", "borrado")
+            e.corre(1, "cancelado", BORRADO)
             e.sin_publicar()
             e.s.fallos.clear()
     e.se_puede_repetir()
+
+
+@caso
+def otra_sennal_mientras_limpia(e):
+    def manda(m, *_):
+        e.proceso.send_signal(signal.SIGTERM)
+        time.sleep(0.1)
+    e.falla(SUBIR, vez=3, despues=lambda m, c: e.proceso.send_signal(signal.SIGINT) or time.sleep(0.1))
+    e.falla(BORRAR, antes=manda)
+    e.corre(1, "cancelado", BORRADO)
+    e.sin_publicar()
+
+
+@caso
+def cancelado_con_un_fallo_pasajero(e):
+    """H-6: with the real wait, the clean-up fits in the 10 s that Actions gives, also with a failure or two."""
+    for fallos in (((RELEER, 1),), ((BORRAR, 1), (LISTAR, 3))):
+        cuando = []
+
+        def manda(m, _):
+            cuando.append(time.monotonic())
+            e.proceso.send_signal(signal.SIGINT)
+            time.sleep(0.1)
+        e.falla(SUBIR, vez=1, despues=manda)
+        for que, vez in fallos:
+            e.falla(que, vez=vez, antes=responde(503))
+        e.corre(1, "cancelado", BORRADO, args=e.argumentos(espera="5"))
+        exige(time.monotonic() - cuando[0] < 4, f"tardó {time.monotonic() - cuando[0]:.1f} s")
+        e.sin_publicar()
+        e.s.fallos.clear()
+
+
+@caso
+def cancelado_y_github_no_contesta(e):
+    """H-6: what does not fit is said before Actions kills it."""
+    cuando = []
+
+    def manda(m, _):
+        cuando.append(time.monotonic())
+        e.proceso.send_signal(signal.SIGINT)
+        time.sleep(0.1)
+    e.falla(SUBIR, vez=1, despues=manda)
+    e.falla(RELEER, vez=0, antes=lambda m: time.sleep(15))
+    e.corre(1, "Cancelado: se intenta borrar", "No se ha podido borrar", "a mano", args=e.argumentos(espera="5"))
+    exige(time.monotonic() - cuando[0] < 9.5, f"tardó {time.monotonic() - cuando[0]:.1f} s")
+
+
+@caso
+def cancelado_mientras_ya_limpiaba(e):
+    cuando = []
+
+    def manda(m):
+        cuando.append(time.monotonic())
+        e.proceso.send_signal(signal.SIGINT)
+        time.sleep(0.1)
+        responde(503)()
+    e.falla(SUBIR, vez=1, antes=responde(500))
+    e.falla(BORRAR, vez=1, antes=manda)
+    e.corre(1, BORRADO, args=e.argumentos(espera="5"))
+    exige(time.monotonic() - cuando[0] < 4, f"tardó {time.monotonic() - cuando[0]:.1f} s")
 
 
 @caso
@@ -654,6 +962,12 @@ def publicar_rechazado(e):
 
 
 @caso
+def publicar_rechazado_por_los_workflows(e):
+    e.falla(PUBLICAR, antes=responde(404, "Not Found"))
+    e.corre(1, "404", "workflows", "sigue en borrador")
+
+
+@caso
 def cancelado_al_publicar(e):
     """A cancellation that arrives once it has asked to publish does not hide the result."""
     def manda(m, _):
@@ -669,7 +983,7 @@ def cancelado_al_publicar(e):
 def sin_conexion_al_ir_a_publicar(e):
     """It cannot even connect, so it never asked to publish: the draft is deleted and it can be repeated."""
     e.falla(MIRAR_ETIQUETA, vez=2, despues=lambda m, c: e.s.se_ausenta(0.3))
-    e.corre(1, "PATCH", "sin respuesta", "borrado", args=e.argumentos(espera="0.2"))
+    e.corre(1, "PATCH", "sin respuesta", BORRADO, args=e.argumentos(espera="0.2"))
     exige("PATCH" not in e.escrituras(), "llegó a pedir publicar")
     e.se_puede_repetir()
 
@@ -717,9 +1031,6 @@ def publicada_con_menos_archivos(e):
 # ---- The stand-in itself ----
 @caso
 def el_github_de_mentira(e):
-    import http.client
-    import json
-
     def pide(metodo, ruta, datos=None, testigo=ESCRITURA, tipo="application/json"):
         con = http.client.HTTPConnection("127.0.0.1", e.s.server_address[1], timeout=10)
         cabeceras = {"User-Agent": "x", **({"Authorization": "Bearer " + testigo} if testigo else {})}
@@ -777,7 +1088,7 @@ CONTROLES = [
     ("solo la primera página", "release_en_otra_pagina", [("            if not trozo:\n                return todas\n", "            return trozo\n")]),
     ("deja que sobre un archivo", "sobra_uno", [("if sobran := sorted(set(hay) - set(nombres)):", "if sobran := None:")]),
     ("no borra su borrador", "subida_cortada", [("            self.limpia()\n", "")]),
-    ("borra sin mirar si sigue en borrador", "publicada_a_mano_a_mitad", [('if not self.gh.release(self.ident)["draft"]:', "if False:")]),
+    ("borra sin mirar si sigue en borrador", "publicada_a_mano_a_mitad", [('            raise NoSeBorra(f"La release', '            print(f"La release')]),
     ("busca su borrador por el título", "respuesta_perdida_al_crear_con_otro_borrador",
      [('if self.marca in str(r.get("body"))', 'if r.get("name") == self.provisional')]),
     ("pide publicar dos veces", "peticion_de_publicar_que_no_llega",
@@ -788,6 +1099,43 @@ CONTROLES = [
     ("no exige que sea inmutable", "no_inmutable", [('elif r.get("immutable") is not True:', "elif False:")]),
     ("sube a donde le digan", "upload_url_ajena", [('if not isinstance(plantilla, str) or plantilla.split("{")[0] != esperada:', "if False:"),
                                                     ("        return esperada\n", '        return plantilla.split("{")[0]\n')]),
+    # The living alterations of the review (H-4), and those of its other findings.
+    ("otro servidor de subida", "los_dos_servidores_de_github", [('"https://uploads.github.com/"', '"https://upload.github.com/"')]),
+    ("sube al servidor de la API", "los_dos_servidores_de_github", [('.replace("https://api.github.com/", "https://uploads.github.com/", 1)', "")]),
+    ("TLS sin verificar", "los_dos_servidores_de_github", [("context=ssl.create_default_context()", "context=ssl._create_unverified_context()")]),
+    ("no mira el título del borrador", "cambian_el_borrador_mientras_sube", [(' or r.get("name") != self.provisional', "")]),
+    ("no mira la etiqueta del borrador", "cambian_el_borrador_mientras_sube", [('if r.get("tag_name") != self.etiqueta or r.get("name") != self.provisional', 'if r.get("name") != self.provisional')]),
+    ("no mira si el borrador es prerelease", "cambian_el_borrador_mientras_sube", [('self.provisional or r.get("prerelease")', "self.provisional")]),
+    ("no mira las notas del borrador", "cambian_las_notas_mientras_sube", [('self.provisional or r.get("prerelease") or not mismas_notas(r.get("body"), self.cuerpo)', 'self.provisional or r.get("prerelease")')]),
+    ("compara las notas byte a byte", "github_cambia_los_saltos_de_linea", [("str(una).split() == str(otra).split()", "una == otra")]),
+    ("no mira la etiqueta de lo publicado", "lo_publicado_no_es_lo_pedido", [('elif (r.get("tag_name") != self.etiqueta or', "elif (")]),
+    ("no mira el título de lo publicado", "lo_publicado_no_es_lo_pedido", [('r.get("name") != self.titulo or ', "")]),
+    ("no mira si lo publicado es prerelease", "lo_publicado_no_es_lo_pedido", [('self.titulo or r.get("prerelease")\n', "self.titulo\n")]),
+    ("no mira las notas de lo publicado", "lo_publicado_no_es_lo_pedido", [("                  or not mismas_notas(r.get(\"body\"), self.cuerpo)):", "                  ):")]),
+    ("no mira la etiqueta tras publicar", "etiqueta_movida_justo_antes_de_publicar", [("elif problema := self.problema_de_la_etiqueta():", "elif False:")]),
+    ("lee otra vez el archivo al subirlo", "cambian_los_archivos_en_el_disco",
+     [("            tipo = TIPOS.get(", "            datos = Path(sys.argv[sys.argv.index('--archivos') + 1], nombre).read_bytes()\n            tipo = TIPOS.get(")]),
+    ("no pide que sea la última", "normal", [(', "make_latest": "true"', "")]),
+    ("no fija la etiqueta al publicar", "cambian_el_borrador_justo_antes_de_publicar", [('json.dumps({"tag_name": self.etiqueta, ', "json.dumps({")]),
+    ("sin tope de archivo", "archivo_o_respuesta_enormes", [("if len(datos) > TOPE_ARCHIVO:", "if False:")]),
+    ("sin tope de respuesta", "archivo_o_respuesta_enormes", [("if len(cuerpo) > TOPE_RESPUESTA:", "if False:")]),
+    ("escribe el error inesperado", "error_inesperado", [("({type(x).__name__}, línea", "({type(x).__name__} {x}, línea")]),
+    ("el APK como texto", "normal", [('".apk": "application/vnd.android.package-archive", ', "")]),
+    ("una señal corta la limpieza", "otra_sennal_mientras_limpia", [("signal.signal(s, lambda *_: self.gh.date_prisa())", "pass")]),
+    ("la limpieza no reintenta", "el_borrado_falla_una_vez", [("            except Fallo as x:\n                problema = str(x)\n        if self.ident",
+                                                                 "            except Fallo as x:\n                problema = str(x)\n                break\n        if self.ident")]),
+    ("no trata el 404 al borrar", "respuesta_perdida_al_borrar", [("            if x.estado != 404:\n                self.visto", "            if True:\n                self.visto")]),
+    ("un 404 es «borrado»", "borrar_con_404", [("            recibido = 404\n", "            return\n")]),
+    ("no mira la lista tras borrar", "borrar_con_404", [("if any(r[\"id\"] == self.ident for r in self.gh.releases()):", "if False:")]),
+    ("se fía de que no salga en la lista", "el_testigo_deja_de_poder_escribir", [("if not self.borrado and (recien_visto or not antes):", "if False:")]),
+    ("no mira la marca al borrar", "crear_devuelve_otra_release", [('            raise NoSeBorra(f"El borrador', '            print(f"El borrador')]),
+    ("se queda con el id de otra", "crear_devuelve_otra_release", [(' or r.get("draft") is not True\n                or r.get("tag_name") != self.etiqueta or self.marca not in str(r.get("body"))):', "):")]),
+    ("relee antes de conectar para borrar", "relee_con_la_conexion_de_borrar_abierta",
+     [("            self.gh.pide(\"DELETE\"", "            self.relee_para_borrar()\n            self.gh.pide(\"DELETE\""), (", al_enviar=self.relee_para_borrar)", ")")]),
+    ("cancelar no mete prisa", "cancelado_con_un_fallo_pasajero", [("                self.gh.date_prisa()\n", "")]),
+    ("cancelar durante la limpieza no mete prisa", "cancelado_mientras_ya_limpiaba", [("lambda *_: self.gh.date_prisa()", "lambda *_: None")]),
+    ("un 408 es un rechazo", "crear_da_408", [(" and self.estado != 408", "")]),
+    ("sin la pista al publicar", "publicar_rechazado_por_los_workflows", [('                x = FalloHttp(f"{x}. {PISTA}", x.estado)\n', "                pass\n")]),
     ("no tapa el testigo", "github_repite_el_testigo", [('texto = texto.replace(testigo, "***")', "pass")]),
 ]
 
@@ -824,7 +1172,9 @@ def controles(publicador):
                 copia = Path(carpeta) / "publicar.py"
                 copia.write_text(alterado, encoding="utf-8")
                 motivo = ejecuta(copia, objetivo)
-            if motivo is None or "Error" in motivo and "sin tratar" in motivo:
+            # An alteration that only breaks the program proves nothing.
+            roto = motivo is None or "sin tratar" in motivo or "error inesperado (" in motivo and objetivo != "error_inesperado"
+            if roto:
                 print(f"MAL  control {nombre}: {objetivo} no lo caza ({motivo})")
                 fallos += 1
             else:

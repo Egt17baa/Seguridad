@@ -69,11 +69,18 @@ class GitHubDeMentira(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Manejador)
         self.cerrojo = threading.RLock()
         self.raiz = f"http://127.0.0.1:{self.server_address[1]}"
+        self.subidas = self.raiz  # GitHub uploads to another host
         self.releases, self.refs, self.objetos_tag, self.quemadas = [], {}, {}, set()
         self.inmutables = True  # the repository's setting
         self.fallos, self.peticiones, self.publicaciones = [], [], []
+        self.cambios, self.conexiones, self.numeros = [], [], {}  # bodies of PATCH; (method, order in which it connected)
         self._id = 1000
         threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+
+    def get_request(self):
+        conexion, cliente = super().get_request()
+        self.numeros[cliente] = len(self.numeros)
+        return conexion, cliente
 
     def handle_error(self, request, client_address):
         pass  # a client that hangs up is part of the rehearsal
@@ -133,7 +140,7 @@ class GitHubDeMentira(ThreadingHTTPServer):
         etiqueta = urllib.parse.quote(r["tag_name"])
         salida = {k: v for k, v in r.items() if k != "assets"}
         salida.update(url=f"{base}/{r['id']}", assets_url=f"{base}/{r['id']}/assets",
-                      upload_url=f"{base}/{r['id']}/assets{{?name,label}}",
+                      upload_url=f"{self.subidas}/repos/{REPO}/releases/{r['id']}/assets{{?name,label}}",
                       html_url=f"{self.raiz}/{REPO}/releases/tag/{etiqueta}")
         salida["assets"] = [
             {**{k: v for k, v in a.items() if k != "datos"}, "url": f"{base}/assets/{a['id']}",
@@ -157,6 +164,7 @@ class Manejador(BaseHTTPRequestHandler):
         testigo = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
         with s.cerrojo:
             s.peticiones.append((self.command, self.path, testigo))
+            s.conexiones.append((self.command, s.numeros[self.client_address]))
             fallos = [f for f in s.fallos if f.toca(self.command, self.path)]
         try:
             for f in fallos:
@@ -290,6 +298,7 @@ class Manejador(BaseHTTPRequestHandler):
         s.publicaciones.append((r["id"], sorted((a["name"], a["state"], a["datos"]) for a in r["assets"])))
 
     def cambia(self, r, datos):
+        self.server.cambios.append(datos)
         if r["immutable"] and any(k in datos and datos[k] != r[k] for k in ("tag_name", "draft", "target_commitish")):
             raise error(422, "Cannot modify an immutable release.")
         antes = dict(r)
