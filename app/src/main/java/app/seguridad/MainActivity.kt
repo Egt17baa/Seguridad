@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 class MainActivity : FragmentActivity() {
     private val container get() = (application as SeguridadApp).container
 
-    /** 3.0, part 0: false when the core's .so did not load; then the container is never created. */
+    /** 3.0: false when the core's .so did not load or its self-test failed; then the container is never created. */
     private val nucleoListo get() = (application as SeguridadApp).nucleoListo
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,7 +52,8 @@ class MainActivity : FragmentActivity() {
         // 2.1, Aspecto (task 3): the theme's window background, put back when «Transparente» stops showing the wallpaper
         // (code-review: the theme's drawable, not the decor view's, which Android may have wrapped).
         val opaqueBackground = themeWindowBackground(this)
-        // 3.0, part 0: no .so for this processor: only the NUCLEO_ABI screen, and nothing else of the app is created.
+        // 3.0: without the core (no .so for this processor, one that does not load or a failed self-test), only its screen,
+        // with NUCLEO_ABI, NUCLEO_NO_CARGA or NUCLEO_AUTOPRUEBA (textoSinNucleo); nothing else of the app is created.
         if (!nucleoListo) {
             setContent { NucleoAbiScreen() }
             return
