@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
+# 3.0, part 1 (closing task 1.6), FA0-08: the release APK (R8, public test key) starts on Android, its core loads and
+# the core's self-test passes:
+#
+#   bash scripts/emulador/fa0-08.sh Clavero.apk
+#
+# SeguridadApp.nucleoListo is true only if the .so loads and autoprueba() passes; otherwise MainActivity shows a single
+# text (NUCLEO_NO_CARGA or NUCLEO_ABI) and nothing else. So the first screen is the answer. First the control: the same APK
+# without its x86_64 core must show that text, or not seeing it would prove nothing. Then the real one: «Antes de empezar»,
+# «Crea tu bóveda», the core's code in the process's memory, and no crash.
+set -euo pipefail
+# shellcheck source=scripts/emulador/comun.sh
+source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
+apk="${1:?uso: fa0-08.sh <apk de release>}"
+paquete="io.github.egt17baa.seguridad"
+textos="app/src/main/java/app/seguridad/nucleo/NucleoTexts.kt"
+no_carga="$(texto_de NUCLEO_NO_CARGA "$textos")"
+sin_abi="$(texto_de NUCLEO_ABI "$textos")"
+primera="Antes de empezar"
+
+titulo "FA0-08: el APK de release arranca con su núcleo"
+comprobar_apk "$apk" "$paquete"
+# R8 leaves its marker in the dex: «~~R8{…"compilation-mode":"release"…}».
+unzip -p "$apk" 'classes*.dex' > "$trabajo/dex"
+grep -a -q '~~R8{[^}]*"compilation-mode":"release"' "$trabajo/dex" || falla "El APK no está pasado por R8 en modo release."
+rm -f "$trabajo/dex"
+
+abre() { adb_ shell am start -W -n "$paquete/app.seguridad.MainActivity" > /dev/null 2>&1 || falla "Android no abre Clavero."; }
+
+sin="$trabajo/sin-nucleo.apk"
+cp "$apk" "$trabajo/sin.zip"
+zip -q -d "$trabajo/sin.zip" lib/x86_64/libclavero_nucleo.so
+"$(herramienta zipalign)" -f -P 16 4 "$trabajo/sin.zip" "$sin"
+"$(herramienta apksigner)" sign --ks "$raiz/app/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android "$sin"
+instala "$sin" "$paquete"
+abre
+espera_texto "$no_carga" || falla "Control: sin el núcleo x86_64 no sale la pantalla de fallo del núcleo, así que no verla no probaría nada."
+if se_ve "$primera"; then falla "Control: sin el núcleo sale la primera pantalla de Clavero."; fi
+di "Control: el mismo APK sin su núcleo enseña la pantalla de fallo del núcleo."
+rm -f "$sin" "$trabajo/sin.zip"
+
+instala "$apk" "$paquete"
+adb_ shell 'rm -f /data/tombstones/*'
+abre
+fin=$((SECONDS + ESPERA))
+while :; do
+    if pantalla; then
+        if se_ve "$no_carga" || se_ve "$sin_abi"; then falla "Clavero enseña la pantalla de fallo del núcleo: no carga o la autoprueba no pasa."; fi
+        if se_ve "$primera"; then break; fi
+    fi
+    [ "$SECONDS" -lt "$fin" ] || falla "No sale «$primera» en $ESPERA s."
+    sleep 1
+done
+pid="$(pid_de "$paquete")"
+[[ "$pid" =~ ^[0-9]+$ ]] || falla "Clavero no tiene un proceso."
+di "Clavero arranca y enseña «$primera»: el núcleo carga y su autoprueba pasa."
+adb_ exec-out cat "/proc/$pid/maps" > "$trabajo/maps"
+mapeado="$(py mapeado "$apk" x86_64 < "$trabajo/maps")" || falla "El código del núcleo no está en la memoria de Clavero."
+di "$mapeado"
+rm -f "$trabajo/maps"
+
+# One step further, to the screen that uses the store: the notice's button may be below the fold.
+aceptado=""
+for _ in 1 2 3 4 5 6; do
+    if pantalla && toca "Entendido"; then aceptado=1; break; fi
+    adb_ shell input swipe 500 1500 500 600 300
+done
+[ -n "$aceptado" ] || falla "No se encuentra el botón «Entendido»."
+# A new install shows the short guide next.
+saltar="$(texto_de GUIDE_SKIP app/src/main/java/app/seguridad/settings/Guide.kt)"
+espera_texto "$saltar" || falla "No sale la guía corta tras aceptar el aviso."
+toca "$saltar"
+espera_texto "Crea tu bóveda" || falla "No sale «Crea tu bóveda» tras saltar la guía."
+sleep 5
+[ "$(pid_de "$paquete")" = "$pid" ] || falla "Clavero se ha cerrado después de arrancar."
+# Only Clavero's: a service of the emulator may crash on its own.
+suyos="$(adb_ shell "grep -l -F $paquete /data/tombstones/* 2>/dev/null | wc -l" | tr -d '\r ')"
+[ "$suyos" = 0 ] || falla "Android guarda un cierre nativo de Clavero."
+di "Clavero llega a «Crea tu bóveda» y sigue abierto, sin ningún cierre."
+adb_ uninstall "$paquete" > /dev/null

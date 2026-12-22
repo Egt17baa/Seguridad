@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
+# 3.0, part 1 (closing task 1.6): shared by the scripts of the emulator job; it is sourced, never run.
+#
+# What reaches the log: fixed texts, counts and the harness's own one-line result. Never logcat, a crash report, a
+# whole screen of Clavero or a screenshot. Every datum in the emulator is invented.
+
+SDK="${ANDROID_HOME:?falta ANDROID_HOME}"
+SERIE="${EMULADOR_SERIE:-emulator-5554}"
+raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+trabajo="${RUNNER_TEMP:?falta RUNNER_TEMP}/emulador"
+# How long a screen may take, in seconds.
+ESPERA="${EMULADOR_ESPERA:-90}"
+# The certificate of app/debug.keystore, the public test key (the same constant as in build-apk.yml).
+HUELLA_DE_PRUEBA="C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834"
+mkdir -p "$trabajo"
+
+di() { echo "$*"; if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "- $*" >> "$GITHUB_STEP_SUMMARY"; fi; }
+# To stderr (GitHub reads its commands there too): inside a $(…) it would be lost.
+falla() { echo "::error::$*" >&2; if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "- **FALLA:** $*" >> "$GITHUB_STEP_SUMMARY"; fi; exit 1; }
+titulo() { echo "== $* =="; if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '\n### %s\n\n' "$*" >> "$GITHUB_STEP_SUMMARY"; fi; }
+
+# Never waits for ever: an adb that hangs is a failure.
+adb_() { timeout "${ADB_TOPE:-120}" "$SDK/platform-tools/adb" -s "$SERIE" "$@"; }
+py() { python3 -I "$raiz/scripts/emulador/emulador.py" "$@"; }
+
+# build-tools of the runner, the newest one.
+herramienta() {
+    local dir
+    dir="$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -n 1)"
+    [ -x "$dir$1" ] || falla "No está $1 en build-tools."
+    echo "$dir$1"
+}
+
+# A `const val` of the app's sources, so the scripts never keep their own copy of a text.
+texto_de() {
+    local valor
+    valor="$(sed -n "s/^\(internal \)\{0,1\}const val $1 = \"\(.*\)\"\$/\2/p" "$raiz/$2")"
+    [ -n "$valor" ] || falla "No está $1 en $2."
+    echo "$valor"
+}
+
+# The screen as uiautomator sees it (FLAG_SECURE does not stop it), only in $trabajo.
+pantalla() {
+    rm -f "$trabajo/ui.xml"
+    adb_ shell 'rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml' > /dev/null 2>&1 || return 1
+    adb_ exec-out cat /data/local/tmp/ui.xml > "$trabajo/ui.xml" 2> /dev/null && [ -s "$trabajo/ui.xml" ]
+}
+se_ve() { py centro "$trabajo/ui.xml" "$1" > /dev/null 2>&1; }
+toca() {
+    local xy
+    xy="$(py centro "$trabajo/ui.xml" "$1")" || return 1
+    # shellcheck disable=SC2086
+    adb_ shell input tap $xy
+}
+# espera_texto <text>: until a node with that exact text is on the screen; 1 if it never is.
+espera_texto() {
+    local fin=$((SECONDS + ESPERA))
+    while [ "$SECONDS" -lt "$fin" ]; do
+        if pantalla && se_ve "$1"; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
+
+pid_de() { adb_ shell pidof "$1" | tr -d '\r' || true; }
+
+# The APK must carry the public test key (never the upload key), not be debuggable, and be the package given.
+comprobar_apk() {
+    local apk="$1" paquete="$2" huella ficha archivos
+    [ -f "$apk" ] || falla "No está el APK $apk."
+    ficha="$("$(herramienta aapt2)" dump badging "$apk")"
+    grep -q "^package: name='$paquete'" <<< "$ficha" || falla "El APK no es $paquete."
+    if grep -q '^application-debuggable' <<< "$ficha"; then falla "El APK de $paquete es debuggable."; fi
+    huella="$("$(herramienta apksigner)" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/ && !n++ { print toupper($NF) }')"
+    [ "$huella" = "$HUELLA_DE_PRUEBA" ] || falla "El APK de $paquete no está firmado con la clave pública de prueba."
+    # Read whole, never into «| grep -q»: with pipefail, its early exit would fail the pipe now and then (SIGPIPE).
+    archivos="$(unzip -Z1 "$apk")"
+    grep -qxF "lib/x86_64/libclavero_nucleo.so" <<< "$archivos" || falla "El APK de $paquete no lleva el núcleo para x86_64."
+}
+
+instala() {
+    adb_ uninstall "$2" > /dev/null 2>&1 || true
+    adb_ install "$1" > "$trabajo/instala.txt" 2>&1 || falla "No se ha podido instalar $2: $(tail -n 1 "$trabajo/instala.txt")"
+}
