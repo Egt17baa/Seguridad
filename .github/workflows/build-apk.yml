@@ -533,6 +533,55 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # 3.0, part 1, task 1.9 (R-14): the core's tests and the measurements on a real ARM processor, without qemu, only in a
+  # manual run off main (Actions → Build APK → Run workflow, on the branch to measure). GitHub's Linux arm64 runner is
+  # a server, not a phone: it runs the same Rust code for aarch64, with its AES instructions, but the gate of the tag
+  # v3.0.0 is still a phone. No secret, no artifact and nothing else needs it: the figures go to the summary of the run.
+  # The figures against v2.1.2 come from the oracle on a desktop JVM (jvm-check/src/test/kotlin/app/seguridad/medidas).
+  medidas-arm64:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the Gradle wrapper (see the build job)
+        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # If this image has no rustup, Ubuntu's own package.
+      - name: Install the Rust core's toolchain
+        run: |
+          command -v rustup || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends rustup; }
+          (cd nucleo && rustup toolchain install)
+
+      - name: The core's tests on ARM
+        working-directory: nucleo
+        run: |
+          test "$(uname -m)" = aarch64
+          cargo test --locked
+          cargo test --locked --release
+
+      - name: The measurements on ARM
+        run: |
+          set -o pipefail
+          {
+            echo "### Medidas en ARM (un servidor, no un móvil)"
+            echo '```text'
+          } >> "$GITHUB_STEP_SUMMARY"
+          lscpu | grep -E "Model name|^CPU\(s\)|Flags" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd nucleo && cargo bench --locked --bench medidas) | tee -a "$GITHUB_STEP_SUMMARY"
+          ./gradlew -p jvm-check medidas -q --no-daemon -Porg.gradle.java.installations.auto-download=false | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
   # 3.0, part 1, task 1.6 (the FA0-10 gate): the test app pruebaAbort, only in a manual run (Actions → Build APK → Run
   # workflow, on the branch to test). It is never published: its own applicationId (….pruebaabort), not debuggable, signed
   # with the public debug key, its core built with the feature prueba-abort, and its only screen makes the core abort with
