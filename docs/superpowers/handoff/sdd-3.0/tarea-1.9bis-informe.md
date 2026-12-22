@@ -107,3 +107,90 @@ La parada 3 dice que el parche solo toca el `struct`, `key_schedule`, `g_func` y
 - **El aviso de la Cascada** («Más lenta que las demás opciones. Con archivos grandes puede tardar bastante.»): la primera frase sigue siendo cierta (1,5 veces Camellia-256). La segunda, con unos 2 s por 100 MB en esta máquina, hay que mirarla con las cifras del móvil.
 - **La frase R-2 de las notas**, sobre la lentitud al abrir, sobra en x86_64: abrir es más rápido que en la `v2.1.2`. Falta arm64.
 - R-1: la línea del PR de la parte 1 sobre la licencia del parche.
+
+## La ronda de arreglos (R14-12 a R14-15)
+
+22-12-2026, sobre `3c18a692`. Encargo: `director-1.9bis-ronda.md`. No se han tocado el parche, los archivos de `nucleo/terceros`, `nucleo/src`, `Cargo.lock`, las reglas de `deny.toml` ni los textos literales del Abogado. **No se ha dado ninguna parada.**
+
+| Hash | Qué |
+|---|---|
+| `2572126e` | El script, el flujo, `CrateLicensesTest`, los comentarios de `Cargo.toml` y `deny.toml`, el README del núcleo y `dependencias-parte-1.md` |
+| `66c14dbc` | Las cifras de arm64, R-14, la fila de `twofish` del diseño y el comentario de `medidas.rs` |
+
+### Rojo primero: qué aceptaba el script y qué hace ahora
+
+Cada cambio, sobre una copia de `nucleo/` y con el script de antes y el de ahora:
+
+| Cambio | Antes | Ahora, y por qué |
+|---|---|---|
+| `"build"` entre comillas; `[lib] path`; una tabla sangrada; `license`; `proc-macro` | Los aceptaba | Los rechaza: el manifiesto no es el fijado |
+| `path` de `nucleo/Cargo.toml` hacia otra copia (vía 1) | La aceptaba | La rechaza: los crates por `path` |
+| Un segundo crate por `path`, también opcional | Los aceptaba | Los rechaza: los crates por `path` |
+| `.cargo/config.toml` seguido por git en `nucleo/`, en la raíz o en otro directorio; sin seguimiento en `nucleo/` o en la raíz (vía 2) | Los aceptaba | Los rechaza: configuración de cargo, en git o en el disco |
+| Un `Cargo.toml` en la raíz con un *workspace* que incluye `nucleo` (vía nueva) | Lo aceptaba | Lo rechaza |
+| Sin cambios | Lo aceptaba | Lo acepta |
+
+- **Cada barrera, sola,** con una copia del script que lleva el SHA-256 rehecho. Un comentario pasa. `"build"`, `[lib] path` y `proc-macro` caen por los objetivos, y una dependencia nueva, por `secciones`. Los otros casos ya caen por una sola barrera.
+- **Falla cerrado:** con un `python3` que falla, el script sale con 1.
+- **`cargo metadata --no-deps` no escribe** ningún `Cargo.lock` en la copia: comprobado.
+- **`CrateLicensesTest`:** en rojo con el flujo de antes, con otra `path` y con un segundo crate en `Cargo.lock`; en verde después.
+
+### El paso de avisos (R14-13)
+
+| Aviso inventado sobre `twofish` | `cargo deny` de siempre | El paso nuevo |
+|---|---|---|
+| *unsound* | ok (0) | **falla** (1) |
+| *unmaintained* | ok (0) | **falla** (1) |
+
+Con la base real (del 21-12-2026) da `advisories ok`. Si la línea de `deny.toml` cambia de forma, `grep` para el paso. Esto corrige lo que dice arriba este informe («No hace falta un paso propio»): solo era cierto para las vulnerabilidades. Una versión retirada no se ha probado.
+
+### El límite con nombre (sustituye al de arriba)
+
+Pasa el control quien cambie a la vez la copia y el parche, o el manifiesto y el script. Los dos se ven en el PR.
+
+### Las comprobaciones
+
+| Qué | Resultado |
+|---|---|
+| `cargo fmt --check` y `clippy` pedante | Bien (sigue el aviso de `subtle`, de la 1.10) |
+| `cargo test --locked`, dev y *release* | 72 + 7 + 3, 0 fallos en cada uno |
+| `cargo deny --locked check` y el paso nuevo | ok |
+| `comprobar-twofish.sh --tests` y el paso de la CI, en local tal cual | Bien; el paso tarda unos 6 s con todo ya descargado |
+| `check-cabeceras.sh`, `barrido-cabeceras.sh`, `checkCrateLicenses` | Bien |
+| `tools.*` y `NucleoFuenteTest`, en la app y en `jvm-check` | 640 y 640 tests, 0 fallos |
+
+Las suites enteras de la app y de `jvm-check` no se han corrido en local: las corre la CI.
+
+### Desvíos
+
+1. Entra un control que no se pedía: `nucleo/` es su propio *workspace* (`workspace_root`). Con un `Cargo.toml` en la raíz, cargo usaría el `Cargo.lock` de allí y no el que mira el script.
+2. El grafo se lee con `--all-features`, para ver también un crate detrás de una *feature*.
+3. En la CI, los casos corren el script de la propia copia, no el del árbol, para poder rehacer el SHA-256.
+4. La `v2.1.2` de la tanda «antes» (19B-6) se conservaba en el registro de aquella medida: no se ha medido de nuevo.
+5. `CrateLicensesTest` comprueba también el orden de los pasos (19B-3).
+
+### Abierto
+
+- El repaso del revisor y la CI entera sobre el último commit (R14-15). Los pasos cambiados no se han ejecutado en GitHub.
+- O3, en el móvil.
+
+### Revisión experto-seguridad-cripto
+
+- El manifiesto se exige entero antes de que cargo lo lea, y la configuración de cargo se mira antes de llamar a cargo (`scripts/nucleo/comprobar-twofish.sh`). El oráculo `twofish` ya no se puede sustituir desde el árbol sin que se vea.
+- El cifrado no cambia. R-14 nombra ahora los saltos de `gf_mult` al preparar la clave y las copias medidas en la pila.
+
+### Revisión Ingeniero Móvil Senior
+
+- El puente, los formatos y la app no cambian. En `nucleo/Cargo.toml` solo cambia un comentario.
+- Las cifras de arm64 son de un servidor y se presentan así; la del móvil sigue siendo la puerta de la etiqueta.
+
+### Revisión Doctor Rust PhD
+
+- Los objetivos y el grafo los dice `cargo metadata`, no una lectura propia de TOML: por eso las comillas y la sangría ya no engañan. `--locked` impide que cambie `Cargo.lock`.
+- Sin código de Rust nuevo; en `benches/medidas.rs` solo cambia un comentario.
+
+### Textos para el Abogado Digital (revisión final)
+
+- Ningún literal suyo cambia. «La CI comprueba que la copia es el crate publicado más ese parche» es ahora cierta también para el manifiesto, con el límite con nombre de arriba.
+- No son suyos y cambian: la frase de `nucleo/README.md`, R-14 y la fila de `twofish` en el diseño, y `dependencias-parte-1.md`.
+- La frase R-2 de las notas sobra también en arm64 (0,53 veces la `v2.1.2`). La segunda frase del aviso de la Cascada se decide con la cifra del móvil.
