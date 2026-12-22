@@ -361,25 +361,29 @@ class WorkflowHardeningTest {
      * (never build-firma's, signed with the upload key) and prueba-abort, read-only, with no environment, no secret, no
      * step that hides a failure, nothing uploaded and no action but checkout and download-artifact. The same for the job of
      * the 16 KB image (R6-7), which needs only build's APK, and for the job of Google's image with Gboard, TalkBack and the
-     * file picker (task S of 3.0). Refusing any other action, the cache's included, and any upload also keeps Google's image
+     * file picker (task S of 3.0) and the contract of the password field with a keyboard (task 0b.6), whose APK is
+     * prueba-campo's. Refusing any other action, the cache's included, and any upload also keeps Google's image
      * out of Actions' cache and artifacts (O-6 of the Abogado for part 0 bis). The problems, or none.
      */
     private fun emulator(y: String): List<String> =
         emulatorJob(
-            y, "emulador", "[build, prueba-abort]", 2,
+            y, "emulador", "[build, prueba-abort]", listOf("Clavero-apk", "Clavero-prueba-abort"),
             listOf("alineacion.sh Clavero.apk", "arrancar.sh", "esperar.sh", "fa0-10.sh Clavero-prueba-abort.apk", "fa0-08.sh Clavero.apk"),
-        ) + emulatorJob(y, "emulador-16k", "[build]", 1, listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk")) +
-            emulatorJob(y, "emulador-campo", "[build]", 1, listOf("arrancar.sh google", "esperar.sh", "sonda-google.sh Clavero.apk")) +
+        ) + emulatorJob(y, "emulador-16k", "[build]", listOf("Clavero-apk"), listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk")) +
+            emulatorJob(
+                y, "emulador-campo", "[build, prueba-campo]", listOf("Clavero-apk", "Clavero-prueba-campo"),
+                listOf("arrancar.sh google", "esperar.sh", "campo-contrato.sh Clavero-prueba-campo.apk", "sonda-google.sh Clavero.apk"),
+            ) +
             // Task P.1 (R6-8): the update from the published 2.1.2, checked and signed again before the emulator starts.
             emulatorJob(
-                y, "emulador-subida", "[build]", 1,
+                y, "emulador-subida", "[build]", listOf("Clavero-apk"),
                 listOf(
                     "apk-2.1.2.sh \"\$RUNNER_TEMP/publicado\"", "arrancar.sh google", "esperar.sh",
                     "subida.sh \"\$RUNNER_TEMP/publicado/publicado.apk\" \"\$RUNNER_TEMP/publicado/clavero-2.1.2.apk\" Clavero.apk",
                 ),
             )
 
-    private fun emulatorJob(y: String, job: String, needs: String, downloads: Int, expected: List<String>): List<String> {
+    private fun emulatorJob(y: String, job: String, needs: String, downloads: List<String>, expected: List<String>): List<String> {
         val code = lines(y).filter { it.first == job }.map { it.second.trimEnd() }
         if (code.isEmpty()) return listOf("no $job job")
         val problems = mutableListOf<String>()
@@ -397,7 +401,9 @@ class WorkflowHardeningTest {
             if (code.any { bad in it }) problems += "the job has $bad"
         }
         val uses = code.mapNotNull { Regex("""uses:\s*([^@\s]+)@""").find(it)?.groupValues?.get(1) }
-        if (uses != listOf("actions/checkout") + List(downloads) { "actions/download-artifact" }) problems += "uses: $uses"
+        if (uses != listOf("actions/checkout") + downloads.map { "actions/download-artifact" }) problems += "uses: $uses"
+        val names = code.filter { it.startsWith("          name: ") }.map { it.trim().removePrefix("name: ") }
+        if (names != downloads) problems += "downloads: $names"
         val runs = code.map { it.trim() }.filter { it.startsWith("run:") }
         if (runs != expected.map { "run: bash scripts/emulador/$it" }) problems += "runs: $runs"
         return problems
@@ -446,6 +452,9 @@ class WorkflowHardeningTest {
                 exit 1
                 fi
             """,
+            "No code of the test field in the APK" to """
+                run: bash scripts/comprobar-dex.sh app/build/outputs/apk/release/app-release.apk app/build/outputs/mapping/release/mapping.txt
+            """,
         ),
         "prueba-campo" to mapOf(
             "Check the Gradle wrapper (see the build job)" to """
@@ -474,6 +483,10 @@ class WorkflowHardeningTest {
                 bash scripts/check-manifest.sh "@apk"
                 if salida="@(bash scripts/check-manifest.sh --release "@apk" 2>&1)" || ! grep -q "variante de prueba pruebaCampo" <<< "@salida"; then
                 echo "::error::check-manifest.sh --release no ha rechazado la app de prueba, o no por ser la de prueba: @salida"
+                exit 1
+                fi
+                if salida="@(bash scripts/comprobar-dex.sh "@apk" 2>&1)" || ! grep -q "lleva código de la variante de prueba pruebaCampo" <<< "@salida"; then
+                echo "::error::comprobar-dex.sh no ha visto el código de prueba en la app de prueba: @salida"
                 exit 1
                 fi
                 certs="@("@build_tools/apksigner" verify --print-certs "@apk")"
@@ -528,6 +541,8 @@ class WorkflowHardeningTest {
             Triple("nucleo", accepted, accepted.replace("              exit 1\n", "")),
             Triple("nucleo", " prueba-campo:CLAVERO_FEATURE_PRUEBA_CAMPO; do", "; do"),
             Triple("build", "; do bash scripts/nucleo/comprobar-so.sh \"\$so\"; done", "; do :; done"),
+            Triple("build", "app-release.apk app/build/outputs/mapping/release/mapping.txt\n", "app-release.apk\n"),
+            Triple("prueba-campo", "scripts/comprobar-dex.sh \"\$apk\"", "true"),
             Triple("build", "      - name: Check the core's .so in the APK\n", "      - name: Check the core's .so in the APK\n        if: false\n"),
         )) assertTrue("$job: $from", fixedStepProblems(altered(job, from, to)).isNotEmpty())
     }
@@ -667,7 +682,18 @@ class WorkflowHardeningTest {
             "[ -z \"\$control_roto\" ] || falla", "[ -z \"\$faltan\" ] || falla",
         )
         // The plain ways of printing what the screen or a dumpsys says. It is no proof that nothing leaks: the review reads the rest.
-        for (bad in listOf("cat \"\$trabajo", "di \"\$(cat", "pull ")) if (bad in code.getValue("sonda-google.sh")) problems += "sonda-google.sh uses $bad"
+        for (name in listOf("sonda-google.sh", "campo-contrato.sh")) {
+            for (bad in listOf("cat \"\$trabajo", "di \"\$(cat", "pull ")) if (bad in code.getValue(name)) problems += "$name uses $bad"
+        }
+        // Task 0b.6: its controls before any sequence, the 16 of them three times in the two fields, and any failure ends it in red.
+        needs(
+            "campo-contrato.sh", "comprobar_apk", "py autoprueba", "|| falla \"Control: el campo de hoy no deja leer", "|| falla \"Control: con una unidad cambiada",
+            "falla \"Control: «De hoy sin marca»", "for vez in 1 2 3; do\n    for campo in \"De hoy\" \"Propio\"; do", "if [ \"\${#orden_de_fallos[@]}\" -gt 0 ]; then", "falla \"El contrato no se cumple",
+            // Only what the test app may answer reaches the log.
+            "sed -n 's/^Broadcast completed: result=-1, data=\"\\([0-9a-zñóíá -]*\\)\"$/\\1/p'",
+        )
+        val contrato = code.getValue("campo-contrato.sh")
+        if (contrato.indexOf("Controles: bien.") !in 0 until contrato.indexOf("for vez in 1 2 3; do")) problems += "campo-contrato.sh runs without its controls first"
         problems += updateScripts(code.getValue("apk-2.1.2.sh"), code.getValue("subida.sh"))
         needs("alineacion.sh", "\"\$zipalign\" -c -P 16 4 \"\$apk\"", "falla \"Control: zipalign acepta", "py elf")
         val control = code.getValue("fa0-08.sh")
@@ -832,6 +858,9 @@ class WorkflowHardeningTest {
             " && github.ref != 'refs/heads/main'" to "",
             "actions/download-artifact@" to "actions/cache@",
             "sonda-google.sh Clavero.apk" to "sonda-google.sh Clavero.apk || true",
+            "campo-contrato.sh Clavero-prueba-campo.apk" to "campo-contrato.sh Clavero-prueba-campo.apk || true",
+            "needs: [build, prueba-campo]" to "needs: [build]",
+            "name: Clavero-prueba-campo\n" to "name: Clavero-apk-publicado\n",
         )) {
             assertTrue(from, from in campo)
             assertTrue("emulador-campo: $to", emulator(yaml.replace(campo, campo.replaceFirst(from, to))).isNotEmpty())
@@ -853,7 +882,7 @@ class WorkflowHardeningTest {
 
         val dir = File(repo, "scripts/emulador")
         val scripts = dir.listFiles { f -> f.isFile }!!.associate { it.name to it.readText() }
-        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
+        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "campo-contrato.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
         assertEquals(emptyList<String>(), emulatorScripts(scripts))
         fun without(name: String, from: String, to: String) =
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
@@ -924,6 +953,13 @@ class WorkflowHardeningTest {
             "<<< \"\$control\" || falla" to "<<< \"\$control\" || di",
             "|| falla \"La copia firmada de nuevo" to "|| di \"La copia firmada de nuevo",
         )) assertTrue("apk-2.1.2.sh: $to", emulatorScripts(without("apk-2.1.2.sh", from, to)).isNotEmpty())
+        for ((from, to) in listOf(
+            "|| falla \"Control: el campo de hoy no deja leer" to "|| di \"Control: el campo de hoy no deja leer",
+            "for vez in 1 2 3; do" to "for vez in 1; do",
+            "falla \"El contrato no se cumple" to "di \"El contrato no se cumple",
+            "echo \"Controles: bien.\"" to "true",
+            "py autoprueba" to "cat \"\$trabajo/resumen.txt\"",
+        )) assertTrue(from, emulatorScripts(without("campo-contrato.sh", from, to)).isNotEmpty())
         // The counter's patterns are the ones the harness writes (InformeDeCierreTest fixes the same bytes).
         val python = scripts.getValue("emulador.py")
         for (sitio in 1..2) {

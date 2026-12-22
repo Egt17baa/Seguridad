@@ -184,6 +184,10 @@ jobs:
             exit 1
           fi
 
+      # 3.0, part 0 bis (H-4 of the review of task 0b.3): no class of the test variant pruebaCampo, renamed by R8 or not.
+      - name: No code of the test field in the APK
+        run: bash scripts/comprobar-dex.sh app/build/outputs/apk/release/app-release.apk app/build/outputs/mapping/release/mapping.txt
+
       # Task 1.1 bis (the director's ruling of 9-12-2026): the blake3 of the .so this APK carries, the one Gradle built
       # (cargoAndroid, gradle/nucleo.gradle.kts: nucleo/target/android), has no C code either.
       - name: blake3 has no C code in the APK's core
@@ -1079,13 +1083,14 @@ jobs:
         run: bash scripts/emulador/subida.sh "$RUNNER_TEMP/publicado/publicado.apk" "$RUNNER_TEMP/publicado/clavero-2.1.2.apk" Clavero.apk
 
   # 3.0, task S (parts P and 0 bis): Google's image with Gboard, TalkBack and the file picker, and the probe that says what
-  # can be tested on it: seven answers in one run, yes or no, and red only if one is missing or a control fails. The same
+  # can be tested on it: seven answers in one run, yes or no, and red only if one is missing or a control fails. Before it, the
+  # contract of the password field with a keyboard (part 0 bis, task 0b.6), on the APK of prueba-campo. The same
   # rules as emulador-16k. The image is downloaded every time and never cached or uploaded (O-6 of the Abogado).
   emulador-campo:
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
-    needs: [build]
+    needs: [build, prueba-campo]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
       contents: read
     steps:
@@ -1097,12 +1102,20 @@ jobs:
         with:
           name: Clavero-apk
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Clavero-prueba-campo
+
       - name: Probe (KVM and the emulator with Google's image)
         run: bash scripts/emulador/arrancar.sh google
 
       - name: Probe (the start and adb root)
         timeout-minutes: 15
         run: bash scripts/emulador/esperar.sh
+
+      - name: The password field with a keyboard (B1, B2 and B3)
+        timeout-minutes: 60
+        run: bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk
 
       - name: Probe (Gboard, TalkBack and the file picker, seven answers)
         timeout-minutes: 30
@@ -1169,6 +1182,10 @@ jobs:
           bash scripts/check-manifest.sh "$apk"
           if salida="$(bash scripts/check-manifest.sh --release "$apk" 2>&1)" || ! grep -q "variante de prueba pruebaCampo" <<< "$salida"; then
             echo "::error::check-manifest.sh --release no ha rechazado la app de prueba, o no por ser la de prueba: $salida"
+            exit 1
+          fi
+          if salida="$(bash scripts/comprobar-dex.sh "$apk" 2>&1)" || ! grep -q "lleva código de la variante de prueba pruebaCampo" <<< "$salida"; then
+            echo "::error::comprobar-dex.sh no ha visto el código de prueba en la app de prueba: $salida"
             exit 1
           fi
           certs="$("$build_tools/apksigner" verify --print-certs "$apk")"

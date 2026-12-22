@@ -143,6 +143,13 @@ class AppNameTest {
             assertTrue(manifiesto, """<activity android:name="app.seguridad.MainActivity" tools:node="remove" />""" in manifiesto)
             assertTrue("check-manifest.sh knows $tipo", "io.github.egt17baa.seguridad.${tipo.lowercase()}) test_variant=\"$tipo\" ;;" in script)
         }
+        // R-7 of the Abogado for part 0 bis: Settings lists the variant's keyboard under this name, and only Android may bind it.
+        assertTrue("<string name=\"teclado_de_prueba\">Teclado de prueba de Clavero (no usar)</string>" in read("app/src/pruebaCampo/res/values/strings.xml"))
+        val servicio = read("app/src/pruebaCampo/AndroidManifest.xml").substringAfter("<service", "").substringBefore("</service>").replace(Regex("""\s+"""), " ")
+        for (needed in listOf(
+            "android:name=\"app.seguridad.pruebacampo.TecladoDePrueba\"", "android:label=\"@string/teclado_de_prueba\"",
+            "android:permission=\"android.permission.BIND_INPUT_METHOD\"", "android:process=\":teclado\"",
+        )) assertTrue(needed, needed in servicio)
         assertTrue("check-manifest.sh refuses them with --release", "--release con la variante de prueba \$test_variant" in script && "nunca se publica" in script)
     }
 
