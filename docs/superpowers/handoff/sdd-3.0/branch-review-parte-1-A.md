@@ -131,3 +131,79 @@ La parte no se cierra hasta que la CI esté en verde y salga el «después» de 
 - Ningún hallazgo cambia un texto visible ni una licencia.
 - Los literales de `NOTICE` sobre `twofish-tablas` son ciertos según lo comprobado: es el crate publicado más el parche.
 - Si algún texto dice que los avisos de seguridad se revisan cada semana, hoy no sería cierto (RA-1).
+
+---
+
+## Delta del caso «pila»
+
+Commit `0dfa7f75`, 22-12-2026. **Aprobado, sin hallazgos nuevos.** Solo cambian `mod tests` de `nucleo/src/cierre.rs` y el §9 del informe; el código de la `.so` es el mismo. No he tocado el repositorio.
+
+## 1. La causa se sostiene
+
+- **glibc:** `nptl/allocatestack.c` de la 2.42 pide la guarda con `MADV_GUARD_INSTALL` (`:203`, `:263`). La 2.41 no tiene esa llamada. La fuente de la 2.43 no la he podido bajar.
+- **QEMU:** `target_madvise` de la 10.2.1 devuelve 0 ante un consejo que no conoce, sin hacer nada (`linux-user/mmap.c:1203-1276`). La 8.2.2 tampoco nombra `MADV_GUARD_INSTALL`.
+- **Reproducido** con el QEMU 10.2.1 y la glibc 2.43 que dejó el implementador, 30 veces por combinación, `-cpu max`:
+
+| Test | aarch64, QEMU 10.2.1 y glibc 2.43 | Las otras 7 combinaciones (dos QEMU, dos glibc, aarch64 y armv7) |
+|---|---|---|
+| El de antes | **15 con la señal 11**, 15 bien | Bien |
+| El nuevo | 30 bien | Bien |
+
+No he repetido el `gdb` que muestra que la recursión pisa la pila de QEMU. Es del informe, y cuadra con que falle unas veces sí y otras no.
+
+## 2. El test sigue probando el manejador
+
+- **Sin `SA_ONSTACK`**, el caso queda en rojo (señal 11) las 8 veces en cada una de las 8 combinaciones, y también en x86_64. Así que el manejador corre de verdad en la pila alternativa con la pila desbordada.
+- **Si `mprotect` falla**, el hijo sale con 0 y el test se pone en rojo (probado en x86_64). El motivo no se ve en el mensaje, porque `join` descarta el *panic*; no hace falta cambiarlo.
+- **Si `mprotect` dijera que bien sin poner la zona**, el caso podría salir con 139 por la guarda de glibc o por memoria sin mapear más abajo. No sería un verde falso: ese 139 sale del `_exit` del manejador. Una muerte por señal, también la de QEMU, sigue siendo rojo.
+- **La recursión no puede saltarse la zona:** cada marco ronda 1 KB y la zona mide 64 KB.
+- `fmt`, `clippy` pedante (x86_64 y aarch64) y los tests de `cierre` (5, y 6 con `prueba-abort`): bien.
+
+## 3. El `unsafe`
+
+Correcto. La zona empieza entre 512 y 576 KB por debajo del marco, dentro de una pila de 1 MB, alineada a 64 KB. Nadie la lee ni la escribe antes del fallo. El hilo no vuelve con la zona puesta: el proceso acaba en `_exit`. El puntero sin procedencia solo va a la llamada al sistema. El SAFETY dice lo necesario.
+
+## 4. Lo que dice de Android
+
+Cuadra con las fuentes, leídas en `android-16.0.0_r1`, `android-8.0.0_r1` y Linux 6.12:
+
+- **La guarda es `PROT_NONE` de verdad.** Android 16 reserva todo así y abre solo la parte de la pila; Android 8 usa `mprotect`.
+- **La pila alternativa** mide 32 KB en 64 bits y 16 KB en 32 bits en Android 16, y 16 KB en Android 8, con su guarda aparte.
+- **El marco de la señal:** mis cuentas dan lo mismo, unos 4,6 KB sin SVE, 7,5 KB con SME de 512 bits, 21,6 KB con 1 024 y unos 75 KB con 2 048.
+- **Precisión, sin cambio necesario:** en Android 8 la pila alternativa es de 16 KB, así que 21,6 KB no cabrían. El informe da las dos cifras, pero solo compara con 32 KB. No conozco ningún móvil con Android 8 y SME.
+
+Sigue sin medir en un ARM con Android, y el informe lo dice.
+
+## 5. Lo provisional
+
+| Qué | Queda |
+|---|---|
+| `nucleo/src/cierre.rs` | **Definitivo:** sin hallazgos |
+| Mutación sin `cierre::instalar()` | **Definitiva:** `comprobar-so.sh` rechaza las tres `.so` |
+| RA-3, Miri y `aead.rs` | **Confirmado, Info.** El punto está cerrado; añadir la línea a la CI es opcional |
+| RA-4, filtro de Miri vacío | **Confirmado, Info.** El delta no toca el trabajo `nucleo` |
+| Scripts del emulador, hasta `50c6c9d9` | **Definitivo, por lectura:** sin hallazgos nuevos. CSI-1, CSI-2, CSI-4 y CSI-8 están aplicados, y `bash -n` pasa en los seis |
+
+**Límite conocido de los scripts:** `sin_informe` sigue contando los tombstones y las entradas de DropBox de cualquier proceso. El cierre de un servicio ajeno en esos segundos daría un rojo falso, nunca un verde falso, y el mensaje ya dice cuántos son del paquete.
+
+RA-1, RA-2, RA-5 y RA-6 no cambian.
+
+## Veredicto
+
+**El delta se acepta.** No se da ningún motivo de parada de R14-16: el test no salta ni relaja el caso, la guarda actúa en aarch64 bajo QEMU y el código de la `.so` no cambia. Para cerrar la parte 1 siguen faltando la CI en verde, con `nucleo`, `prueba-abort` y `emulador`, y el «después» de FA0-10.
+
+## Revisión experto-seguridad-cripto
+
+La guarda no cambia, y el caso que la prueba con la pila desbordada vuelve a ser fiable (`nucleo/src/cierre.rs`, `desbordar_la_pila`).
+
+## Revisión Ingeniero Móvil Senior
+
+Las afirmaciones sobre bionic son ciertas en las dos versiones citadas. La prueba en un arm64 real sigue siendo puerta de la etiqueta `v3.0.0`.
+
+## Revisión Doctor Rust PhD
+
+Un `unsafe` nuevo, solo en tests, con SAFETY correcto. `cierre.rs` queda fuera de Miri, como ya estaba dicho.
+
+## Textos para el Abogado Digital (revisión final)
+
+Ninguno.
