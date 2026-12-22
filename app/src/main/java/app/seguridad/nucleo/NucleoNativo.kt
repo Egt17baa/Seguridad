@@ -3,7 +3,7 @@
 package app.seguridad.nucleo
 
 /**
- * The only native methods of the app. The core registers them in `JNI_OnLoad` (`nucleo/src/jni.rs`), so their
+ * The only native methods of the app. The core registers them in `JNI_OnLoad` (`nucleo/src/jni/mod.rs`), so their
  * names are not exported from the .so. The `probar*` methods exist here but are only registered in the .so built
  * for the JVM tests (feature `test-rng`); in the APK, calling them throws `UnsatisfiedLinkError`, and only the
  * tests call them. [probarAbort] is registered only in the .so of the test variant pruebaAbort (feature `prueba-abort`,

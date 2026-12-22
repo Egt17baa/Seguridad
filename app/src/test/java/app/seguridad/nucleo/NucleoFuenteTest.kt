@@ -50,8 +50,8 @@ class NucleoFuenteTest {
         val problemas = mutableListOf<String>()
         if ("#[cfg(feature = \"prueba-campo\")]\nmod prueba_campo;" !in lib) problemas += "lib.rs compiles prueba_campo without the feature"
         val registro = "    #[cfg(feature = \"prueba-campo\")]\n    metodos.extend(crate::prueba_campo::metodos());\n"
-        if (registro !in jni) problemas += "jni.rs does not register them, or not only with the feature"
-        if (Regex("prueba_campo|probarCampo").findAll(jni.replace(registro, "")).any()) problemas += "jni.rs names them somewhere else"
+        if (registro !in jni) problemas += "jni/mod.rs does not register them, or not only with the feature"
+        if (Regex("prueba_campo|probarCampo").findAll(jni.replace(registro, "")).any()) problemas += "jni/mod.rs names them somewhere else"
         val kotlin = Regex("""external fun (probarCampo\w+)\(([^)]*)\)(?:: (\w+))?""").findAll(fuentes.getValue("NucleoNativo.kt")).associate {
             val tipos = mapOf("Long" to "J", "Int" to "I", "Boolean" to "Z", "CharArray" to "[C", "ByteArray" to "[B", "" to "V")
             val entran = it.groupValues[2].split(",").filter(String::isNotBlank).joinToString("") { p -> tipos.getValue(p.substringAfter(":").trim()) }
@@ -74,7 +74,7 @@ class NucleoFuenteTest {
     @Test
     fun elCampoDePruebaSoloConSuFeature() {
         val lib = repoFile("nucleo/src/lib.rs").readText()
-        val jni = repoFile("nucleo/src/jni.rs").readText()
+        val jni = repoFile("nucleo/src/jni/mod.rs").readText()
         val puente = File(repoFile("nucleo/src"), "prueba_campo.rs").takeIf { it.isFile }?.readText().orEmpty()
         val fuentes = repoFile("app/src/main/java").walk().filter { it.isFile && it.extension == "kt" }.associate { it.name to it.readText() }
         assertEquals(emptyList<String>(), puenteDelCampo(lib, jni, puente, fuentes))
@@ -118,7 +118,7 @@ class NucleoFuenteTest {
             val t = f.readText()
             for (bad in prohibidos) assertFalse("${f.name} must not use $bad", bad in t)
         }
-        val jni = repoFile("nucleo/src/jni.rs").readText()
+        val jni = repoFile("nucleo/src/jni/mod.rs").readText()
         assertTrue("the panic hook is installed in JNI_OnLoad", "set_hook" in jni && "JNI_OnLoad" in jni)
     }
 
@@ -145,7 +145,7 @@ class NucleoFuenteTest {
 
     @Test
     fun elCierreSinInformeSoloEnAndroidYAntesDeRegistrar() {
-        val jni = repoFile("nucleo/src/jni.rs").readText()
+        val jni = repoFile("nucleo/src/jni/mod.rs").readText()
         val cierre = repoFile("nucleo/src/cierre.rs").readText()
         assertEquals(emptyList<String>(), cierreSinInforme(jni, cierre))
         fun mal(texto: String, de: String, a: String) = texto.also { assertTrue(de, de in it) }.replace(de, a)

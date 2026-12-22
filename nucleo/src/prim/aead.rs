@@ -702,7 +702,7 @@ mod tests {
     /// copia de la clave (`KeyParameter`, `GCMBlockCipher.lastKey`, la copia, las palabras de clave y la de Poly1305 de
     /// `ChaCha20Poly1305`). Cada cifrado que construye [`una_capa`] borra al soltarse su clave expandida (y GCM su
     /// subclave H), y lo dice su tipo: si una versión nueva de un crate dejara de hacerlo, esto no compilaría. La copia
-    /// de la clave que llega por el puente es `Zeroizing` (`copiar_fijo` de `jni.rs`), y las claves de capa de la
+    /// de la clave que llega por el puente es `Zeroizing` (`copiar_fijo` de `jni/mod.rs`), y las claves de capa de la
     /// cascada también ([`en_orden`]). `ChaCha20Poly1305` declara `ZeroizeOnDrop` sin contar la clave de un solo uso de
     /// Poly1305, que no se borra del todo (R-23, en [`poly1305_borra_el_estado_que_suelta`]). Esto prueba el tipo, no la
     /// pila: las copias de la clave de cifrado que quedan ahí al construir y mover el cifrado siguen (R-23).

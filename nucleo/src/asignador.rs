@@ -176,7 +176,7 @@ pub(crate) mod pruebas {
         BORRADOS.with(|c| c.set(c.get() + size));
     }
 
-    /// Los bytes que este hilo ha puesto a cero al soltarlos (también los usan los tests de `jni.rs`).
+    /// Los bytes que este hilo ha puesto a cero al soltarlos (también los usan los tests de `jni/mod.rs`).
     pub(crate) fn borrados() -> usize {
         BORRADOS.with(Cell::get)
     }

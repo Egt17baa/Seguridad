@@ -348,7 +348,7 @@ fn pico<R>(f: impl FnOnce() -> R) -> usize {
     PICO.load(Ordering::Relaxed) - base
 }
 
-/// `aead` del puente (`jni.rs`): una copia de la entrada en Rust, y el resultado, que pasa a un array de Java con la
+/// `aead` del puente (`jni/mod.rs`): una copia de la entrada en Rust, y el resultado, que pasa a un array de Java con la
 /// copia de la entrada ya soltada.
 fn como_el_puente(alg: Alg, cifrar: bool, de_java: &[u8]) {
     let entrada = zeroize::Zeroizing::new(de_java.to_vec());
