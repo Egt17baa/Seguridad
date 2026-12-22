@@ -2,9 +2,14 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.pruebacampo
 
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -47,6 +52,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
 import app.seguridad.SeguridadApp
 import app.seguridad.android.FilterObscuredTouches
 import app.seguridad.android.secureWindow
@@ -65,8 +71,34 @@ import java.util.Locale
 class PruebaCampoActivity : ComponentActivity() {
     private val campos: CamposViewModel by viewModels()
 
+    /** The scripts ask for the summary dozens of times: this does what three of the buttons do, and restarts the input, without reading the screen. */
+    private val ordenes = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val propios = if ((application as SeguridadApp).nucleoListo) campos.propios else null
+            resultCode = RESULT_OK
+            resultData = when {
+                propios == null -> SIN_CAMPOS
+                intent.getStringExtra("orden") == "resumen" -> resumenes(campos, propios)
+                intent.getStringExtra("orden") == "vacia" -> vaciaTodo(propios)
+                intent.getStringExtra("orden") == "pon" -> ponPrueba()
+                // As Android itself does it: the focused field gets a new connection while the keyboard is writing.
+                intent.getStringExtra("orden") == "reinicia" -> currentFocus?.let {
+                    getSystemService(InputMethodManager::class.java).restartInput(it)
+                    HECHO
+                } ?: SIN_CAMPO
+                else -> "orden desconocida"
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(ordenes)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ContextCompat.registerReceiver(this, ordenes, IntentFilter(ORDEN_A_LA_PANTALLA), PERMISO_DE_ADB, null, ContextCompat.RECEIVER_EXPORTED)
         // As every screen of Clavero: no screenshots, no recording, no taps through an overlay, no autofill.
         secureWindow()
         val listo = (application as SeguridadApp).nucleoListo
@@ -125,18 +157,9 @@ class PruebaCampoActivity : ComponentActivity() {
             Boton(DIALOGO) { campos.dialogo = true }
             Boton(RESUMEN) { campos.resultado = resumenes(campos, propios) }
             Boton(PORTAPAPELES) { campos.resultado = portapapeles() }
-            Boton(PONER_PRUEBA) {
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, PRUEBA))
-                campos.resultado = HECHO
-            }
+            Boton(PONER_PRUEBA) { campos.resultado = ponPrueba() }
             Boton(BASURA) { campos.resultado = basura() }
-            Boton(VACIAR_TODO) {
-                propios.forEach { it.logica.vaciar() }
-                campos.deHoy = ""
-                campos.buscar = ""
-                campos.deHoySinMarca = ""
-                campos.resultado = HECHO
-            }
+            Boton(VACIAR_TODO) { campos.resultado = vaciaTodo(propios) }
             // The views and their connections stay: the late orders of the keyboard are the test (B10).
             Boton(SOLTAR) {
                 campos.soltar()
@@ -208,6 +231,19 @@ class PruebaCampoActivity : ComponentActivity() {
 
     @Composable
     private fun Boton(texto: String, alPulsar: () -> Unit) = Button(onClick = alPulsar, modifier = Modifier.fillMaxWidth()) { Text(texto) }
+
+    private fun ponPrueba(): String {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, PRUEBA))
+        return HECHO
+    }
+
+    private fun vaciaTodo(propios: List<CampoSecreto>): String {
+        propios.forEach { it.logica.vaciar() }
+        campos.deHoy = ""
+        campos.buscar = ""
+        campos.deHoySinMarca = ""
+        return HECHO
+    }
 
     private fun portapapeles(): String {
         val clip = getSystemService(ClipboardManager::class.java).primaryClip
