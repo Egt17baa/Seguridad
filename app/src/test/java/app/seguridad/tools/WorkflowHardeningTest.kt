@@ -2,10 +2,12 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.tools
 
+import app.seguridad.vault.newMasterProblem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * Audit C-7: what protects the signing key in `.github/workflows/build-apk.yml`, fixed by a test (with C-3 open, the
@@ -355,7 +357,15 @@ class WorkflowHardeningTest {
             y, "emulador", "[build, prueba-abort]", 2,
             listOf("alineacion.sh Clavero.apk", "arrancar.sh", "esperar.sh", "fa0-10.sh Clavero-prueba-abort.apk", "fa0-08.sh Clavero.apk"),
         ) + emulatorJob(y, "emulador-16k", "[build]", 1, listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk")) +
-            emulatorJob(y, "emulador-campo", "[build]", 1, listOf("arrancar.sh google", "esperar.sh", "sonda-google.sh Clavero.apk"))
+            emulatorJob(y, "emulador-campo", "[build]", 1, listOf("arrancar.sh google", "esperar.sh", "sonda-google.sh Clavero.apk")) +
+            // Task P.1 (R6-8): the update from the published 2.1.2, checked and signed again before the emulator starts.
+            emulatorJob(
+                y, "emulador-subida", "[build]", 1,
+                listOf(
+                    "apk-2.1.2.sh \"\$RUNNER_TEMP/publicado\"", "arrancar.sh google", "esperar.sh",
+                    "subida.sh \"\$RUNNER_TEMP/publicado/publicado.apk\" \"\$RUNNER_TEMP/publicado/clavero-2.1.2.apk\" Clavero.apk",
+                ),
+            )
 
     private fun emulatorJob(y: String, job: String, needs: String, downloads: Int, expected: List<String>): List<String> {
         val code = lines(y).filter { it.first == job }.map { it.second.trimEnd() }
@@ -453,6 +463,7 @@ class WorkflowHardeningTest {
         )
         // Nothing of a window reaches the log: what comes from the screen is only measured or matched, never printed.
         for (bad in listOf("cat \"\$trabajo", "di \"\$(cat", "pull ")) if (bad in code.getValue("sonda-google.sh")) problems += "sonda-google.sh uses $bad"
+        problems += updateScripts(code.getValue("apk-2.1.2.sh"), code.getValue("subida.sh"))
         needs("alineacion.sh", "\"\$zipalign\" -c -P 16 4 \"\$apk\"", "falla \"Control: zipalign acepta", "py elf")
         val control = code.getValue("fa0-08.sh")
         if (control.indexOf("instala \"\$sin\"") !in 0 until control.indexOf("instala \"\$apk\"")) problems += "fa0-08.sh runs without its control first"
@@ -463,6 +474,64 @@ class WorkflowHardeningTest {
         if (Regex("for n in 1 2 3; do").findAll(fa10).count() != 2) problems += "fa0-10.sh does not repeat the control and each mode three times"
         if (fa10.indexOf("\"\$control\"") !in 0 until fa10.indexOf("sin_informe ")) problems += "fa0-10.sh runs the guard without its control first"
         return problems
+    }
+
+    /**
+     * Task P.1 of 3.0 (R6-8): the 2.1.2 is the one published, checked before anything else reads it and downloaded with no
+     * credential, and every case goes from a clean install of it to `install -r` of the new one, with nothing in between that
+     * deletes the app or its data: a reinstall would make the whole test pass without any update.
+     */
+    private fun updateScripts(apk: String, update: String): List<String> {
+        val problems = mutableListOf<String>()
+        val uploadCert = Regex("""UPLOAD_CERT_SHA256:\s*([0-9A-F]{64})""").find(yaml)!!.groupValues[1]
+        fun body(s: String, name: String) = s.substringAfter("\n$name() {\n", "").substringBefore("\n}\n")
+        val steps = listOf(
+            "releases/download/v2.1.2/Clavero-v2.1.2.apk", "3ab35808454d3525c44506e1070a241080b5774408be4bed333b33942fe3dd4c", "suma_bien \"\$publicado\"",
+            uploadCert, "versionCode='143' versionName='2.1.2'", "9a994b07262e31f128fe89b81099019e16964451", "entradas \"\$publicado\" \"\$firmado\"",
+        )
+        for (s in steps) if (s !in apk) problems += "apk-2.1.2.sh without: $s"
+        if ("sha256sum --check --status" !in body(apk, "suma_bien")) problems += "apk-2.1.2.sh does not check the sum"
+        val order = listOf("suma_bien \"\$publicado\"", "certificado \"\$publicado\"", "aapt2)\" dump badging \"\$publicado\"", "version-control-info", " sign --ks ", "entradas \"\$publicado\"").map { apk.indexOf(it) }
+        if (order.any { it < 0 } || order != order.sorted()) problems += "apk-2.1.2.sh checks in another order: $order"
+        if (Regex("falla \"Control: ").findAll(apk).count() < 2) problems += "apk-2.1.2.sh without its two controls"
+        for (bad in listOf("Authorization", "TOKEN", "--user", "--netrc", "--insecure", " -k ", "gh api")) if (bad in apk) problems += "apk-2.1.2.sh uses $bad"
+
+        if (Regex("uninstall").findAll(update).count() != 1 || "adb_ uninstall" !in body(update, "desde_cero")) problems += "subida.sh deletes the app outside desde_cero"
+        for (bad in listOf("pm clear \"\$paquete\"", "pm uninstall", "    instala ", "/data/data/\$paquete/files -", "cat \"\$trabajo", "di \"\$(cat", " pull ")) if (bad in update) problems += "subida.sh uses $bad"
+        if ("adb_ install -r \"\$nuevo\"" !in body(update, "actualiza")) problems += "subida.sh does not update with install -r"
+        for (c in listOf("caso_a", "caso_b", "caso_c")) {
+            val b = body(update, c)
+            val at = listOf("desde_cero \"\$firmado\"", "copias_de_antes 0", "\n    actualiza ").map { b.indexOf(it) }
+            if (at.any { it < 0 } || at != at.sorted() || Regex("desde_cero").findAll(b).count() != 1) problems += "subida.sh, $c: $at"
+        }
+        for (c in listOf("caso_a", "caso_b")) for (s in listOf("lee_boveda", "copias_de_antes 1", "copia_igual", "rechaza_otra_maestra", "segunda_entrada")) if (s !in body(update, c)) problems += "subida.sh, $c without: $s"
+        if ("INSTALL_FAILED_UPDATE_INCOMPATIBLE" !in body(update, "control_de_la_firma") || "desde_cero \"\$publicado\"" !in body(update, "control_de_la_firma")) problems += "subida.sh without the control of the signature"
+        if ("\ncaso_a\ncaso_b\ncaso_c\ncontrol_de_la_firma\n" !in update) problems += "subida.sh does not run the three cases and the control"
+        // The invented master passwords are only typed, never said.
+        if (update.lines().any { l -> ("\$MAESTRA" in l || "\$OTRA_MAESTRA" in l) && listOf("di ", "falla ", "echo ").any { it in l } }) problems += "subida.sh says a password"
+        // The 2.1.2 would not make a vault with a weak one, and the update would fail after twenty minutes of CI.
+        for (name in listOf("MAESTRA", "OTRA_MAESTRA")) {
+            val typed = Regex("(?m)^$name=\"([A-Za-z0-9-]+)\"$").find(update)?.groupValues?.get(1)
+            if (typed == null || newMasterProblem(typed) != null) problems += "subida.sh: $name is not a master password Clavero takes"
+        }
+        return problems
+    }
+
+    /** Task P.1: with real copies and vaults, subida.py tells «yes» (0), «no» (1) and «it cannot be read» (3) apart. */
+    @Test fun theUpdateCheckTellsACopyFromAnother() {
+        fun run(vararg args: String): Int {
+            val p = ProcessBuilder(listOf("python3", "-I", File(repo, "scripts/emulador/subida.py").path) + args)
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+            assertTrue("it does not end", p.waitFor(60, TimeUnit.SECONDS))
+            return p.exitValue()
+        }
+        fun real(name: String) = File(repo, "app/src/test/resources/seguridad/$name").path
+        assertEquals(0, run("autoprueba"))
+        assertEquals(0, run("copia", real("backup-2.1.2.sgbak"), real("vault-2.1.2.json")))
+        assertEquals(1, run("copia", real("backup-1.1.sgbak"), real("vault-2.1.2.json")))
+        assertEquals(1, run("copia", real("backup-2.1.2.sgbak"), real("vault-1.1.json")))
+        assertEquals(3, run("copia", real("vault-2.1.2.json"), real("vault-2.1.2.json")))
+        assertEquals(3, run("copia", real("backup-2.1.2.sgbak"), real("no-existe.json")))
     }
 
     @Test fun theEmulatorJobIsManualReadOnlyAndHasItsControls() {
@@ -488,12 +557,24 @@ class WorkflowHardeningTest {
             assertTrue(from, from in campo)
             assertTrue("emulador-campo: $to", emulator(yaml.replace(campo, campo.replaceFirst(from, to))).isNotEmpty())
         }
+        val subida = yaml.substring(yaml.indexOf("  emulador-subida:\n"), yaml.indexOf("  emulador-campo:\n"))
+        for ((from, to) in listOf(
+            " && github.ref != 'refs/heads/main'" to "",
+            "      contents: read\n" to "      contents: write\n",
+            "    timeout-minutes: " to "    environment: firma\n    timeout-minutes: ",
+            "        run: bash scripts/emulador/apk-2.1.2.sh" to "        env:\n          CLAVE: \${{ secrets.CLAVE }}\n        run: bash scripts/emulador/apk-2.1.2.sh",
+            "needs: [build]" to "needs: [build-firma]",
+            "Clavero.apk" to "Clavero.apk || true",
+        )) {
+            assertTrue(from, from in subida)
+            assertTrue("emulador-subida: $to", emulator(yaml.replace(subida, subida.replaceFirst(from, to))).isNotEmpty())
+        }
         assertTrue(emulator(altered("    needs: [build]\n", "    needs: [build-firma]\n")).isNotEmpty())
         assertTrue(emulator(altered("actions/download-artifact@", "someone/android-emulator-runner@")).isNotEmpty())
 
         val dir = File(repo, "scripts/emulador")
         val scripts = dir.listFiles { f -> f.isFile }!!.associate { it.name to it.readText() }
-        assertEquals(setOf("alineacion.sh", "arrancar.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh"), scripts.keys)
+        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
         assertEquals(emptyList<String>(), emulatorScripts(scripts))
         fun without(name: String, from: String, to: String) =
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
@@ -525,6 +606,15 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("comun.sh", "[ \"\$huella\" = \"\$HUELLA_DE_PRUEBA\" ] || falla", "true || falla")).isNotEmpty())
         assertTrue(emulatorScripts(without("sonda-google.sh", "falla \"Control: ", "di \"Control: ")).isNotEmpty())
         assertTrue(emulatorScripts(without("sonda-google.sh", "[ -z \"\$faltan\" ] || falla", "true || falla")).isNotEmpty())
+        // Task P.1: the checks of the published APK and the update itself.
+        assertTrue(emulatorScripts(without("apk-2.1.2.sh", "sha256sum --check --status", "true")).isNotEmpty())
+        assertTrue(emulatorScripts(without("apk-2.1.2.sh", "curl ", "curl --insecure ")).isNotEmpty())
+        assertTrue(emulatorScripts(without("subida.sh", "adb_ install -r ", "adb_ install ")).isNotEmpty())
+        assertTrue(emulatorScripts(without("subida.sh", "\n    actualiza ", "\n    adb_ uninstall \"\$paquete\"\n    actualiza ")).isNotEmpty())
+        assertTrue(emulatorScripts(without("subida.sh", "\n    actualiza ", "\n    desde_cero \"\$firmado\"\n    actualiza ")).isNotEmpty())
+        assertTrue(emulatorScripts(without("subida.sh", "\ncaso_b\n", "\n")).isNotEmpty())
+        assertTrue(emulatorScripts(without("subida.sh", "\nMAESTRA=\"kaluvo", "\nMAESTRA=\"a a")).isNotEmpty())
+        assertTrue(emulatorScripts(without("subida.sh", "    copias_de_antes 1", "    true")).isNotEmpty())
         // The counter's patterns are the ones the harness writes (InformeDeCierreTest fixes the same bytes).
         val python = scripts.getValue("emulador.py")
         for (sitio in 1..2) {

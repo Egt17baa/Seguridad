@@ -1045,6 +1045,40 @@ jobs:
           name: Clavero-google-play-aab
           path: app/build/outputs/bundle/release/app-release.aab
 
+  # 3.0, part P, task P.1 (R6-8): the published 2.1.2, checked and signed again with the test key, updated to the APK of
+  # build in Google's image, with a vault made there: the copy from before 3.0 is that vault, byte for byte. The same rules
+  # as emulador-16k; the image is downloaded every time and never cached or uploaded (O-6 of the Abogado).
+  emulador-subida:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Clavero-apk
+
+      - name: The published 2.1.2 (sum, certificate, version and commit), signed again with the test key
+        timeout-minutes: 10
+        run: bash scripts/emulador/apk-2.1.2.sh "$RUNNER_TEMP/publicado"
+
+      - name: KVM and the emulator with Google's image
+        run: bash scripts/emulador/arrancar.sh google
+
+      - name: The start and adb root
+        timeout-minutes: 15
+        run: bash scripts/emulador/esperar.sh
+
+      - name: The update, with a folder of copies, by hand and without a copy
+        timeout-minutes: 45
+        run: bash scripts/emulador/subida.sh "$RUNNER_TEMP/publicado/publicado.apk" "$RUNNER_TEMP/publicado/clavero-2.1.2.apk" Clavero.apk
+
   # 3.0, task S (parts P and 0 bis): Google's image with Gboard, TalkBack and the file picker, and the probe that says what
   # can be tested on it: seven answers in one run, yes or no, and red only if one is missing or a control fails. The same
   # rules as emulador-16k. The image is downloaded every time and never cached or uploaded (O-6 of the Abogado).
