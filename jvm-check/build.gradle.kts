@@ -82,3 +82,23 @@ tasks.test {
     inputs.files(listOf("../.maestro", "../scripts", "../gradle", "../.github", "src", "../app/src").map { fileTree(it) { exclude("**/build/**") } })
         .withPropertyName("treesReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
 }
+
+// 3.0, part 1, task 1.9: the measurements of src/test/kotlin/app/seguridad/medidas/Medidas.kt, with the .so built as the
+// APK builds it (release, no test feature) in its own target directory. Run by hand: no other task depends on it.
+val nucleoRaiz = rootDir.parentFile.resolve("nucleo")
+val cargoMedidas = tasks.register<Exec>("cargoMedidas") {
+    description = "Builds the host's release .so of the Rust core, for the measurements."
+    workingDir = nucleoRaiz
+    commandLine("cargo", "build", "--release", "--locked", "--target-dir", nucleoRaiz.resolve("target/medidas").path)
+}
+tasks.register<JavaExec>("medidas") {
+    group = "verification"
+    description = "Measures the app's crypto with the Rust core against the oracle of v2.1.2 (-Pmedidas=argon2,archivo…)."
+    dependsOn(cargoMedidas)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "app.seguridad.medidas.MedidasKt"
+    maxHeapSize = "1g"
+    systemProperty("java.library.path", nucleoRaiz.resolve("target/medidas/release").path)
+    jvmArgs("-Dstdout.encoding=UTF-8")
+    args(providers.gradleProperty("medidas").orNull?.split(",").orEmpty())
+}

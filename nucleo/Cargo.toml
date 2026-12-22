@@ -87,3 +87,7 @@ opt-level = 3
 [[bench]]
 name = "asignador"
 harness = false
+
+[[bench]]
+name = "medidas"
+harness = false
