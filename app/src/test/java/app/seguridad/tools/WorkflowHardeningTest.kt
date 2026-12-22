@@ -521,7 +521,7 @@ class WorkflowHardeningTest {
     @Test fun theUpdateCheckTellsACopyFromAnother() {
         fun run(vararg args: String): Int {
             val p = ProcessBuilder(listOf("python3", "-I", File(repo, "scripts/emulador/subida.py").path) + args)
-                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+                .redirectErrorStream(true).redirectOutput(File("/dev/null")).start()
             assertTrue("it does not end", p.waitFor(60, TimeUnit.SECONDS))
             return p.exitValue()
         }
