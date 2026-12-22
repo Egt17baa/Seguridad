@@ -87,7 +87,11 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
+
+      # 3.0, task P.4 (DP-4): whoever repeats this APK needs the exact version, not only «21».
+      - name: The exact JDK
+        run: java -version
 
       # 3.0, part 0: the Rust core. The toolchain is the one nucleo/rust-toolchain.toml pins (rustup reads it); cargo-ndk
       # is pinned here. No third-party action: rustup and cargo are already on the runner.
@@ -302,9 +306,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: |
-            21
-            17
+          java-version: 21
 
       # 3.0, part 0: the JVM tests load the core's linux .so (cargoHost, feature test-rng), built with the pinned toolchain.
       - name: Install the Rust core's toolchain
@@ -738,7 +740,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: Install the Rust core's toolchain and cargo-ndk
         run: |
@@ -952,7 +954,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       # 3.0, part 0: the Rust core. The toolchain is the one nucleo/rust-toolchain.toml pins (rustup reads it); cargo-ndk
       # is pinned here. No third-party action: rustup and cargo are already on the runner.
@@ -1124,7 +1126,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: Install the Rust core's toolchain and cargo-ndk
         run: |

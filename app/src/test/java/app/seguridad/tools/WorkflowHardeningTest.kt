@@ -1159,6 +1159,33 @@ class WorkflowHardeningTest {
         )) assertTrue(run, pinnedSdk(yaml.replaceFirst(jvm, "\n  otro:\n    steps:\n      - run: $run\n$jvm")).isNotEmpty())
     }
 
+    /** 3.0, task P.4 (DP-4): one JDK, 21, wherever Gradle runs, and build says the exact one: whoever repeats the APK needs it. */
+    private fun jdk(y: String): List<String> {
+        val problems = mutableListOf<String>()
+        val code = lines(y).map { it.first to it.second.trim() }
+        for (job in code.mapNotNull { it.first }.toSet()) {
+            val l = code.filter { it.first == job }.map { it.second }
+            val versions = l.filter { it.startsWith("java-version") }
+            if (l.any { "gradlew" in it } && versions.isEmpty()) problems += "$job runs Gradle with the runner's JDK"
+            if (versions.any { it != "java-version: 21" }) problems += "$job: $versions"
+        }
+        if (step(y, "build", "The exact JDK")?.map { it.trim() } != listOf("- name: The exact JDK", "run: java -version")) problems += "build does not say its JDK"
+        return problems
+    }
+
+    @Test fun everyGradleRunsOnJdk21() {
+        for ((name, y) in workflows) if (y != yaml) assertTrue(name, lines(y).none { "java-version" in it.second || "gradlew" in it.second })
+        assertEquals(emptyList<String>(), jdk(yaml))
+        for (job in listOf("build", "jvm-check", "prueba-abort", "play-bundle", "prueba-campo")) {
+            val at = yaml.indexOf("\n  $job:\n")
+            fun altered(from: String, to: String) = yaml.substring(0, at) + yaml.substring(at).also { assertTrue(from, from in it) }.replaceFirst(from, to)
+            assertTrue(job, jdk(altered("java-version: 21\n", "java-version: 17\n")).isNotEmpty())
+            assertTrue(job, jdk(altered("java-version: 21\n", "java-version: |\n            21\n            17\n")).isNotEmpty())
+            assertTrue(job, jdk(altered("          java-version: 21\n", "")).isNotEmpty())
+        }
+        assertTrue(jdk(yaml.replace("run: java -version", "run: true")).isNotEmpty())
+    }
+
     @Test fun workflowChecksTheBundleManifestAndTagOrder() {
         assertEquals(emptyList<String>(), bundleAndTagOrder(yaml, checkManifest))
         fun altered(from: String, to: String): String {

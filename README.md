@@ -116,7 +116,7 @@ Estos formatos se leerán siempre: hay tests con datos reales escritos por versi
 
 ## Compilar
 
-Hace falta el JDK 17 o posterior y el SDK de Android con la plataforma 37 (`platforms;android-37.0`; compileSdk 37, targetSdk 36).
+Hace falta el JDK 21, el mismo de la CI (el *bytecode* sigue siendo de Java 17), y el SDK de Android con la plataforma 37 (`platforms;android-37.0`; compileSdk 37, targetSdk 36), las build-tools 37.0.0 y el NDK 30.0.16248370, para el núcleo en Rust. `bash scripts/android-sdk.sh /ruta/al/android-sdk` instala los tres, cada uno con su SHA-256 comprobado.
 
 ```bash
 export ANDROID_HOME=/ruta/al/android-sdk
@@ -185,10 +185,10 @@ El `versionCode` está escrito en `app/build.gradle.kts` y sale de la versión: 
 
 **Todo cambio de estos dos archivos se revisa como un cambio de seguridad**, igual que el código que cifra: una suma nueva o cambiada decide qué código entra en el APK, y las firmas de los artefactos no se comprueban (`verify-signatures` es `false`). El trabajo **dependency-metadata** de la CI escribe en el resumen cuántas entradas `<component` y cuántas sumas `<sha256` se añaden, cambian o quitan (una suma cambiada en un componente que ya estaba no toca su línea `<component`), y la plantilla de los pull requests lo pide revisar.
 
-Hazlo **como la CI**: con el JDK 17 y con una caché de Gradle vacía para cada proyecto. Con una caché ya llena, o con otro JDK, Gradle resuelve algunos POM y BOM por otro camino y no los apunta, y luego la CI falla con «Dependency verification failed … Checksums are missing».
+Hazlo **como la CI**: con el JDK 21 y con una caché de Gradle vacía para cada proyecto. Con una caché ya llena, o con otro JDK, Gradle resuelve algunos POM y BOM por otro camino y no los apunta, y luego la CI falla con «Dependency verification failed … Checksums are missing».
 
 ```bash
-export JAVA_HOME=/ruta/al/jdk-17
+export JAVA_HOME=/ruta/al/jdk-21
 rm -rf build app/build jvm-check/build
 GRADLE_USER_HOME=$(mktemp -d) ./gradlew --write-verification-metadata sha256 help :app:assembleRelease :app:lintRelease \
   :app:testDebugUnitTest :app:checkLicense :app:bundleRelease :app:assembleDebug :app:lintDebug -PfirmaDePrueba=true \
@@ -197,6 +197,8 @@ GRADLE_USER_HOME=$(mktemp -d) ./gradlew -p jvm-check --write-verification-metada
 ```
 
 Después, comprueba con otra caché vacía y **sin** `--write-verification-metadata` que pasan los comandos de la CI.
+
+`bash scripts/regenerar-metadatos.sh` hace lo mismo desde cero, en un clon del último commit, y falla si a los dos archivos les falta, les sobra o les cambia una suma. Tarda, así que se ejecuta a mano antes de cada versión.
 
 Revisa el diff antes de hacer commit: cada suma nueva tiene que corresponder a una dependencia que has añadido tú.
 
