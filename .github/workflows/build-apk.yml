@@ -79,6 +79,10 @@ jobs:
             echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
           } >> "$GITHUB_ENV"
 
+      # 3.0, part P: only this step may try again, and only a failed download (scripts/gradle-complementos.sh).
+      - name: Get the Gradle plugins (only a failed download is tried again)
+        run: bash scripts/gradle-complementos.sh
+
       - name: Test, lint, licences and assets
         run: ./gradlew :app:testDebugUnitTest :app:lintRelease :app:checkLicense :app:checkFragmentVersion :app:checkAssets :app:checkCrateLicenses --no-daemon
 
@@ -840,6 +844,10 @@ jobs:
             echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
           } >> "$GITHUB_ENV"
 
+      # 3.0, part P: only this step may try again, and only a failed download (scripts/gradle-complementos.sh).
+      - name: Get the Gradle plugins (only a failed download is tried again)
+        run: bash scripts/gradle-complementos.sh
+
       - name: Test and build the test app
         run: ./gradlew :app:testPruebaAbortUnitTest --tests 'app.seguridad.pruebaabort.*' :app:assemblePruebaAbort --no-daemon
 
@@ -1107,6 +1115,10 @@ jobs:
             echo "ANDROID_SDK_ROOT=$sdk"
             echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
           } >> "$GITHUB_ENV"
+
+      # 3.0, part P: only this step may try again, and only a failed download (scripts/gradle-complementos.sh).
+      - name: Get the Gradle plugins (only a failed download is tried again)
+        run: bash scripts/gradle-complementos.sh
 
       - name: Test the bridge and the rules of the field
         run: ./gradlew :app:testPruebaCampoUnitTest --tests 'app.seguridad.pruebacampo.*' --no-daemon

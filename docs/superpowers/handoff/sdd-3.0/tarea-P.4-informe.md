@@ -65,6 +65,17 @@ Una ejecución con cachés vacías, sobre un clon con un componente inventado:
 | m-5 | El comentario de `InvisibleTest`. **Se pierde la única ejecución con un Unicode antiguo (13.0)**: es el coste de DP-4 | — |
 | B-3, m-2 | En el plan: P.10 (las líneas 26, 90 y 94 de `PUBLICAR.md`), P.11 (no volver a un APK anterior de la misma versión con una bóveda real) y P.8 (una etiqueta que no es la versión) | — |
 
+## Añadido: la descarga de los complementos de Gradle
+
+Dos veces el 22-12-2026 (`prueba-abort` en la CI #182 y `build` en la #184), un trabajo cayó a los 20 s porque el portal de Gradle no dio `dependency-license-report`, y los demás trabajos de esas ejecuciones siguieron bien.
+
+- **Gradle 9.9 no tiene un ajuste oficial que lo cubra.** `org.gradle.internal.repository.max.tentatives` y `…initial.backoff` existen en su código, pero son internos: su manual solo documenta un reintento, el de S3. No se usan.
+- **Lo que hay:** un paso, `scripts/gradle-complementos.sh`, justo después del SDK en los tres trabajos que cargan los complementos de la app (`build`, `prueba-abort` y `prueba-campo`). Ejecuta `./gradlew help`, que configura y no compila la app ni pasa tests. Lo intenta 3 veces como mucho, con 20 y 40 s de espera, y solo si Gradle dice que no encontró un complemento o que no pudo descargar algo. Una suma que no cuadra, u otro error, falla a la primera.
+- **Lo que no cambia:** ni sumas, ni repositorios, ni acciones. Los pasos de compilar y de tests se ejecutan una sola vez, como antes.
+- **Lo que no cubre:** `jvm-check` y `medidas-arm64`, que son otra compilación sin ese complemento, y una descarga que falle más tarde, como la de una biblioteca. Un complemento que de verdad no existe tarda un minuto más en fallar.
+- **Tests:** `ComplementosTest` (con un `gradlew` de mentira) y `WorkflowHardeningTest.onlyTheDownloadOfThePluginsIsTriedAgain`, que fija el paso, su sitio y que nada más del flujo reintenta. Los dos, en rojo antes.
+- **Con Gradle de verdad** (9.9.3 y un repositorio local que da un 404 la primera vez): el primer `help` falla con el mismo mensaje que la CI y el segundo vuelve a preguntar y sale bien. El guion, sobre este árbol, sale con 0.
+
 ## Revisión experto-seguridad-cripto
 
 - **Cadena de suministro:** se quitan cuatro sumas y no entra ninguna. Un archivo sin suma se rechaza, así que quitarlas solo puede hacer fallar la compilación, nunca aceptar algo nuevo.

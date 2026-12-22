@@ -701,6 +701,7 @@ class WorkflowHardeningTest {
         val expectedSteps = listOf(
             "uses: actions/checkout", "name: Check the Gradle wrapper (see the build job)", "uses: actions/setup-java",
             "name: Install the Rust core's toolchain and cargo-ndk", "name: Install the Android SDK and NDK, each with its SHA-256",
+            "name: Get the Gradle plugins (only a failed download is tried again)",
             "name: Test the bridge and the rules of the field", "name: Build the test app", "name: Check the test app", "uses: actions/upload-artifact",
         )
         if (steps != expectedSteps) problems += "steps: $steps"
@@ -1326,6 +1327,38 @@ class WorkflowHardeningTest {
             "./gradlew :app:assembleRelease", "./gradlew assembleRelease", "./gradlew --no-daemon :app:assembleRelease", "gradle assembleRelease",
             "./gradlew -p jvm-check test && ./gradlew assembleRelease", "cargo ndk build",
         )) assertTrue(run, pinnedSdk(yaml.replaceFirst(jvm, "\n  otro:\n    steps:\n      - run: $run\n$jvm")).isNotEmpty())
+    }
+
+    /**
+     * 3.0, part P: twice on 22-12-2026 a job failed because the plugin portal did not give a plugin that the other jobs of the
+     * same run did get. The jobs that load the plugins of the app get them first, in a step that may try again (ComplementosTest: only
+     * a download, and only `help`), right after the SDK. Nothing else in the workflow tries anything again.
+     */
+    private val pluginStep = listOf("- name: Get the Gradle plugins (only a failed download is tried again)", "run: bash scripts/gradle-complementos.sh")
+
+    private fun plugins(y: String): List<String> {
+        val problems = mutableListOf<String>()
+        for (job in listOf("build", "prueba-abort", "prueba-campo")) {
+            val steps = steps(y, job)
+            if (steps.getOrNull(steps.indexOfFirst { it.first() == "- name: $sdkStepName" } + 1) != pluginStep) problems += "$job does not get the plugins right after the SDK"
+        }
+        val code = lines(y).map { it.second.trim() }
+        if (code.count { "gradle-complementos" in it } != 3) problems += "gradle-complementos.sh, somewhere else"
+        // --retry of curl, in the emulator's scripts, is not here.
+        problems += code.filter { Regex("""\bretry|\bretries|\bwhile\b|\buntil\b|repository\.max\.tentatives""").containsMatchIn(it) }
+        return problems
+    }
+
+    @Test fun onlyTheDownloadOfThePluginsIsTriedAgain() {
+        assertEquals(emptyList<String>(), plugins(yaml))
+        val step = "        run: bash scripts/gradle-complementos.sh\n"
+        assertTrue(step in yaml)
+        for (to in listOf("", "$step        continue-on-error: true\n", step.trimEnd() + " || true\n", step.trimEnd() + " :app:testDebugUnitTest\n")) {
+            assertTrue(to, plugins(yaml.replaceFirst(step, to)).isNotEmpty())
+        }
+        val tests = "        run: ./gradlew :app:testDebugUnitTest"
+        assertTrue(tests in yaml)
+        assertTrue(plugins(yaml.replaceFirst(tests, "        run: until ./gradlew :app:testDebugUnitTest")).isNotEmpty())
     }
 
     /** The steps of [job], each one with its lines without the indent, named or not. */
