@@ -163,3 +163,24 @@ x86_64, Rust 1.100.1, OpenJDK 21, NDK 30.0.16248370, `cargo-ndk` 4.1.2, `cargo-d
 1. **S3:** ¿se añade el sondeo de la clave en `enviar`, como propone la §3?
 2. **`rand_core`** como dependencia directa en la 2.1 (§6).
 3. El carril C y la 2.1 siguen parados hasta su Ruling.
+
+## 8. El Ruling y los vectores de S3 (22-12-2026)
+
+**El director acepta el *spike*** (`director-2.0-spike.md`, R17-1 a R17-7) y responde a las tres preguntas de arriba:
+
+1. **S3 se cierra con el sondeo,** en una sola función que lee la clave de un destinatario y devuelve un tipo propio (R17-1). La usan la tarjeta y `enviar`.
+2. **`rand_core`, dependencia directa: sí** (R17-2), sin el aleatorio del sistema y solo en `pk/hpke.rs`.
+3. **Se levanta la 2.1.** El carril C empieza con la 2.1 y la 2.3 hechas (R17-3).
+
+La tabla de la §2 no cambia: S3 no pasaba con el crate solo, y los criterios no se mueven.
+
+**Los casos de S3 quedan en `app/src/test/resources/vectors/xwing-entradas-malas.txt`:** los 636 (277 de clave pública, 253 de `enc` y 106 de abrir), con lo que hace Bouncy Castle y lo que hace Rust con el sondeo delante. Cada línea dice qué cambia sobre una base común; la cabecera explica cómo se rehacen.
+
+**Comprobado antes de borrar el código,** leyendo los dos archivos guardados y recalculando las dos columnas con Bouncy Castle 1.87 y con los crates:
+
+| Archivo | Columnas recalculadas | Cifras |
+|---|---|---|
+| `xwing-entradas-malas.txt` | Iguales a las guardadas | Con el sondeo coinciden 636 de 636; con el crate solo, 622. Las 14 distintas son las claves de orden pequeño |
+| `ed25519-frontera.txt` | Iguales a las guardadas | 868 casos (596 y 272): 0 aceptados de más y 209 rechazados de más, ninguno en otra categoría. `verify` corriente acepta 138 de más |
+
+Las semillas de S1, S2 y S4a no se guardan: los diferenciales de la 2.8 y la 2.11 repiten esa comparación con sus propias cantidades. El código del *spike* se ha borrado.
