@@ -12,6 +12,7 @@
 #   emulador.py tecla <ui.xml> <package> <label>    centre «x y» of the node of that package whose text or description is it; 1 if none
 #   emulador.py editable <ui.xml> <package>      centre «x y» of the first text field of that package; exit 1 if none
 #   emulador.py borrar <ui.xml> <package>        label of the keyboard's delete key; exit 1 if none
+#   emulador.py fila <ui.xml> <package> <key>    how many keys the row of that key has and the last one's name; 1 if none
 #   emulador.py cuantos <ui.xml> <package>       how many nodes of that package there are, and no other content
 #   emulador.py editor <dumpsys input_method> <package>  «inputType imeOptions» of its text field, one line per different pair
 #   emulador.py lector <dumpsys accessibility> <package>  conectado, puesto, caido, apagado, otro or ilegible
@@ -78,6 +79,11 @@ VENTANAS = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><displays>
 # The delete key under a label not on the list, found by its id.
 OTRA = """<hierarchy><node text="" content-desc="Quitar" resource-id="app.teclado:id/key_pos_del" package="app.teclado" class="x" bounds="[0,0][10,10]" />
 <node text="" content-desc="Quitar otra" resource-id="app.teclado:id/key_pos_del_2" package="app.teclado" class="x" bounds="[0,0][10,10]" /></hierarchy>"""
+# A row of keys: one of them twice (the key and its text), a container with no label, another row and another app.
+FILA = """<hierarchy><node text="" content-desc="" package="app.teclado" bounds="[0,100][1000,200]" />
+<node text="" content-desc="eñe" package="app.teclado" bounds="[200,100][290,200]" /><node text="a" content-desc="" package="app.teclado" bounds="[20,110][70,190]" />
+<node text="" content-desc="a" package="app.teclado" bounds="[0,100][90,200]" /><node text="" content-desc="l" package="app.teclado" bounds="[100,100][190,200]" />
+<node text="" content-desc="z" package="app.teclado" bounds="[400,210][490,310]" /><node text="Otra" content-desc="" package="app.prueba" bounds="[500,100][590,200]" /></hierarchy>"""
 # Lines as EditorInfo.dump writes them, between others.
 EDITOR = """      curEditorInfo:
         inputType=0x81 imeOptions=0x1000005 privateImeOptions=null
@@ -115,6 +121,8 @@ def autoprueba_de_pantallas():
         ("borrar, por su etiqueta", etiqueta_de_borrar(raiz, "app.teclado"), "Eliminar"),
         ("borrar, por su identificador", etiqueta_de_borrar(otra, "app.teclado"), "Quitar"),
         ("borrar que no está", etiqueta_de_borrar(raiz, "app.prueba"), None),
+        ("fila, sus teclas y la última", busca_fila(ET.fromstring(FILA), "app.teclado", "a"), (3, "eñe")),
+        ("fila de una tecla que no está", busca_fila(ET.fromstring(FILA), "app.teclado", "q"), None),
         ("cuantos", cuenta_nodos(raiz, "app.teclado"), 5),
         ("cuantos, ninguno", cuenta_nodos(raiz, "app"), 0),
         ("editor", lee_editor(EDITOR, "app.prueba"), ["0x81 0x1000005"]),
@@ -181,6 +189,20 @@ def etiqueta_de_borrar(raiz, paquete):
     return None
 
 
+def busca_fila(raiz, paquete, etiqueta):
+    """How many keys the row of that key has, and the name of the last one: a key's name, never what is typed."""
+    en = busca_tecla(raiz, paquete, etiqueta)
+    fila = {}
+    for n in raiz.iter("node"):
+        nombre = n.get("content-desc") or n.get("text") or ""
+        if en and n.get("package") == paquete and nombre and medio(n) and abs(medio(n)[1] - en[1]) <= 10:
+            fila[medio(n)[0]] = nombre
+    if not fila:
+        return None
+    ultima = fila[max(fila)]
+    return len(fila), ultima if ultima.isprintable() and len(ultima) <= 40 else "sin nombre"
+
+
 def cuenta_nodos(raiz, paquete):
     return sum(n.get("package") == paquete for n in raiz.iter("node"))
 
@@ -228,6 +250,10 @@ def editable(ruta, paquete):
 
 def borrar(ruta, paquete):
     imprime(etiqueta_de_borrar(ET.parse(ruta).getroot(), paquete))
+
+
+def fila(ruta, paquete, etiqueta):
+    imprime(busca_fila(ET.parse(ruta).getroot(), paquete, etiqueta))
 
 
 def cuantos(ruta, paquete):
@@ -307,7 +333,7 @@ def elf(apk):
 
 
 ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "mapeado": (mapeado, 2), "elf": (elf, 1), "constante": (constante, 2),
-           "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "cuantos": (cuantos, 2), "editor": (editor, 2), "lector": (lector, 2)}
+           "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "editor": (editor, 2), "lector": (lector, 2)}
 
 
 def main(args):
@@ -317,7 +343,7 @@ def main(args):
         print(f"pila={pila} monton={monton} registro={registro} app={app}")
         return
     if not args or args[0] not in ORDENES or len(args) - 1 != ORDENES[args[0]][1]:
-        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|cuantos|editor|lector|elf … (véase la cabecera)")
+        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|editor|lector|elf … (véase la cabecera)")
     ORDENES[args[0]][0](*args[1:])
 
 

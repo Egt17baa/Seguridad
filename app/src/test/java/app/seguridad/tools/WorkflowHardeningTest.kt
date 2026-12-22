@@ -434,10 +434,14 @@ class WorkflowHardeningTest {
         needs("comun.sh", "com.google.android.documentsui")
         // Task S: the probe ends with a failure if a control sees what must not be there yet or if any of the seven has no answer.
         needs(
-            "sonda-google.sh", "comprobar_apk", "py autoprueba", "falla \"Control: ", "control_roto+=\"S3, ", "control_roto+=\"S7, ",
+            "sonda-google.sh", "comprobar_apk", "py autoprueba", "falla \"Control: ",
+            "\n        [ \"\$antes\" = 0 ] || control_roto+=\"S3, ",
+            "\n    if [ \"\$(nodos_de \"\$selector\")\" != 0 ]; then\n        control_roto+=\"S7, ",
+            // M-4 of its review: Clavero that never reaches its first screen is a failure, not only four «no».
+            "[ -z \"\$sin_primera\" ] || falla",
             "[ -z \"\$control_roto\" ] || falla", "[ -z \"\$faltan\" ] || falla",
         )
-        // Nothing of a window reaches the log: what comes from the screen is only measured or matched, never printed.
+        // The plain ways of printing what the screen or a dumpsys says. It is no proof that nothing leaks: the review reads the rest.
         for (bad in listOf("cat \"\$trabajo", "di \"\$(cat", "pull ")) if (bad in code.getValue("sonda-google.sh")) problems += "sonda-google.sh uses $bad"
         needs("alineacion.sh", "\"\$zipalign\" -c -P 16 4 \"\$apk\"", "falla \"Control: zipalign acepta", "py elf")
         val control = code.getValue("fa0-08.sh")
@@ -501,6 +505,11 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("fa0-10.sh", "= \"x86_64: [status=speed]\" ]", "= \"\$estado\" ]")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "[ \"\$huella\" = \"\$HUELLA_DE_PRUEBA\" ] || falla", "true || falla")).isNotEmpty())
         assertTrue(emulatorScripts(without("sonda-google.sh", "falla \"Control: ", "di \"Control: ")).isNotEmpty())
+        for ((from, to) in listOf(
+            "[ \"\$antes\" = 0 ] || control_roto" to "true || control_roto",
+            "if [ \"\$(nodos_de \"\$selector\")\" != 0 ]; then" to "if false; then",
+            "[ -z \"\$sin_primera\" ] || falla" to "[ -z \"\$sin_primera\" ] || di",
+        )) assertTrue(from, emulatorScripts(without("sonda-google.sh", from, to)).isNotEmpty())
         assertTrue(emulatorScripts(without("sonda-google.sh", "[ -z \"\$faltan\" ] || falla", "true || falla")).isNotEmpty())
         // The counter's patterns are the ones the harness writes (InformeDeCierreTest fixes the same bytes).
         val python = scripts.getValue("emulador.py")
