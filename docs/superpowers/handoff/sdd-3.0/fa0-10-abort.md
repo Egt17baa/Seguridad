@@ -1,6 +1,8 @@
 # La puerta FA0-10: lo que queda al abortar (tarea 1.6 de la parte 1)
 
-**Estado (9-12-2026):** pasos 1 a 3 hechos: el inventario, los candidatos y el arnés con su APK de prueba. Los pasos 4 y 5 esperan el resultado del dueño, que hace la prueba en su móvil (§4).
+**Estado (22-12-2026):** el control positivo sale en la CI (§5) y el director eligió el mecanismo, el **«cierre sin informe»** (candidato C del §2; `director-1.6-cierre.md`, R6-1 a R6-7), que está en `nucleo/src/cierre.rs`. El «después» sale limpio en local (§5); la puerta se cierra con él en verde en la CI. La prueba ya no depende del móvil del dueño: la hace el trabajo `emulador`.
+
+*(Los §0, §1 y §3 son del 9-12-2026: sus números de línea y el arnés son los de entonces. Lo que cambió en el arnés, al final del §3.)*
 
 Es la condición del director en la parte 0 (`final-audit-parte-0.md`, FA0-10, :129-134): antes de que el núcleo toque un secreto real, una salida por `abort` no deja datos en el informe de fallo del sistema. Ruling del director: el código y los tests de la tarea 1.8 pueden empezar sin esta prueba, con datos inventados, pero **ningún APK con la 1.8 llega al dueño ni hay PR hasta cerrar esta puerta.**
 
@@ -76,7 +78,13 @@ El plan no elige el mecanismo: desde aquí no se puede comprobar qué guarda un 
 | **H. `set_alloc_error_hook`** (falta de memoria → borrar y abortar) | Lo mismo que G para la salida 3 | Solo la 3 | — | — | Es inestable (de memoria, **por comprobar** en la `std` fijada): necesitaría *nightly*, y la cadena de herramientas fijada es estable. Descartado mientras no se estabilice |
 | **I. Un proceso aparte** (`isolatedProcess`) para el núcleo | El cierre del núcleo no cierra la app | Ninguna: el informe de ese proceso guarda lo mismo | Cambia la arquitectura (IPC, el secreto cruza de proceso) | Necesita su propio canario | Descartado como mecanismo; solo separa |
 
-Ninguno se elige aquí. El paso 4 decide con el resultado del dueño, «antes» y «después», y con un Ruling del director.
+**Elegido (director, 22-12-2026, R6-1 y R6-2): el C, con `_exit` y no con `SIG_DFL`.** La regla A se mantiene; los demás quedan descartados.
+
+- **Qué hace:** `JNI_OnLoad` pone, solo en Android y antes de registrar ninguna entrada, un manejador para las ocho señales del §0, cuya única instrucción es `_exit(128 + señal)` (`nucleo/src/cierre.rs`, `instalar` y `cerrar`; `nucleo/src/jni.rs`, `JNI_OnLoad`). Vale para todo el proceso, también para la memoria de la JVM.
+- **ART sigue primero:** se instala con `sigaction` de libc, que `libsigchain` intercepta. En la `.so` de *release*, `sigaction` y `_exit` son símbolos importados de libc en las tres ABI.
+- **Nunca** `SIGQUIT` ni la señal 35 (los ANR y los volcados a petición), ni la `.so` de linux de los tests.
+- **Lo que se pierde:** el informe y la traza de un cierre nativo en *release*.
+- **Lo que no cubre:** el texto nuevo de R-16 (R6-3).
 
 ## 3. El arnés (paso 3)
 
@@ -150,7 +158,14 @@ Queda una sola cosa en el dex: la declaración `external fun probarAbort()` de `
   - el marcador en las tres ABIs;
 - deja el artefacto `Clavero-prueba-abort`.
 
+**Lo que cambió el 22-12-2026 (R6-4):**
+
+- `probarAbort(modo)` tiene cuatro modos: el control, que vuelve a poner los manejadores de antes de la guarda y aborta, y tres con la guarda puesta (abortar, escribir en nulo y la trampa del compilador). El APK es uno solo y su `.so` lleva la guarda como la de *release*; quitarla solo existe con la *feature* `prueba-abort`.
+- La pantalla tiene un botón por modo, «Comprobar ART» (`ComprobarArt.kt`: nulo, pila desbordada y recolector) y «Leer el informe», que ahora mira el último cierre de cualquier motivo y tiene una línea fija para el de la guarda.
+
 ## 4. La prueba del dueño (paso a paso, sin ordenador)
+
+**Desde el 22-12-2026 no hace falta para cerrar la puerta** (la hace el emulador de la CI). Sirve para medir arm64, que sigue sin medir: los mismos pasos, con «Abortar sin la guarda (control)» en el paso 5 y, después, con cada uno de los otros tres botones y «Comprobar ART».
 
 **Lo que hace falta:**
 
@@ -170,7 +185,7 @@ Clavero no se toca: la app de prueba es otra app, con otro nombre y otro identif
    - Si Android pide permitir «instalar apps desconocidas» a *Archivos* o al navegador, permítelo solo para esto.
    - Play Protect puede avisar de que la app es desconocida; está firmada con una clave pública de pruebas. Elige instalar de todas formas.
    - Aparece como **«Prueba de cierre de Clavero»**.
-5. **Provocar el cierre.** Abre «Prueba de cierre de Clavero» y pulsa **«Provocar el cierre»**. La app se cierra; si Android dice que se ha detenido, pulsa *Cerrar*. Espera unos 10 segundos.
+5. **Provocar el cierre.** Abre «Prueba de cierre de Clavero» y pulsa **«Abortar sin la guarda (control)»**. La app se cierra; si Android dice que se ha detenido, pulsa *Cerrar*. Espera unos 10 segundos.
 6. **Leer el informe.** Abre otra vez «Prueba de cierre de Clavero» y pulsa **«Leer el informe»**. Copia a mano la línea que sale; no se puede hacer captura, por `FLAG_SECURE`.
 7. **Repetir** los pasos 5 y 6 **tres veces**, apuntando cada línea.
 8. **Mandar las tres líneas** como texto al controlador. Nada de capturas ni registros. No escribas nada tuyo en esta app: solo tiene los datos inventados de la prueba.
@@ -178,14 +193,18 @@ Clavero no se toca: la app de prueba es otra app, con otro nombre y otro identif
    - desinstálala (*Ajustes → Apps → Prueba de cierre de Clavero → Desinstalar*);
    - quita el permiso de instalar apps desconocidas que diste en el paso 4.
 
-Cuando haya un mecanismo, se repite igual con el APK nuevo («después»).
+Después se repite con los tres botones «… con la guarda», del mismo APK, y se pulsa «Comprobar ART».
 
 **Qué quiere decir cada resultado:**
 
 | La línea dice | Quiere decir |
 |---|---|
 | «… de esta app. Patrón: encontrado N veces (pila: a, montón: b, registro: c).» | El control positivo funciona: el informe guarda memoria del núcleo. Los números dicen de qué sitios. Es lo que se espera **antes** del mecanismo. |
-| «… de esta app. Patrón: no encontrado.» | **Antes del mecanismo, el control positivo falla:** la tarea no se cierra y se vuelve al director con la línea. **Después**, con el control positivo ya visto, es lo que se busca. |
+| «… de esta app. Patrón: no encontrado.» | En el control, falla: la prueba no vale y se vuelve al director con la línea. |
+| «Cierre del … por la guarda: señal N (…), estado 128+N. Android no tiene ningún informe de él.» | Lo que se busca con la guarda puesta. |
+| «… Pero Android tiene un informe de él.» | La guarda no ha servido: se para (R6-3) y se vuelve al director. |
+| «ART sigue bien con la guarda …» | ART trata sus propias señales antes que la guarda. Si dice «ART falla …» o la app se cierra, se para (R6-3). |
+| «El último cierre, del …, no es de esta prueba …» | La app se cerró por otra cosa. Repite los pasos 5 y 6. |
 | «… sin el nombre de esta app: puede que no sea el de esta prueba …» | Puede que el último cierre no sea el de la prueba. Repite los pasos 5 y 6; si sale tres veces seguidas, manda las líneas igualmente (los recuentos valen). |
 | «… (venía comprimido) …» | Android guardó el informe comprimido; la app lo descomprime y el recuento vale igual. |
 | «No se ha podido leer el informe del cierre del …» o «Android no deja leer los cierres de esta app.» | Algo falló al leer. Repite el paso 6; si sigue, manda la línea. |
@@ -193,14 +212,20 @@ Cuando haya un mecanismo, se repite igual con el APK nuevo («después»).
 | «Android no da el informe del cierre del …» | Este móvil no da el informe a la app. Se apunta y hace falta otro móvil. |
 | «Esta prueba necesita Android 12 o más …» | Hace falta otro móvil. |
 | «Esta app no tiene la función de la prueba …» | El APK no es el de la CI. Vuelve al paso 1. |
-| «No hay ningún cierre del núcleo de esta app …» | Falta el paso 5, o el cierre no llegó a Android. Repítelo. |
+| «No hay ningún cierre de esta app …» | Falta el paso 5, o el cierre no llegó a Android. Repítelo. |
 
 ## 5. Resultado de la prueba
 
-*(Pendiente del dueño: las líneas de «antes» y, si hay mecanismo, las de «después»; el modelo del móvil no se apunta, solo la versión de Android y la ABI, por la regla de privacidad del dueño.)*
+**El control («antes»), en la CI (22-12-2026, ejecución #164, sobre `2a0ff744`, con KVM):** 3 de 3, «encontrado 23 veces (pila: 7, montón: 15, registro: 1)» cada vez, igual en la app y en el tombstone. Android 16 (API 36), x86_64, `aosp_atd` r1, emulador 37.3.10, adb 37.0.3; la app, recién instalada. El riesgo de FA0-10 es real.
+
+**El «después», en local (22-12-2026, el mismo emulador y la misma imagen, sin KVM):** 3 de 3 limpio en cada modo (abortar, escribir en nulo y la trampa): ni tombstone, ni línea «Fatal signal», ni entrada nueva en DropBox, y Android apunta `reason=1 (EXIT_SELF)` con `status=134`, `139` y `132`. ART pasa sus tres comprobaciones (sin compilar la app antes: aquí `dex2oat` no acaba en sus 10 minutos). Con `debug.ignoreappsignalhandler` a 1, el informe vuelve (`reason=5`). El control completo no cabe aquí en los topes de 10 s de Android; el detalle, en `tarea-1.6-emulador-informe.md`, §7.
+
+**El «después», en la CI:** *(pendiente de lanzarla: el trabajo `emulador`, con el control y el «después» en la misma ejecución, y `emulador-16k`.)*
+
+**Sin medir:** arm64, armv7 y Android 8 a 15.
 
 ## 6. Condición de parada (paso 4)
 
-- **Sin «encontrado» en el control positivo,** se vuelve al director con lo encontrado antes de empezar la tarea 1.8.
-- **Sin un mecanismo comprobado en el dispositivo,** se vuelve al director con lo encontrado.
-- **Con un mecanismo que sí lo está,** el director lo aprueba con un Ruling y se aplica con su test.
+- **Control:** visto (§5). Si en una ejecución no sale, el «después» de esa ejecución no vale.
+- **Mecanismo:** aprobado por el director (R6-1). Falta el «después» en verde en la CI.
+- **Si el «después» encuentra un informe en cualquier modo, o falla ART o FA0-08, no se ajusta el mecanismo (R6-3):** se quita (la línea de `JNI_OnLoad`), queda la regla A y R-16 con su texto anterior, y se vuelve al director.

@@ -63,6 +63,86 @@ Lo último no vale tal cual: la firma es otra y Android no actualiza; habría qu
 2. ¿Vale la imagen `aosp_atd` (más ligera, la probada aquí) o se prefiere `google_apis`? Se cambia en una línea (`IMAGEN`) y en el test. Gboard necesitaría `google_apis`.
 3. ¿Se quiere también una imagen con páginas de 16 KB (`google_apis_ps16k`)? Probaría la carga real, no solo la alineación.
 
+*(Hasta aquí, el informe del «antes». La pregunta 1 la contestó el director con R6-1 a R6-5; la 2, con R6-6; la 3, con R6-7: `director-1.6-cierre.md`.)*
+
+## 7. El «después»: el cierre sin informe (22-12-2026)
+
+**Base:** `714533ab`. **Commits:** `7ff7d449` (el núcleo), `23477db2` (el arnés), `d8af2d3e` (los scripts y la CI) y el de este informe. Nada subido; la CI del «después» no se ha lanzado.
+
+### 7.1 Resultado
+
+**No hay parada (R6-3).** En local, con la guarda no queda ningún informe en ningún modo, ART sigue bien y FA0-08 pasa entera. Falta la ejecución de la CI, que es la que cierra la puerta: allí van el control y el «después» juntos, y la app compilada antes.
+
+El control de la CI ya está visto: ejecución #164 sobre `2a0ff744`, con KVM, 3 de 3, 23 veces cada una (pila 7, montón 15, registro 1), igual en la app y en el tombstone, con la app recién instalada; FA0-08 en verde; Android 16 (API 36) x86_64, `aosp_atd` r1, emulador 37.3.10, adb 37.0.3; arranca en 27 s y el trabajo entero tarda 2 min.
+
+### 7.2 Qué se ha hecho
+
+| Pieza | Dónde |
+|---|---|
+| `instalar`: las ocho señales, `sigaction` de libc, `SA_SIGINFO \| SA_ONSTACK` y la máscara llena. `cerrar`: solo `_exit(128 + señal)`; en la `.so` arm64 de *release*, una suma y la llamada | `nucleo/src/cierre.rs` |
+| La llamada, en `JNI_OnLoad`, antes de `registrar` y solo en Android | `nucleo/src/jni.rs` |
+| `restaurar` y los cuatro modos, solo con `prueba-abort` | `nucleo/src/cierre.rs`, `nucleo/src/prueba_abort.rs` |
+| `libc` 0.2.191 como dependencia directa: una línea en `Cargo.lock`, ningún crate nuevo | `nucleo/Cargo.toml` |
+| Un botón por modo, «Comprobar ART» y «Leer el informe» para cualquier motivo | `app/src/pruebaAbort` |
+| `fa0-10.sh` (control, tres modos, ART, informativo), `fa0-08.sh` (con `SIGABRT` y vuelta a abrir), los detectores en `comun.sh` | `scripts/emulador` |
+| El tope de FA0-10, 25 min, y el trabajo `emulador-16k` | `.github/workflows/build-apk.yml` |
+
+### 7.3 Lo que ha salido en el emulador local
+
+El mismo emulador (37.3.10) y la misma imagen (`aosp_atd` r1, Android 16, x86_64), **sin KVM** y con otras compilaciones en la máquina.
+
+| Prueba | Script | Resultado |
+|---|---|---|
+| Abortar con la guarda, ×3 | copia sin instalar ni control | `reason=1 (EXIT_SELF) subreason=0 (UNKNOWN) status=134`; sin informe |
+| Escribir en nulo con la guarda, ×3 | la misma | `… status=139`; sin informe |
+| La trampa con la guarda, ×3 | la misma | `… status=132`; sin informe |
+| La línea de la app, ×9 | la misma | «Cierre del 22-12-2026 03:24:52 por la guarda: señal 6 (SIGABRT), estado 134. Android no tiene ningún informe de él.», y lo mismo con 11 (139) y 4 (132) |
+| ART: nulo, pila desbordada y recolector | copia sin compilar antes | «ART sigue bien con la guarda: …» |
+| Con `debug.ignoreappsignalhandler` a 1 | la misma | `reason=5 (APP CRASH(NATIVE)) … status=6`: el informe vuelve |
+| FA0-08 entera, con `SIGABRT` a la app de *release* | **el del repositorio, tal cual** | Pasa: `… status=134`, sin informe, y vuelve a abrir |
+| Imagen de 16 KB (`google_apis_ps16k` r7): páginas de 16384 bytes, `adb root`, el código del núcleo en la memoria de Clavero y `SIGABRT` | órdenes sueltas, con las funciones de `comun.sh` | El núcleo carga; `… status=134`, sin informe |
+
+**Lo que aquí no ha salido, por lentitud y no por la guarda:**
+
+- **El control entero.** Android descarta el informe si tarda más de 10 s, y además no se lo da a la app si su hora y la del cierre se llevan más de 10 s (`NativeTombstoneManager.java:398`). En ocho intentos: `reason=2`, `reason=5` sin tombstone, o el tombstone contado y visto por los tres detectores pero «Android no da el informe del cierre». El control de la CI es el que vale; los scripts no se han aflojado.
+- **Los tres detectores** ven un cierre que no tiene la guarda: el de la app de prueba en el control (los dos intentos que llegaron a la lectura de la app) y el de un proceso del sistema cerrado con `SIGABRT`.
+- **`cmd package compile -m speed -f`:** falla a los 10 min justos; `dex2oat` no acaba. En la CI es obligatorio.
+- **FA0-08 en la imagen de 16 KB:** no ha pasado aquí. Tarda 28 min en arrancar y `uiautomator` no llega a leer la pantalla. Que Clavero enseñe «Antes de empezar» con páginas de 16 KB lo dirá `emulador-16k`.
+- **FA0-08** en la imagen normal falló dos veces antes por un ANR de 5 s, con el hilo principal libre. Pasó con `ro.hw_timeout_multiplier` a 10, la propiedad de Android para dispositivos lentos, puesta a mano solo en el emulador local.
+
+### 7.4 Los «por comprobar» del director
+
+| Asunto | ¿Resuelto? |
+|---|---|
+| La marca en `ApplicationExitInfo` (salida propia, 128 + señal) | **Sí:** `reason=1 (EXIT_SELF)`, `status` 134, 139 y 132 |
+| `debug.ignoreappsignalhandler` devuelve los informes | **Sí** (local, una vez): `reason=5` |
+| El nombre de la imagen de 16 KB | **Sí:** `system-images;android-36;google_apis_ps16k;x86_64` (r7) |
+| `adb root` en ella | **Sí** (uid 0); la página, de 16384 bytes |
+| Que arranque con KVM | **No:** lo dice `emulador-16k` |
+| El diálogo «se ha detenido» con la guarda | **No:** los scripts ocultan esos diálogos |
+| Si el informe sobrevive a la desinstalación | **En parte:** Android purga los tombstones del paquete al desinstalar (`NativeTombstoneManager.java:229-257`, leído); de sus copias en DropBox no se ha comprobado nada |
+| Con qué clave se cifra en reposo | **No** |
+| Qué apps con privilegios lo leen y si sale del móvil con «Uso y diagnóstico» | **No:** la imagen no lleva servicios de Google |
+| Que un informe de errores del usuario incluya los tombstones | **No** |
+| Si con `SIG_DFL` vuelca el núcleo de Linux; `PR_SET_DUMPABLE` y `/proc/self/mem`; `memfd_secret` y `SIGSYS` | **No, y ya no hace falta:** opciones descartadas |
+
+### 7.5 Desvíos y avisos
+
+1. **`logcat` en los scripts.** El test lo prohibía y R6-4 lo pide. Ahora se admite una sola orden, que cuenta dentro del emulador las líneas «Fatal signal» de un proceso y solo saca el número. Cualquier otro uso sigue en rojo.
+2. **Más tests de Rust de los pedidos:** las ocho señales una a una, la trampa y el desbordamiento de pila (por `SA_ONSTACK`). En la CI, bajo qemu, el hijo se lanza con el mismo *runner*.
+3. **`emulador-16k` en rojo si la imagen no arranca,** aparte de los demás. Según R6-7, entonces pasa a la 4 bis.
+4. **Si `sigaction` fallara,** la app arranca igual y sin guarda (`nucleo/src/jni.rs`): no se puede avisar sin escribir en un registro.
+5. **`Fatal signal` se cuenta con `grep -a`:** sin `-a`, el `grep` de Android daba el registro por binario.
+
+### 7.6 Verificación
+
+- **Núcleo:** `fmt`, `clippy::pedantic` y `cargo deny`, bien. Tests: 83 en dev, 84 con `canario`, 86 con `prueba-abort` y 83 en *release*; 0 fallos. Los 5 de `cierre`, también en aarch64 y armv7 bajo qemu, en *release*. `clippy` con `prueba-abort` en las tres ABI de Android, bien.
+- **App** (la orden entera de `CLAUDE.md`): 3 056 tests, 0 fallos; compilación, lint, licencias, `checkFragmentVersion`, *assets* y crates, bien.
+- **`jvm-check`,** después y no a la vez: 2 922 tests, 0 fallos.
+- **Variante `pruebaAbort`:** 14 tests, 0 fallos, y su APK.
+- **`comprobar-so.sh`** acepta las tres `.so` del APK de *release* (compilado con `-PfirmaDePrueba=true`). `check-cabeceras.sh`, bien.
+- **Los tests, en rojo antes:** los de la guarda, con `instalar` sin hacer nada; los de fuente, sobre copias alteradas.
+
 ## Revisión experto-seguridad-cripto
 
 - La clave de subida no puede llegar: `needs` y `if` del trabajo (`.github/workflows/build-apk.yml`, `emulador`) y la huella en `scripts/emulador/comun.sh`, `comprobar_apk`. El control de FA0-08 firma su copia con `app/debug.keystore`, que es pública.
@@ -70,6 +150,14 @@ Lo último no vale tal cual: la firma es otra y Android no actualiza; habría qu
 - Sin datos en el log: solo textos fijos, recuentos, versiones y la línea del arnés. Ni `logcat`, ni tombstones, ni capturas (`WorkflowHardeningTest`, `emulatorScripts`). El tombstone se borra del *runner* al contarlo.
 - Patrones y claves: ninguno real; los patrones se comparan con la fórmula del arnés en el test.
 - Hallazgo para FA0-10: confirmado en API 36 x86_64 que quedan los tres sitios (pila, montón y registro).
+
+**Del «después»:**
+
+- El manejador no hace nada más que salir, y un test de fuente lo fija con sus copias alteradas (`NucleoFuenteTest.elCierreSinInformeSoloEnAndroidYAntesDeRegistrar`).
+- La guarda está puesta antes de registrar ninguna entrada (`nucleo/src/jni.rs`, `JNI_OnLoad`), así que antes de que entre un secreto.
+- Quitarla solo existe con `prueba-abort`, que `comprobar-so.sh` rechaza en *release*; las tres `.so` del APK de *release* pasan.
+- Un detector que no se puede leer falla: `cuenta`, en `scripts/emulador/comun.sh`. Los tres tienen que saltar en el control de la misma ejecución.
+- No borra memoria y no cubre lo que dice R-16 (GWP-ASan y MTE recuperables, `adb`, antes de la carga, *root*).
 
 ## Revisión Ingeniero Móvil Senior
 
@@ -79,12 +167,27 @@ Lo último no vale tal cual: la firma es otra y Android no actualiza; habría qu
 - Con R8, `JNI_OnLoad`, el registro de los métodos nativos y la autoprueba funcionan en ART: es lo que R8-4 dejaba por estrenar.
 - La `.so` va sin comprimir y se mapea desde `base.apk`: por eso se busca por su posición en el APK y no por su nombre.
 
+**Del «después»:**
+
+- `sigaction` y `_exit` son símbolos importados de libc en las tres ABI: `libsigchain` puede interceptar el primero y ART va delante. «Comprobar ART» pasa con el recolector CMC.
+- Los ANR siguen funcionando: el que hubo en local dejó su traza y su `reason=6`.
+- El control y el «después» salen del mismo APK y de la misma `.so`.
+- Sin cambio de manifiesto, permisos ni texto visible de Clavero. Un cierre nativo en *release* deja de llegar a Play vitals.
+
 ## Revisión Doctor Rust PhD
 
 - No se toca `nucleo/`. En x86_64, el `asm!` de `nucleo/src/prueba_abort.rs` deja el valor en su registro hasta la señal: el informe lo tiene una vez, en *varint*.
 - La autoprueba pasa en x86_64 sobre el perfil de *release*. No dice nada de aarch64 ni de armv7.
 - Los LOAD de las `.so` de 64 bits, a 0x4000, también la de AndroidX, que `comprobar-so.sh` no mira.
 
+**Del «después»:**
+
+- Cada `unsafe` de `nucleo/src/cierre.rs` lleva su `SAFETY`. `zeroed` vale para `libc::sigaction`: enteros y un `Option` de puntero a función.
+- `cerrar` no puede hacer *panic*: `wrapping_add`, porque *release* lleva `overflow-checks`.
+- El fallo en nulo y la trampa van en `asm!`: desde Rust, la escritura en nulo sería comportamiento indefinido.
+- Miri no ejecuta `sigaction` ni procesos hijos; el módulo queda fuera, con su motivo escrito.
+- Los tests de `cierre` pasan también en aarch64 y armv7 bajo qemu. No sustituye a ART en arm64, que sigue sin medir.
+
 ## Textos para el Abogado Digital (revisión final)
 
-Ninguno: no cambia nada de lo que ve el usuario.
+Ninguno de la app: no cambia nada de lo que ve el usuario. Los textos nuevos son del arnés, que no se publica. El texto de R-16 es interno (R6-3).
