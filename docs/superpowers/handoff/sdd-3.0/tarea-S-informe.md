@@ -2,7 +2,7 @@
 
 22-12-2026. Rama `ccr-ad702c64-hbv0n0`, desde `61c572b6`. Código en `c01e2829` y, tras la revisión, en el commit «3.0, tarea S: los arreglos de su revisión». Encargo: «Tarea S» de `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md`.
 
-**Estado:** terminada. La CI #176 dio seis «sí» y un «no», S4 (`sonda-google.md`). La revisión (`tarea-S-revision.md`) la aprobó con cambios, y están hechos (abajo). Los arreglos no se han ejecutado en un emulador: lo hará la siguiente ejecución a mano.
+**Estado:** terminada. La CI #176 dio seis «sí» y un «no», S4 (`sonda-google.md`). La revisión (`tarea-S-revision.md`) la aprobó con cambios, y están hechos (abajo). La CI #179 ejecutó los arreglos, en verde, y dio la causa de S4: la tecla está y se llama «N, tilde». `emulador.py` ya la reconoce; ese último cambio no se ha ejecutado en un emulador.
 
 ## La ronda de la revisión
 
@@ -17,7 +17,9 @@ Cada caso se vio primero en rojo, con el guion de antes, contra el `adb` falso.
 | **I-1** | Al soltar la «n» se podía escribir una letra | Se suelta con `CANCEL`, y la frase de este informe está corregida |
 | **I-2** | El test solo miraba el texto de los controles | Exige las condiciones enteras y la de M-4, con una copia alterada de cada una. El comentario ya no promete más de lo que comprueba |
 
-**S4:** el registro no permite saber la causa. La línea añade ahora lo que la distingue: `emulador.py fila` da cuántas teclas tiene la fila de la «a» y el nombre de la última, y salen la de borrar y los nodos antes y durante la pulsación. No se ha hecho ningún otro intento.
+**S4:** el registro de la #176 no permite saber la causa. La línea añade ahora lo que la distingue: `emulador.py fila` da cuántas teclas tiene la fila de la «a» y el nombre de la última, y salen la de borrar y los nodos antes y durante la pulsación. Con eso, la #179 la encontró.
+
+**El nombre de las teclas (tras la #179):** `NOMBRES`, en `emulador.py`, es la única lista de nombres de la «ñ» y de la tecla de borrar, y la usan `tecla`, `borrar` y `fila`. `tecla … borrar` da también dónde está, para la 0b.7. En `autoprueba`, la disposición española con los nombres vistos falló primero y ahora pasa, junto con copias alteradas («N», «Ñ», «O, tilde», «Eliminar todo»…), que no se reconocen. Con «N, tilde», «Eliminar», «Delete» o el identificador quitados del código, o con «Ñ» añadida, `autoprueba` falla. Con el `adb` falso, S4 da «sí» con «N, tilde» y sigue dando «no» sin esa tecla.
 
 **Probado en esta ronda:** `autoprueba`, `bash -n`, `shellcheck -S warning` y el `adb` falso con el caso bueno y los fallos de la ronda y de antes. `theEmulatorJobIsManualReadOnlyAndHasItsControls` falló primero y ahora pasa. En el árbol compartido, `WorkflowHardeningTest` tenía además dos tests en rojo de la 0b.3, que estaba a medias; no son de esta tarea ni están en su commit. Sobre un árbol limpio con solo lo confirmado, `./gradlew -p jvm-check test --tests 'app.seguridad.tools.*'` pasa entero, y `check-cabeceras.sh` también.
 
@@ -29,7 +31,7 @@ Lo que sigue es el informe de antes de la CI #176, con la frase de I-1 corregida
 |---|---|
 | `arrancar.sh google` | `system-images;android-36;google_apis;x86_64`, páginas de 4 096 |
 | `comun.sh:51`, `:152`, `:169`, `:180` | `pantalla_ventanas`, `abre_crea_tu_boveda`, `paquete_del_selector`, `prepara_gboard`. Las tres últimas salen con 1 y dicen por qué en la salida de errores; decide quien las llama |
-| `emulador.py` | `tecla` y `editable`, del plan; y `borrar`, `cuantos`, `editor` y `lector`, que usa la sonda. Todas con casos en `autoprueba` |
+| `emulador.py` | `tecla` y `editable`, del plan; y `borrar`, `cuantos`, `editor` y `lector`, que usa la sonda. Todas con casos en `autoprueba`. Los nombres de la «ñ» y de borrar, en `NOMBRES` |
 | `sonda-google.sh` | Las siete líneas y los dos controles |
 | `build-apk.yml:1025` | El trabajo `emulador-campo`, al final, calcado de `emulador-16k`: a mano, fuera de `main`, `contents: read`, sin secretos ni subidas |
 | `WorkflowHardeningTest` | La regla del trabajo, la del modo, la de la sonda y sus copias alteradas |
