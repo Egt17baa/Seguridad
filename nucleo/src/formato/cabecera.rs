@@ -337,6 +337,11 @@ mod tests {
         assert_eq!(pasan(5, Clase::Texto), [1, 3]);
         assert_eq!(pasan(10, Clase::Texto), (1..=10).collect::<Vec<u8>>());
         assert_eq!(pasan(11, Clase::Texto), [1, 2, 3, 4]);
+        // Un archivo con el coste fuera de rango dice lo mismo que un texto (revisión de la 2.2).
+        assert_eq!(
+            leer(&con(&[(3, 2), (10, 0)]), Clase::Archivo).err(),
+            Some(Codigo::KdfParametrosInvalidos)
+        );
         // La memoria es un entero con signo en Kotlin: una negativa son parámetros no válidos, no una enorme que no cabe.
         for v in [0x7f, 0x80, 0xff] {
             assert_eq!(

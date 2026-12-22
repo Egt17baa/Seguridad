@@ -139,6 +139,7 @@ El primer carril que use `formato` y el primero que use `manejador` tienen que q
 
 - **La CI no pasa Miri por la tabla entera.** El filtro `--lib borra` que ya existe solo coge `manejador_borra_lo_que_suelta`. Falta `--lib manejador` en `build-apk.yml` y en la lista de `WorkflowHardeningTest`. No lo he tocado: no es mío.
 - El traslado no ha pedido cambiar nada en `build-apk.yml`, en los guiones ni en Gradle.
+- Mientras se hacía esta tarea entró en el árbol la ronda de la 2.2, con R18-2 y la tabla de la §2 del plan. A la 2.3 le toca una fila (un `.sgenc` con el coste fuera de rango es 7, antes de mirar el secreto), y se cumple. Las suites de arriba ya corrieron con sus tests.
 - Ningún Ruling choca con lo hecho. El punto 3 del carril A (8 en vez de 2) es una precisión que el plan no trae; el director puede preferir otra.
 
 ## Revisión experto-seguridad-cripto
