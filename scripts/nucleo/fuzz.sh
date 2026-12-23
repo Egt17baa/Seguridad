@@ -33,8 +33,9 @@ if ! diff <(dependencias Cargo.toml) <(dependencias fuzz/Cargo.toml); then
 fi
 versiones() { awk '/^name = /{ n = $3 } /^version = /{ print n, $3 }' "$1" | sort; }
 # Every version of a crate that both have is one of the core's.
-otras="$(comm -13 <(versiones Cargo.lock) <(versiones fuzz/Cargo.lock) | while read -r n v; do
-    if versiones Cargo.lock | grep -q "^$n "; then echo "$n $v"; fi
+nucleo="$(versiones Cargo.lock)"
+otras="$(comm -13 <(echo "$nucleo") <(versiones fuzz/Cargo.lock) | while read -r n v; do
+    if grep -q "^$n " <<< "$nucleo"; then echo "$n $v"; fi
 done)"
 if [ -n "$otras" ]; then
     echo "fuzz.sh: nucleo/fuzz/Cargo.lock has other versions than nucleo/Cargo.lock: $otras" >&2
