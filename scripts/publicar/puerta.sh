@@ -8,10 +8,11 @@
 # The job puerta runs it in every trusted run, with full history in the checkout and a token that only reads; and firma and
 # publicar again, as their first step, because an approval may come late, with a newer version out (P8-1 of the review of P.8).
 # --resumen, only in puerta: writes in the summary, the page with the button, what each approval does. The commit is on
-# main. On a v* tag, also: it is a version that can go up (check-tag-order.sh), it is the versionName, it still is that commit in
-# GitHub, its notes are inside it and it has no release (publicar.py --solo-mirar; that token does not see drafts, publicar
-# does). What the notes say is checked by NotasDeVersionTest, which firma waits for too. It needs the variables of Actions. Exit
-# 0 only if everything holds.
+# main, and the environments firma and publicacion exist, ask for a reviewer and are limited to some branches and tags: GitHub
+# makes one that is missing with no protection. On a v* tag, also: it is a version that can go up (check-tag-order.sh), it is
+# the versionName, it still is that commit in GitHub, its notes are inside it and it has no release (publicar.py --solo-mirar;
+# that token does not see drafts, publicar does). What the notes say is checked by NotasDeVersionTest, which firma waits for
+# too. It needs the variables of Actions. Exit 0 only if everything holds.
 #
 # Signing only from main (audit 1.3.0, CADENAS-6) stops an honest mistake, a tag on another branch. It does not stop someone
 # who can rewrite this file on main or merge into main: that is up to the GitHub settings (README, «Entorno de firma»).
@@ -26,6 +27,12 @@ ref="${GITHUB_REF:-}"
 [ "$(git rev-parse HEAD)" = "$sha" ] || falla "el código descargado no es el commit $sha"
 # With no origin/main it fails too.
 git merge-base --is-ancestor "$sha" origin/main || falla "el commit $sha no está en main: solo se firma lo que ya está en main"
+
+# H-1 of the review of P.10: approving firma must not publish. Before the exit of main, so it is seen by hand and not on the day
+# of the tag.
+for entorno in firma publicacion; do
+    python3 -I scripts/publicar/publicar.py --mirar-entorno "$entorno" --api "${GITHUB_API_URL:?}" --repo "${GITHUB_REPOSITORY:?}"
+done
 
 case "$ref" in
     refs/heads/main)

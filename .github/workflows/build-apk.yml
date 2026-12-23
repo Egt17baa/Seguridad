@@ -21,12 +21,11 @@ permissions:
 #
 # Signing secrets (SEGURIDAD_*) are read only by the job "firma", which declares the GitHub environment "firma" and compiles
 # nothing (3.0, task P.5, RP-22): it downloads the APK that build compiled and checked, and signs it. The owner limits the
-# environment to main and the v* tags. That holds once the secrets live in the environment and have been deleted from the
-# repository; until then they are repository secrets, which any job could ask for: WorkflowHardeningTest checks that none
-# does. An environment secret takes precedence over a repository secret of the same name, so the repository secrets keep
-# working until they are moved there. A workflow that names an environment that does not exist creates it, with no
+# environment to main and the v* tags. They are never repository secrets, which any job could ask for: WorkflowHardeningTest
+# checks that no other job names them. A workflow that names an environment that does not exist creates it, with no
 # protection rules and no secrets. Setup steps: README, "Entorno de firma". The other environment, "publicacion", has no
-# secrets: it is only the approval of the job publicar.
+# secrets: it is only the approval of the job publicar, and puerta.sh stops if either of the two is missing or
+# asks nobody. That is what "actions: read" is for, only in the three jobs that run it: to read the environments.
 
 # SHA-256 of the upload key's certificate (public; docs/PUBLICAR.md, section 1). comprobar-firma fails if the signed APK has
 # another one. It is the key of 3.0 onwards: what was published up to 2.1.2 has the old one (apk-2.1.2.sh). If the upload key is ever replaced (docs/PUBLICAR.md, section 7), change it here too.
@@ -345,6 +344,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -368,6 +368,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -507,6 +508,7 @@ jobs:
       group: publicar
       cancel-in-progress: false
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

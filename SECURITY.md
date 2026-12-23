@@ -22,7 +22,7 @@ Desde la 3.0, los APK de Clavero publicados en *Releases* están firmados con un
 
 `45:62:1D:A9:61:89:D2:3D:3E:6B:25:D1:6A:24:85:4F:56:2E:C9:9B:D1:A0:01:25:5F:21:18:7C:D7:79:89:D8`
 
-Las versiones de la 1.3.0 a la 2.1.2 llevan la anterior, que ya no se usa:
+Las versiones de la 1.1.1 a la 2.1.2 llevan la anterior, que ya no se usa:
 
 `74:63:98:EA:37:06:5C:F0:F3:B2:AC:A2:23:FB:8C:DB:79:16:7C:B4:C5:3B:8D:21:EF:E3:C0:71:17:93:DF:9E`
 

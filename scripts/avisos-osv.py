@@ -4,11 +4,15 @@
 """Known-vulnerability check for the Gradle modules and the workflow Actions, against OSV.
 
 3.0, task P.9. From scripts/gradle-advisories.py of EgtKorin (same owner and licence), at its commit
-093ad8b6eb1f867de06cebe40409fb6b3ce385061f3e31aecc8863b0b66810d3. Changed here: it reads the two
+093ad8b6eb1f867de06cebe40409fb6b3ce385061f3e31aecc8863b0b66810d3 (64 digits: that repository
+uses Git's SHA-256 object format). Changed here: it reads the two
 verification-metadata.xml of this repository, the accepted advisories are in config/avisos-aceptados.txt, and
 one accepted for more than 180 days ahead is a problem. avisos.yml runs it once a week:
 
     python3 -I scripts/avisos-osv.py
+
+It does not see what the Gradle distribution brings inside (9.9.3 has bcprov and bcpg 1.86): that is looked at
+by hand when Gradle is updated.
 
 What it sends to api.osv.dev is the list of public modules and actions, with their versions, and nothing else.
 

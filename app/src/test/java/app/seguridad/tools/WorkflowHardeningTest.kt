@@ -85,6 +85,7 @@ class WorkflowHardeningTest {
         |    runs-on: ubuntu-latest
         |    timeout-minutes: 15
         |    permissions:
+        |      actions: read
         |      contents: read
         |    steps:
         |      - uses: CHECKOUT
@@ -253,6 +254,7 @@ class WorkflowHardeningTest {
         |    runs-on: ubuntu-latest
         |    timeout-minutes: 10
         |    permissions:
+        |      actions: read
         |      contents: read
         |    steps:
         |      - uses: CHECKOUT
@@ -305,6 +307,7 @@ class WorkflowHardeningTest {
         |      group: publicar
         |      cancel-in-progress: false
         |    permissions:
+        |      actions: read
         |      contents: write
         |    steps:
         |      - uses: CHECKOUT
@@ -2021,6 +2024,11 @@ class WorkflowHardeningTest {
         refused("ensayo-publicar", "        run: python3 -I scripts/publicar/ensayo-publicar.py --sin-firmar", "        run: true || python3 -I scripts/publicar/ensayo-publicar.py --sin-firmar")
         refused("ensayo-publicar", "          path: \${{ runner.temp }}/sin-firmar\n", "")
         refused("ensayo-publicar", " | sha256sum --check --strict\n", "\n")
+        // R24-2 of the director: what lets puerta.sh see whether publicacion asks someone.
+        for (job in listOf("puerta", "firma", "publicar")) {
+            refused(job, "      actions: read\n", "")
+            refused(job, "      actions: read\n", "      actions: write\n")
+        }
         refused("ensayo-publicar", "    needs: [build]\n", "    needs: [build]\n    if: github.event_name == 'workflow_dispatch'\n")
         // The token, in another step or another job; and anyone else who makes a release.
         refused("build", steps, "    env:\n      X: \${{ github.token }}\n$steps")

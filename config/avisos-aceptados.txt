@@ -4,6 +4,8 @@
 # error: se quita, o se vuelve a mirar el motivo y se renueva. Un aviso nuevo se estudia antes de ponerlo aquí.
 # Los de abajo son de herramientas que corren al compilar y no van en el APK (docs/superpowers/handoff/sdd-3.0/,
 # dependencias-parte-1.md, §8, y tarea-P.9-informe.md).
+# Límite: una línea acepta esa versión en cualquier sitio. Si una dependencia de la app bajara a una de estas versiones, OSV
+# no lo diría: antes de cambiar una versión en gradle/libs.versions.toml se mira esta lista.
 GHSA-9pwp-9qqc-pr26 org.bouncycastle:bcprov-jdk18on 1.80.2 2027-06-21 Solo compilación (AGP). AGP la usa para crear almacenes de claves, no para validar cadenas de certificados. El APK lleva otra versión, ya arreglada.
 GHSA-qp49-qgx5-5m26 org.bouncycastle:bcprov-jdk18on 1.80.2 2027-06-21 Solo compilación (AGP). No lee ASN.1 de fuera. El APK lleva otra versión, ya arreglada.
 GHSA-cggx-vw4r-j93f org.bouncycastle:bcprov-jdk18on 1.80.2 2027-06-21 Solo compilación (AGP). Nada de la compilación verifica firmas RSA con ella: AGP solo la usa en KeystoreHelper y el plugin de Kotlin en tareas PGP que no se ejecutan. apksigner no la lleva. El APK lleva otra versión, ya arreglada.

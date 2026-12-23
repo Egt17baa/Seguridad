@@ -8,6 +8,7 @@
 #       --commit <40 hex> --notas <file> --bloque <file> --archivos <folder>
 #   GITHUB_TOKEN=… python3 -I publicar.py --solo-mirar --api … --repo … --etiqueta vX.Y.Z      (only step 1; read token)
 #   GITHUB_TOKEN=… python3 -I publicar.py --ya-publicada --api … --repo … --etiqueta vX.Y.Z --commit <40 hex>  (read token)
+#   GITHUB_TOKEN=… python3 -I publicar.py --mirar-entorno <name> --api … --repo …               (read token)
 #
 #   1. no release has that tag, published or draft;       5. uploads the six files;
 #   2. the tag exists and is that commit;                 6. reads the draft back and compares every file;
@@ -24,6 +25,8 @@
 # Exit 0 only if it ended published, whole and immutable (with --solo-mirar, if there is no release); 1 otherwise.
 # --ya-publicada writes nothing: 0 if that tag is published, immutable, at that commit and with the names of the six files and
 # no other; 3 if it is not published; 4 if it is and something of that does not hold; 1 if it could not find out.
+# --mirar-entorno writes nothing: 0 only if that environment exists, someone has to approve it and it is limited to some branches
+# and tags. GitHub makes one that does not exist when a job first names it, with no protection (H-1 of the review of P.10).
 # In the workflow it runs with `exec`: a cancellation only signals the step's first process.
 import argparse
 import hashlib
@@ -270,6 +273,25 @@ def que_nombres(nombres, esperados):
         faltan, sobran = set(esperados) - set(nombres), [n for n in nombres if n not in esperados]
         return f"no tiene los seis archivos (faltan: {', '.join(sorted(faltan)) or 'ninguno'}; sobran: {', '.join(sobran) or 'ninguno'})"
     return None
+
+
+def mira_entorno(gh, nombre):
+    """--mirar-entorno. Who approves is not printed."""
+    try:
+        entorno = gh.lee(f"/environments/{nombre}")
+    except FalloHttp as x:
+        if x.estado == 404:
+            raise Fallo(f"el entorno {nombre} no existe en GitHub. Se crearía solo, sin protección, y no pediría ninguna aprobación: "
+                        "créalo antes a mano (README, «Entorno de firma»)") from None
+        raise Fallo(f"no se ha podido leer el entorno {nombre} ({x}), así que no se sabe si pide aprobación") from None
+    reglas = entorno.get("protection_rules") if isinstance(entorno, dict) else None
+    ramas = entorno.get("deployment_branch_policy", "") if isinstance(entorno, dict) else ""
+    if not isinstance(reglas, list) or not all(isinstance(r, dict) for r in reglas) or not (ramas is None or isinstance(ramas, dict)):
+        raise Fallo(f"lo que GitHub dice del entorno {nombre} no se entiende")
+    if not any(r.get("type") == "required_reviewers" and r.get("reviewers") for r in reglas):
+        raise Fallo(f"el entorno {nombre} no pide ningún revisor, así que nadie tendría que aprobarlo: ponlo (README, «Entorno de firma»)")
+    if not ramas or ramas.get("custom_branch_policies") is not True:
+        raise Fallo(f"el entorno {nombre} no limita sus ramas y etiquetas: elige Selected branches and tags (README, «Entorno de firma»)")
 
 
 def mira_publicada(gh, etiqueta, commit):
@@ -623,8 +645,10 @@ def argumentos():
     modo = p.add_mutually_exclusive_group()
     modo.add_argument("--solo-mirar", action="store_true")
     modo.add_argument("--ya-publicada", action="store_true")
-    for nombre in ("api", "repo", "etiqueta"):
+    modo.add_argument("--mirar-entorno", metavar="NOMBRE")
+    for nombre in ("api", "repo"):
         p.add_argument("--" + nombre, required=True)
+    p.add_argument("--etiqueta", default="")
     p.add_argument("--commit", default="")
     for nombre in ("notas", "bloque", "archivos"):
         p.add_argument("--" + nombre, type=Path)
@@ -635,6 +659,10 @@ def argumentos():
         raise Fallo("--api tiene que ser https://api.github.com (o http://127.0.0.1:<puerto>, en el ensayo)")
     if not re.fullmatch(r"[A-Za-z0-9-]+/(?!\.{1,2}$)[A-Za-z0-9._-]+", a.repo):
         raise Fallo("--repo no es <dueño/repo>")
+    if a.mirar_entorno is not None:
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", a.mirar_entorno):
+            raise Fallo("--mirar-entorno no es el nombre de un entorno")
+        return a
     if not re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", a.etiqueta):
         raise Fallo("--etiqueta no es de la forma vX.Y.Z")
     if not a.solo_mirar:
@@ -654,6 +682,10 @@ def trabaja():
         raise Fallo("GITHUB_TOKEN falta o no tiene forma de testigo")
     testigo = valor
     gh = GitHub(a.api, a.repo, a.espera)
+    if a.mirar_entorno is not None:
+        mira_entorno(gh, a.mirar_entorno)
+        di(f"GitHub: el entorno {a.mirar_entorno} pide un revisor y limita sus ramas y etiquetas.")
+        return
     if a.ya_publicada:
         ya_publicada(gh, a.etiqueta, a.commit)
         di(f"{a.etiqueta}: publicada, inmutable, en su commit y con los seis archivos.")

@@ -297,6 +297,46 @@ def ya_publicada(e):
     pregunta(1, "no se ha podido mirar")
 
 
+@caso
+def el_entorno_protegido(e):
+    """R24-2 of the director and H-1 of the review of P.10: GitHub makes an environment that does not exist, with no protection,
+    and publicar would not ask. A token that only reads is enough."""
+    def mira(codigo, *textos):
+        e.corre(codigo, *textos, args=["--mirar-entorno", "publicacion", "--api", e.s.raiz, "--repo", REPO, "--espera", "0.01"], testigo=LECTURA)
+        e.nada_creado()
+
+    def con(**cambios):
+        e.s.entornos["publicacion"] = {**bueno, **cambios}
+    bueno = e.s.entornos["publicacion"]
+    mira(0, "el entorno publicacion pide un revisor y limita sus ramas y etiquetas")
+    exige("quien-aprueba" not in e.salida, "escribe quién es el revisor")
+    for reglas in ([], [{"id": 1, "type": "branch_policy"}, {"id": 2, "type": "wait_timer", "wait_timer": 30}],
+                   [{"id": 1, "type": "required_reviewers", "reviewers": []}], [{"id": 1, "type": "required_reviewers"}]):
+        con(protection_rules=reglas)
+        mira(1, "el entorno publicacion no pide ningún revisor")
+    for ramas in (None, {"protected_branches": True, "custom_branch_policies": False}, {}):
+        con(deployment_branch_policy=ramas)
+        mira(1, "el entorno publicacion no limita sus ramas y etiquetas")
+    # GitHub's description does not list either among what always comes.
+    for falta in ("protection_rules", "deployment_branch_policy"):
+        e.s.entornos["publicacion"] = {k: v for k, v in bueno.items() if k != falta}
+        mira(1, "no se entiende")
+    del e.s.entornos["publicacion"]
+    mira(1, "el entorno publicacion no existe")
+    con()
+    # Not knowing is not «it does not exist»: another message, and refused too.
+    for estado in (403, 502):
+        e.falla(("GET", r"/environments/"), vez=0, antes=responde(estado))
+        mira(1, "no se ha podido leer el entorno publicacion", f"GitHub responde {estado}")
+        exige("no existe" not in e.salida, "dice que no existe sin saberlo")
+        e.s.fallos.clear()
+    e.falla(("GET", r"/environments/"), vez=0, antes=corta)
+    mira(1, "no se ha podido leer el entorno publicacion", "sin respuesta de GitHub")
+    e.s.fallos.clear()
+    e.falla(("GET", r"/environments/"), antes=responde(502))
+    mira(0)
+
+
 # ---- Step 2: the tag ----
 @caso
 def etiqueta_que_no_existe(e):
@@ -1244,6 +1284,9 @@ CONTROLES = [
     ("no mira si sobra un archivo publicado", "ya_publicada", [("    if sorted(nombres) != sorted(esperados):", "    if set(esperados) - set(nombres):")]),
     ("no mira la etiqueta de lo ya publicado", "ya_publicada", [("        comprueba_etiqueta(gh, etiqueta, commit)\n    except FalloHttp:", "        pass\n    except FalloHttp:")]),
     ("dice que está publicada sin estarlo", "ya_publicada", [("        raise NoPublicada(", "        raise PublicadaMal(")]),
+    ("no mira si hay revisor", "el_entorno_protegido", [("    if not any(", "    if False and not any(")]),
+    ("le vale una lista de revisores vacía", "el_entorno_protegido", [(' and r.get("reviewers") for r in reglas', " for r in reglas")]),
+    ("no mira las ramas del entorno", "el_entorno_protegido", [('    if not ramas or ramas.get("custom_branch_policies") is not True:', "    if False:")]),
     ("no tapa el testigo", "github_repite_el_testigo", [('texto = texto.replace(testigo, "***")', "pass")]),
 ]
 

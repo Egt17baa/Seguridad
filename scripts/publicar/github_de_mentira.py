@@ -72,6 +72,11 @@ class GitHubDeMentira(ThreadingHTTPServer):
         self.subidas = self.raiz  # GitHub uploads to another host
         self.releases, self.refs, self.objetos_tag, self.quemadas = [], {}, {}, set()
         self.inmutables = True  # the repository's setting
+        # The environments, as anyone who can read the repository sees them.
+        self.entornos = {n: {"id": 7, "name": n, "protection_rules": [
+            {"id": 1, "type": "branch_policy"},
+            {"id": 2, "type": "required_reviewers", "prevent_self_review": False, "reviewers": [{"type": "User", "reviewer": {"login": "quien-aprueba"}}]},
+        ], "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}} for n in ("firma", "publicacion")}
         self.fallos, self.peticiones, self.publicaciones = [], [], []
         self.cambios, self.conexiones, self.numeros = [], [], {}  # bodies of PATCH; (method, order in which it connected)
         self._id = 1000
@@ -212,6 +217,10 @@ class Manejador(BaseHTTPRequestHandler):
         if metodo != "GET" and not escribe:
             raise error(403 if testigo else 401, "Resource not accessible by integration" if testigo else "Requires authentication")
 
+        if metodo == "GET" and (m := re.fullmatch(r"environments/([^/]+)", ruta)):
+            if m[1] not in s.entornos:
+                raise error(404, "Not Found")
+            return 200, s.entornos[m[1]], {}
         if metodo == "GET" and (m := re.fullmatch(r"git/ref/tags/(.+)", ruta)):
             nombre = urllib.parse.unquote(m[1])
             if nombre not in s.refs:

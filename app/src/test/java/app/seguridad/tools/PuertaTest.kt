@@ -44,7 +44,7 @@ class PuertaTest {
     }
 
     /** The address of a server with the releases of [folders] (tag to folder with its files; a «+» before the tag is a draft). */
-    private fun server(vararg folders: Pair<String, File?>): String {
+    private fun server(vararg folders: Pair<String, File?>, without: String = ""): String {
         val script = """
             import sys
             from pathlib import Path
@@ -56,6 +56,7 @@ class PuertaTest {
                 s.pon_release(tag.lstrip("+"), tag.startswith("+"), [(f.name, f.read_bytes()) for f in sorted(Path(folder).iterdir())] if folder else [])
                 if not tag.startswith("+"):
                     s.etiqueta(tag, "a" * 40)
+            $without
             print(s.raiz, flush=True)
             sys.stdin.read()
         """.trimIndent()
@@ -148,6 +149,14 @@ class PuertaTest {
             "refs/tags/v3.0.0" to server()
         },
         Triple("a branch that is not main", "ni main ni una etiqueta") { _ -> "refs/heads/otra" to server() },
+        // H-1 of the review of P.10: GitHub makes an environment when it is first used, with no protection, and nobody would be asked.
+        Triple("without the environment publicacion", "el entorno publicacion no existe") { c -> c.tag("v3.0.0"); "refs/tags/v3.0.0" to server(without = "del s.entornos['publicacion']") },
+        Triple("without the environment firma", "el entorno firma no existe") { c -> c.tag("v3.0.0"); "refs/tags/v3.0.0" to server(without = "del s.entornos['firma']") },
+        Triple("without anyone who approves it", "el entorno publicacion no pide ningún revisor") { c -> c.tag("v3.0.0"); "refs/tags/v3.0.0" to server(without = "s.entornos['publicacion']['protection_rules'] = []") },
+        Triple("open to any branch", "el entorno firma no limita sus ramas y etiquetas") { c -> c.tag("v3.0.0"); "refs/tags/v3.0.0" to server(without = "s.entornos['firma']['deployment_branch_policy'] = None") },
+        // By hand from main too: it is where this is seen before the day of the tag.
+        Triple("by hand, without the environment publicacion", "el entorno publicacion no existe") { _ -> "refs/heads/main" to server(without = "del s.entornos['publicacion']") },
+        Triple("by hand, and GitHub does not answer", "no se ha podido leer el entorno firma") { _ -> "refs/heads/main" to "http://127.0.0.1:1" },
         Triple("GitHub does not answer", "error") { c -> c.tag("v3.0.0"); "refs/tags/v3.0.0" to "http://127.0.0.1:1" },
     )
 
@@ -159,11 +168,11 @@ class PuertaTest {
             assertEquals(text, 0, code)
             assertTrue(text, "::error::" !in text && "testigo-de-mentira" !in text)
         }
-        // By hand there is no version to publish yet: neither notes, nor a tag, nor anything to ask GitHub.
+        // By hand there is no version to publish yet: neither notes nor a tag.
         val byHand = Clone("by-hand")
         File(byHand.dir, "docs").deleteRecursively()
         byHand.version("2.1.3")
-        val (code, text) = byHand.run("refs/heads/main", "http://127.0.0.1:1", token = null)
+        val (code, text) = byHand.run("refs/heads/main", server())
         assertEquals(text, 0, code)
     }
 
@@ -220,6 +229,11 @@ class PuertaTest {
             Triple("another version, and the right one only in the folder", "git cat-file blob \"\$sha:app/build.gradle.kts\"", "cat app/build.gradle.kts"),
             Triple("out of main", "git merge-base --is-ancestor \"\$sha\" origin/main", "true"),
             Triple("with an empty release", "python3 -I scripts/publicar/publicar.py --solo-mirar", "echo"),
+            Triple("without the environment publicacion", "for entorno in firma publicacion", "for entorno in firma"),
+            Triple("by hand, without the environment publicacion", "for entorno in firma publicacion", "for entorno in firma"),
+            Triple("without the environment firma", "for entorno in firma publicacion", "for entorno in publicacion"),
+            Triple("without anyone who approves it", "publicar.py --mirar-entorno", "publicar.py --help"),
+            Triple("open to any branch", "publicar.py --mirar-entorno", "publicar.py --help"),
             Triple("moved in GitHub", "[ \"\$(git rev-parse --verify --quiet \"refs/tags/\$tag^{commit}\")\" = \"\$sha\" ]", "true"),
             Triple("a branch that is not main", "    *) falla", "    *) exit 0; falla"),
             Triple("with empty notes", "[ \"\$(git cat-file -s \"\$sha:\$notas\")\" -gt 0 ]", "true"),

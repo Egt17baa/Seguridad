@@ -143,6 +143,18 @@ class PublicarTest {
         for (doc in documents) assertEquals(doc, if (doc == "docs/PUBLICAR.md") 2 else 1, flat(read(doc)).split(clue).size)
     }
 
+    @Test
+    fun nothingSaysThatThe30GoesOnTopOfTheOldOne() { // R28-5, point 5: beside it, and the copies are imported.
+        says(
+            "README.md", read("README.md"),
+            "con el APK firmado desde `main`, después del PR de la 3.0, instalado al lado de la 2.1.2 o la 2.1.3, importa una " +
+                "copia de cada una de tus bóvedas,",
+        )
+        val readme = read("README.md")
+        val tests = readme.substring(readme.indexOf("**Pruebas de la 3.0, parte 1.**"))
+        for (old in listOf("encima de la 2.1", "en ese primer desbloqueo")) assertTrue(old, old !in tests)
+    }
+
     /** Decision R28 and O-2 of the Abogado (variant A): the ways out that lose data are said before any step, and by name. */
     @Test
     fun movingToThe30KeepsTheOldAppUntilTheEnd() {
@@ -152,10 +164,17 @@ class PublicarTest {
         val steps = readme.substringAfter("## Si ya usas Clavero: cómo pasar a la 3.0\n").substringBefore("\n## ")
         says(
             "README.md", steps,
-            "La 3.0 se instala como una app aparte y empieza vacía. **No borres la antigua hasta terminar.**",
-            "Hazlo **con cada bóveda** y apunta qué archivo es de cuál.",
-            "No uses «Importar copia»: reemplaza la bóveda abierta.",
-            "6. Solo entonces, desinstala la antigua. Se borrará lo que quede en ella.",
+            // H-4 of the review of P.10: whole and in order. Each one keeps something from being lost.
+            "La 3.0 se instala como una app aparte y empieza vacía. **No borres la antigua hasta terminar.** " +
+                "1. Si tu Clavero es anterior a la 2.1.2, actualízalo antes a la 2.1.2. Si es la 1.1.0 o anterior, sigue antes " +
+                "[estos pasos](docs/PUBLICAR.md#desde-la-110-o-anterior): la 2.1.2 se instala al lado, vacía. " +
+                "2. En la app antigua, abre una bóveda y ve a Ajustes → «Exportar bóveda». Hazlo **con cada bóveda** y apunta qué " +
+                "archivo es de cuál. Guarda cada copia con un nombre distinto: la app propone el mismo para todas. " +
+                "3. Instala la 3.0 y pulsa «Importar una copia exportada». Te pedirá la contraseña maestra de esa bóveda. " +
+                "4. Si tienes más bóvedas, ve a «Bóvedas» → «Importar como bóveda nueva» con cada copia. No uses «Importar copia»: " +
+                "reemplaza la bóveda abierta. " +
+                "5. Mira en la 3.0, **en cada bóveda**, que está todo: contraseñas, códigos 2FA y adjuntos. " +
+                "6. Solo entonces, desinstala la antigua. Se borrará lo que quede en ella. Desde que importes,",
             "elige otra carpeta, distinta de la que usa la antigua",
             // R-1 and R-2 of the Abogado on the texts of P.10.
             "Las dos apps tienen el mismo nombre y el mismo icono. Antes de desinstalar, mira la versión en la información de la app, " +
@@ -201,7 +220,7 @@ class PublicarTest {
         says(
             "SECURITY.md", read("SECURITY.md"),
             "## Claves de firma Desde la 3.0, los APK de Clavero publicados en *Releases* están firmados con un certificado cuya huella " +
-                "SHA-256 es: `${colons(upload())}` Las versiones de la 1.3.0 a la 2.1.2 llevan la anterior, que ya no se usa: " +
+                "SHA-256 es: `${colons(upload())}` Las versiones de la 1.1.1 a la 2.1.2 llevan la anterior, que ya no se usa: " +
                 "`${colons(OLD_UPLOAD_CERT)}` Para comprobarla: `apksigner verify --print-certs Clavero-vX.Y.Z.apk`. Si no sale la que " +
                 "le toca a esa versión, no lo instales. Los APK de prueba de *Actions* llevan una clave de prueba pública: no son " +
                 "versiones de Clavero para usar.",
@@ -212,6 +231,12 @@ class PublicarTest {
             val found = Regex("(?:[0-9A-F]{2}:){31}[0-9A-F]{2}").findAll(read(doc)).map { it.value.replace(":", "").lowercase() }.toList()
             assertEquals(doc, listOf(upload(), OLD_UPLOAD_CERT.lowercase()), found)
         }
+        // I-1 of the review of P.10: the old key signed from 1.1.1, looked at in the published APKs.
+        says("README.md", read("README.md"), "- de la 1.1.1 a la 2.1.2: `${colons(OLD_UPLOAD_CERT)}`")
+        says("section 6", section(6), "la nueva desde la 3.0 y la antigua de la 1.1.1 a la 2.1.2")
+        // I-3: every fingerprint in a command is the one the CI asks for.
+        val inCommands = documents.flatMap { doc -> Regex("--huella ([0-9A-Fa-f]{64})\\b").findAll(read(doc)).map { it.groupValues[1].lowercase() } }
+        assertEquals(List(3) { upload() }, inCommands)
         // What a reader copies to check a version of now has the new one; the old one, whole, is only where the old versions are named.
         val old = OLD_UPLOAD_CERT.lowercase()
         for (doc in listOf("README.md", "docs/PUBLICAR.md", "scripts/publicar/bloque-notas.md", "docs/versiones/README.md")) assertFalse(doc, old in read(doc))
@@ -280,6 +305,8 @@ class PublicarTest {
                 "Ed25519, HPKE y HKDF) y el KEM híbrido X-Wing, publicado como borrador en el IETF para proteger",
             "y esta app usa únicamente criptografía publicada (",
         )
+        // I-5 of the review of P.10: a cancelled run does not look at what it published.
+        says("section 4", section(4), "Puede estar publicada, y **comprobar-publicada** no corre | Mira *Releases* antes de repetir nada |")
         says("section 4", section(4), "El APK firmado no es el que se comprobó, o la huella no es la de la clave nueva (apartado 1) |")
         assertFalse("docs/PUBLICAR.md still has the steps of Google Play", "Play App Signing" in publicar)
     }

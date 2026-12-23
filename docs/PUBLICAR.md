@@ -14,9 +14,9 @@ El APK de *Releases* se firma con la **clave de subida**: un almacén de claves 
 45:62:1D:A9:61:89:D2:3D:3E:6B:25:D1:6A:24:85:4F:56:2E:C9:9B:D1:A0:01:25:5F:21:18:7C:D7:79:89:D8
 ```
 
-Con `apksigner verify --print-certs` sale así: `Signer #1 certificate SHA-256 digest: 45621da96189d23d3e6b25d16a24854f562ec99bd1a001255f21187cd77989d8`. Es también `UPLOAD_CERT_SHA256` en `.github/workflows/build-apk.yml`: la CI no da por buena ninguna otra, tampoco la antigua.
+Con `apksigner verify --print-certs` sale así: `V2 Signer: certificate SHA-256 digest: 45621da96189d23d3e6b25d16a24854f562ec99bd1a001255f21187cd77989d8`. Es también `UPLOAD_CERT_SHA256` en `.github/workflows/build-apk.yml`: la CI no da por buena ninguna otra, tampoco la antigua.
 
-Los diez APK de Clavero publicados de la 1.3.0 a la 2.1.2 llevan la antigua (comprobado el 22-12-2026):
+Los catorce APK publicados de la 1.1.1 a la 2.1.2 llevan la antigua (comprobado el 22 y el 23-12-2026):
 
 ```
 74:63:98:EA:37:06:5C:F0:F3:B2:AC:A2:23:FB:8C:DB:79:16:7C:B4:C5:3B:8D:21:EF:E3:C0:71:17:93:DF:9E
@@ -106,13 +106,14 @@ Antes de publicar, todo se puede repetir. Después, solo cabe otra versión.
 | Dónde se paró | Qué ha pasado | Qué hacer |
 |---|---|---|
 | **build**, **nucleo**, **jvm-check**, **reproducible**, **ensayo-firma** o **ensayo-publicar** | Nada se ha firmado | Si fue la red, *Re-run failed jobs*. Si es el código, hace falta un arreglo en `main` y otra etiqueta mayor |
-| **puerta** | La etiqueta no se puede publicar, y dice por qué. Nada se ha firmado | Si la etiqueta está mal, bórrala y pon la buena. Si ya hay una *release* con ese nombre, saca otra versión |
+| **puerta** | La etiqueta no se puede publicar o un entorno no está bien, y dice por qué. Nada se ha firmado | Si la etiqueta está mal, bórrala y pon la buena. Si ya hay una *release* con ese nombre, saca otra versión. Si es un entorno, corrígelo (apartado 5) y repite el trabajo; si no se ha podido leer, repítelo |
 | **firma** | No hay APK firmado | Mira qué secreto falta (el mensaje da su nombre, nunca su valor) y repite el trabajo |
 | **comprobar-firma** | El APK firmado no es el que se comprobó, o la huella no es la de la clave nueva (apartado 1) | No apruebes `publicacion`. Si la huella es otra, revisa los secretos del entorno |
 | **publicar**, y dice que el borrador está borrado | No se ha publicado nada | Repite ese trabajo |
 | **publicar**, y dice que queda un borrador | No se ha publicado nada | En *Releases*, borra solo el borrador que nombra («INCOMPLETO, no publicar…») y repite ese trabajo |
 | **publicar**, y dice que se pidió publicar y no se sabe si se ha hecho | Puede estar publicada | Mira *Releases* y el trabajo **comprobar-publicada** antes de repetir nada |
 | **publicar**, y dice «publicada, pero…» | Está publicada y no se puede deshacer | Mira **comprobar-publicada**. Si dice «no inmutable», activa *Enable release immutability* (apartado 5) antes de la versión siguiente |
+| Cancelaste la ejecución con **publicar** en marcha | Puede estar publicada, y **comprobar-publicada** no corre | Mira *Releases* antes de repetir nada |
 | **comprobar-publicada** | Está publicada y algo no cuadra | Si es solo la atestación, repite el trabajo pasados unos minutos. Si cambia un archivo o la firma, avisa en el README y saca otra versión |
 
 No borres una *release* inmutable: su etiqueta tampoco se podría volver a usar.
@@ -123,7 +124,7 @@ Los pasos, uno a uno, están en el README, [Entorno de firma](../README.md#entor
 
 - [ ] **Tu copia de la clave se abre,** antes de cada versión: abre el almacén con la contraseña del apunte y mira que la huella es la del apartado 1.
 - [ ] **Entorno `firma`:** tú como revisor, solo la rama `main` y las etiquetas `v*`, sin salto de administradores y con los cuatro `SEGURIDAD_*`.
-- [ ] **Entorno `publicacion`, creado a mano:** tú como revisor, solo las etiquetas `v*`, sin salto de administradores y sin secretos. Si no existe, GitHub lo crea sin protección y la versión se publicaría sin preguntar.
+- [ ] **Entorno `publicacion`, creado a mano:** tú como revisor, solo las etiquetas `v*`, sin salto de administradores y sin secretos. Si no existe, GitHub lo crea sin protección; por eso **puerta** se para si falta uno de los dos entornos, si no pide revisor o si no limita sus ramas y etiquetas.
 - [ ] ***Releases* inmutables:** *Enable release immutability*, activado (*Settings → General → Releases*).
 - [ ] ***Workflow permissions*** de Actions en solo lectura, sin crear ni aprobar PR.
 - [ ] **El *ruleset* de las etiquetas `v*`,** activo: crear, mover y borrar, con su lista de omisión revisada.
@@ -142,7 +143,7 @@ sha256sum --check Clavero-vX.Y.Z.apk.sha256 Clavero-X.Y.Z-source.tar.gz.sha256
 apksigner verify --print-certs Clavero-vX.Y.Z.apk
 ```
 
-La huella tiene que ser la del apartado 1 que le toca a esa versión: la nueva desde la 3.0 y la antigua hasta la 2.1.2. Las sumas solo dicen que la descarga está entera: están en el mismo sitio que los archivos.
+La huella tiene que ser la del apartado 1 que le toca a esa versión: la nueva desde la 3.0 y la antigua de la 1.1.1 a la 2.1.2. Las sumas solo dicen que la descarga está entera: están en el mismo sitio que los archivos.
 
 Con `gh`, la atestación de GitHub:
 
@@ -209,7 +210,7 @@ Y la lista de comprobaciones manuales del [README](../README.md#comprobaciones-m
 
 Lo que no se puede decidir ni hacer desde el repositorio:
 
-- [ ] **Los dos emuladores, antes de fusionar el PR final de la 3.0** (auditoría de la parte 1, AU3-4, 22-12-2026): con `main` ya dentro de la rama y sobre su último commit, lanza el flujo a mano desde la rama (*Actions → Build APK → Run workflow*, con la rama elegida) y comprueba que **emulador** y **emulador-16k** salen en verde. En `main` no corren, a propósito, así que después de fusionar ya no se pueden pasar. Si después entra otro commit en la rama, se repite. Si alguno falla, no se fusiona: R-16 del diseño dice qué se hace con la guarda.
+- [ ] **Los dos emuladores, antes de fusionar el PR final de la 3.0** (auditoría de la parte 1, AU3-4, 22-12-2026): con `main` ya dentro de la rama y sobre su último commit, lanza el flujo a mano desde la rama (*Actions → Build APK → Run workflow*, con la rama elegida) y comprueba que **emulador**, **emulador-16k** y el de la mudanza salen en verde. El de la mudanza es el caso D, con la 2.1.2 y la 3.0 instaladas a la vez: sustituye a **emulador-subida** cuando cambie el identificador (R28-3). En `main` no corren, a propósito, así que después de fusionar ya no se pueden pasar. Si después entra otro commit en la rama, se repite. Si alguno falla, no se fusiona: R-16 del diseño dice qué se hace con la guarda.
 - [ ] **El flujo semanal de avisos** (`.github/workflows/avisos.yml`; R14-21 del director, 22-12-2026): ejecuta `cargo deny check advisories` y `cargo audit` sobre los crates del núcleo y, desde la parte P, pregunta a OSV por los módulos de Gradle y por las acciones (`scripts/avisos-osv.py`). No se puede probar antes de fusionar la 3.0 en `main`, porque GitHub solo ejecuta un `schedule` desde la rama por defecto. El día de la fusión, lánzalo a mano (*Actions → Security advisories → Run workflow*) y comprueba que sale en verde: es una puerta del PR final. Si más adelante falla, el correo puede no llegarte: GitHub manda los avisos de un flujo programado a quien lo creó o a quien cambió después su `cron`, y si se desactiva y se vuelve a activar, a quien lo reactivó ([documentación de GitHub, avisos de los flujos](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)). Por eso, ese mismo día, desactívalo y vuelve a activarlo desde tu cuenta (*Actions → Security advisories → «…» → Disable workflow* y, después, *Enable workflow*), y comprueba en los ajustes de notificaciones de tu cuenta que las de Actions están activadas. Hasta entonces, los avisos se ven en el trabajo **nucleo** de cada ejecución de la CI, y ningún texto dice que se revisen cada semana. Después, dos límites de GitHub: en un repositorio público desactiva el `schedule` tras 60 días sin actividad, y hay que volver a activarlo a mano en *Actions*; y con mucha carga puede retrasarlo o saltárselo ([documentación de GitHub, `schedule`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)).
 - [ ] **Marca «Clavero»** (revisión final del Abogado Digital, P-1). Haz la búsqueda oficial en TMview, EUIPO, OEPM y WIPO, en la clase 9, por los riesgos CLAVIS y CLAVISTER. Decide si presentas una marca española en la clase 9 (la tasa electrónica que dio la propuesta de nombre es de 127,88 €). Mientras no esté registrada, no uses «®».
 - [ ] **El logo de la 2.1, sigue pendiente** (O-4 del dictamen del Abogado sobre el icono, `docs/superpowers/handoff/sdd-2.1/abogado-2.1-logo-CL.md`; sustituye al logo de la 2.0 y a su O-C1): busca anterioridades por imagen con `docs/play/icono-512.png` y también con la imagen de referencia de la que sale, en TMview y en la WIPO Global Brand Database, con los códigos de Viena del dictamen, en las clases 9, 42 y 45, y en las tiendas de apps. Si sale algo cercano, se cambian detalles del logo antes de publicar, siempre con la llave atravesando el monograma (O-6). Mira también la marca CLAVERR del Reino Unido antes de Play (R-6). Apunta en `docs/superpowers/handoff/sdd-2.1/progress.md` que se hizo, cuándo y con qué resultado, sin datos tuyos.
