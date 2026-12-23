@@ -18,6 +18,7 @@ use crate::pk::FIRMA_SUELTA;
 use crate::pk::archivo_firmado::{self, ArchivoFirmado};
 use crate::pk::firma::verificar;
 use crate::pk::identidad::{Identidad, huella};
+use crate::pk::tarjeta::{self, Nombre};
 use crate::pk::texto_firmado;
 use crate::prim::reservar;
 
@@ -235,6 +236,46 @@ extern "system" fn firma_archivo_soltar<'local>(
     });
 }
 
+/// `NucleoPk.tarjetaEscribir(id, nombre)`: la tarjeta de la identidad `id` con `nombre` (en UTF-8). El nombre se comprueba antes
+/// de entrar en la identidad.
+extern "system" fn tarjeta_escribir<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    id: jlong,
+    nombre: JByteArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let nombre = Nombre::de(&copiar_bytes(env, &nombre)?)?;
+        let tarjeta = IDENTIDADES.con(id, |yo| tarjeta::escribir(yo, &nombre))?;
+        Ok(env.byte_array_from_slice(&tarjeta)?)
+    })
+}
+
+/// `NucleoPk.tarjetaLeer(tarjeta, ed, kem)`: el nombre (en UTF-8) de una tarjeta que vale, y sus claves en `ed` (32) y `kem`
+/// (1216) ([`tarjeta::leer`]).
+extern "system" fn tarjeta_leer<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    bytes: JByteArray<'local>,
+    ed: JByteArray<'local>,
+    kem: JByteArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        if ed.len(env)? != 32 || kem.len(env)? != 1216 {
+            return Err(Codigo::ArgumentoInvalido);
+        }
+        // El tope, antes de copiar.
+        if bytes.len(env)? > tarjeta::MAXIMO {
+            return Err(Codigo::DemasiadoGrande);
+        }
+        let copia = copiar_bytes(env, &bytes)?;
+        let leida = tarjeta::leer(&copia)?;
+        ed.set_region(env, 0, &leida.ed.map(u8::cast_signed))?;
+        kem.set_region(env, 0, &leida.kem.map(u8::cast_signed))?;
+        Ok(env.byte_array_from_slice(leida.nombre.as_bytes())?)
+    })
+}
+
 /// `NucleoPk.huella(ed, kem)`: la huella de dos claves públicas, en ASCII ([`huella`]).
 extern "system" fn huella_entrada<'local>(
     mut env: EnvUnowned<'local>,
@@ -364,6 +405,24 @@ pub(super) fn metodos_pk() -> Vec<NativeMethod<'static>> {
                 jni_str!("firmaVerificar"),
                 jni_str!("([B[B[B[B)Z"),
                 firma_verificar as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jlong, JByteArray) -> JByteArray, estático
+        // `(J[B)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("tarjetaEscribir"),
+                jni_str!("(J[B)[B"),
+                tarjeta_escribir as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, JByteArray ×3) -> JByteArray, estático
+        // `([B[B[B)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("tarjetaLeer"),
+                jni_str!("([B[B[B)[B"),
+                tarjeta_leer as *mut c_void,
             )
         },
         // SAFETY: (EnvUnowned, JClass, JByteArray ×2) -> JByteArray, estático

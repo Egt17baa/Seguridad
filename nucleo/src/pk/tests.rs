@@ -8,12 +8,16 @@ use ed25519_dalek::{Digest, Sha512};
 use x25519_dalek::{PublicKey, StaticSecret};
 
 use super::firma::{verificar, verificar_ph};
+use super::hpke::ClaveDestinatario;
 use super::identidad::{Identidad, huella};
+use crate::error::Codigo;
 use crate::prim::hex;
 
 const RFC_8032: &str = include_str!("../../../app/src/test/resources/vectors/rfc8032.txt");
 const RFC_7748: &str = include_str!("../../../app/src/test/resources/vectors/rfc7748.txt");
 const FRONTERA: &str = include_str!("../../../app/src/test/resources/vectors/ed25519-frontera.txt");
+const ENTRADAS_MALAS: &str =
+    include_str!("../../../app/src/test/resources/vectors/xwing-entradas-malas.txt");
 
 /// El valor de `nombre` en un archivo de líneas `nombre=hex`.
 fn valor(archivo: &str, nombre: &str) -> Vec<u8> {
@@ -187,4 +191,55 @@ fn huella_con_ceros_delante() {
         h.chunks(6).map(|g| g[0]).collect::<Vec<_>>()
     });
     assert!(grupos.filter(|c| *c == b'0').count() > 50);
+}
+
+/// Los casos «clave» de `xwing-entradas-malas.txt`: qué claves de un destinatario valen. La columna `bc` y otra vez la `rust`,
+/// por el puente, las recalcula `TarjetaDiferencialTest`; los bytes que salen al cifrar, la tarea 2.11.
+#[test]
+fn claves_de_destinatario() {
+    let mut buena = ENTRADAS_MALAS
+        .lines()
+        .filter_map(|l| l.strip_prefix("base clave "));
+    let buena: [u8; 1216] = hex(buena.next().expect("la clave"))
+        .try_into()
+        .expect("1216 bytes");
+    let mut casos = [0; 2];
+    for linea in ENTRADAS_MALAS
+        .lines()
+        .filter(|l| !l.starts_with(['#', 'b']))
+    {
+        let campos: Vec<&str> = linea.split(' ').collect();
+        let [nombre, tipo, _, cambio, bc, rust] = campos[..] else {
+            panic!("{linea}")
+        };
+        if tipo != "clave" {
+            continue;
+        }
+        let mut clave = buena.to_vec();
+        if let Some(largo) = cambio.strip_prefix("largo:") {
+            clave.resize(largo.parse().expect("un número"), 0);
+        } else if cambio != "=" {
+            let (desde, bytes) = cambio.split_once(':').expect("posición:hex");
+            let (desde, bytes) = (desde.parse::<usize>().expect("un número"), hex(bytes));
+            clave[desde..desde + bytes.len()].copy_from_slice(&bytes);
+        }
+        let fallo = clave
+            .as_slice()
+            .try_into()
+            .ok()
+            .map(|c| ClaveDestinatario::leer(c).err());
+        let vale = fallo == Some(None);
+        assert!(
+            vale || fallo.is_none() || fallo == Some(Some(Codigo::ClavePublicaNoValida)),
+            "{nombre}: {fallo:?}"
+        );
+        assert_eq!(vale, rust != "no", "{nombre}");
+        assert_eq!(
+            rust, bc,
+            "{nombre}: con el sondeo, los dos lados dan lo mismo"
+        );
+        casos[usize::from(vale)] += 1;
+    }
+    assert_eq!(casos.iter().sum::<i32>(), 277, "{casos:?}");
+    assert!(casos[0] >= 14, "{casos:?}");
 }

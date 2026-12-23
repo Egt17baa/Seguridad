@@ -66,6 +66,20 @@ internal object NucleoPk {
     /** Wipes what was kept of the file. Nothing if it is already closed. */
     @JvmStatic external fun firmaArchivoSoltar(id: Long)
 
+    /**
+     * The card of the identity [id] with the name [nombre] (in UTF-8), which goes in NFC. NOMBRE_NO_VALIDO if it is not UTF-8,
+     * then DEMASIADO_LARGO (over 64 bytes), NOMBRE_CARACTERES, and ARGUMENTO_INVALIDO if [id] is closed.
+     */
+    @JvmStatic external fun tarjetaEscribir(id: Long, nombre: ByteArray): ByteArray
+
+    /**
+     * Reads and checks a card: gives its name in UTF-8 and writes its keys in [ed] (32 bytes) and [kem] (1216), only if it is
+     * good. In order: DEMASIADO_GRANDE, FORMATO_NO_COMPATIBLE or FORMATO_OTRO_TIPO, DANADO (too short), DEMASIADO_LARGO (its name),
+     * DANADO (another length), FIRMA_NO_VALIDA, NOMBRE_NO_VALIDO (not UTF-8, or not NFC), NOMBRE_CARACTERES and
+     * CLAVE_PUBLICA_NO_VALIDA (the X-Wing one).
+     */
+    @JvmStatic external fun tarjetaLeer(tarjeta: ByteArray, ed: ByteArray, kem: ByteArray): ByteArray
+
     /** The fingerprint of two public keys (32 and 1216 bytes): 6 groups of 5 digits with a space between them, in ASCII. */
     @JvmStatic external fun huella(ed: ByteArray, kem: ByteArray): ByteArray
 }

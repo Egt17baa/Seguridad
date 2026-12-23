@@ -210,6 +210,7 @@ class CryptoInventarioTest {
         ),
         // The identity: its keys, a signature, its check and the fingerprint. No cipher and no nonce.
         "crypto/pk/Identity.kt" to DE_LA_IDENTIDAD,
+        "crypto/pk/Card.kt" to DE_LAS_TARJETAS,
         // The signed texts and files (task 2.9): no cipher and no nonce either.
         "crypto/pk/Signatures.kt" to DE_LAS_FIRMAS,
         // randomBytes(NONCE_BYTES), and the first NONCE_BYTES of a file of at least NONCE_BYTES + TAG_BYTES.
@@ -321,6 +322,7 @@ class CryptoInventarioTest {
         Derivacion("vault/Vault.kt", ABRIR_DATOS, Guarda.NO_DERIVA),
         Derivacion("vault/Vault.kt", SELLAR_DATOS, Guarda.NO_DERIVA),
         *DE_LA_IDENTIDAD.map { Derivacion("crypto/pk/Identity.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
+        *DE_LAS_TARJETAS.map { Derivacion("crypto/pk/Card.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         *DE_LAS_FIRMAS.map { Derivacion("crypto/pk/Signatures.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         Derivacion("vault/Vault.kt", "): VaultFile = afterMasterUnlockWithData(file, dek, master, now, kdf, random, prepare, derive, onCostKept).file", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("vault/Vault.kt", "): Pair<VaultFile, ByteArray> = createWithData(master, now, kdf, random, name).let { it.file to it.dek }", Guarda.EN_QUIEN_LA_LLAMA),
@@ -617,6 +619,12 @@ class CryptoInventarioTest {
             "return Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.firmaVerificar(edPublic, etiqueta, data, sig) }",
             "return Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.huella(edPublic, kemPublic) }.decodeToString()",
         )
+        /** Task 2.10: the cards, which are signed and checked. */
+        val DE_LAS_TARJETAS = listOf(
+            "return conSuNumero(CARD) { id -> NucleoPk.tarjetaEscribir(id, nameBytes) }",
+            "val name = Nucleo.llamar(CARD) { NucleoPk.tarjetaLeer(bytes, edPublic, kemPublic) }",
+        )
+
         /** Task 2.9: the signed texts and files. Their `CharArray` is a text to sign or to check, not a password. */
         val DE_LAS_FIRMAS = listOf(
             "text(me.conSuNumero(SIGNING_TEXT) { id -> NucleoPk.textoFirmar(id, text.toCharArray()) })",
