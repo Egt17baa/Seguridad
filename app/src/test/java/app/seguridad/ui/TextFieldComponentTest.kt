@@ -17,23 +17,54 @@ class TextFieldComponentTest {
             .map { File(it, "app/src/main/java/app/seguridad") }.first { it.isDirectory }
     }
 
-    /** Code only: a comment neither passes the check nor breaks it. */
-    private fun code(text: String) = text.lines()
-        .filterNot { it.trimStart().let { l -> l.startsWith("//") || l.startsWith("*") || l.startsWith("/*") } }
-        .joinToString("\n")
+    /** The only file that may use Material's field, by its path: a file with the same name elsewhere may not. */
+    private val component = "ui/theme/TextFields.kt"
+
+    private fun path(f: File) = f.relativeTo(sources).invariantSeparatorsPath
+
+    /** A string (kept, with what looks like a comment inside it) or a comment (removed). */
+    private val stringOrComment = Regex(
+        listOf(
+            "\"\"\".*?\"\"\"", // a raw string
+            "\"[^\"\\\\\\n]*+(?:\\\\.[^\"\\\\\\n]*+)*+\"", // a string
+            """'(?:\\.[^'\n]*+|[^'\\\n])'""", // a character
+            """//[^\n]*+""",
+            """/\*.*?\*/""",
+        ).joinToString("|"),
+        RegexOption.DOT_MATCHES_ALL,
+    )
+
+    /**
+     * Code only: each comment goes, not the line it is on, so it neither passes the check nor breaks it nor hides the code
+     * next to it. A name with its package is put together: no backticks, and no spaces or line breaks round its dots.
+     */
+    private fun code(text: String) = stringOrComment
+        .replace(text) { if (it.value.startsWith("/")) " " else it.value }
+        .replace("`", "").replace(Regex("""\s*\.\s*"""), ".")
 
     /**
      * What puts a text field on the screen without going through `ui/theme/TextFields.kt`: Compose's text fields and the
      * components that have one inside (search bars, pickers of a date or a time), imported, with another name or with the
-     * package in the call; a whole package of them imported with `*`; and the text fields of Android's views.
+     * package in the call; a whole package of them imported with `*`; and Android's views that have one inside.
      */
     private val foreign = listOf(
         Regex("""androidx\.compose\.(material3|material|foundation\.text)(\.\w+)*\.(\w*TextField|\w*SearchBar\w*|(Date|DateRange|Time)(Picker|Input))\b"""),
         Regex("""import androidx\.compose\.(material3|material|foundation\.text)\.\*"""),
-        Regex("""\b(\w*EditText|\w*AutoCompleteTextView|SearchView)\b"""),
+        Regex("""\b(\w*EditText|\w*AutoCompleteTextView|SearchView|NumberPicker|\w*WebView)\b"""),
     )
 
+    /** What puts any view of Android inside a screen: refused too, but for the files of [withAndroidView]. */
+    private val androidView = Regex("""\b(AndroidView\w*|AndroidFragment)\b""")
+
+    /** The files that may use one, by their path, and why: it holds no text field. None today. */
+    private val withAndroidView = emptyMap<String, String>()
+
     private fun foreignFields(text: String): List<String> = foreign.flatMap { r -> r.findAll(code(text)).map { it.value } }
+
+    /** What is wrong in the file [path] with the content [text]. */
+    private fun wrong(path: String, text: String): List<String> =
+        (if (path == component) emptyList() else foreignFields(text)) +
+            (if (path in withAndroidView) emptyList() else androidView.findAll(code(text)).map { it.value }.toList())
 
     @Test fun theRuleSeesAFieldOutsideTheComponent() {
         for (bad in listOf(
@@ -50,31 +81,45 @@ class TextFieldComponentTest {
             "import androidx.compose.material3.DatePicker",
             "    androidx.compose.material3.OutlinedTextField(value, onValueChange)",
             "import android.widget.EditText",
-            "    AndroidView({ android.widget.EditText(it) })",
-        )) assertEquals(bad, 1, foreignFields(bad).size)
+            "import android.widget.NumberPicker",
+            "import android.webkit.WebView",
+            "import androidx.compose.ui.viewinterop.AndroidView",
+            "    androidx.compose.ui.viewinterop.AndroidViewBinding(Hoja::inflate)",
+            "    androidx.compose.material3\n        .TextField(value, onValueChange)",
+            "    androidx.compose.material3 . TextField(value, onValueChange)",
+            "    androidx.compose.`material3`.TextField(value, onValueChange)",
+            "    /* x */ androidx.compose.material3.TextField(value, onValueChange)",
+            "    androidx.compose.material3./* x */TextField(value, onValueChange)",
+            "    /* x\n    y */ androidx.compose.material3.TextField(value, onValueChange)",
+            "    open(\"https://ejemplo.org\"); androidx.compose.material3.TextField(value, onValueChange)",
+        )) assertEquals(bad, 1, wrong("ui/screens/Pantalla.kt", bad).size)
         for (good in listOf(
             "import app.seguridad.ui.theme.OutlinedTextField",
             "import androidx.compose.ui.text.input.TextFieldValue",
             "import androidx.compose.material3.OutlinedTextFieldDefaults",
             "import androidx.compose.material3.Text",
             "import androidx.compose.foundation.text.KeyboardOptions",
-            " * Compose's androidx.compose.material3.OutlinedTextField",
-        )) assertEquals(good, emptyList<String>(), foreignFields(good))
+            "/**\n * Compose's androidx.compose.material3.OutlinedTextField\n */",
+            "    val a = 1 // no AndroidView here",
+        )) assertEquals(good, emptyList<String>(), wrong("ui/screens/Pantalla.kt", good))
+        // The exception is that file, not its name.
+        val field = "import androidx.compose.material3.OutlinedTextField"
+        assertEquals(emptyList<String>(), wrong("ui/theme/TextFields.kt", field))
+        assertEquals(1, wrong("ui/screens/TextFields.kt", field).size)
     }
 
     @Test fun everyTextFieldIsTheOneOfTheApp() {
         val files = sources.walkTopDown().filter { it.extension == "kt" || it.extension == "java" }.toList()
-        val found = files.filter { it.name != "TextFields.kt" }
-            .flatMap { f -> foreignFields(f.readText()).map { "${f.relativeTo(sources)}: $it" } }
+        val found = files.flatMap { f -> wrong(path(f), f.readText()).map { "${path(f)}: $it" } }
         assertEquals("Use app.seguridad.ui.theme.OutlinedTextField", "", found.joinToString("\n"))
         // There are fields to look at: 45 calls when this was written.
-        val fields = files.filter { it.name != "TextFields.kt" }.sumOf { f -> Regex("""(?<![\w.])OutlinedTextField\(""").findAll(code(f.readText())).count() }
+        val fields = files.filter { path(it) != component }.sumOf { f -> Regex("""(?<![\w.])OutlinedTextField\(""").findAll(code(f.readText())).count() }
         assertTrue("$fields", fields >= 40)
     }
 
     /** Only this file uses Material's field, once for a text and once for a text with its selection. */
     @Test fun theComponentIsMaterialsField() {
-        val used = foreignFields(File(sources, "ui/theme/TextFields.kt").readText())
+        val used = foreignFields(File(sources, component).readText())
         assertEquals(List(2) { "androidx.compose.material3.OutlinedTextField" }, used)
     }
 }
