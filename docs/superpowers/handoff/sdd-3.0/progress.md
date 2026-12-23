@@ -751,3 +751,5 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **I-1:** matizar «no es Bouncy Castle»: es el código de C2 para `verifySignedText`, y solo falla con el de Bouncy Castle metido dentro (0 de 12 sin él).
 - **I-2:** `BorradosTest` no ve un `break` o `continue` delante, ni un `if` o un `throw` de varias líneas. **I-3:** `marcos_del_nucleo` sumaría pilas si el registro perdiera líneas `#00`. Los dos, opcionales.
 - La `.so` de publicación x86_64 no lleva `debug.clavero.sinbusqueda` (compilada y mirada).
+- **Etapa 2 de R39, unida** (`25db4c1c`; commits `8126f191` … `2109c762`; informe, `tarea-0b.10-arreglos.md`): I-1, I-2 y M-2 a M-6 aplicados, con cada verde falso simulado antes; M-1 y los otros dos descartes, con nombre. 242 tests dirigidos, 0 fallos. Los 4 archivos de Maven que faltaban, contrastados. Se subió con `83212b3a`, y el controlador la revisó después de subirla y no antes: sin nada que corregir.
+- **Pasada 2 de R39-6, lanzada** (`fila_18=60`): Android 13, 60 de borde a borde, 20 de control y 10 del diálogo; Android 16, 30 y 10. La pasada entera (B1 a B10) va con la próxima CI completa.
