@@ -16,8 +16,9 @@ import java.util.concurrent.CancellationException
  * excepción sale cuando falla la entrada o la salida (la misma, sin envolver: así llegan un disco lleno y la cancelación),
  * que la salida se vacía una vez y al final, que nada se cierra, y qué queda escrito.
  *
- * Lo escrito antes de un fallo es lo único que puede cambiar al ir por lotes: hoy se exige un principio de lo que tocaba,
- * con todos los lotes enteros anteriores al fallo, contando el lote más grande que admite el plan ([LOTE]).
+ * De lo escrito antes de un fallo se exige aquí un mínimo: un principio de lo que tocaba, con los registros anteriores
+ * contados de [LOTE] en [LOTE]. Que sea exactamente lo de la 2.1.2 (R23-1) lo exigen [CaracterizacionTest] y
+ * [FlujoDiferencialTest].
  */
 class EfectosDeFlujoTest {
     private val clave = Secreto.Clave(ByteArray(32) { it.toByte() })
