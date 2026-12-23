@@ -312,6 +312,20 @@ class FirmasDiferencialTest {
         }
     }
 
+    /** R35-1: U+180E en los extremos de un texto o en su firma, como la 2.1.2 en Android: se quita. En medio del texto se queda. */
+    @Test fun elEspacioQueSoloQuitaAndroid() = Identity(ByteArray(32) { 9 }).use { yo ->
+        val limpio = signText("Hola", yo)
+        for (t in listOf("\u180EHola", "Hola\u180E")) {
+            assertEquals("firma lo mismo que sin él", limpio, signText(t, yo))
+            assertEquals("y la 2.1.2 lo da por bueno", "Hola", compruebaTextoLa212(signText(t, yo)).text)
+        }
+        val firma = limpio.length - 40
+        for (b in listOf("\u180E$limpio", "$limpio\u180E", limpio.take(firma) + "\u180E" + limpio.drop(firma))) assertEquals("Hola", verifySignedText(b).text)
+        val enMedio = signText("Ho\u180Ela", yo)
+        assertEquals("Ho\u180Ela", verifySignedText(enMedio).text)
+        assertEquals("Ho\u180Ela", compruebaTextoLa212(enMedio).text)
+    }
+
     /**
      * R16-10: el NFC del núcleo es el de Unicode 18.0, y el de la v2.1.2 el del móvil. En cada punto de código que la JVM de
      * este test conoce, solo, detrás de una letra y entre marcas, dan lo mismo. De los que no conoce, solo pueden dar otra cosa las

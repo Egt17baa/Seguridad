@@ -103,17 +103,26 @@ class TextoDiferencialTest {
     }
 
     /**
-     * Las 65 536 unidades, contra `Char.isWhitespace` de Kotlin. En el móvil manda Android (R16-1): la variante `pruebaAbort`
+     * Las 65 536 unidades, contra `Char.isWhitespace` de Kotlin, con la única excepción de [ESPACIOS_SOLO_DE_ANDROID]. Manda Android (R16-1, R35-1): la variante `pruebaAbort`
      * compara allí las respuestas con una copia de la lista, que se comprueba aquí, y dice cuáles cambian.
      */
     @Test fun espaciosDeKotlin() {
-        val distintos = (0..0xFFFF).map { it.toChar() }.filter { (codigo("S${it}G1:AAAA") != Codigo.SIN_PREFIJO) != it.isWhitespace() }
-        assertEquals("unidades que Rust y Kotlin no ven igual", emptyList<Char>(), distintos)
+        val delNucleo = (0..0xFFFF).filter { codigo("S${it.toChar()}G1:AAAA") != Codigo.SIN_PREFIJO }
+        mismosEspaciosSalvoLosDeAndroid("Rust y Kotlin", delNucleo.toSet(), (0..0xFFFF).filter { it.toChar().isWhitespace() }.toSet())
         // The copy of the list that the test variant compares with Android's answers.
         val art = generateSequence(File(".").absoluteFile) { it.parentFile }.map { File(it, "app/src/pruebaAbort/java/app/seguridad/pruebaabort/ComprobarArt.kt") }.first { it.isFile }
         val copia = Regex("""0x([0-9A-F]+)\.\.0x([0-9A-F]+)""").findAll(art.readText().substringAfter("ESPACIOS_DEL_NUCLEO = listOf(").substringBefore("\n)"))
             .flatMap { it.groupValues[1].toInt(16)..it.groupValues[2].toInt(16) }.toList()
-        assertEquals("la lista de ComprobarArt.kt", (0..0xFFFF).filter { it.toChar().isWhitespace() }, copia)
+        assertEquals("la lista de ComprobarArt.kt", delNucleo, copia)
+    }
+
+    /** R35-1: con U+180E en cualquier sitio, un `SG1:` de la 2.1.2 se abre, como en la 2.1.2 en Android. */
+    @Test fun elEspacioQueSoloQuitaAndroid() {
+        val token = DeLa212.sg1Cifrar("Nos vemos el lunes.", conClave, 2, barata, AleatorioFijo(1))
+        for (t in listOf("\u180E$token", "S\u180E" + token.drop(1), token.take(40) + "\u180E" + token.drop(40), "$token\u180E")) {
+            assertEquals("Nos vemos el lunes.", Hoy.sg1Abrir(t, conClave))
+            assertTrue("the oracle on the JVM does not", runCatching { DeLa212.sg1Abrir(t, conClave) }.isFailure)
+        }
     }
 
     /** Lo que acepta el decodificador del JDK, y los mismos bytes: los que sobran, el relleno y los dos alfabetos. */

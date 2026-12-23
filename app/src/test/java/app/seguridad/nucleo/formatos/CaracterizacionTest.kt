@@ -188,7 +188,7 @@ class CaracterizacionTest {
         }
         // Qué caracteres se quitan como espacios: los 65 536 (solo se quitan los que dejan el prefijo entero).
         val quita = { l: Lado -> (0..0xFFFF).filter { desenlace { l.sg1Abrir("S${it.toChar()}G1:AAAA", conClave) } != Desenlace.Mal("CryptoFailure", prefijo) } }
-        assertEquals("los espacios de un SG1", quita(DeLa212), quita(Hoy))
+        mismosEspaciosSalvoLosDeAndroid("los espacios de un SG1", quita(Hoy).toSet(), quita(DeLa212).toSet())
         assertTrue(' '.code in quita(DeLa212))
 
         foto.vistos(noCompatible, version, "Esto es un archivo cifrado", "Esto es un texto cifrado", "Algoritmo desconocido", "Derivación de clave desconocida", fueraDeRango, GENERICO, prefijo, incompleto)

@@ -94,8 +94,38 @@ La CI #198 dio rojo en `emulador`: «ART falla con la guarda: espacios». La lis
 | En medio de un texto firmado | Válida | Válida |
 
 - **Los mensajes, las tarjetas, las claves en hex y los nombres de archivo no cambian:** ahí los espacios los sigue quitando Kotlin.
-- **Propuesta para el director, sin aplicar:** añadir U+180E a `es_espacio`. Con ese cambio, probado en una copia, los once casos dan lo mismo que la 2.1.2 en Android. No abre nada que la 2.1.2 no abra, y ese carácter no se ve.
+- **Propuesta al director (aplicada después, R35-1):** añadir U+180E a `es_espacio`. Con ese cambio, probado en una copia, los once casos dan lo mismo que la 2.1.2 en Android. No abre nada que la 2.1.2 no abra, y ese carácter no se ve.
 - **Efecto en los tests:** fallan dos, y solo por ese carácter. `TextoDiferencialTest.espaciosDeKotlin` pasaría a esperar los de la JVM más U+180E. `CaracterizacionTest.sg1` compara las 65 536 unidades con el oráculo en la JVM y **no se toca sin su permiso**: hace falta esa excepción, con nombre.
+
+### Decidido y aplicado (R35-1)
+
+- U+180E está en `es_espacio` (`nucleo/src/formato/texto.rs`). La lista, de 29, queda fijada en `texto_espacios_de_android`.
+- La excepción de la JVM es una constante con un solo valor (`EspaciosDeAndroid.kt`). La usan `CaracterizacionTest.sg1` y `TextoDiferencialTest.espaciosDeKotlin`, y falla sola si cambia uno de los dos lados.
+- Los once casos de la tabla son tests: `elEspacioQueSoloQuitaAndroid`, en `TextoDiferencialTest` y en `FirmasDiferencialTest`. El oráculo no se ha tocado.
+- **Medido en Android 16 (CI #200, emulador x86_64, sobre `35f63e44`, antes del arreglo):** «solo Android: U+180E; solo el núcleo: ninguno», en las 65 536 unidades. Se cumple la condición de R35-1.
+- **Sin medir en Android 13.** `ComprobarArt` nombra los caracteres que difieran, para verlo cuando corra en la API 33 (R34-4).
+
+## Inventario de las funciones de la plataforma (R35-2, 23-12-2026)
+
+Qué funciones de Java o de Android usaba la 2.1.2 en lo que hoy hace el núcleo, y cómo se sabe que en Android dan lo mismo. Sale de leer `Crypto.kt`, `FileCrypto.kt`, `pk/` y `Vault.kt` del oráculo.
+
+| Función | Dónde la usaba la 2.1.2 | Comprobación en Android |
+|---|---|---|
+| `Char.isWhitespace`, `trim()` | Los espacios de un `SG1:` y de un texto firmado | `ComprobarArt`, las 65 536 unidades (`espaciosDistintos`) |
+| `Base64.getUrlDecoder`, `getUrlEncoder` | `SG1:`, mensajes y firmas | `ComprobarArt` (`plataformaDistinta`): 100 000 textos inventados y lo que da la JVM |
+| Lector de UTF-8 estricto (`CharsetDecoder`) | Tarjeta, mensaje, texto firmado y nombre de un archivo para un contacto | `plataformaDistinta`: todos los pares de bytes, y tres y cuatro bytes en torno a cada límite |
+| Escritor de UTF-8 estricto (`CharsetEncoder`) | Lo mismo, al cifrar o firmar | `plataformaDistinta`: las 65 536 unidades y parejas enteras y rotas |
+| `Normalizer` (NFC) | El nombre de la tarjeta y el texto firmado | **Sin comprobación aquí.** Android cambia de tablas con la versión, así que no hay «un Android»: es R16-10 y R25, con su lista cerrada en `FirmasDiferencialTest.nfcComoLaJvm` |
+| Contraseña a UTF-8 | Todas las derivaciones | No hace falta: la 2.1.2 lo hacía a mano (`utf8Of`), sin la plataforma |
+| `String.codePoints` | Los caracteres prohibidos de un nombre | No hace falta: solo junta parejas de sustitutos. La lista es fija y propia |
+| `Int` y `Long` a texto, `padStart` | La huella y los datos asociados de la bóveda | No hace falta: `toString` de un entero no depende del idioma ni de la versión |
+| `ByteBuffer` | Las cabeceras y los contadores | No hace falta: siempre el byte alto primero, por su contrato |
+| `lastIndexOf`, `replace`, `substring` | El bloque firmado | No hace falta: comparan unidades, sin tablas |
+| Cifrados, KDF, resúmenes y firmas | Todo | Fuera de la regla: son primitivas y tienen sus vectores |
+
+Sigue en Kotlin, y por eso no puede cambiar: buscar el `SG1:` dentro de un texto, los espacios de mensajes, tarjetas y claves en hexadecimal, los nombres de archivo, el JSON y el Base64 de la bóveda.
+
+**Sin medir todavía en Android:** las tres comprobaciones de `plataformaDistinta` y la de los espacios con la lista ya corregida. Las respuestas de la JVM están fijadas en `InformeDeCierreTest.laPlataformaDeLaJvm`. En API 33, después de la parte 2 (R34-4).
 
 ## Revisión experto-seguridad-cripto
 
