@@ -240,6 +240,41 @@ class FirmasDiferencialTest {
     }
 
     /** Todo lo que el núcleo copia de un texto y de un archivo se borra: la entrada en UTF-16 y el texto normalizado en UTF-8. */
+    /** B-1 de la revisión: el bloque de 64 KiB por el que pasa el archivo queda a cero, también si la lectura falla o la firma no vale. */
+    @Test fun elBloqueDelArchivoSeBorra() = Identity(ByteArray(32) { 9 }).use { yo ->
+        val sgsig = signFile(ByteArrayInputStream(ByteArray(100_000) { 7 }), yo)
+        for (fallaEn in listOf(Int.MAX_VALUE, 1)) for ((que, hacer) in listOf<Pair<String, (InputStream) -> Unit>>(
+            "firmar" to { signFile(it, yo) }, "comprobar" to { verifyFileSignature(it, sgsig) }, "firma mala" to { verifyFileSignature(it, sgsig.con(100 to 0)) },
+        )) {
+            var visto: ByteArray? = null
+            var van = 0
+            val dentro = ByteArrayInputStream(ByteArray(100_000) { 7 })
+            val espia = object : InputStream() {
+                override fun read() = error("no se usa")
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    visto = b
+                    if (van++ == fallaEn) throw IOException("fuera")
+                    return dentro.read(b, off, len)
+                }
+            }
+            val bien = runCatching { hacer(espia) }.isSuccess
+            assertEquals(que, fallaEn == Int.MAX_VALUE && que != "firma mala", bien)
+            assertEquals(que, 64 * 1024, visto?.size)
+            assertTrue(que, visto!!.all { it == 0.toByte() })
+        }
+    }
+
+    /** I-3 de la revisión: la clave de quien firma no se escribe si el texto se rechaza. */
+    @Test fun sinFirmaBuenaNoHayClave() = Identity(ByteArray(32) { 9 }).use { yo ->
+        val bloque = signText("Hola", yo)
+        val ed = ByteArray(32)
+        val e = assertThrows(NucleoException::class.java) { NucleoPk.textoVerificar("b$bloque".toCharArray(), ed) }
+        assertEquals(Codigo.FIRMA_NO_VALIDA, e.codigo)
+        assertArrayEquals(ByteArray(32), ed)
+        NucleoPk.textoVerificar(bloque.toCharArray(), ed)
+        assertArrayEquals(yo.edPublic, ed)
+    }
+
     @Test fun loFirmadoSeBorra() = Identity(ByteArray(32) { 9 }).use { yo ->
         val n = 200_000
         val texto = "a".repeat(n)
@@ -253,6 +288,8 @@ class FirmasDiferencialTest {
         for ((que, borrado, alMenos) in listOf(
             Triple("firmar un texto", borrados { bloque = signText(texto, yo) }, 3 * n),
             Triple("comprobar un texto", borrados { assertEquals(texto, verifySignedText(bloque).text) }, 3 * n),
+            // Además de lo pegado (2 n): lo normalizado, que aquí no llega a salir.
+            Triple("comprobar un texto con otra firma", borrados { assertThrows(CryptoFailure::class.java) { verifySignedText("b$bloque") } }, 3 * n),
             Triple("firmar un archivo", borrados { sgsig = signFile(ByteArrayInputStream(datos), yo) }, n),
             Triple("comprobar un archivo", borrados { verifyFileSignature(ByteArrayInputStream(datos), sgsig) }, n),
         )) assertTrue("$que: $borrado bytes", borrado >= alMenos)

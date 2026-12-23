@@ -117,6 +117,20 @@ class TarjetaDiferencialTest {
         assertTrue(igual("buena", aMano(kem())) is Desenlace.Bien)
     }
 
+    /** I-3 de la revisión: con una tarjeta mala, por dentro o por la firma, las claves no se escriben. */
+    @Test fun sinTarjetaBuenaNoHayClaves() {
+        val (ed, kem) = ByteArray(32) to ByteArray(1216)
+        val buena = aMano(kem())
+        for (mala in listOf(buena.con(buena.size - 40 to buena[buena.size - 40] + 1), aMano(ByteArray(1216) { -1 }), aMano(kem(), "\n".toByteArray()), aMano(kem(), byteArrayOf(-1)), buena.copyOf(50))) {
+            assertThrows(NucleoException::class.java) { NucleoPk.tarjetaLeer(mala, ed, kem) }
+            assertArrayEquals(ByteArray(32), ed)
+            assertArrayEquals(ByteArray(1216), kem)
+        }
+        NucleoPk.tarjetaLeer(buena, ed, kem)
+        assertArrayEquals(kem(), kem)
+        assertArrayEquals(IdentidadLa212(semilla).use { it.edPublic }, ed)
+    }
+
     /** Los 7 puntos de orden pequeño de X25519 (RFC 7748, §6.1), con el bit alto, que no cuenta, a 0 y a 1. */
     @Test fun x25519DeOrdenPequeno() {
         val p = PuntoDeEd25519.enBytes(PuntoDeEd25519.P)

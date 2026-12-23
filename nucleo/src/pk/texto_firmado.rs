@@ -77,8 +77,9 @@ impl<'a> Normalizado<'a> {
 /// Los caracteres del texto normalizado, con los espacios del final. Los sustitutos sueltos, que quien llama ya ha rechazado, se
 /// saltan.
 ///
-/// Límite con nombre: para ordenar una fila de marcas seguidas, el crate la guarda entera en memoria suya, que no pasa por
-/// [`reservar`] ni se borra. En un texto de verdad son cuatro marcas y no sale de la pila.
+/// Límite con nombre: para ordenar una fila de marcas seguidas, el crate la guarda entera en memoria suya. El asignador la borra
+/// al soltarla, pero no pasa por [`reservar`]: si ahí falta memoria, el proceso se cierra. En un texto de verdad son cuatro marcas
+/// como mucho y no salen de la pila, donde no se borran.
 fn caracteres(unidades: &[u16]) -> impl Iterator<Item = char> {
     let mut tras_retorno = false;
     char::decode_utf16(unidades.iter().copied())

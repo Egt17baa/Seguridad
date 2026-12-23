@@ -49,7 +49,8 @@
 
 ## Límites con nombre
 
-- El crate guarda una fila de marcas seguidas en memoria propia, que no pasa por `reservar`. En un texto normal son cuatro marcas como mucho, están en la pila y no se borran.
+- El crate guarda una fila de marcas seguidas en memoria propia. El asignador del núcleo la borra al soltarla, pero no pasa por `reservar`: si ahí falta memoria, el proceso se cierra. En un texto normal son cuatro marcas como mucho, están en la pila y no se borran.
+- Si la identidad se cierra mientras se lee el archivo que se firma, sale `IllegalStateException` («La identidad está cerrada») y no hay firma; la 2.1.2 la terminaba, porque tomaba la clave antes de leer. La app no llega: cada operación abre su identidad y la cierra al acabar.
 - El NFC se calcula dos veces al firmar, para reservar una sola.
 
 ## Revisión experto-seguridad-cripto

@@ -104,7 +104,8 @@ fun Identity.cardBytes(name: String): ByteArray {
  * Lee y comprueba una tarjeta. Lanza [CryptoFailure] (nunca otra excepción) si no mide exactamente lo que dice su
  * longitud de nombre, si la cabecera no es la de una tarjeta de la suite 1, si la firma no es válida para su clave
  * Ed25519, si la clave X-Wing no se decodifica o su parte X25519 es de orden pequeño, o si
- * el nombre mide más de [MAX_NAME_BYTES] bytes, no es UTF-8 válido o no está en NFC. Con más de [MAX_CARD_BYTES] bytes se rechaza sin mirarla.
+ * el nombre mide más de [MAX_NAME_BYTES] bytes, no es UTF-8 válido o no está en NFC. Con más de [MAX_CARD_BYTES] bytes se
+ * rechaza sin mirarla.
  */
 fun parseCard(bytes: ByteArray): Card {
     val edPublic = ByteArray(ED_PUBLIC_BYTES)
@@ -196,18 +197,20 @@ private fun readCardText(text: String): Pair<Card, ByteArray> {
  * | U+E000–F8FF, U+F0000–10FFFF | uso privado, con los no caracteres de esos planos |
  * | U+1BCA0–1BCA3 | controles de formato shorthand |
  * | U+1D173–1D17A | formato musical |
- * | U+E0000–E0FFF | etiquetas y selectores de variación suplementarios (se pierden las banderas de subdivisión, a cambio de evitar el «ASCII smuggling») |
+ * | U+E0000–E0FFF | etiquetas y selectores de variación suplementarios (ver abajo) |
  *
  * **Se admiten expresamente** U+200C y U+200D (no unir y unir de ancho cero: hacen falta en persa, devanagari y emoji
  * compuestos), U+FE00–FE0F (selectores de variación; U+FE0F hace falta en los emoji) y U+180B–180D y U+180F
- * (selectores de variación mongoles).
+ * (selectores de variación mongoles). Los suplementarios no: se pierden las banderas de subdivisión, a cambio de evitar el
+ * «ASCII smuggling».
  *
  * **La lista es fija a propósito.** No se usa `Character.getType`: una categoría que cambie con la versión de Unicode
  * o de ICU haría que un móvil aceptase una tarjeta que otro rechaza. La base es Default_Ignorable_Code_Point de
  * Unicode 15.1, más Cc, Zl y Zp, el uso privado, los sustitutos sueltos y los no caracteres. Se aplica igual al crear
  * ([cardBytes]) y al leer ([parseCard]): lo hace el núcleo, con una copia de esta lista (`prohibido` en
  * `nucleo/src/pk/tarjeta.rs`; `TarjetaDiferencialTest` las compara enteras). Esta es la de los nombres que se
- * enseñan. **A partir de la 1.2.0, cualquier endurecimiento posterior se hará solo al mostrar el nombre, nunca al leerlo**: la 1.2.x tiene que seguir leyendo toda tarjeta que la 1.2.0 aceptaba.
+ * enseñan. **A partir de la 1.2.0, cualquier endurecimiento posterior se hará solo al mostrar el nombre, nunca al leerlo**: la
+ * 1.2.x tiene que seguir leyendo toda tarjeta que la 1.2.0 aceptaba.
  *
  * Los nombres de archivo que se enseñan o se guardan (`safeFileName` y `sanitizeReceivedName`) quitan esta lista y algo
  * más (`isHiddenInName`, en `crypto/FileCrypto.kt`; CIFRADO-2): eso no cambia lo que se lee aquí.

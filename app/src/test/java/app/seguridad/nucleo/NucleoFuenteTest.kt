@@ -437,6 +437,13 @@ class NucleoFuenteTest {
         assertEquals(listOf("semilla: JByteArray<'local>,", "let semilla = copiar_fijo(env, &semilla)?;", "let identidad = Identidad::desde_semilla(&semilla)?;", "drop(semilla);"), nueva.lines().map { it.trim() }.filter { "semilla" in it })
         val fijo = repoFile("nucleo/src/jni/mod.rs").readText().substringAfter("fn copiar_fijo<").substringBefore("\n}\n")
         for (l in listOf(") -> Result<Zeroizing<[u8; N]>, Codigo> {", "let mut leido = Zeroizing::new([0i8; N]);", "let mut copia = Zeroizing::new([0u8; N]);")) assertTrue(l, l in fijo)
+        // B-1 of the review of tasks 2.9 and 2.10: the key that comes out of the seed is an array too, and what the core gives in Signatures.kt.
+        val claves = repoFile("nucleo/src/pk/identidad.rs").readText().substringAfter("fn desde_semilla(").substringBefore("\n    }\n").lines().map { it.trim() }
+        assertEquals(listOf("let mut clave = Zeroizing::new([0; 32]);"), claves.filter { "clave = " in it })
+        assertEquals("both keys come out in it", 2, claves.count { "&mut *clave)?;" in it })
+        val firmas = repoFile("app/src/main/java/app/seguridad/crypto/pk/Signatures.kt").readText()
+        assertTrue("private fun text(utf8: ByteArray): String = try {\n    utf8.decodeToString()\n} finally {\n    utf8.fill(0)\n}\n" in firmas)
+        assertEquals("nobody else reads them", 1, firmas.split("decodeToString(").size - 1)
         val guarda = Regex("""\bforget\b|\bManuallyDrop\b|\bleak\b""")
         val carriles = repoFile("nucleo/src/jni").listFiles().orEmpty().filter { it.name != "mod.rs" }
         assertTrue(carriles.any { it.name == "pk.rs" })
