@@ -279,6 +279,14 @@ class WorkflowHardeningTest {
         |          persist-credentials: false
         |      - name: Rehearse the publishing against a local server
         |        run: python3 -I scripts/publicar/ensayo-publicar.py
+        |BUILD_TOOLS
+        |UNSIGNED
+        |      - name: The source archive of this commit
+        |        run: |
+        |          version="¤(sed -n 's/^ *versionName = "\(.*\)"¤/\1/p' app/build.gradle.kts)"
+        |          bash scripts/publicar/fuentes.sh "¤GITHUB_SHA" "¤version" "¤RUNNER_TEMP/fuentes"
+        |      - name: The whole chain, with the real files and a throwaway key
+        |        run: python3 -I scripts/publicar/ensayo-publicar.py --sin-firmar "¤RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" --fuentes "¤RUNNER_TEMP"/fuentes/Clavero-*-source.tar.gz
     """
 
     /**
@@ -2009,6 +2017,10 @@ class WorkflowHardeningTest {
         // P8-3: also when publicar failed after publishing, and never when nothing was to be published.
         val looks = "    if: \${{ !cancelled() && needs.comprobar-firma.result == 'success' && needs.publicar.result != 'skipped' }}\n"
         for (other in listOf("", "    if: always()\n", "    if: \${{ !cancelled() }}\n", "    if: false\n")) refused("comprobar-publicada", looks, other)
+        // P.11, step 3: the real files go through the chain too, and nothing of it is skipped.
+        refused("ensayo-publicar", "        run: python3 -I scripts/publicar/ensayo-publicar.py --sin-firmar", "        run: true || python3 -I scripts/publicar/ensayo-publicar.py --sin-firmar")
+        refused("ensayo-publicar", "          path: \${{ runner.temp }}/sin-firmar\n", "")
+        refused("ensayo-publicar", " | sha256sum --check --strict\n", "\n")
         refused("ensayo-publicar", "    needs: [build]\n", "    needs: [build]\n    if: github.event_name == 'workflow_dispatch'\n")
         // The token, in another step or another job; and anyone else who makes a release.
         refused("build", steps, "    env:\n      X: \${{ github.token }}\n$steps")

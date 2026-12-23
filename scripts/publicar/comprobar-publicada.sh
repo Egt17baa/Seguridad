@@ -70,4 +70,4 @@ if [ "$males" -ne 0 ]; then
     echo "::error::$tag $publicada: $males comprobaciones, mal. Mira las líneas de arriba antes de anunciarla. Si algo no cuadra de verdad, avisa en el README y saca otra versión."
     exit 1
 fi
-echo "$tag: lo que se descarga es lo que se comprobó, con la firma de siempre y la atestación de GitHub."
+echo "$tag: lo que se descarga es lo que se comprobó, con la firma de esa clave y la atestación de GitHub."

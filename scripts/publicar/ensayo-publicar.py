@@ -5,23 +5,33 @@
 # library, no network beyond 127.0.0.1, no secret and no real release.
 #
 #   python3 -I scripts/publicar/ensayo-publicar.py [--publicador <file>] [case …]
+#   ANDROID_HOME=… python3 -I scripts/publicar/ensayo-publicar.py --sin-firmar <unsigned.apk> --fuentes <…-source.tar.gz>
 #
 # Every case runs publicar.py as the workflow does, in its own process, and after each run `revisa` checks what must hold
 # always: only the six files, whole, were ever published; nothing was written after publishing; no release of others
 # changed; the token is in no output. Without arguments it also runs the controls: altered copies of publicar.py (one
 # that publishes before uploading, one that does not read back…), and each has to make its case fail.
+# The second form is the whole chain with the real files (P.11, step 3) and nothing invented but the key, made here and thrown
+# away: firmar.sh signs, publicar.py publishes, and comprobar-publicada.sh downloads and compares. It has to accept what was
+# published with the certificate of that key and refuse it with the real one's, only for that. The attestation of GitHub is
+# not rehearsed: `gh` is a stand-in that says yes.
 # Exit 0 only if every case passes and every control is caught.
 import argparse
+import base64
 import contextlib
 import hashlib
 import http.client
 import importlib.util
 import io
 import json
+import os
+import re
+import secrets
 import signal
 import ssl
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -34,10 +44,19 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(AQUI))  # -I leaves it out
 from github_de_mentira import ESCRITURA, LECTURA, REPO, Corta, Fallo, GitHubDeMentira, Manejador, Responde, corta, responde  # noqa: E402
 
-VERSION, ETIQUETA = "3.0.0", "v3.0.0"
+RAIZ = AQUI.parent.parent
 COMMIT, OTRO = "a" * 40, "b" * 40
-APK, FUENTES = f"Clavero-{ETIQUETA}.apk", f"Clavero-{VERSION}-source.tar.gz"
-SEIS = [APK, APK + ".sha256", FUENTES, FUENTES + ".sha256", "LICENSE.txt", "NOTICE.txt"]
+
+
+def nombra(version):
+    global VERSION, ETIQUETA, APK, FUENTES, SEIS, TIPOS
+    VERSION, ETIQUETA = version, "v" + version
+    APK, FUENTES = f"Clavero-{ETIQUETA}.apk", f"Clavero-{VERSION}-source.tar.gz"
+    SEIS = [APK, APK + ".sha256", FUENTES, FUENTES + ".sha256", "LICENSE.txt", "NOTICE.txt"]
+    TIPOS = {APK: "application/vnd.android.package-archive", FUENTES: "application/gzip"}
+
+
+nombra("3.0.0")
 BLOQUE = "**Código:** la etiqueta {etiqueta} y `Clavero-{version}-source.tar.gz`.\n\n```\n{sumas}\n```\n"
 
 CREAR = ("POST", r"/releases$")
@@ -50,7 +69,6 @@ BORRAR = ("DELETE", r"/releases/\d+$")
 
 # The whole sentence: «borrado» alone is also in «No se ha podido borrar el borrador».
 BORRADO = "está borrado: se puede repetir el trabajo"
-TIPOS = {APK: "application/vnd.android.package-archive", FUENTES: "application/gzip"}
 
 CASOS = {}
 
@@ -1243,6 +1261,75 @@ def ejecuta(publicador, nombre):
     return None
 
 
+def orden(que, entorno, *argumentos):
+    """Its exit code and all it says."""
+    r = subprocess.run(argumentos, env={**os.environ, **entorno}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+    print(f"{que}: salida {r.returncode}", flush=True)
+    return r.returncode, r.stdout.decode("utf-8", "replace")
+
+
+def firma_desechable(sin_firmar, firmado, carpeta):
+    """Signs with a key made here, as the job firma does, and returns the SHA-256 of its certificate."""
+    almacen, contrasena = carpeta / "ensayo.p12", secrets.token_hex(24)
+    clave = {"ENSAYO": contrasena}
+    codigo, dicho = orden("clave de usar y tirar", clave, "keytool", "-genkeypair", "-keystore", str(almacen), "-storetype", "PKCS12", "-alias", "ensayo",
+                          "-keyalg", "RSA", "-keysize", "4096", "-validity", "2", "-dname", "CN=Ensayo\\, no publicar", "-storepass:env", "ENSAYO")
+    exige(codigo == 0, "keytool no ha podido crear la clave")
+    cert = subprocess.run(["keytool", "-exportcert", "-keystore", str(almacen), "-alias", "ensayo", "-storepass:env", "ENSAYO"],
+                          env={**os.environ, **clave}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout
+    codigo, dicho = orden("firmar.sh", {"CLAVE_BASE64": base64.b64encode(almacen.read_bytes()).decode(), "CLAVE_ALIAS": "ensayo", "CLAVE_ALMACEN": contrasena,
+                                        "CLAVE_ENTRADA": contrasena, "RUNNER_TEMP": str(carpeta)}, "bash", str(AQUI / "firmar.sh"), str(sin_firmar), str(firmado))
+    exige(codigo == 0, f"no se ha podido firmar: {dicho}")
+    return hashlib.sha256(cert).hexdigest()
+
+
+def huella_de_subida():
+    texto = (RAIZ / ".github/workflows/build-apk.yml").read_text(encoding="utf-8")
+    return re.search(r"^  UPLOAD_CERT_SHA256: ([0-9A-F]{64})$", texto, re.M)[1].lower()
+
+
+def cadena(publicador, sin_firmar, fuentes, carpeta):
+    """The real files, from the unsigned APK to what anyone downloads."""
+    version = re.fullmatch(r"Clavero-([0-9]+\.[0-9]+\.[0-9]+)-source\.tar\.gz", fuentes.name)
+    exige(version, f"{fuentes.name} no es el archivo de fuentes")
+    exige(sin_firmar.is_file() and fuentes.is_file(), "faltan los archivos reales")
+    nombra(version[1])
+    e = Ensayo(publicador, carpeta)
+    try:
+        huella = firma_desechable(sin_firmar, e.archivos / APK, carpeta)
+        (e.archivos / FUENTES).write_bytes(fuentes.read_bytes())
+        with tarfile.open(fuentes) as t:
+            for nombre in ("LICENSE", "NOTICE"):
+                (e.archivos / f"{nombre}.txt").write_bytes(t.extractfile(f"Clavero-{VERSION}/{nombre}").read())
+        for nombre in (APK, FUENTES):
+            e.suma(nombre)
+        e.bloque = AQUI / "bloque-notas.md"
+        e.corre(0, f"Publicada: Clavero {VERSION}")
+        e.publicada()
+        print(f"publicar.py: publicada {ETIQUETA} en el servidor de mentira, con {(e.archivos / APK).stat().st_size} bytes de APK")
+
+        programas = carpeta / "bin"
+        programas.mkdir()
+        (programas / "gh").write_text("#!/bin/sh\nexit 0\n")
+        (programas / "gh").chmod(0o755)
+        sumas = {k: hashlib.sha256((e.archivos / n).read_bytes()).hexdigest() for k, n in (("FIRMADO", APK), ("FUENTES", FUENTES))}
+
+        def comprueba(que, certificado):
+            return orden(f"comprobar-publicada.sh, {que}", {
+                **sumas, "GITHUB_SERVER_URL": e.s.raiz, "GITHUB_API_URL": e.s.raiz, "GITHUB_REPOSITORY": REPO, "GITHUB_REF_NAME": ETIQUETA, "GITHUB_SHA": COMMIT,
+                "GH_TOKEN": LECTURA, "ESPERA": "0", "PATH": f"{programas}:{os.environ['PATH']}", "no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1",
+            }, "bash", str(AQUI / "comprobar-publicada.sh"), str(sin_firmar.resolve()), certificado, str(carpeta / que))
+        codigo, dicho = comprueba("con-la-clave-desechable", huella)
+        exige(codigo == 0 and "::error::" not in dicho, f"no da por bueno lo descargado: {dicho}")
+        codigo, dicho = comprueba("con-la-de-subida", huella_de_subida())
+        errores = [x for x in dicho.splitlines() if "::error::" in x]
+        exige(codigo == 1 and "no es la clave de subida" in dicho, f"la clave desechable pasa por la de subida: {dicho}")
+        # Nothing else is wrong: the signature and the summary.
+        exige(len(errores) == 2 and f"la firma de {APK} no es la que tiene que ser" in errores[0] and "1 comprobaciones, mal" in errores[1], f"la rechaza por otra cosa: {dicho}")
+    finally:
+        e.s.cierra()
+
+
 def controles(publicador):
     fallos = 0
     if not publicador.is_file():
@@ -1275,8 +1362,21 @@ def controles(publicador):
 def main():
     p = argparse.ArgumentParser(allow_abbrev=False)
     p.add_argument("--publicador", type=Path, default=AQUI / "publicar.py")
+    p.add_argument("--sin-firmar", type=Path)
+    p.add_argument("--fuentes", type=Path)
     p.add_argument("casos", nargs="*")
     a = p.parse_args()
+    if a.sin_firmar or a.fuentes:
+        if not (a.sin_firmar and a.fuentes) or a.casos:
+            p.error("--sin-firmar y --fuentes van juntos y sin casos")
+        with tempfile.TemporaryDirectory(prefix="ensayo-publicar-") as carpeta:
+            try:
+                cadena(a.publicador, a.sin_firmar, a.fuentes, Path(carpeta))
+            except NoCuadra as x:
+                print(f"::error::Ensayo de la cadena: {x}")
+                return 1
+        print("Ensayo de la cadena, con los archivos reales: lo descargado pasa con la clave desechable y no con la de subida.")
+        return 0
     if desconocidos := [c for c in a.casos if c not in CASOS]:
         p.error("no hay ningún caso " + ", ".join(desconocidos))
     fallos = 0

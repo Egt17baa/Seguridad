@@ -309,6 +309,35 @@ jobs:
       - name: Rehearse the publishing against a local server
         run: python3 -I scripts/publicar/ensayo-publicar.py
 
+      # P.11, step 3: the real files of this run through the whole chain, signed with a key made there and thrown away. The
+      # archive is made here, as in comprobar-firma: this job runs in every PR, and reproducible does not.
+      # Of the SDK, only apksigner and zipalign (scripts/android-sdk.sh, sdk-versions.properties).
+      - name: Install the build-tools, with their SHA-256
+        run: |
+          bash scripts/android-sdk.sh "$RUNNER_TEMP/android-sdk" --solo build-tools
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      # Outside the checkout: an artifact must never replace a script that runs here.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-sin-firmar
+          path: ${{ runner.temp }}/sin-firmar
+
+      - name: The unsigned APK is the one build checked
+        env:
+          SUMA: ${{ needs.build.outputs.sha256 }}
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+
+      - name: The source archive of this commit
+        run: |
+          version="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)"
+          bash scripts/publicar/fuentes.sh "$GITHUB_SHA" "$version" "$RUNNER_TEMP/fuentes"
+
+      - name: The whole chain, with the real files and a throwaway key
+        run: python3 -I scripts/publicar/ensayo-publicar.py --sin-firmar "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" --fuentes "$RUNNER_TEMP"/fuentes/Clavero-*-source.tar.gz
+
   # What can be refused before the owner is asked to approve (scripts/publicar/puerta.sh). In every trusted run: if it were
   # skipped by hand from main, firma would be too. Its token only reads, and does not see drafts.
   puerta:
