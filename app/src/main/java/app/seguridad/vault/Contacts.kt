@@ -223,12 +223,12 @@ sealed interface CardCheck {
  *  5. [CardCheck.KeysChanged]: el nombre, con la misma clave, es el de un contacto (su título o el nombre de su tarjeta)
  *     con otras claves;
  *  6. [CardCheck.UnreadableNamesake] (3.0, R35-3): el nombre, con la misma clave, es el título de un contacto cuya tarjeta no
- *     se lee (por ejemplo, porque su nombre no está en el NFC del núcleo, R25). El título se compara también en ese NFC
- *     (RZ2-1): el del móvil no ordena las marcas que no conoce;
+ *     se lee (por ejemplo, porque su nombre no está en el NFC del núcleo, R25);
  *  7. [CardCheck.New].
  * Un nombre vacío no coincide con nada. Los pasos 4 a 6 usan la misma clave: sin invisibles (ZWJ, ZWNJ…), en NFKC (las
  * letras de ancho completo son las normales), con cada tramo de espacios (también el de no separación) como uno solo y
- * sin distinguir mayúsculas. Un nombre de persona no se trata como un dominio: «bea.ruiz» no es «Bea» (ronda de la tarea
+ * sin distinguir mayúsculas, y al final en el NFC del núcleo (RZ2-1 y su repaso): el del móvil no ordena las marcas que su
+ * Unicode no conoce, y el nombre de toda tarjeta que se lee viene en el del núcleo. Un nombre de persona no se trata como un dominio: «bea.ruiz» no es «Bea» (ronda de la tarea
  * 11, M-2). **Límite con nombre:** las letras parecidas de otra escritura (la «е» cirílica en «Bеa») y también las de
  * la latina (revisión final de la 2.1.2, B2-3: la «ı» sin punto, las versalitas como «ʀ» o «ᴀ», una «I» mayúscula por
  * una «l», «rn» por «m») siguen pasando como un nombre distinto (y entonces dan [CardCheck.New]); lo dice [SIMILAR_NAME_WARNING], en el aviso de las claves cambiadas
@@ -262,12 +262,8 @@ fun checkIncomingCard(card: Card, entries: List<VaultEntry>): CardCheck {
     return CardCheck.New(card)
 }
 
-/**
- * RZ2-1: si [title], el de un contacto que no se lee, se compara como [name] (ya en [contactNameKey]): tal cual, o en el NFC del
- * núcleo, que es el del nombre de toda tarjeta que se lee. Si el contacto dejó de leerse por ese NFC, solo así coinciden.
- */
-private fun titleIs(title: String, name: String): Boolean =
-    contactNameKey(title) == name || cardNameOrNull(title)?.let(::contactNameKey) == name
+/** Si [title], el de un contacto que no se lee, se compara como [name] (ya en [contactNameKey]). */
+private fun titleIs(title: String, name: String): Boolean = contactNameKey(title) == name
 
 private class Known(val entry: VaultEntry, val ed: ByteArray, val kem: ByteArray, val cardName: String?)
 
@@ -275,8 +271,13 @@ private class Known(val entry: VaultEntry, val ed: ByteArray, val kem: ByteArray
  * Un nombre de persona como se ve, para comparar (ronda de la tarea 11, I-1): [compareKey] (lo que enseña
  * `plainReportText`, en NFKC, sin invisibles y con los espacios seguidos como uno) en minúsculas. Sin quitar `www.` ni
  * el dominio, como hace `normalizeName` de «Salud» con los títulos (M-2). Solo compara: lo guardado no cambia.
+ *
+ * Repaso de RZ2-1: antes de las minúsculas pasa por el NFC del núcleo, ya sin los invisibles, que podían separar dos marcas. Lo que
+ * el núcleo no admite como nombre (más de 64 bytes, también si crece al ponerlo en NFKC) se queda como estaba. Llama al núcleo:
+ * fuera del hilo principal.
  */
-internal fun contactNameKey(name: String): String = compareKey(name).lowercase(Locale.ROOT)
+internal fun contactNameKey(name: String): String =
+    compareKey(name).let { cardNameOrNull(it) ?: it }.lowercase(Locale.ROOT)
 
 /** La Ed25519 y la X-Wing públicas de mi identidad, o `null` si no hay o no se lee. Cierra la [Identity] que abre. */
 private fun ownKeys(entries: List<VaultEntry>): Pair<ByteArray, ByteArray>? {

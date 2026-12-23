@@ -97,11 +97,16 @@ El aviso no salía cuando el contacto deja de leerse por marcas que el Unicode d
 
 **Ejecutado:** app, dirigidos, 533; `jvm-check`, dirigidos, 55; `cargo test --locked`, 173; `clippy` con todas las *features*. 0 fallos. En ART, sin medir.
 
-**Queda, para decidir.** Con las mismas marcas, otros dos avisos tampoco salen (visto con los cuatro nombres), y no los he tocado porque el encargo era solo este:
-- el de una tarjeta con **mi nombre** y otras claves (`NameIsMine`), si lo escribí con las marcas en otro orden;
-- el de un contacto **que sí se lee**, si su título se cambió a mano y es lo único que coincide.
+### El repaso de RZ2-1: los tres casos que quedaban
 
-Se arreglan con la misma comparación en los pasos 4 y 5 de `checkIncomingCard`.
+Con las mismas marcas, tampoco avisaban una tarjeta con mi nombre (`NameIsMine`), un contacto legible con el título cambiado a mano ni un U+200D entre las marcas contra un contacto legible. Corregidos con el arreglo del repaso (`final-audit-parte-2-repaso-rz2-1.md`, apartado 3).
+
+- **Qué cambió:** `contactNameKey` pasa por el NFC del núcleo después de `compareKey`, y `titleIs` vuelve a la comparación simple. Sustituye a lo que dicen arriba «Qué cambió» y «Por qué las dos formas».
+- **Usos de `contactNameKey`:** solo `checkIncomingCard`, siempre en los dos lados de la comparación. No está en listas, búsqueda ni orden, y nadie la guarda. Su único uso en la app corre en `Dispatchers.Default` (`ContactAddScreen.kt`, `IncomingCardSection`).
+- **Tests,** en `TarjetaDiferencialTest`, con tarjetas firmadas y los cuatro nombres: `elAvisoDeMiNombrePorSuNfc`, `elAvisoDelTituloCambiadoPorSuNfc` y `elAvisoConUnInvisibleEntreLasMarcas`, los tres en rojo antes. `laClaveDeUnNombreCorrienteNoCambia` compara con la fórmula de antes, también en nombres que el núcleo rechaza.
+- **Límite con nombre, nuevo:** un nombre de hasta 64 bytes que al ponerlo en NFKC pasa de 64 (por ejemplo, con U+FDFA) y que además lleva esas marcas desordenadas. Con `0c36231b` avisaba si el contacto no se leía, y ahora da `New`. El repaso decía que lo que ya coincidía sigue coincidiendo, y aquí no. Lo fija `unNombreQueCreceDemasiadoNoSeOrdena`. Se evitaría dejando también la segunda comparación en `titleIs`.
+
+**Ejecutado:** `jvm-check`, dirigidos: `TarjetaDiferencialTest`, `ContactsTest`, `ContactsViewTest`, `CryptoInventarioTest` y `NucleoFuenteTest`; 143 tests, 0 fallos. En ART, sin medir.
 
 ## La CI #201: el puente «sin resultado» en ART
 
