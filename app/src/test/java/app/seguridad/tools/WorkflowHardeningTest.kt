@@ -781,7 +781,7 @@ class WorkflowHardeningTest {
         ) + emulatorJob(y, "emulador-16k", "[build]", listOf("Clavero-apk-prueba"), listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk")) +
             emulatorJob(
                 y, "emulador-campo", "[build, prueba-campo]", listOf("Clavero-apk-prueba", "Clavero-prueba-campo"),
-                listOf("arrancar.sh google33", "esperar.sh", "campo-contrato.sh Clavero-prueba-campo.apk", "campo-gboard.sh teclas Clavero-prueba-campo.apk"),
+                listOf("arrancar.sh google", "esperar.sh", "campo-contrato.sh Clavero-prueba-campo.apk", "campo-pantalla.sh Clavero-prueba-campo.apk", "campo-gboard.sh Clavero-prueba-campo.apk", "campo-memoria.sh Clavero-prueba-campo.apk", "sonda-google.sh Clavero.apk"),
             ) +
             // Task P.1 (R6-8): the update from the published 2.1.2, checked and signed again before the emulator starts.
             emulatorJob(
@@ -829,7 +829,7 @@ class WorkflowHardeningTest {
     private fun stepsThatGoOn(y: String): List<String> {
         val code = lines(y).filter { it.first == "emulador-campo" }.map { it.second.trimEnd() }
         val found = code.withIndex().filter { it.value.startsWith("        if:") }.map { (i, line) -> line.trim() to code.drop(i).firstOrNull { "run:" in it }?.trim() }
-        val expected = listOf("campo-gboard.sh teclas Clavero-prueba-campo.apk")
+        val expected = listOf("campo-pantalla.sh Clavero-prueba-campo.apk", "campo-gboard.sh Clavero-prueba-campo.apk", "campo-memoria.sh Clavero-prueba-campo.apk", "sonda-google.sh Clavero.apk")
             .map { "if: ${'$'}{{ !cancelled() && steps.listo.outcome == 'success' }}" to "run: bash scripts/emulador/$it" }
         return if (found == expected) emptyList() else listOf("emulador-campo, conditions: $found")
     }
@@ -1410,8 +1410,11 @@ class WorkflowHardeningTest {
         for ((from, to) in listOf(
             " && github.ref != 'refs/heads/main'" to "",
             "actions/download-artifact@" to "actions/cache@",
+            "sonda-google.sh Clavero.apk" to "sonda-google.sh Clavero.apk || true",
             "campo-contrato.sh Clavero-prueba-campo.apk" to "campo-contrato.sh Clavero-prueba-campo.apk || true",
-            "campo-gboard.sh teclas Clavero-prueba-campo.apk" to "campo-gboard.sh Clavero-prueba-campo.apk",
+            "campo-gboard.sh Clavero-prueba-campo.apk" to "campo-gboard.sh teclas Clavero-prueba-campo.apk",
+            "campo-pantalla.sh Clavero-prueba-campo.apk" to "campo-pantalla.sh Clavero-prueba-campo.apk || true",
+            "campo-memoria.sh Clavero-prueba-campo.apk" to "campo-memoria.sh Clavero-prueba-campo.apk || true",
             "        if: ${'$'}{{ !cancelled() && " to "        if: ${'$'}{{ failure() && ",
             "      - name: The password field with a keyboard" to "      - name: The password field with a keyboard\n        if: false #",
             "needs: [build, prueba-campo]" to "needs: [build]",

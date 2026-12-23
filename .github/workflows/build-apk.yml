@@ -1329,7 +1329,7 @@ jobs:
           name: Clavero-prueba-campo
 
       - name: Probe (KVM and the emulator with Google's image)
-        run: bash scripts/emulador/arrancar.sh google33
+        run: bash scripts/emulador/arrancar.sh google
 
       - name: Probe (the start and adb root)
         id: listo
@@ -1341,10 +1341,25 @@ jobs:
         run: bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk
 
       # These four also run after a red step: one run of the emulator costs an hour. The job is red all the same.
+      - name: The password field with accessibility, in the page and at work (B8, B9 and B10)
+        if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
+        timeout-minutes: 50
+        run: bash scripts/emulador/campo-pantalla.sh Clavero-prueba-campo.apk
+
       - name: The password field with keys and with Gboard (B4, B5, B7 and R-24)
         if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
         timeout-minutes: 40
-        run: bash scripts/emulador/campo-gboard.sh teclas Clavero-prueba-campo.apk
+        run: bash scripts/emulador/campo-gboard.sh Clavero-prueba-campo.apk
+
+      - name: What is typed, in the memory of the JVM (B6)
+        if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
+        timeout-minutes: 45
+        run: bash scripts/emulador/campo-memoria.sh Clavero-prueba-campo.apk
+
+      - name: Probe (Gboard, TalkBack and the file picker, seven answers)
+        if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
+        timeout-minutes: 30
+        run: bash scripts/emulador/sonda-google.sh Clavero.apk
 
   # 3.0, part 0 bis (DD-3): the test app pruebaCampo, the prototype of the password field, only in a manual run off main. The same rules
   # as prueba-abort: never published, its own applicationId (….pruebacampo), not debuggable, signed with the public debug key, its
