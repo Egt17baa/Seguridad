@@ -575,3 +575,12 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - Owner decision (23-12-2026): sigue con la 2.1.2 hasta que salga la 3.0. No habrá una 2.1.4 antes, salvo un arreglo urgente nuevo que él decida.
 - Ronda de la auditoría de P (`4f10b54a`): AP-1 a AP-8, hechos; `PuertaTest` 11, `PublicarTest` 18 y `WorkflowHardeningTest` 28, en verde, vistos antes en rojo. Camino de la etiqueta desde Termux, ensayado en local. A repaso y al Abogado. El dueño aplaza a la parte 7 la prueba `VACIO` y H-2 (`CLAUDE.md`): no hacen falta ahora.
 - **El Abogado, textos de la ronda de la auditoría de P (23-12-2026, sobre `4f10b54a`): visto bueno, con O-1.** O-1: en `SECURITY.md:29`, `Clavero-apk` no siempre lleva la firma real, porque el flujo anterior a la 3.0 usaba ese nombre también para APK con la clave de prueba, y siguen descargables; texto nuevo en el dictamen. R-1: la *release* que podría crear quien ya escribe en el repositorio también podría llevar archivos. R-2: la etiqueta, sin `-a`, `-s` ni `-m`, y vaciar el portapapeles tras usar el testigo. Lo demás, bien; las instrucciones del testigo no exponen datos del dueño. Con O-1 aplicado tal cual, no vuelve al Abogado.
+- Repaso de `4f10b54a` (AP-1 a AP-8): **aprobado, con un Bajo de texto (RA-1)**. Sin Medios ni superiores.
+- **AP-1:** 14 nombres hostiles en los dos sentidos; ninguno engaña a la puerta. La de `d4591231` sí se deja engañar (control).
+- **AP-2:** ningún `needs` colgado; `build`, `jvm-check` y `nucleo` siguen corriendo en cada PR.
+- **AP-3:** órdenes ejecutadas contra un servidor local; el testigo no queda en ningún archivo.
+- **RA-1 (Bajo), pendiente:** `PUBLICAR.md:131-137` no dice qué hacer si se corta el envío. Git acaba en `Everything up-to-date` tanto si la etiqueta llegó como si no. Hay que mirar con `git ls-remote` y repetir solo esa orden.
+- **AP-6 y AP-7:** `ubuntu-26.04` es oficial y es la imagen de la #194; los 35 días cubren la ejecución entera.
+- **Info:** RA-2 (una etiqueta `refs/remotes/origin/main` rompe el checkout de `main`: borrarla), RA-3 (testigo en el portapapeles) y RA-4 (`emulador-subida` no está en el README; ya faltaba).
+- **Falta:** la CI de `4f10b54a`, la primera con `ubuntu-26.04` escrito en el flujo, y la prueba en un Termux de verdad.
+- Textos del Abogado (O-1, R-1 y R-2), literales, en `6e26028a`.
