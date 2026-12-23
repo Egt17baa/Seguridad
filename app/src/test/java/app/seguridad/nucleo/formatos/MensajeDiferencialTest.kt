@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.nucleo.formatos
 
+import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.pk.Card
 import app.seguridad.crypto.pk.IdentidadesDePrueba
 import app.seguridad.crypto.pk.Identity
@@ -13,6 +14,7 @@ import app.seguridad.crypto.pk.encryptMessage
 import app.seguridad.nucleo.Codigo
 import app.seguridad.nucleo.Nucleo
 import app.seguridad.nucleo.NucleoException
+import app.seguridad.nucleo.NucleoNativo
 import app.seguridad.nucleo.NucleoPk
 import org.bouncycastle.crypto.hpke.HPKEContext
 import org.junit.Assert.assertArrayEquals
@@ -23,6 +25,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.security.MessageDigest
+import java.security.SecureRandom
 import kotlin.random.Random
 import app.seguridad.oraculo.crypto.pk.Card as TarjetaLa212
 import app.seguridad.oraculo.crypto.pk.Identity as IdentidadLa212
@@ -188,6 +191,38 @@ class MensajeDiferencialTest {
         // Nada de caer en «sin firmar».
         val e = assertThrows(NucleoException::class.java) { NucleoPk.mensajeCifrar(true, 0, "Hola".toCharArray(), yo.edPublic, yo.kemPublic, ikm) }
         assertEquals(Codigo.ARGUMENTO_INVALIDO, e.codigo)
+    }
+
+    /**
+     * La semilla efímera de Kotlin y las copias en claro del núcleo se ponen a cero. Los topes van justos: con una copia del texto sin borrar
+     * fallan. El texto en claro de Kotlin, en `NucleoFuenteTest.loDeLosContactosSeBorra`.
+     */
+    @Test fun loQueSeBorra() {
+        val (yo, para) = ids.de(semilla(1)) to ids.de(semilla(2))
+        val tarjeta = Card(para.edPublic, para.kemPublic, "x")
+        var visto: ByteArray? = null
+        val azar = object : SecureRandom() {
+            override fun nextBytes(bytes: ByteArray) { bytes.fill(5); visto = bytes }
+        }
+        val n = 60_000
+        val texto = "a".repeat(n)
+        fun borrados(f: () -> Unit): Long = NucleoNativo.probarBorrados().let { antes ->
+            f()
+            NucleoNativo.probarBorrados() - antes
+        }
+        // Al cifrar: las unidades de UTF-16 (2), el texto, lo de dentro del mensaje y el Base64url (4/3); al abrir, el mensaje. Y lo que se firma.
+        for ((de, firma) in listOf(null to 0, yo to 1)) {
+            lateinit var mensaje: String
+            val alCifrar = borrados { mensaje = encryptMessage(texto, tarjeta, de, azar) }
+            assertTrue("cifrar, $firma: $alCifrar", alCifrar >= (4 + firma) * n + n * 4 / 3)
+            assertTrue("cifrar, $firma: $alCifrar", alCifrar < (5 + firma) * n + n * 4 / 3)
+            assertArrayEquals(ByteArray(64), visto)
+            val alAbrir = borrados { assertEquals(texto, decryptMessage(mensaje, para).text) }
+            assertTrue("abrir, $firma: $alAbrir", alAbrir in (1 + firma) * n..<(2 + firma) * n)
+        }
+        visto = null
+        assertThrows(CryptoFailure::class.java) { encryptMessage("Hola", tarjeta.copy(kemPublic = ByteArray(3)), yo, azar) }
+        assertArrayEquals(ByteArray(64), visto)
     }
 
     /** Lo que Kotlin no llega a pasar, dado al núcleo directamente. */

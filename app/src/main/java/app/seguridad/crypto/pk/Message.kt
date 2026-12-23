@@ -265,16 +265,3 @@ private fun base64UrlValue(c: Char): Int = when (c) {
     '-' -> 62
     else -> 63
 }
-
-/**
- * Ejecuta [block] y convierte cualquier excepción de Bouncy Castle (`IllegalStateException`,
- * `IllegalArgumentException`, `InvalidCipherTextException`…) en un [CryptoFailure] con [failure]. No atrapa los
- * `Error` (falta de memoria).
- */
-internal inline fun <T> bouncy(failure: String, block: () -> T): T = try {
-    block()
-} catch (e: CryptoFailure) {
-    throw e
-} catch (e: Exception) {
-    throw CryptoFailure(failure)
-}

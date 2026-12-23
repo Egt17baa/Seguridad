@@ -164,7 +164,6 @@ impl Emisor {
     }
 
     /// Una clave para otra cosa, que sale del mismo secreto.
-    #[cfg_attr(not(test), expect(dead_code, reason = "parte 2: lo usa la tarea 2.12"))]
     pub(super) fn exportar(&self, para: &[u8], clave: &mut [u8; 32]) -> Result<(), Codigo> {
         self.0.export(para, clave).map_err(|_| Codigo::Interno)
     }
@@ -188,7 +187,6 @@ impl Receptor {
     }
 
     /// La de [`Emisor::exportar`].
-    #[cfg_attr(not(test), expect(dead_code, reason = "parte 2: lo usa la tarea 2.12"))]
     pub(super) fn exportar(&self, para: &[u8], clave: &mut [u8; 32]) -> Result<(), Codigo> {
         self.0.export(para, clave).map_err(|_| Codigo::Interno)
     }

@@ -290,6 +290,8 @@ class NucleoFuenteTest {
             return nombre.takeIf { cierra(t, i) == t.length && (bajoCerrojo || it !in derivan) }
         }
         bloque(llave(trasParentesis("""Nucleo\s*\.\s*llamar\s*\(""")))?.let { return soloCrea(it, derivan, bajoCerrojo) }
+        // An identity gives its own number ([app.seguridad.crypto.pk.Identity.conSuNumero]): the same call, inside a lambda with a name.
+        bloque(llave(trasParentesis("""\w+\s*\.\s*conSuNumero\s*\(""")))?.let { return soloCrea(it.replaceFirst(Regex("""^\s*\w+\s*->"""), ""), derivan, bajoCerrojo) }
         bloque(abre("""KdfLock\s*\.\s*deriveBlocking\s*\{""") ?: llave(trasParentesis("""KdfLock\s*\.\s*derive\s*\(""")))?.let { return soloCrea(it, derivan, true) }
         val si = trasParentesis("""if\s*\(""") ?: return null
         val sinContrasena = Regex("""if\s*\(\s*\w+ is Secret\.Password\s*\)""").matches(t.substring(0, si))
@@ -324,6 +326,8 @@ class NucleoFuenteTest {
         )) assertEquals(bien, emptyList<String>(), mira(forma(bien)))
         val contacto = forma("Nucleo.llamar(c) { NucleoPk.contactoNuevoAbrir(a) }", "NucleoPk.contactoSoltar(it)").replace("flujoLote(id, a)", "flujoLote(id, a)\n        NucleoPk.contactoCerrar(id)")
         assertEquals("nothing to derive, and the cryptographic end inside", emptyList<String>(), mira(contacto))
+        val conIdentidad = contacto.replace("Nucleo.llamar(c) { NucleoPk", "me.conSuNumero(c) { yo -> NucleoPk")
+        assertEquals("with the number of an identity", emptyList<String>(), mira(conIdentidad))
         fun mal(nombre: String, t: String) = assertTrue(nombre, mira(t).isNotEmpty())
         // The table of the review of task 2.3 (M-1, M-2). By hand, with the lock or without it, there is no form that is accepted.
         fun aMano(crear: String, final: String = "NucleoFormatos.flujoSoltar(id)") = "fun f() {\n    val id = $crear\n    try { x(id) } finally { $final }\n}\n"
@@ -342,6 +346,7 @@ class NucleoFuenteTest {
         mal("7, another class", forma(conCerrojo, "NucleoPk.flujoSoltar(it)"))
         mal("7, another handle", forma(conCerrojo, "NucleoFormatos.otroSoltar(it)"))
         mal("M-2, the cryptographic end", contacto.replace("contactoSoltar", "contactoCerrar"))
+        mal("something else with the identity", conIdentidad.replace("yo -> ", "yo -> leer(); "))
         mal("M-2, by hand", aMano("NucleoPk.contactoNuevoAbrir(a)", "NucleoPk.contactoCerrar(id)"))
         // 8, a handle with another name: elPuenteRegistraLasCuatroClases, by what the lane declares.
         mal("another number", forma("$conCerrojo; 5L"))
@@ -436,6 +441,31 @@ class NucleoFuenteTest {
         val carriles = repoFile("nucleo/src/jni").listFiles().orEmpty().filter { it.name != "mod.rs" }
         assertTrue(carriles.any { it.name == "pk.rs" })
         for (f in carriles) assertEquals(f.name, null, guarda.find(f.readText())?.value)
+    }
+
+    /**
+     * Tasks 2.11 and 2.12: what a test cannot look at while it runs. In Kotlin, the texts and the record 0 that the core gives, and the
+     * `CharArray` it takes; in Rust, the key of a file for a contact, which is an array and not on the heap (the allocator wipes that), and
+     * nothing in pk/ that keeps a value from being dropped. The rest, in `loQueSeBorra` of MensajeDiferencialTest and of
+     * ArchivoContactoDiferencialTest.
+     */
+    @Test
+    fun loDeLosContactosSeBorra() {
+        val pk = repoFile("app/src/main/java/app/seguridad/crypto/pk")
+        for ((archivo, desde, borra) in listOf(
+            Triple("Message.kt", "val chars = text.toCharArray()", "chars.fill('\\u0000')"),
+            Triple("Message.kt", "NucleoPk.mensajeAbrir(id, raw, signer) }", "message.fill(0)"),
+            Triple("FileMessage.kt", "val plain0 = Nucleo.llamar(OPENING_FILE) { NucleoPk.contactoNombre(id, sealed0) }", "plain0.fill(0)"),
+        )) {
+            val tras = File(pk, archivo).readText().substringAfter(desde, "").replace(Regex("\\s+"), " ")
+            assertEquals("$archivo: the next finally after «$desde»", "$borra }", tras.substringAfter("} finally { ", "").take(borra.length + 2))
+        }
+        val raiz = repoFile("nucleo/src/pk")
+        val archivo = File(raiz, "archivo.rs").readText().substringBefore("#[cfg(test)]")
+        val claves = archivo.lines().map { it.trim() }.filter { "clave = " in it }
+        assertEquals(List(2) { "let mut clave = Zeroizing::new([0; 32]);" }, claves)
+        val guarda = Regex("""\bforget\b|\bManuallyDrop\b|\bleak\b""")
+        for (f in raiz.listFiles().orEmpty()) assertEquals(f.name, null, guarda.find(f.readText())?.value)
     }
 
     /** DD-1 (R17-4): only pk/firma.rs checks a signature, with the strict functions of the crate. */

@@ -5,6 +5,7 @@
 
 use crate::error::Codigo;
 
+pub(crate) mod archivo;
 pub(crate) mod archivo_firmado;
 pub(crate) mod firma;
 mod hpke;
@@ -24,11 +25,12 @@ pub(crate) const FIRMA_SUELTA: usize = CABECERA + 32 + 64;
 enum Tipo {
     Tarjeta = 1,
     Mensaje = 2,
+    Archivo = 3,
     FirmaDeTexto = 4,
     FirmaDeArchivo = 5,
 }
 
-/// Los tipos que existen; el 3 es el de los archivos para un contacto.
+/// Los tipos que existen.
 const TIPOS: core::ops::RangeInclusive<u8> = Tipo::Tarjeta as u8..=Tipo::FirmaDeArchivo as u8;
 
 const fn cabecera(tipo: Tipo) -> [u8; CABECERA] {

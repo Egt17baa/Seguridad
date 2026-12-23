@@ -3,7 +3,6 @@
 package app.seguridad.crypto.pk
 
 import app.seguridad.crypto.CryptoFailure
-import org.bouncycastle.crypto.hpke.HPKE
 import java.util.Base64
 
 /*
@@ -32,8 +31,6 @@ const val SIG_BYTES = 64
 const val KEM_PUBLIC_BYTES = 1216
 /** Encapsulación de X-Wing: texto cifrado de ML-KEM-768 (1088) y clave efímera de X25519 (32). */
 const val ENC_BYTES = 1120
-/** Clave privada de X-Wing: una semilla de 32 bytes (Nsk = 32). */
-const val KEM_SECRET_BYTES = 32
 
 internal const val NOT_COMPATIBLE = "No es un dato compatible"
 internal const val OTHER_KIND = "Es de otro tipo"
@@ -59,17 +56,10 @@ fun parsePkHeader(bytes: ByteArray, expected: PkKind) {
 }
 
 /**
- * HPKE (RFC 9180) en modo base con la suite 1: KEM `0x647a` (X-Wing, MLKEM768-X25519), KDF `0x0001` (HKDF-SHA256) y
- * AEAD `0x0003` (ChaCha20-Poly1305). Una instancia nueva en cada llamada: no se comparte entre hilos.
+ * Los bytes ASCII de una etiqueta (sin `0x00`). Una etiqueta vacía, con un `0x00` o fuera de ASCII imprimible rompería la
+ * separación de dominios: es un error de programación y no de datos, así que lanza [IllegalArgumentException].
  */
-fun hpkeSuite(): HPKE = HPKE(HPKE.mode_base, HPKE.kem_X_WING, HPKE.kdf_HKDF_SHA256, HPKE.aead_CHACHA20_POLY1305)
-
-/**
- * Los bytes ASCII de una etiqueta (sin `0x00`): el contexto de Ed25519ph y el `info` o el `export` de HPKE. Una
- * etiqueta vacía, con un `0x00` o fuera de ASCII imprimible rompería la separación de dominios: es un error de
- * programación y no de datos, así que lanza [IllegalArgumentException].
- */
-internal fun asciiLabel(label: String): ByteArray {
+private fun asciiLabel(label: String): ByteArray {
     require(label.isNotEmpty() && label.all { it.code in 0x20..0x7E }) { "Etiqueta no válida" }
     return label.toByteArray(Charsets.US_ASCII)
 }
@@ -77,7 +67,8 @@ internal fun asciiLabel(label: String): ByteArray {
 /**
  * Etiqueta de dominio de Ed25519 puro: la etiqueta en ASCII y un byte `0x00`, y a continuación van los datos. Con el
  * `0x00` ninguna etiqueta es prefijo de otra, así que una firma de un formato no vale en otro.
- * (En Ed25519ph la etiqueta es el contexto del RFC 8032, y en el `info` y el `export` de HPKE va en ASCII, sin `0x00`.)
+ * (En Ed25519ph la etiqueta es el contexto del RFC 8032, y en el `info` y el `export` de HPKE va en ASCII, sin `0x00`: las pone
+ * el núcleo, `nucleo/src/pk/`.)
  */
 fun labeled(label: String): ByteArray = asciiLabel(label) + 0
 

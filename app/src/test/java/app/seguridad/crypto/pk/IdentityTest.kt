@@ -4,6 +4,8 @@ package app.seguridad.crypto.pk
 
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.hex
+import app.seguridad.oraculo.crypto.pk.fileVerifier
+import app.seguridad.oraculo.crypto.pk.hpkeSuite
 import org.bouncycastle.crypto.InvalidCipherTextException
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
@@ -17,6 +19,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -112,7 +115,7 @@ class IdentityTest {
         val exporterContext = v.bytes("exporter_context")
         val exported = v.bytes("exported_value")
         val length = v.getValue("L").toInt()
-        assertEquals(KEM_SECRET_BYTES, skRm.size)
+        assertEquals(32, skRm.size)
         assertEquals(KEM_PUBLIC_BYTES, pkRm.size)
         assertEquals(ENC_BYTES, enc.size)
 
@@ -168,19 +171,19 @@ class IdentityTest {
         assertArrayEquals(h.serializePublicKey(h.deserializePrivateKey(kemSk, null).public), id.kemPublic)
     }
 
-    /** Lo que se cifra para `kemPublic` solo lo abre `kemKeyPair()`, también cuando ya se han puesto a cero los temporales. */
+    /** Lo que se cifra para `kemPublic` solo lo abre la privada que sale de la misma semilla, con Bouncy Castle. */
     @Test fun kemIdaYVuelta() {
         val id = ids.de(fixedSeed())
         val h = hpkeSuite()
         val info = "prueba".toByteArray(Charsets.US_ASCII)
         val sender = h.setupBaseS(h.deserializePublicKey(id.kemPublic), info)
         val sealed = sender.seal(ByteArray(0), "hola".toByteArray())
-        val opened = h.setupBaseR(sender.encapsulation, id.kemKeyPair(), info).open(ByteArray(0), sealed)
+        val opened = h.setupBaseR(sender.encapsulation, ids.oraculoDe(id).kemKeyPair(), info).open(ByteArray(0), sealed)
         assertEquals("hola", String(opened))
         // Otra identidad no puede abrirlo.
         val stranger = ids.de(ByteArray(32) { (it + 1).toByte() })
         failsWith<InvalidCipherTextException> {
-            h.setupBaseR(sender.encapsulation, stranger.kemKeyPair(), info).open(ByteArray(0), sealed)
+            h.setupBaseR(sender.encapsulation, ids.oraculoDe(stranger).kemKeyPair(), info).open(ByteArray(0), sealed)
         }
     }
 
@@ -206,8 +209,8 @@ class IdentityTest {
         assertArrayEquals(fixedSeed(), seed2)
         // Cerrada, ya no firma ni da claves privadas; las públicas siguen ahí. Cerrar otra vez no falla.
         failsWith<IllegalStateException> { id2.sign("etiqueta", ByteArray(0)) }
-        failsWith<IllegalStateException> { id2.fileSigner("contexto") }
-        failsWith<IllegalStateException> { id2.kemKeyPair() }
+        failsWith<IllegalStateException> { signFile(ByteArrayInputStream(ByteArray(0)), id2) }
+        failsWith<IllegalStateException> { decryptMessage(MESSAGE_PREFIX, id2) }
         id2.close()
         assertArrayEquals(pk, id2.edPublic)
         assertEquals(KEM_PUBLIC_BYTES, id2.kemPublic.size)
@@ -294,7 +297,10 @@ class IdentityTest {
             for (i in 0 until 64) {
                 assertFalse("$name, mensaje $i", verify(pk, "x", byteArrayOf(i.toByte()), forged))
             }
-            val e = failsWith<CryptoFailure>(name) { fileVerifier(pk, "x") }
+        }
+        // En un `.sgsig` se dice que es la clave, antes de leer el archivo; también si no es un punto de la curva.
+        for (pk in listOf(neutral, order2, order4, ByteArray(32) { 0xFF.toByte() })) {
+            val e = failsWith<CryptoFailure>(pk.toHexString()) { verifyFileSignature(ByteArrayInputStream(ByteArray(0)), pkHeader(PkKind.FILE_SIGNATURE) + pk + forged) }
             assertEquals("La clave pública no es válida", e.message)
         }
     }
@@ -331,7 +337,7 @@ class IdentityTest {
         val id = ids.de(fixedSeed())
         val data = ByteArray(200_000) { (it * 31).toByte() }
         val context = "seguridad-file-sig-v1"
-        val sig = id.fileSigner(context).run { update(data, 0, data.size); generateSignature() }
+        val sig = signFile(ByteArrayInputStream(data), id).copyOfRange(37, 101) // comprobada con Bouncy Castle
         assertEquals(SIG_BYTES, sig.size)
         fun check(pk: ByteArray, ctx: String, content: ByteArray, s: ByteArray) =
             fileVerifier(pk, ctx).run {
@@ -348,16 +354,6 @@ class IdentityTest {
         assertFalse(verify(id.edPublic, context, data, sig))
         val pure = id.sign(context, data)
         assertFalse(check(id.edPublic, context, data, pure))
-    }
-
-    @Test fun verificadorDeArchivoConClaveMalFormada() {
-        for (n in listOf(0, 31, 33)) {
-            val e = failsWith<CryptoFailure>("clave de $n bytes") { fileVerifier(ByteArray(n), "seguridad-file-sig-v1") }
-            assertEquals("La clave pública no es válida", e.message)
-        }
-        // Del tamaño justo, pero no es un punto de la curva.
-        val off = failsWith<CryptoFailure> { fileVerifier(ByteArray(32) { 0xFF.toByte() }, "seguridad-file-sig-v1") }
-        assertEquals("La clave pública no es válida", off.message)
     }
 
     // ---- Huella ----

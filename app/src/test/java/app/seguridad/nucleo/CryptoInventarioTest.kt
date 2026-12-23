@@ -201,11 +201,9 @@ class CryptoInventarioTest {
         "crypto/FileCrypto.kt" to listOf(
             flujoConCerrojo("Cifrar", "aad"), flujoSinCerrojo("Cifrar", "aad"), flujoConCerrojo("Abrir", "fixed"), flujoSinCerrojo("Abrir", "fixed"),
         ) + DEL_FLUJO,
-        // streamNonce, with a streamPrefix of STREAM_PREFIX_BYTES (checked on encrypting, a fixed slice on decrypting).
-        "crypto/pk/FileMessage.kt" to listOf(
-            "aead(Aead.CHACHA20_POLY1305, true, key, streamNonce(streamPrefix, counter, last), header, plain)",
-            "aead(Aead.CHACHA20_POLY1305, false, key, streamNonce(streamPrefix, counter, last), header, sealed)",
-        ),
+        // The files for a contact seal in the core too (task 2.12), as those of FileCrypto.kt: the prefix is drawn here, and Rust takes no
+        // other size.
+        "crypto/pk/FileMessage.kt" to DE_LOS_ARCHIVOS,
         // The identity: its keys, a signature, its check and the fingerprint. No cipher and no nonce.
         "crypto/pk/Identity.kt" to DE_LA_IDENTIDAD,
         "crypto/pk/Card.kt" to DE_LAS_TARJETAS,
@@ -245,7 +243,7 @@ class CryptoInventarioTest {
         assertTrue("and read at that size", "val nonce = ByteArray(nonceSize(kind)).also { buf.get(it) }" in crypto)
         val fileMessage = File(main, "crypto/pk/FileMessage.kt").readText()
         assertTrue("FileMessage checks its prefix", "streamPrefix.size != STREAM_PREFIX_BYTES) throw CryptoFailure(CANNOT_ENCRYPT_FILE)" in fileMessage)
-        assertTrue("and slices it at that size", "header.copyOfRange(FILE_HEADER_BYTES - STREAM_PREFIX_BYTES, FILE_HEADER_BYTES)" in fileMessage)
+        assertTrue("and draws it", "val streamPrefix = randomBytes(STREAM_PREFIX_BYTES, random)" in fileMessage)
         val adjuntos = File(main, "vault/Attachments.kt").readText()
         assertTrue("Attachments.kt draws NONCE_BYTES", "val nonce = randomBytes(NONCE_BYTES" in adjuntos)
         assertTrue("Attachments.kt checks the size before slicing", Regex("""size < NONCE_BYTES \+ TAG_BYTES""").containsMatchIn(adjuntos))
@@ -325,6 +323,7 @@ class CryptoInventarioTest {
         Derivacion("vault/Vault.kt", SELLAR_DATOS, Guarda.NO_DERIVA),
         *DE_LA_IDENTIDAD.map { Derivacion("crypto/pk/Identity.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         *DE_LAS_TARJETAS.map { Derivacion("crypto/pk/Card.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
+        *DE_LOS_ARCHIVOS.map { Derivacion("crypto/pk/FileMessage.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         *DE_LOS_MENSAJES.map { Derivacion("crypto/pk/Message.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         *DE_LAS_FIRMAS.map { Derivacion("crypto/pk/Signatures.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         Derivacion("vault/Vault.kt", "): VaultFile = afterMasterUnlockWithData(file, dek, master, now, kdf, random, prepare, derive, onCostKept).file", Guarda.EN_QUIEN_LA_LLAMA),
@@ -635,6 +634,18 @@ class CryptoInventarioTest {
         val DE_LOS_MENSAJES = listOf(
             "val encrypt = { id: Long -> NucleoPk.mensajeCifrar(sender != null, id, chars, recipient.edPublic, recipient.kemPublic, ikmE) }",
             "me.conSuNumero(OPENING) { id -> NucleoPk.mensajeAbrir(id, raw, signer) }",
+        )
+
+        /** Task 2.12: the files for a contact, whose key comes from HPKE and stays in the core. */
+        val DE_LOS_ARCHIVOS = listOf(
+            "crear = { Nucleo.llamar(ENCRYPTING_FILE) { NucleoPk.contactoNuevoCifrar(recipient.edPublic, recipient.kemPublic, signerEd, ikmE, streamPrefix, header) } },",
+            "val sealed0 = Nucleo.llamar(ENCRYPTING_FILE) { NucleoPk.contactoNombre(id, nameBytes) }",
+            "val sealed = Nucleo.llamar(ENCRYPTING_FILE) { NucleoFormatos.flujoLote(id, record, n, last, record) }",
+            "val close = { signer: Long -> NucleoPk.contactoCerrar(id, signer, ByteArray(0)) }",
+            "crear = { me.conSuNumero(OPENING_FILE) { yo -> NucleoPk.contactoNuevoAbrir(yo, header) } },",
+            "val plain0 = Nucleo.llamar(OPENING_FILE) { NucleoPk.contactoNombre(id, sealed0) }",
+            "Nucleo.llamar(OPENING_FILE) { NucleoPk.contactoCerrar(id, 0, final) }",
+            "val plain = Nucleo.llamar(OPENING_FILE) { NucleoFormatos.flujoLote(id, window, length, length < RECORD_BYTES, window) }",
         )
 
         /** Task 2.9: the signed texts and files. Their `CharArray` is a text to sign or to check, not a password. */

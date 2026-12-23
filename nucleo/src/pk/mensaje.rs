@@ -42,9 +42,9 @@ pub(crate) const MAXIMO: usize = ASOCIADOS + 1 + FIRMANTE + TEXTO_MAXIMO + ETIQU
 
 /// Para quién se cifra: sus dos claves públicas, que van en la firma, y la de cifrar ya comprobada.
 pub(crate) struct Destinatario<'a> {
-    ed: &'a [u8; 32],
-    kem: &'a [u8; 1216],
-    clave: ClaveDestinatario,
+    pub(super) ed: &'a [u8; 32],
+    pub(super) kem: &'a [u8; 1216],
+    pub(super) clave: ClaveDestinatario,
 }
 
 impl<'a> Destinatario<'a> {

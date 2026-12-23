@@ -27,8 +27,9 @@ use crate::prim::contrasena::Uso;
 use crate::prim::kdf::Coste;
 use crate::secreto::Secreto;
 
-/// Los archivos a medio cifrar o abrir. Cada entrada dice de qué clase es el flujo que espera (I-1).
-static FLUJOS: Tabla<Flujo> = Tabla::nueva();
+/// Los archivos a medio cifrar o abrir, también los de un contacto (`super::pk`). Cada entrada dice de qué clase es el flujo que espera
+/// (I-1), menos [`flujo_lote`], que vale para las dos.
+pub(super) static FLUJOS: Tabla<Flujo> = Tabla::nueva();
 
 /// La copia del secreto que llega de Kotlin (`tipo` 0, una contraseña; 1, una clave de 32 bytes). El array es de quien
 /// llama: ni se cambia ni se borra.
@@ -217,7 +218,7 @@ extern "system" fn flujo_nombre<'local>(
     })
 }
 
-/// `NucleoFormatos.flujoLote(id, entrada, largo, ultimo, salida)`: [`Flujo::lote`] de un `.sgenc`. `entrada` y `salida`
+/// `NucleoFormatos.flujoLote(id, entrada, largo, ultimo, salida)`: [`Flujo::lote`], de cualquiera de las dos clases. `entrada` y `salida`
 /// pueden ser el mismo array, y con un error `salida` no cambia.
 extern "system" fn flujo_lote<'local>(
     mut env: EnvUnowned<'local>,
@@ -237,7 +238,6 @@ extern "system" fn flujo_lote<'local>(
         let sitio = salida.len(env)?;
         let salen = FLUJOS.con(id, |f| {
             f.lote(
-                De::Sgenc,
                 largo,
                 ultimo,
                 sitio,

@@ -75,7 +75,7 @@ impl Alg {
 }
 
 /// Los bytes de una etiqueta (128 bits, como `TAG_BYTES` de `crypto/Crypto.kt`).
-const ETIQUETA: usize = 16;
+pub(crate) const ETIQUETA: usize = 16;
 
 /// Una capa: el cifrado y, en la cascada, la `info` de HKDF con que se deriva su clave (`None`: la clave tal cual).
 type Capa = (Alg, Option<&'static [u8]>);

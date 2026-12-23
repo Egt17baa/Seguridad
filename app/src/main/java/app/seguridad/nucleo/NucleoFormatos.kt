@@ -43,6 +43,9 @@ internal object NucleoFormatos {
      * Seals or opens the first [largo] bytes of [entrada] as the next records, leaves what comes out at the start of [salida]
      * (which may be [entrada] itself) and gives how many bytes. Whole records, 16 at most; only with [ultimo], which flags the
      * last record of the file, may the last one be short. If any record fails, [salida] is not touched.
+     *
+     * A file for a contact (`NucleoPk.contactoNuevoCifrar`) goes the same, but none of its data records is flagged: there [ultimo] is
+     * needed only for a short one, which cannot be empty, and `NucleoPk.contactoCerrar` ends the file.
      */
     @JvmStatic external fun flujoLote(id: Long, entrada: ByteArray, largo: Int, ultimo: Boolean, salida: ByteArray): Int
 

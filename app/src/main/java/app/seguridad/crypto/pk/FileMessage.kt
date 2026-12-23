@@ -2,25 +2,23 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.crypto.pk
 
-import app.seguridad.crypto.Aead
 import app.seguridad.crypto.CHUNK_BYTES
 import app.seguridad.crypto.CryptoFailure
-import app.seguridad.crypto.KEY_BYTES
 import app.seguridad.crypto.MAX_FILE_NAME_BYTES
 import app.seguridad.crypto.STREAM_PREFIX_BYTES
 import app.seguridad.crypto.TAG_BYTES
-import app.seguridad.crypto.aead
 import app.seguridad.crypto.randomBytes
 import app.seguridad.crypto.readFully
 import app.seguridad.crypto.safeFileName
 import app.seguridad.crypto.secureRandom
-import app.seguridad.crypto.streamNonce
+import app.seguridad.nucleo.Codigo
+import app.seguridad.nucleo.Nucleo
 import app.seguridad.nucleo.NucleoException
-import org.bouncycastle.crypto.signers.Ed25519phSigner
+import app.seguridad.nucleo.NucleoFormatos
+import app.seguridad.nucleo.NucleoPk
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
 import java.security.SecureRandom
 
 /*
@@ -52,13 +50,12 @@ import java.security.SecureRandom
  * identidad entera del destinatario (Ed25519 ‖ X-Wing) y el registro 0 (con el nombre), así que no se puede reenviar a
  * otra persona ni cambiar el nombre, y una tarjeta con la X-Wing de otra persona y su propia Ed25519 (unknown key-share:
  * Davis, «Defective Sign & Encrypt», USENIX 2001) no hace que la dueña de esa X-Wing lo vea como firmado para ella.
+ *
+ * Los registros los sella y los abre el núcleo (3.0, tarea 2.12: `nucleo/src/pk/archivo.rs` y `formato/flujo.rs`), que tiene la clave
+ * y no la da. Aquí quedan los flujos, los tamaños, los errores y el azar.
  */
 
-private const val FILE_INFO = "seguridad-file-v1"
-private const val FILE_KEY_LABEL = "seguridad-file-key-v1"
-private const val FILE_SIGNATURE_CONTEXT = "seguridad-file-msg-sig-v1"
-
-private const val FLAG_SIGNED = 0x01
+private const val FLAG_SIGNED: Byte = 0x01
 private const val FILE_HEADER_BYTES = 5 + ENC_BYTES + STREAM_PREFIX_BYTES
 private const val RECORD_BYTES = CHUNK_BYTES + TAG_BYTES
 private const val MIN_RECORD0_BYTES = 1 + TAG_BYTES
@@ -69,6 +66,30 @@ private const val TOO_BIG_FILE = "Archivo demasiado grande"
 private const val DAMAGED_FILE = "El archivo está dañado o incompleto"
 private const val UNKNOWN_FILE_MARKS = "El archivo usa una función que esta versión no conoce"
 private const val BAD_FILE_SIGNATURE = "La firma del archivo no es válida"
+
+/** Lo que falla al cifrar. No hay derivación, y ningún coste que decir. */
+private val ENCRYPTING_FILE = Nucleo.Contexto.Formato({ null }) {
+    when (it) {
+        Codigo.CLAVE_PUBLICA_NO_VALIDA -> CANNOT_ENCRYPT_FILE
+        Codigo.DEMASIADO_GRANDE -> TOO_BIG_FILE // Nunca se repite un nonce.
+        else -> null
+    }
+}
+
+/** Lo que falla al abrir. */
+private val OPENING_FILE = Nucleo.Contexto.Formato({ null }) {
+    when (it) {
+        Codigo.FORMATO_NO_COMPATIBLE -> NOT_COMPATIBLE
+        Codigo.FORMATO_OTRO_TIPO -> OTHER_KIND
+        Codigo.NO_ES_PARA_TI -> NOT_FOR_ME
+        Codigo.MARCAS_DESCONOCIDAS -> UNKNOWN_FILE_MARKS
+        Codigo.CLAVE_PUBLICA_NO_VALIDA -> BAD_PUBLIC_KEY // La de quien firma.
+        Codigo.DANADO, Codigo.AUTENTICACION -> DAMAGED_FILE
+        Codigo.DEMASIADO_GRANDE -> TOO_BIG_FILE
+        Codigo.FIRMA_NO_VALIDA -> BAD_FILE_SIGNATURE
+        else -> null
+    }
+}
 
 /**
  * Lo que se ha abierto: el nombre (sin ruta, listo para guardar) y, si venía firmado y la firma es válida, la clave
@@ -87,9 +108,9 @@ data class OpenedFile(val name: String, val senderEd: ByteArray?) {
 /**
  * Cifra [input] para [recipient] y lo escribe en [output] en registros de 64 KiB, con [name] (sin ruta) en el registro 0.
  * Con [sender] el archivo va firmado (la firma lleva su clave Ed25519); con `null`, sin firmar. La memoria que se usa no
- * depende del tamaño del archivo. Lanza [CryptoFailure] con una clave del destinatario que Bouncy Castle rechaza (una
+ * depende del tamaño del archivo. Lanza [CryptoFailure] con una clave del destinatario con la que no se puede cifrar (una
  * tarjeta de [parseCard] no la tiene, pero [Card] se puede construir a mano) y con un archivo de más de 2^32 registros;
- * toda excepción de Bouncy Castle sale como [CryptoFailure]. Los errores de lectura y de escritura son los del flujo.
+ * [IllegalStateException] si [sender] está cerrada. Los errores de lectura y de escritura son los del flujo.
  *
  * La semilla efímera y el prefijo STREAM salen de [random]. [input] y [output] los abre y los cierra quien llama.
  */
@@ -143,59 +164,34 @@ internal fun encryptFileForNameBytes(
     try {
         if (ikmE.size != IKM_E_BYTES || streamPrefix.size != STREAM_PREFIX_BYTES) throw CryptoFailure(CANNOT_ENCRYPT_FILE)
         if (nameBytes.size > MAX_FILE_NAME_BYTES) throw CryptoFailure(CANNOT_ENCRYPT_FILE)
-        val context = bouncy(CANNOT_ENCRYPT_FILE) {
-            val suite = hpkeSuite()
-            suite.setupBaseS(suite.deserializePublicKey(recipient.kemPublic), asciiLabel(FILE_INFO), ikmE)
-        }
-        val enc = context.encapsulation
-        if (enc.size != ENC_BYTES) throw CryptoFailure(CANNOT_ENCRYPT_FILE)
-        val header = pkHeader(PkKind.FILE_MESSAGE) + enc + streamPrefix
-        val key = bouncy(CANNOT_ENCRYPT_FILE) { context.export(asciiLabel(FILE_KEY_LABEL), KEY_BYTES) }
-        val chunk = ByteArray(CHUNK_BYTES)
-        var record0: ByteArray? = null
-        try {
-            val signer = sender?.fileSigner(FILE_SIGNATURE_CONTEXT)
-            record0 = if (sender == null) {
-                byteArrayOf(0) + nameBytes
-            } else {
-                byteArrayOf(FLAG_SIGNED.toByte()) + sender.edPublic + nameBytes
-            }
-            // La firma cubre, en este orden: cabecera, clave Ed25519 y clave X-Wing del destinatario, registro 0 en claro y
-            // datos en claro.
-            if (signer != null) {
-                val recipientEd = recipient.edPublic
-                val recipientKem = recipient.kemPublic
-                signer.update(header, 0, header.size)
-                signer.update(recipientEd, 0, recipientEd.size)
-                signer.update(recipientKem, 0, recipientKem.size)
-                signer.update(record0, 0, record0.size)
-            }
+        val header = ByteArray(FILE_HEADER_BYTES)
+        val signerEd = sender?.edPublic
+        Nucleo.conManejador(
+            crear = { Nucleo.llamar(ENCRYPTING_FILE) { NucleoPk.contactoNuevoCifrar(recipient.edPublic, recipient.kemPublic, signerEd, ikmE, streamPrefix, header) } },
+            soltar = { NucleoPk.contactoSoltar(it) },
+        ) { id ->
+            sender?.exigeAbierta() // antes de escribir nada
+            val sealed0 = Nucleo.llamar(ENCRYPTING_FILE) { NucleoPk.contactoNombre(id, nameBytes) }
             output.write(header)
-            val sealed0 = sealRecord(key, header, streamPrefix, 0, false, record0)
             output.write(ByteBuffer.allocate(2).putShort(sealed0.size.toShort()).array())
             output.write(sealed0)
 
-            var counter = 1
-            while (true) {
-                val n = input.readFully(chunk)
-                if (n == 0) break
-                signer?.update(chunk, 0, n)
-                val plain = if (n == CHUNK_BYTES) chunk else chunk.copyOf(n)
-                try {
-                    output.write(sealRecord(key, header, streamPrefix, counter, false, plain))
-                } finally {
-                    if (plain !== chunk) plain.fill(0)
+            val record = ByteArray(RECORD_BYTES) // se sella donde se lee
+            try {
+                while (true) {
+                    val n = input.readFully(record, CHUNK_BYTES)
+                    if (n == 0) break
+                    val last = n < CHUNK_BYTES // un registro corto solo puede ser el último de datos
+                    val sealed = Nucleo.llamar(ENCRYPTING_FILE) { NucleoFormatos.flujoLote(id, record, n, last, record) }
+                    output.write(record, 0, sealed)
+                    if (last) break
                 }
-                if (n < CHUNK_BYTES) { counter++; break } // un registro corto solo puede ser el último de datos
-                if (++counter == -1) throw CryptoFailure(TOO_BIG_FILE) // Nunca se repite un nonce.
+            } finally {
+                record.fill(0)
             }
-            val finalPlain = bouncy(CANNOT_ENCRYPT_FILE) { signer?.generateSignature() } ?: ByteArray(0)
-            output.write(sealRecord(key, header, streamPrefix, counter, true, finalPlain))
+            val close = { signer: Long -> NucleoPk.contactoCerrar(id, signer, ByteArray(0)) }
+            output.write(if (sender != null) sender.conSuNumero(ENCRYPTING_FILE, close) else Nucleo.llamar(ENCRYPTING_FILE) { close(0) })
             output.flush()
-        } finally {
-            key.fill(0)
-            chunk.fill(0)
-            record0?.fill(0)
         }
     } finally {
         nameBytes.fill(0)
@@ -233,18 +229,12 @@ fun decryptFileFor(input: InputStream, output: OutputStream, me: Identity): Open
  * formato y todo lo demás son idénticos.
  */
 internal fun decryptFileFor(input: InputStream, output: OutputStream, me: Identity, rawName: Boolean): OpenedFile {
-    val header = ByteArray(FILE_HEADER_BYTES)
-    val read = input.readFully(header)
-    parsePkHeader(header, PkKind.FILE_MESSAGE) // con menos de 5 bytes, los ceros del final no son la marca `SG`
-    if (read != header.size) throw CryptoFailure(DAMAGED_FILE)
-    val streamPrefix = header.copyOfRange(FILE_HEADER_BYTES - STREAM_PREFIX_BYTES, FILE_HEADER_BYTES)
-    val keyPair = me.kemKeyPair() // una identidad cerrada es un error de programa, no de datos
-    val key = bouncy(NOT_FOR_ME) {
-        hpkeSuite().setupBaseR(header.copyOfRange(5, 5 + ENC_BYTES), keyPair, asciiLabel(FILE_INFO))
-            .export(asciiLabel(FILE_KEY_LABEL), KEY_BYTES)
-    }
-    var record0: ByteArray? = null
-    try {
+    val head = ByteArray(FILE_HEADER_BYTES)
+    val header = head.copyOf(input.readFully(head))
+    return Nucleo.conManejador(
+        crear = { me.conSuNumero(OPENING_FILE) { yo -> NucleoPk.contactoNuevoAbrir(yo, header) } },
+        soltar = { NucleoPk.contactoSoltar(it) },
+    ) { id ->
         val lengthBytes = ByteArray(2)
         if (input.readFully(lengthBytes) != 2) throw CryptoFailure(DAMAGED_FILE)
         val length = ByteBuffer.wrap(lengthBytes).short.toInt() and 0xFFFF
@@ -252,68 +242,39 @@ internal fun decryptFileFor(input: InputStream, output: OutputStream, me: Identi
         val sealed0 = ByteArray(length)
         if (input.readFully(sealed0) != length) throw CryptoFailure(DAMAGED_FILE)
         // Es el primer registro que se autentica: si no abre, la clave es otra (no es para esta identidad) o algo está tocado.
-        val plain0 = openRecord(key, header, streamPrefix, 0, false, sealed0, NOT_FOR_ME).also { record0 = it }
-
-        val marks = plain0[0].toInt() and 0xFF
-        if (marks and FLAG_SIGNED.inv() != 0) throw CryptoFailure(UNKNOWN_FILE_MARKS)
-        val signed = marks == FLAG_SIGNED
-        val nameAt = if (signed) 1 + ED_PUBLIC_BYTES else 1
-        if (plain0.size < nameAt) throw CryptoFailure(DAMAGED_FILE)
-        val name = try {
-            decodeStrictUtf8(plain0.copyOfRange(nameAt, plain0.size)).let { if (rawName) it else safeFileName(it) }
-        } catch (e: CharacterCodingException) {
-            throw CryptoFailure(DAMAGED_FILE)
-        }
-        val senderEd = if (signed) plain0.copyOfRange(1, nameAt) else null
-        val verifier = senderEd?.let { fileVerifier(it, FILE_SIGNATURE_CONTEXT) }
-        if (verifier != null) {
-            val myEd = me.edPublic
-            val myKem = me.kemPublic
-            verifier.update(header, 0, header.size)
-            verifier.update(myEd, 0, myEd.size)
-            verifier.update(myKem, 0, myKem.size)
-            verifier.update(plain0, 0, plain0.size)
+        val plain0 = Nucleo.llamar(OPENING_FILE) { NucleoPk.contactoNombre(id, sealed0) }
+        val senderEd: ByteArray?
+        val name: String
+        try {
+            // Ya comprobado: la marca, la clave de quien firma y que el nombre es UTF-8.
+            val nameAt = if (plain0[0] == FLAG_SIGNED) 1 + ED_PUBLIC_BYTES else 1
+            senderEd = if (nameAt > 1) plain0.copyOfRange(1, nameAt) else null
+            name = plain0.decodeToString(nameAt).let { if (rawName) it else safeFileName(it) }
+        } finally {
+            plain0.fill(0)
         }
 
-        val finalSize = TAG_BYTES + if (signed) SIG_BYTES else 0
+        val finalSize = TAG_BYTES + if (senderEd != null) SIG_BYTES else 0
         val window = ByteArray(RECORD_BYTES + finalSize)
-        var have = input.readFully(window)
-        var counter = 1
-        while (true) {
-            if (have == window.size) {
-                // Con tantos bytes por delante, los primeros 64 KiB + 16 son un registro de datos completo.
-                writeData(key, header, streamPrefix, counter, window, 0, RECORD_BYTES, verifier, output)
-                if (++counter == -1) throw CryptoFailure(TOO_BIG_FILE) // Nunca se repite un nonce.
+        try {
+            var have = input.readFully(window)
+            // Con tantos bytes por delante, los primeros 64 KiB + 16 son un registro de datos completo.
+            while (have == window.size) {
+                writeData(id, window, RECORD_BYTES, output)
                 System.arraycopy(window, RECORD_BYTES, window, 0, finalSize)
                 have = finalSize + input.readFully(window, len = RECORD_BYTES, off = finalSize)
-            } else {
-                // Se acabó el flujo: los últimos `finalSize` bytes son el final y lo anterior, a lo sumo un registro de datos corto.
-                if (have < finalSize) throw CryptoFailure(DAMAGED_FILE)
-                val dataLength = have - finalSize
-                if (dataLength > 0) {
-                    if (dataLength <= TAG_BYTES) throw CryptoFailure(DAMAGED_FILE)
-                    writeData(key, header, streamPrefix, counter, window, 0, dataLength, verifier, output)
-                    counter++
-                }
-                val finalPlain = openRecord(key, header, streamPrefix, counter, true, window.copyOfRange(dataLength, have), DAMAGED_FILE)
-                try {
-                    if (verifier == null) {
-                        if (finalPlain.isNotEmpty()) throw CryptoFailure(DAMAGED_FILE)
-                    } else {
-                        if (finalPlain.size != SIG_BYTES) throw CryptoFailure(DAMAGED_FILE)
-                        if (!bouncy(BAD_FILE_SIGNATURE) { verifier.verifySignature(finalPlain) }) throw CryptoFailure(BAD_FILE_SIGNATURE)
-                    }
-                } finally {
-                    finalPlain.fill(0)
-                }
-                break
             }
+            // Se acabó el flujo: los últimos `finalSize` bytes son el final y lo anterior, a lo sumo un registro de datos corto.
+            if (have < finalSize) throw CryptoFailure(DAMAGED_FILE)
+            val dataLength = have - finalSize
+            if (dataLength > 0) writeData(id, window, dataLength, output)
+            val final = window.copyOfRange(dataLength, have)
+            Nucleo.llamar(OPENING_FILE) { NucleoPk.contactoCerrar(id, 0, final) }
+            output.flush()
+            OpenedFile(name, senderEd)
+        } finally {
+            window.fill(0)
         }
-        output.flush()
-        return OpenedFile(name, senderEd)
-    } finally {
-        key.fill(0)
-        record0?.fill(0)
     }
 }
 
@@ -332,44 +293,8 @@ fun pkKindOfFile(head: ByteArray): PkKind? =
         }
     }
 
-/** Sella [plain] como el registro [counter] (el último, o no) de un archivo con esa [header] y ese [streamPrefix]. */
-private fun sealRecord(key: ByteArray, header: ByteArray, streamPrefix: ByteArray, counter: Int, last: Boolean, plain: ByteArray): ByteArray =
-    try {
-        aead(Aead.CHACHA20_POLY1305, true, key, streamNonce(streamPrefix, counter, last), header, plain)
-    } catch (e: Exception) {
-        throw CryptoFailure(CANNOT_ENCRYPT_FILE)
-    }
-
-/**
- * Abre el registro sellado [sealed]; con [failure] si no se autentica (`aead` dice «Contraseña incorrecta», que aquí no
- * tiene sentido). Un fallo interno del núcleo no dice nada del archivo: su [NucleoException] sigue (RBB-3).
- */
-private fun openRecord(key: ByteArray, header: ByteArray, streamPrefix: ByteArray, counter: Int, last: Boolean, sealed: ByteArray, failure: String): ByteArray =
-    try {
-        aead(Aead.CHACHA20_POLY1305, false, key, streamNonce(streamPrefix, counter, last), header, sealed)
-    } catch (e: NucleoException) {
-        throw e
-    } catch (e: Exception) {
-        throw CryptoFailure(failure)
-    }
-
-/** Abre el registro de datos que hay en [window] entre [from] y [from] + [length], lo da a la firma y lo escribe. */
-private fun writeData(
-    key: ByteArray,
-    header: ByteArray,
-    streamPrefix: ByteArray,
-    counter: Int,
-    window: ByteArray,
-    from: Int,
-    length: Int,
-    verifier: Ed25519phSigner?,
-    output: OutputStream,
-) {
-    val plain = openRecord(key, header, streamPrefix, counter, false, window.copyOfRange(from, from + length), DAMAGED_FILE)
-    try {
-        verifier?.update(plain, 0, plain.size)
-        output.write(plain)
-    } finally {
-        plain.fill(0)
-    }
+/** Abre el registro de datos que hay en los primeros [length] bytes de [window], en su sitio, y lo escribe. */
+private fun writeData(id: Long, window: ByteArray, length: Int, output: OutputStream) {
+    val plain = Nucleo.llamar(OPENING_FILE) { NucleoFormatos.flujoLote(id, window, length, length < RECORD_BYTES, window) }
+    output.write(window, 0, plain)
 }

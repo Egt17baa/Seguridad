@@ -424,7 +424,7 @@ fn por_el_flujo(alg: Alg, total: usize, registros: usize, java: &std::cell::RefC
             java.borrow_mut()[en..en + datos.len()].copy_from_slice(datos);
             Ok(())
         };
-        f.lote(De::Sgenc, n, quedan == 0, sitio, leer, escribir)
+        f.lote(n, quedan == 0, sitio, leer, escribir)
             .expect("un lote");
         if quedan == 0 {
             break;

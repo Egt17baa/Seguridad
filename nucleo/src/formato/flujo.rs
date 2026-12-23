@@ -8,9 +8,13 @@
 //!
 //! Un [`Flujo`] va siempre hacia delante: el nombre, los lotes y el último. Cada paso lo deja terminado hasta que acaba
 //! bien, así que tras un error ya no procesa nada, y un lote que falla no entrega ni un byte.
+//!
+//! Los archivos para un contacto (`crypto/pk/FileMessage.kt`) van igual, con dos diferencias: ningún registro de datos va marcado como
+//! el último, sino uno más que los cierra ([`Flujo::cerrar`]), y pueden llevar una firma de todo ([`Firma`]).
 
 use core::mem::replace;
 
+use sha2::{Digest, Sha512};
 use zeroize::{Zeroize, Zeroizing};
 
 use super::cabecera::PREFIJO;
@@ -31,8 +35,17 @@ pub(crate) enum De {
     /// Un `.sgenc` con contraseña o clave.
     Sgenc,
     /// Un `.sgenc` para un contacto.
-    #[cfg_attr(not(test), expect(dead_code, reason = "parte 2: lo usa la 2.12"))]
     Contacto,
+}
+
+impl De {
+    /// Lo más que mide el registro 0 en claro. El de un contacto lleva además la marca y la clave de quien firma.
+    fn registro_0(self) -> usize {
+        match self {
+            Self::Sgenc => NOMBRE_MAXIMO,
+            Self::Contacto => 1 + 32 + NOMBRE_MAXIMO,
+        }
+    }
 }
 
 /// Hacia dónde va un [`Flujo`].
@@ -44,6 +57,26 @@ pub(crate) enum Sentido {
     Abrir,
 }
 
+/// La firma de un archivo para un contacto, a medias: lo que lleva firmado hasta ahora y de quién es la clave. Qué es lo primero que se
+/// firma y qué se hace con ella lo sabe `pk/archivo.rs`; aquí solo entran los datos.
+pub(crate) struct Firma {
+    /// `None` al abrir, hasta que el registro 0 lo dice.
+    pub(crate) ed: Option<[u8; 32]>,
+    /// `None` cuando ya se ha sacado para firmar: nada más entra en él.
+    pub(crate) resumen: Option<Sha512>,
+}
+
+impl Firma {
+    /// Lo siguiente, en claro.
+    pub(crate) fn datos(&mut self, datos: &[u8]) -> Result<(), Codigo> {
+        self.resumen
+            .as_mut()
+            .ok_or(Codigo::ArgumentoInvalido)?
+            .update(datos);
+        Ok(())
+    }
+}
+
 /// Lo siguiente que espera un [`Flujo`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Paso {
@@ -51,6 +84,8 @@ enum Paso {
     Nombre,
     /// El registro de datos con este contador.
     Datos(u32),
+    /// Solo el registro final, con este contador: ya ha pasado el último de los datos de uno para un contacto.
+    Final(u32),
     /// Nada: ya pasó el último, o algo falló.
     Terminado,
 }
@@ -73,6 +108,8 @@ pub(crate) struct Flujo {
     paso: Paso,
     /// Los búferes de un lote, uno por registro: se reservan una vez, cuando hacen falta, y cada lote los deja a cero.
     registros: Vec<Zeroizing<Vec<u8>>>,
+    /// Solo en uno para un contacto: lo que se firma de él, que son sus datos en claro y lo que va delante.
+    firma: Option<Firma>,
 }
 
 impl Flujo {
@@ -100,7 +137,32 @@ impl Flujo {
             etiquetas: alg.etiquetas(),
             paso: Paso::Nombre,
             registros: Vec::new(),
+            firma: None,
         })
+    }
+
+    /// Desde aquí, los datos que pasen van también a `firma`.
+    pub(crate) fn firmar(&mut self, firma: Firma) {
+        self.firma = Some(firma);
+    }
+
+    /// Lo que se firma, si se firma.
+    pub(crate) fn firma(&mut self) -> &mut Option<Firma> {
+        &mut self.firma
+    }
+
+    pub(crate) fn sentido(&self) -> Sentido {
+        self.sellos.sentido
+    }
+
+    /// Si es de un contacto y ha pasado el registro 0: lo que pide [`Flujo::cerrar`].
+    pub(crate) fn se_puede_cerrar(&self) -> bool {
+        self.de == De::Contacto && matches!(self.paso, Paso::Datos(_) | Paso::Final(_))
+    }
+
+    /// Lo deja como tras un error.
+    pub(crate) fn terminar(&mut self) {
+        self.paso = Paso::Terminado;
     }
 
     /// Lo que toca, para una entrada de `de`: con otra clase es [`Codigo::ArgumentoInvalido`] y el flujo no cambia. Si la
@@ -113,15 +175,15 @@ impl Flujo {
         }
     }
 
-    /// El registro 0: sella `nombre`, o abre el sellado. No se mira si es UTF-8. Uno de más de [`NOMBRE_MAXIMO`] bytes es
+    /// El registro 0: sella `nombre`, o abre el sellado. No se mira si es UTF-8. Uno de más de [`De::registro_0`] bytes es
     /// [`Codigo::ArgumentoInvalido`] al sellar y [`Codigo::Autenticacion`] al abrir, como uno más corto que sus etiquetas.
     pub(crate) fn nombre(&mut self, de: De, nombre: &[u8]) -> Result<Zeroizing<Vec<u8>>, Codigo> {
         let Paso::Nombre = self.tomar(de)? else {
             return Err(Codigo::ArgumentoInvalido);
         };
         let (maximo, sitio, largo_malo) = match self.sellos.sentido {
-            Sentido::Cifrar => (NOMBRE_MAXIMO, self.etiquetas, Codigo::ArgumentoInvalido),
-            Sentido::Abrir => (NOMBRE_MAXIMO + self.etiquetas, 0, Codigo::Autenticacion),
+            Sentido::Cifrar => (de.registro_0(), self.etiquetas, Codigo::ArgumentoInvalido),
+            Sentido::Abrir => (de.registro_0() + self.etiquetas, 0, Codigo::Autenticacion),
         };
         if nombre.len() > maximo {
             return Err(largo_malo);
@@ -138,19 +200,21 @@ impl Flujo {
     /// con sus etiquetas); si lo es, el que queda puede ser corto, y al cifrar, vacío. Lo que no cumpla eso, más de
     /// [`REGISTROS_MAXIMO`] registros o un `sitio` donde no cabe lo que sale es [`Codigo::ArgumentoInvalido`].
     ///
+    /// En uno para un contacto, `ultimo` es que no hay más datos: el registro no se marca, no puede ir vacío
+    /// ([`Codigo::Danado`] al abrir) y detrás solo cabe [`Flujo::cerrar`], que también vale sin haber dado un `ultimo`.
+    ///
     /// `leer(en, n, buf)` añade a `buf` los `n` bytes que hay desde `en`, y `escribir(en, datos)` deja `datos` desde `en`.
     /// No se escribe nada hasta que todos los registros del lote han salido bien: ningún byte de un registro sin
     /// autenticar llega a `escribir`, y la entrada y la salida pueden ser el mismo array.
     pub(crate) fn lote(
         &mut self,
-        de: De,
         largo: usize,
         ultimo: bool,
         sitio: usize,
         leer: impl FnMut(usize, usize, &mut Vec<u8>) -> Result<(), Codigo>,
         escribir: impl FnMut(usize, &[u8]) -> Result<(), Codigo>,
     ) -> Result<usize, Codigo> {
-        let Paso::Datos(contador) = self.tomar(de)? else {
+        let Paso::Datos(contador) = self.tomar(self.de)? else {
             return Err(Codigo::ArgumentoInvalido);
         };
         let r = self.registros(contador, largo, ultimo, sitio, leer, escribir);
@@ -159,6 +223,15 @@ impl Flujo {
         let (salen, siguiente) = r?;
         self.paso = siguiente;
         Ok(salen)
+    }
+
+    /// El registro final de uno para un contacto, que es el único marcado como último: sella o abre `buf` en su sitio (al sellar, con
+    /// el de la etiqueta ya reservado). Con otra clase es [`Codigo::ArgumentoInvalido`] y el flujo no cambia.
+    pub(crate) fn cerrar(&mut self, buf: &mut Vec<u8>) -> Result<(), Codigo> {
+        let (Paso::Datos(contador) | Paso::Final(contador)) = self.tomar(De::Contacto)? else {
+            return Err(Codigo::ArgumentoInvalido);
+        };
+        self.sellos.pasar(contador, true, buf)
     }
 
     /// El cuerpo de [`Flujo::lote`]: cuántos bytes salen y el paso siguiente.
@@ -175,8 +248,9 @@ impl Flujo {
             Sentido::Cifrar => REGISTRO,
             Sentido::Abrir => REGISTRO + self.etiquetas,
         };
-        // El último puede no traer nada, y aun así es un registro.
-        let cuantos = largo.div_ceil(entero).max(usize::from(ultimo));
+        let marca = ultimo && self.de == De::Sgenc;
+        // El que va marcado puede no traer nada, y aun así es un registro.
+        let cuantos = largo.div_ceil(entero).max(usize::from(marca));
         if cuantos == 0 || cuantos > REGISTROS_MAXIMO || (!ultimo && !largo.is_multiple_of(entero))
         {
             return Err(Codigo::ArgumentoInvalido);
@@ -189,6 +263,13 @@ impl Flujo {
         if salen > sitio {
             return Err(Codigo::ArgumentoInvalido);
         }
+        // Un registro de datos vacío no lo hace nadie: sería otra forma de escribir el mismo archivo.
+        if self.de == De::Contacto
+            && self.sellos.sentido == Sentido::Abrir
+            && largo - (cuantos - 1) * entero <= self.etiquetas
+        {
+            return Err(Codigo::Danado);
+        }
         let faltan = cuantos.saturating_sub(self.registros.len());
         if faltan > 0 {
             reservar(&mut self.registros, faltan)?;
@@ -200,10 +281,16 @@ impl Flujo {
         }
         for i in 0..cuantos {
             let en = i * entero;
-            let es_el_ultimo = ultimo && i + 1 == cuantos;
-            leer(en, entero.min(largo - en), &mut self.registros[i])?;
-            self.sellos
-                .pasar(contador, es_el_ultimo, &mut self.registros[i])?;
+            let es_el_ultimo = marca && i + 1 == cuantos;
+            let buf = &mut self.registros[i];
+            leer(en, entero.min(largo - en), buf)?;
+            if let (Some(firma), Sentido::Cifrar) = (&mut self.firma, self.sellos.sentido) {
+                firma.datos(buf)?;
+            }
+            self.sellos.pasar(contador, es_el_ultimo, buf)?;
+            if let (Some(firma), Sentido::Abrir) = (&mut self.firma, self.sellos.sentido) {
+                firma.datos(buf)?;
+            }
             if !es_el_ultimo {
                 contador = contador_siguiente(contador)?;
             }
@@ -213,10 +300,10 @@ impl Flujo {
             escribir(en, buf)?;
             en += buf.len();
         }
-        let siguiente = if ultimo {
-            Paso::Terminado
-        } else {
-            Paso::Datos(contador)
+        let siguiente = match (ultimo, self.de) {
+            (false, _) => Paso::Datos(contador),
+            (true, De::Sgenc) => Paso::Terminado,
+            (true, De::Contacto) => Paso::Final(contador),
         };
         Ok((en, siguiente))
     }
@@ -290,7 +377,6 @@ mod tests {
     fn lote(f: &mut Flujo, entra: &[u8], ultimo: bool) -> Result<Vec<u8>, Codigo> {
         let mut sale = Vec::new();
         let n = f.lote(
-            De::Sgenc,
             entra.len(),
             ultimo,
             usize::MAX,
@@ -402,7 +488,7 @@ mod tests {
     #[test]
     fn cada_entrada_mira_la_clase_y_el_estado() {
         const MAL: Codigo = Codigo::ArgumentoInvalido;
-        let nada = |f: &mut Flujo, de| f.lote(de, 0, true, 100, |_, _, _| Ok(()), |_, _| Ok(()));
+        let nada = |f: &mut Flujo| f.lote(0, true, 100, |_, _, _| Ok(()), |_, _| Ok(()));
         for sentido in [Sentido::Cifrar, Sentido::Abrir] {
             let nombre: &[u8] = match sentido {
                 Sentido::Cifrar => b"a",
@@ -411,18 +497,18 @@ mod tests {
             // La clase: con otra no pasa nada, y el flujo sigue donde estaba.
             let mut f = flujo(sentido);
             assert_eq!(f.nombre(De::Contacto, nombre).map(|_| ()), Err(MAL));
-            assert_eq!(nada(&mut f, De::Contacto), Err(MAL));
             f.nombre(De::Sgenc, nombre).expect("sigue en el nombre");
-            assert_eq!(nada(&mut f, De::Contacto), Err(MAL));
+            assert!(!f.se_puede_cerrar());
+            assert_eq!(f.cerrar(&mut Vec::with_capacity(16)), Err(MAL));
             assert_eq!(f.paso, Paso::Datos(1));
             // El orden: los datos antes del nombre, y el nombre dos veces.
             let mut f = flujo(sentido);
-            assert_eq!(nada(&mut f, De::Sgenc), Err(MAL));
+            assert_eq!(nada(&mut f), Err(MAL));
             assert_eq!(f.nombre(De::Sgenc, nombre).map(|_| ()), Err(MAL));
             let mut f = flujo(sentido);
             f.nombre(De::Sgenc, nombre).expect("una vez");
             assert_eq!(f.nombre(De::Sgenc, nombre).map(|_| ()), Err(MAL));
-            assert_eq!(nada(&mut f, De::Sgenc), Err(MAL));
+            assert_eq!(nada(&mut f), Err(MAL));
         }
         // Tras el último.
         let mut f = en_los_datos(Sentido::Cifrar, 1);
@@ -452,7 +538,6 @@ mod tests {
             ] {
                 let mut f = en_los_datos(sentido, 1);
                 let r = f.lote(
-                    De::Sgenc,
                     largo,
                     ultimo,
                     usize::MAX,
@@ -470,10 +555,7 @@ mod tests {
                 buf.push(1);
                 Ok(())
             };
-            assert_eq!(
-                f.lote(De::Sgenc, 1, true, sitio, leer, |_, _| Ok(())),
-                espera
-            );
+            assert_eq!(f.lote(1, true, sitio, leer, |_, _| Ok(())), espera);
         }
         // Un resto más corto que su etiqueta.
         for resto in [0, 1, 15] {

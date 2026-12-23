@@ -96,6 +96,40 @@ internal object NucleoPk {
      */
     @JvmStatic external fun mensajeAbrir(id: Long, datos: ByteArray, firmante: ByteArray): ByteArray
 
+    /**
+     * A new file for whoever has the keys [ed] and [kem]; if [firmante] (32 bytes) is not null, whoever has that key will sign it in
+     * [contactoCerrar]. It leaves in [cabeza] (1132 bytes) the start of the file, as it goes in it. [ikmE] (64 bytes) and [prefijo] (7)
+     * are all its randomness: new ones for each file. CLAVE_PUBLICA_NO_VALIDA of [kem], or a wrong size of either.
+     *
+     * The handle goes forward only: [contactoNombre], each `NucleoFormatos.flujoLote`, and [contactoCerrar]; after that, or any failure,
+     * it does nothing more (ARGUMENTO_INVALIDO). Without [contactoCerrar] the file is not whole, and nothing of it is good.
+     */
+    @JvmStatic external fun contactoNuevoCifrar(ed: ByteArray, kem: ByteArray, firmante: ByteArray?, ikmE: ByteArray, prefijo: ByteArray, cabeza: ByteArray): Long
+
+    /**
+     * The same to open, for the identity [id], the file that starts with [cabeza]. In order: FORMATO_NO_COMPATIBLE or FORMATO_OTRO_TIPO;
+     * DANADO if it has fewer than 1132 bytes; ARGUMENTO_INVALIDO if it has more or [id] is closed; and NO_ES_PARA_TI, which
+     * [contactoNombre] also gives.
+     */
+    @JvmStatic external fun contactoNuevoAbrir(id: Long, cabeza: ByteArray): Long
+
+    /**
+     * Record 0, as the handle goes: seals the name [registro] (UTF-8), or opens the sealed record and gives what it has inside, which the
+     * caller wipes: 1 and the key of who signs, or 0; and the name, in UTF-8. When it opens, in order: NO_ES_PARA_TI,
+     * MARCAS_DESCONOCIDAS, DANADO and CLAVE_PUBLICA_NO_VALIDA (of who signs).
+     */
+    @JvmStatic external fun contactoNombre(id: Long, registro: ByteArray): ByteArray
+
+    /**
+     * The final record. To encrypt, [sellado] is empty, the identity [identidad] signs if there is who signs (if not, it is not looked at),
+     * and the record comes out. To open, it checks the [sellado] of the file and its signature, and nothing comes out: AUTENTICACION,
+     * DANADO or FIRMA_NO_VALIDA. ARGUMENTO_INVALIDO if [identidad] is closed or is not the one of [contactoNuevoCifrar].
+     */
+    @JvmStatic external fun contactoCerrar(id: Long, identidad: Long, sellado: ByteArray): ByteArray
+
+    /** Releases a file and wipes its keys, and checks nothing; one that does not exist does nothing. */
+    @JvmStatic external fun contactoSoltar(id: Long)
+
     /** The fingerprint of two public keys (32 and 1216 bytes): 6 groups of 5 digits with a space between them, in ASCII. */
     @JvmStatic external fun huella(ed: ByteArray, kem: ByteArray): ByteArray
 }

@@ -268,14 +268,34 @@ class FinalLegalReviewTest {
         assertTrue(PASSWORD_CHANGE_SECRETS_HINT in ALL_TOOL_TEXTS)
     }
 
+    /** 3.0, part 2, O-5 and R-6 of the Abogado: X-Wing is a published draft, never a standard, and the README says who does it now. */
+    @Test
+    fun xWingIsNeverCalledAStandard() {
+        val formats = read("README.md").lines().single { it.startsWith("**Formatos nuevos de la 1.2.0**") }
+        assertTrue("X-Wing, publicado como borrador (`draft-ietf-hpke-pq-05`) y todavía no como estándar." in formats)
+        assertTrue("Hasta la 2.1.x las hacía Bouncy Castle; desde la 3.0, los crates de RustCrypto, dalek y `hpke` del núcleo en Rust." in formats)
+        assertTrue("Hay dos excepciones, que se comprueban de otra manera." in formats)
+        val export = read("docs/PUBLICAR.md").lines().single { it.startsWith("- **Cifrado / exportación:**") }
+        assertTrue("y el KEM híbrido X-Wing, publicado como borrador en el IETF" in export)
+        assertFalse("algoritmos estándar y publicados" in export)
+        assertFalse("primitivas estándar" in export)
+    }
+
     /** 3.0, part 1, O-3 of the Abogado (addendum): what Bouncy Castle still does, by its uses; the part that moves one to the core takes it out. */
     @Test
     fun theNoteOfBouncyCastleSaysWhatItStillDoes() {
-        val note = "Operaciones criptográficas que aún no hace el núcleo en Rust; entre ellas, las firmas Ed25519, HPKE, el cifrado híbrido X-Wing, " +
+        val note = "Operaciones criptográficas que aún no hace el núcleo en Rust; entre ellas, " +
             "leer exportaciones cifradas de otras apps, el «Laboratorio de hashes» y «Repartir un secreto»."
         assertTrue("\"bouncycastle.txt\", \"$note\")" in read("app/src/main/java/app/seguridad/ui/screens/LicensesScreen.kt"))
         for (use in listOf("imports/ImportKdf.kt", "tools/hashlab/HashLab.kt", "tools/slip39/Slip39.kt")) {
             assertTrue(use, "import org.bouncycastle." in read("app/src/main/java/app/seguridad/$use"))
         }
+        // Part 2, task 2.12: the contacts are in the core, and only these files still use it.
+        val root = File(repo(), "app/src/main/java/app/seguridad")
+        val users = root.walk().filter { it.extension == "kt" && "org.bouncycastle" in it.readText() }.map { it.relativeTo(root).invariantSeparatorsPath }
+        assertEquals(
+            listOf("imports/BitwardenCrypto.kt", "imports/ImportKdf.kt", "net/DistrustedCertificates.kt", "tools/hashlab/HashLab.kt", "tools/slip39/Slip39.kt"),
+            users.sorted().toList(),
+        )
     }
 }

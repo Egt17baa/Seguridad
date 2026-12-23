@@ -50,7 +50,7 @@ sha3 = { version = "0.12.0", default-features = false, features = ["zeroize"] }
 blake2 = { version = "0.11.0", default-features = false, features = ["zeroize"] }
 blake3 = { version = "1.8.9", default-features = false, features = ["pure", "zeroize"] }
 # 3.0, part 2 (task 2.1): the public key (HPKE with X-Wing, Ed25519) and the NFC of the signed text, each with only the
-# features that part 2 needs. Declared here and attributed in the same commit; the code that uses them comes in tasks 2.8 to 2.12.
+# features that part 2 needs. Declared here and attributed in the same commit; their code is in src/pk (tasks 2.8 to 2.12).
 hpke = { version = "0.15.3", default-features = false, features = ["mlkem", "x25519", "chacha", "alloc"] }
 ml-kem = { version = "=0.3.7", default-features = false, features = ["zeroize"] } # R16-3: la 0.3.8 estrena AVX2 y NEON con unsafe; se revisa en la parte 7
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize", "digest"] }

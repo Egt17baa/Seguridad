@@ -11,10 +11,14 @@ use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 use zeroize::Zeroizing;
 
-use super::{anadir_tramo, copiar_bytes, copiar_fijo, copiar_utf16, entrada};
+use super::{
+    anadir_tramo, copiar_bytes, copiar_fijo, copiar_utf16, entrada, escribir_tramo,
+    formatos::FLUJOS,
+};
 use crate::error::Codigo;
 use crate::manejador::Tabla;
 use crate::pk::FIRMA_SUELTA;
+use crate::pk::archivo;
 use crate::pk::archivo_firmado::{self, ArchivoFirmado};
 use crate::pk::firma::verificar;
 use crate::pk::identidad::{Identidad, huella};
@@ -345,6 +349,152 @@ extern "system" fn mensaje_abrir<'local>(
     })
 }
 
+/// `NucleoPk.contactoNuevoCifrar(ed, kem, firmante, ikmE, prefijo, cabeza)`: un archivo nuevo para quien tiene las claves `ed` y
+/// `kem` ([`archivo::nuevo_cifrar`]), que firmará quien tiene la clave `firmante` si no es nula. Deja en `cabeza`
+/// ([`archivo::CABEZA`] bytes) su principio.
+extern "system" fn contacto_nuevo_cifrar<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    ed: JByteArray<'local>,
+    kem: JByteArray<'local>,
+    firmante: JByteArray<'local>,
+    ikm_e: JByteArray<'local>,
+    prefijo: JByteArray<'local>,
+    cabeza: JByteArray<'local>,
+) -> jlong {
+    entrada(&mut env, |env| {
+        if cabeza.len(env)? != archivo::CABEZA {
+            return Err(Codigo::ArgumentoInvalido);
+        }
+        let (ed, kem) = (copiar_bytes(env, &ed)?, copiar_bytes(env, &kem)?);
+        let para = Destinatario::leer(&ed, &kem)?;
+        let de = if firmante.is_null() {
+            None
+        } else {
+            Some(*copiar_fijo(env, &firmante)?)
+        };
+        let (ikm_e, prefijo) = (copiar_fijo(env, &ikm_e)?, copiar_fijo(env, &prefijo)?);
+        let (principio, flujo) = archivo::nuevo_cifrar(&para, de, &ikm_e, *prefijo)?;
+        // Antes de meterlo en la tabla: si fallara después, nadie tendría su número.
+        escribir_tramo(env, &cabeza, 0, &principio)?;
+        FLUJOS.meter(flujo)
+    })
+}
+
+/// `NucleoPk.contactoNuevoAbrir(id, cabeza)`: el archivo que empieza por `cabeza`, para la identidad `id`
+/// ([`archivo::comprobar`] y [`archivo::nuevo_abrir`]).
+extern "system" fn contacto_nuevo_abrir<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    id: jlong,
+    cabeza: JByteArray<'local>,
+) -> jlong {
+    entrada(&mut env, |env| {
+        if cabeza.len(env)? > archivo::CABEZA {
+            return Err(Codigo::ArgumentoInvalido);
+        }
+        let cabeza = copiar_bytes(env, &cabeza)?;
+        let cabeza = archivo::comprobar(&cabeza)?;
+        FLUJOS.meter(IDENTIDADES.con(id, |yo| archivo::nuevo_abrir(yo, cabeza))?)
+    })
+}
+
+/// `NucleoPk.contactoNombre(id, registro)`: [`archivo::nombre`].
+extern "system" fn contacto_nombre<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    id: jlong,
+    registro: JByteArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let registro = copiar_bytes(env, &registro)?;
+        let sale = FLUJOS.con(id, |f| archivo::nombre(f, &registro))?;
+        Ok(env.byte_array_from_slice(&sale)?)
+    })
+}
+
+/// `NucleoPk.contactoCerrar(id, identidad, sellado)`: el registro final ([`archivo::cerrar`]), firmado por `identidad` si al crearlo se
+/// dijo quién firma. Las dos tablas no se usan a la vez: una dentro de otra podría esperarse a sí misma.
+extern "system" fn contacto_cerrar<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    id: jlong,
+    identidad: jlong,
+    sellado: JByteArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let sellado = copiar_bytes(env, &sellado)?;
+        let firma = match FLUJOS.con(id, archivo::por_firmar)? {
+            Some(falta) => Some(IDENTIDADES.con(identidad, |yo| falta.firmar(yo))?),
+            None => None,
+        };
+        let sale = FLUJOS.con(id, |f| archivo::cerrar(f, firma, &sellado))?;
+        Ok(env.byte_array_from_slice(&sale)?)
+    })
+}
+
+/// `NucleoPk.contactoSoltar(id)`: [`Tabla::soltar`]. No comprueba nada: lo que no ha pasado por `contactoCerrar` no vale.
+extern "system" fn contacto_soltar<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    id: jlong,
+) {
+    entrada(&mut env, |_| {
+        FLUJOS.soltar(id);
+        Ok(())
+    });
+}
+
+/// Los de los archivos para un contacto.
+fn metodos_contacto() -> [NativeMethod<'static>; 5] {
+    [
+        // SAFETY: (EnvUnowned, JClass, JByteArray ×6) -> jlong, estático
+        // `([B[B[B[B[B[B)J`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("contactoNuevoCifrar"),
+                jni_str!("([B[B[B[B[B[B)J"),
+                contacto_nuevo_cifrar as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jlong, JByteArray) -> jlong, estático
+        // `(J[B)J`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("contactoNuevoAbrir"),
+                jni_str!("(J[B)J"),
+                contacto_nuevo_abrir as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jlong, JByteArray) -> JByteArray, estático
+        // `(J[B)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("contactoNombre"),
+                jni_str!("(J[B)[B"),
+                contacto_nombre as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jlong, jlong, JByteArray) -> JByteArray, estático
+        // `(JJ[B)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("contactoCerrar"),
+                jni_str!("(JJ[B)[B"),
+                contacto_cerrar as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jlong) -> (), estático `(J)V`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("contactoSoltar"),
+                jni_str!("(J)V"),
+                contacto_soltar as *mut c_void,
+            )
+        },
+    ]
+}
+
 /// Los de los mensajes para un contacto.
 fn metodos_mensajes() -> [NativeMethod<'static>; 2] {
     [
@@ -516,5 +666,6 @@ pub(super) fn metodos_pk() -> Vec<NativeMethod<'static>> {
     ];
     metodos.extend(metodos_firmas());
     metodos.extend(metodos_mensajes());
+    metodos.extend(metodos_contacto());
     metodos
 }
