@@ -20,6 +20,7 @@ import app.seguridad.nucleo.Nucleo
 import app.seguridad.vault.EntryType
 import app.seguridad.vault.VaultCrypto
 import app.seguridad.vault.VaultEntry
+import org.bouncycastle.crypto.digests.SHA512Digest
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -40,6 +41,7 @@ import app.seguridad.oraculo.crypto.pk.decryptFileFor as decryptFileForOraculo
 import app.seguridad.oraculo.crypto.pk.decryptMessage as decryptMessageOraculo
 import app.seguridad.oraculo.crypto.pk.encryptFileFor as encryptFileForOraculo
 import app.seguridad.oraculo.crypto.pk.encryptMessage as encryptMessageOraculo
+import app.seguridad.oraculo.crypto.pk.verify as verifyOraculo
 import app.seguridad.oraculo.vault.VaultCrypto as VaultCryptoOraculo
 
 /*
@@ -50,7 +52,7 @@ import app.seguridad.oraculo.vault.VaultCrypto as VaultCryptoOraculo
  *   ./gradlew -p jvm-check medidas --no-daemon -Pmedidas=argon2,puente  some of them
  *
  * Sections: carga, argon2, puente (one call of 16 MiB), archivo (100 MB, «Cifrar archivo»), boveda (24 MiB of entries),
- * contactos (an identity, a message and a file of 100 MB), memoria and memoria-archivo (its files only).
+ * contactos (an identity, a message and a file of 100 MB), diagnostico (the oracle on arm64; there, by itself), memoria and memoria-archivo (its files only).
  *
  * It measures a desktop JVM, never ART: on a phone, AES is Conscrypt's in 2.1.x, and Bouncy Castle goes through R8 and
  * ART's compiler. Every key and byte is made up. A sample during which this thread waited for a processor more than 2 % of its time
@@ -100,9 +102,42 @@ private fun medir(muestras: Int, hacer: () -> Unit): Medida {
     return Medida((if (conRuido) todas else limpias).sorted(), todas.size - limpias.size, conRuido)
 }
 
-private fun comparar(que: String, bytes: Int?, viejo: Medida, nuevo: Medida) {
+/** What failed of the oracle, to say it again at the end. */
+private val fallosDelOraculo = mutableListOf<String>()
+
+private class FalloDelOraculo(val causa: Exception) : Exception(causa)
+
+/**
+ * [medir] for the oracle, or null if it throws with data it had accepted: then its comparison is «SIN MEDIR», it is
+ * written and counted, and the rest goes on (it happened in the CI's arm64: tarea-2.14-informe.md). Never for the core.
+ */
+private fun medirOraculo(que: String, muestras: Int, hacer: () -> Unit): Medida? {
+    var bien = 0
+    fun una() = try {
+        hacer()
+        bien++
+    } catch (e: Exception) {
+        throw FalloDelOraculo(e)
+    }
+    return try {
+        medir(muestras) { una() }
+    } catch (e: FalloDelOraculo) {
+        val antes = bien
+        var mal = 0
+        val t = System.nanoTime()
+        while (mal + bien - antes < 200 && System.nanoTime() - t < 5_000_000_000) try { una() } catch (_: FalloDelOraculo) { mal++ }
+        fallosDelOraculo += "$que: ${e.causa}, tras $antes vueltas buenas; en ${mal + bien - antes} vueltas más, $mal fallos"
+        null
+    }
+}
+
+/** Measures [viejo] (the oracle) and then [nuevo] (the core). Whatever the core throws ends the process: red, always. */
+private fun comparar(que: String, bytes: Int?, muestras: Int, viejo: () -> Unit, nuevo: () -> Unit) {
     fun v(m: Medida) = if (bytes == null) "" else f(", %.1f MB/s", bytes / 1e6 / m.mediana)
-    println("$que | v2.1.2: ${viejo.texto()}${v(viejo)} | núcleo: ${nuevo.texto()}${v(nuevo)} | núcleo / v2.1.2: ${f("%.2f", nuevo.mediana / viejo.mediana)}")
+    val a = medirOraculo(que, muestras, viejo)
+    val b = medir(muestras, nuevo)
+    println("$que | v2.1.2: ${a?.let { it.texto() + v(it) } ?: "FALLA EL ORÁCULO"} | núcleo: ${b.texto()}${v(b)} | núcleo / v2.1.2: ${if (a == null) "SIN MEDIR" else f("%.2f", b.mediana / a.mediana)}")
+    if (a == null) println("  FALLO DEL ORÁCULO: ${fallosDelOraculo.last()}")
 }
 
 /** This same JVM with [xmx] MiB of heap and [args]: its output, or null if it did not end well. */
@@ -126,21 +161,37 @@ private fun argon2() {
     println("\n## Argon2id, 3 pasadas, 1 carril")
     val sal = ByteArray(16) { 7 }
     for (mib in listOf(64, 128)) {
-        val viejo = medir(9) { argon2idOraculo("una maestra inventada".toCharArray(), sal, KdfParamsOraculo(mib * 1024), use = PasswordUseOraculo.NEW) }
-        val nuevo = medir(9) { argon2id("una maestra inventada".toCharArray(), sal, KdfParams(mib * 1024), use = PasswordUse.NEW) }
-        comparar("$mib MiB", null, viejo, nuevo)
+        comparar(
+            "$mib MiB", null, 9,
+            { argon2idOraculo("una maestra inventada".toCharArray(), sal, KdfParamsOraculo(mib * 1024), use = PasswordUseOraculo.NEW) },
+            { argon2id("una maestra inventada".toCharArray(), sal, KdfParams(mib * 1024), use = PasswordUse.NEW) },
+        )
+    }
+}
+
+/**
+ * The JVM only compiles its AES-GCM after many calls, and a vault or 16 MiB are one big call: cold, the v2.1.2 took three
+ * times as long or more as after the section «archivo». A phone's AES (Conscrypt) is native, always hot, so it is compiled first.
+ */
+private fun calentarElAesDeLaJvm() {
+    val trozo = datos(MIB)
+    val t = System.nanoTime()
+    while (System.nanoTime() - t < 4_000_000_000) {
+        val sellado = ByteArrayOutputStream(2 * MIB).also { encryptStreamOraculo(trozo.inputStream(), it, "a.bin", SecretOraculo.RawKey(clave.copyOf()), AeadOraculo.AES_256_GCM) }
+        decryptStreamOraculo(sellado.toByteArray().inputStream(), OutputStream.nullOutputStream(), SecretOraculo.RawKey(clave.copyOf()))
     }
 }
 
 private fun puente() {
     println("\n## Una llamada de aead con 16 MiB, por el puente")
+    calentarElAesDeLaJvm()
     val claro = datos(16 * MIB)
     for (alg in Aead.entries) {
         val de = AeadOraculo.entries.single { it.id == alg.id }
         val sellado = aeadOraculo(de, true, clave, nonce, aadFija, claro)
         check(sellado.contentEquals(aead(alg, true, clave, nonce, aadFija, claro)))
-        comparar("$alg, cifrar", claro.size, medir(7) { aeadOraculo(de, true, clave, nonce, aadFija, claro) }, medir(7) { aead(alg, true, clave, nonce, aadFija, claro) })
-        comparar("$alg, abrir", claro.size, medir(7) { aeadOraculo(de, false, clave, nonce, aadFija, sellado) }, medir(7) { aead(alg, false, clave, nonce, aadFija, sellado) })
+        comparar("$alg, cifrar", claro.size, 7, { aeadOraculo(de, true, clave, nonce, aadFija, claro) }, { aead(alg, true, clave, nonce, aadFija, claro) })
+        comparar("$alg, abrir", claro.size, 7, { aeadOraculo(de, false, clave, nonce, aadFija, sellado) }, { aead(alg, false, clave, nonce, aadFija, sellado) })
     }
 }
 
@@ -154,14 +205,14 @@ private fun archivo() {
         val nada = OutputStream.nullOutputStream()
         fun entrada(b: ByteArray) = ByteArrayInputStream(b)
         comparar(
-            "$alg, cifrar", CIEN_MB,
-            medir(5) { encryptStreamOraculo(entrada(claro), nada, "a.bin", SecretOraculo.RawKey(clave.copyOf()), de) },
-            medir(5) { encryptStream(entrada(claro), nada, "a.bin", Secret.RawKey(clave.copyOf()), alg) },
+            "$alg, cifrar", CIEN_MB, 5,
+            { encryptStreamOraculo(entrada(claro), nada, "a.bin", SecretOraculo.RawKey(clave.copyOf()), de) },
+            { encryptStream(entrada(claro), nada, "a.bin", Secret.RawKey(clave.copyOf()), alg) },
         )
         comparar(
-            "$alg, abrir", CIEN_MB,
-            medir(5) { decryptStreamOraculo(entrada(sellado), nada, SecretOraculo.RawKey(clave.copyOf())) },
-            medir(5) { decryptStream(entrada(sellado), nada, Secret.RawKey(clave.copyOf())) },
+            "$alg, abrir", CIEN_MB, 5,
+            { decryptStreamOraculo(entrada(sellado), nada, SecretOraculo.RawKey(clave.copyOf())) },
+            { decryptStream(entrada(sellado), nada, Secret.RawKey(clave.copyOf())) },
         )
     }
 }
@@ -175,8 +226,9 @@ private fun boveda() {
     val deLa212 = VaultCryptoOraculo.decodeFile(VaultCrypto.encodeFile(archivo))
     val datosDeLa212 = VaultCryptoOraculo.read(deLa212, nueva.dek)
     check(VaultCrypto.read(archivo, nueva.dek) == datos && datosDeLa212.entries.size == datos.entries.size)
-    comparar("guardar", null, medir(9) { VaultCryptoOraculo.write(deLa212, nueva.dek, datosDeLa212) }, medir(9) { VaultCrypto.write(archivo, nueva.dek, datos) })
-    comparar("leer", null, medir(9) { VaultCryptoOraculo.read(deLa212, nueva.dek) }, medir(9) { VaultCrypto.read(archivo, nueva.dek) })
+    calentarElAesDeLaJvm()
+    comparar("guardar", null, 9, { VaultCryptoOraculo.write(deLa212, nueva.dek, datosDeLa212) }, { VaultCrypto.write(archivo, nueva.dek, datos) })
+    comparar("leer", null, 9, { VaultCryptoOraculo.read(deLa212, nueva.dek) }, { VaultCrypto.read(archivo, nueva.dek) })
 }
 
 /** The public key: opening an identity, a signed message of 1 KB and a signed file of 100 MB, in memory. */
@@ -185,27 +237,98 @@ private fun contactos() {
     val (yo, viejo) = ByteArray(32) { 1 }.let { Identity(it) to IdentityOraculo(it) }
     val tarjeta = Card(yo.edPublic, yo.kemPublic, "Inventado")
     val tarjetaVieja = CardOraculo(viejo.edPublic, viejo.kemPublic, "Inventado")
-    fun cien(hacer: () -> Unit) = medir(9) { repeat(100) { hacer() } }
+    fun cien(que: String, viejo: () -> Unit, nuevo: () -> Unit) = comparar(que, null, 9, { repeat(100) { viejo() } }, { repeat(100) { nuevo() } })
     val semilla = ByteArray(32) { 2 }
-    comparar("abrir y cerrar una identidad, con sus públicas", null, cien { IdentityOraculo(semilla).use { it.kemPublic } }, cien { Identity(semilla).use { it.kemPublic } })
+    cien("abrir y cerrar una identidad, con sus públicas", { IdentityOraculo(semilla).use { it.kemPublic } }, { Identity(semilla).use { it.kemPublic } })
     val texto = "Un texto inventado para medir. ".repeat(33)
     val mensaje = encryptMessage(texto, tarjeta, yo)
     check(decryptMessageOraculo(mensaje, viejo).text == texto)
-    comparar("un mensaje de 1 KB, cifrar", null, cien { encryptMessageOraculo(texto, tarjetaVieja, viejo) }, cien { encryptMessage(texto, tarjeta, yo) })
-    comparar("un mensaje de 1 KB, abrir", null, cien { decryptMessageOraculo(mensaje, viejo) }, cien { decryptMessage(mensaje, yo) })
+    cien("un mensaje de 1 KB, cifrar", { encryptMessageOraculo(texto, tarjetaVieja, viejo) }, { encryptMessage(texto, tarjeta, yo) })
+    cien("un mensaje de 1 KB, abrir", { check(decryptMessageOraculo(mensaje, viejo).text == texto) }, { check(decryptMessage(mensaje, yo).text == texto) })
     val claro = datos(CIEN_MB)
     val nada = OutputStream.nullOutputStream()
     val sellado = ByteArrayOutputStream(CIEN_MB + MIB).also { encryptFileFor(claro.inputStream(), it, "a.bin", tarjeta, yo) }.toByteArray()
+    calentarElAesDeLaJvm()
     comparar(
-        "un archivo de 100 MB, cifrar", CIEN_MB,
-        medir(5) { encryptFileForOraculo(claro.inputStream(), nada, "a.bin", tarjetaVieja, viejo) },
-        medir(5) { encryptFileFor(claro.inputStream(), nada, "a.bin", tarjeta, yo) },
+        "un archivo de 100 MB, cifrar", CIEN_MB, 5,
+        { encryptFileForOraculo(claro.inputStream(), nada, "a.bin", tarjetaVieja, viejo) },
+        { encryptFileFor(claro.inputStream(), nada, "a.bin", tarjeta, yo) },
     )
     comparar(
-        "un archivo de 100 MB, abrir", CIEN_MB,
-        medir(5) { decryptFileForOraculo(sellado.inputStream(), nada, viejo) },
-        medir(5) { decryptFileFor(sellado.inputStream(), nada, yo) },
+        "un archivo de 100 MB, abrir", CIEN_MB, 5,
+        { decryptFileForOraculo(sellado.inputStream(), nada, viejo) },
+        { decryptFileFor(sellado.inputStream(), nada, yo) },
     )
+}
+
+private const val DIAGNOSTICO_S = 24
+
+/**
+ * Why the oracle rejected, in the CI's arm64, a message it had just opened (tarea-2.14-informe.md): the same message, over
+ * and over, in new processes, with other options of the JVM. One line for each process, with how many times each failed.
+ * A failure of the core, or a process that ends badly, ends this one: red.
+ */
+private fun diagnostico() {
+    println("\n## Diagnóstico: el mismo mensaje muchas veces, con el oráculo y con el núcleo (cada línea, un proceso nuevo)")
+    val variantes = List(5) { emptyList<String>() } + List(2) { listOf("-XX:UseSVE=0") } + List(2) { listOf("-XX:-UseSuperWord") } +
+        List(2) { listOf("-XX:TieredStopAtLevel=1") } + listOf(listOf("-Xint"))
+    for (opciones in variantes) {
+        val p = ProcessBuilder(
+            listOf(File(System.getProperty("java.home"), "bin/java").path, "-Xmx1g", "-XX:+IgnoreUnrecognizedVMOptions") + opciones + listOf(
+                "-Djava.library.path=${System.getProperty("java.library.path")}", "-Dstdout.encoding=UTF-8", "-cp", System.getProperty("java.class.path"),
+                "app.seguridad.medidas.MedidasKt", "hijo-diagnostico",
+            ),
+        ).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+        val salida = p.inputStream.bufferedReader().readText().trim()
+        val fin = p.waitFor()
+        println("${opciones.joinToString(" ").ifEmpty { "de siempre" }}: $salida")
+        check(fin == 0) { "the process of the diagnosis ended with $fin: a failure of the core, or of the JVM" }
+    }
+}
+
+private class Cuenta(val que: String) {
+    var n = 0
+    var mal = 0
+    var primero = -1
+    var como = ""
+
+    /** [bien] over and over for [segundos]; an exception counts as a failure. */
+    fun durante(segundos: Double, bien: () -> Boolean) = apply {
+        val t = System.nanoTime()
+        while (System.nanoTime() - t < segundos * 1e9) {
+            val r = try { if (bien()) null else "da otro resultado" } catch (e: Exception) { e.toString() }
+            if (r != null) {
+                if (mal++ == 0) { primero = n; como = r }
+            }
+            n++
+        }
+    }
+
+    override fun toString() = "$que $mal de $n" + if (mal == 0) "" else " (la primera, en la vuelta $primero: $como)"
+}
+
+private fun hijoDiagnostico() {
+    check(Nucleo.cargar())
+    val (yo, viejo) = ByteArray(32) { 1 }.let { Identity(it) to IdentityOraculo(it) }
+    val tarjeta = Card(yo.edPublic, yo.kemPublic, "Inventado")
+    val tarjetaVieja = CardOraculo(viejo.edPublic, viejo.kemPublic, "Inventado")
+    val texto = "Un texto inventado para medir. ".repeat(33)
+    val mensaje = encryptMessage(texto, tarjeta, yo)
+    val datos = datos(3 * 1024)
+    val firma = yo.sign("medidas", datos)
+    // The arbiter is neither of them: the JVM's own SHA-512.
+    val resumen = java.security.MessageDigest.getInstance("SHA-512").digest(datos)
+    val s = DIAGNOSTICO_S / 12.0
+    // The same order as in «contactos», which is what the JVM's compiler had seen when it failed.
+    val identidades = Cuenta("abrir identidad").durante(s) { IdentityOraculo(ByteArray(32) { 1 }).use { it.kemPublic.contentEquals(yo.kemPublic) && it.edPublic.contentEquals(yo.edPublic) } }
+    val cifrar = Cuenta("cifrar").durante(s) { encryptMessageOraculo(texto, tarjetaVieja, viejo).isNotEmpty() }
+    val abrir = Cuenta("abrir").durante(5 * s) { decryptMessageOraculo(mensaje, viejo).text == texto }
+    val firmar = Cuenta("firmar").durante(s) { viejo.sign("medidas", datos).contentEquals(firma) }
+    val verificar = Cuenta("verificar").durante(2 * s) { verifyOraculo(viejo.edPublic, "medidas", datos, firma) }
+    val sha = Cuenta("SHA-512").durante(s) { ByteArray(64).also { r -> SHA512Digest().run { update(datos, 0, datos.size); doFinal(r, 0) } }.contentEquals(resumen) }
+    val nucleo = Cuenta("abrir").durante(s) { decryptMessage(mensaje, yo).text == texto }
+    println("fallos del oráculo: ${listOf(identidades, cifrar, abrir, firmar, verificar, sha).joinToString("; ")} | del núcleo: $nucleo")
+    if (nucleo.mal > 0) exitProcess(1)
 }
 
 /**
@@ -288,6 +411,7 @@ fun main(args: Array<String>) {
             println(System.nanoTime() - t)
             return
         }
+        "hijo-diagnostico" -> return hijoDiagnostico()
         "hijo-memoria" -> {
             try {
                 hijoMemoria(args[1], args[2], args[3], args[4].toInt())
@@ -299,10 +423,11 @@ fun main(args: Array<String>) {
     }
     check(Nucleo.cargar()) { "the release .so of the core does not load: ${Nucleo.estado()}" }
     println("arquitectura: ${System.getProperty("os.arch")}; Java ${System.getProperty("java.version")}; montón ${Runtime.getRuntime().maxMemory() / MIB} MiB")
-    val secciones = mapOf("carga" to ::carga, "argon2" to ::argon2, "puente" to ::puente, "archivo" to ::archivo, "boveda" to ::boveda, "contactos" to ::contactos, "memoria" to { memoria() }, "memoria-archivo" to ::memoriaDeArchivos)
+    val secciones = mapOf("carga" to ::carga, "argon2" to ::argon2, "puente" to ::puente, "archivo" to ::archivo, "boveda" to ::boveda, "contactos" to ::contactos, "diagnostico" to ::diagnostico, "memoria" to { memoria() }, "memoria-archivo" to ::memoriaDeArchivos)
     for (pedida in args) require(pedida in secciones) { "no such section: $pedida (${secciones.keys})" }
-    for ((nombre, seccion) in secciones) if (nombre in args || (args.isEmpty() && nombre != "memoria-archivo")) {
+    for ((nombre, seccion) in secciones) if (nombre in args || (args.isEmpty() && nombre != "memoria-archivo" && (nombre != "diagnostico" || System.getProperty("os.arch") == "aarch64"))) {
         seccion()
         println("(carga de la máquina al acabar: ${File("/proc/loadavg").takeIf { it.isFile }?.readText()?.trim()})")
     }
+    if (fallosDelOraculo.isNotEmpty()) println("\n## FALLOS DEL ORÁCULO: ${fallosDelOraculo.size}. Sus comparaciones están SIN MEDIR.\n${fallosDelOraculo.joinToString("\n")}")
 }

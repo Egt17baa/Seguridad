@@ -195,5 +195,7 @@ class InformeDeCierreTest {
         assertTrue("pila", pilaDaExcepcion())
         assertTrue("recolector", recolectaConHilosLeyendo())
         assertEquals(ART_BIEN, comprobarArt())
+        assertEquals("solo Android: U+180E; solo el núcleo: ninguno", espaciosDistintos { it.isWhitespace() || it == '\u180E' })
+        assertEquals("solo Android: ninguno; solo el núcleo: U+00A0", espaciosDistintos { it.isWhitespace() && it != '\u00A0' })
     }
 }
