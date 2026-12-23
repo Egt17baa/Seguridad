@@ -247,6 +247,38 @@ def solo_mirar(e):
     e.nada_creado()
 
 
+@caso
+def ya_publicada(e):
+    """P8-3 and P8-4 of the review of P.8: what comprobar-publicada asks, with a token that only reads. Each answer, its code."""
+    def pregunta(codigo, *textos):
+        e.corre(codigo, *textos, args=["--ya-publicada", "--api", e.s.raiz, "--repo", REPO, "--etiqueta", ETIQUETA, "--commit", COMMIT, "--espera", "0.01"], testigo=LECTURA)
+        e.nada_creado()
+    e.ajena(True)
+    e.ajena(False, etiqueta="v2.1.3")
+    pregunta(3, "no está publicada")  # a draft is not one, and that token does not see it
+    e.s.releases.clear()
+    e.ajenas.clear()
+    e.corre(0)
+    pregunta(0, "publicada, inmutable")
+    r = e.propias()[0]
+    r["immutable"] = False
+    pregunta(4, "no es inmutable")
+    e.falla(LISTAR, vez=5, antes=lambda m: r.update(immutable=True))  # it may take a moment
+    pregunta(0)
+    otro = e.s.asset(f"Clavero-{ETIQUETA}-otro.apk", b"x")
+    r["assets"].append(otro)
+    pregunta(4, "sobran: Clavero-v3.0.0-otro.apk")
+    r["assets"].remove(otro)
+    quitado = r["assets"].pop()
+    pregunta(4, "faltan: " + quitado["name"])
+    r["assets"].append(quitado)
+    e.s.etiqueta(ETIQUETA, OTRO)
+    pregunta(4, "apunta a " + OTRO)
+    e.s.etiqueta(ETIQUETA, COMMIT)
+    e.falla(LISTAR, vez=0, antes=responde(500))
+    pregunta(1, "no se ha podido mirar")
+
+
 # ---- Step 2: the tag ----
 @caso
 def etiqueta_que_no_existe(e):
@@ -1190,6 +1222,10 @@ CONTROLES = [
     ("cancelar durante la limpieza no mete prisa", "cancelado_mientras_ya_limpiaba", [("lambda *_: self.gh.date_prisa()", "lambda *_: None")]),
     ("un 408 es un rechazo", "crear_da_408", [(" and self.estado != 408", "")]),
     ("sin la pista al publicar", "publicar_rechazado_por_los_workflows", [('                x = FalloHttp(f"{x}. {PISTA}", x.estado)\n', "                pass\n")]),
+    ("no exige que lo publicado sea inmutable", "ya_publicada", [('    if r.get("immutable") is not True:', "    if False:")]),
+    ("no mira si sobra un archivo publicado", "ya_publicada", [("    if sorted(nombres) != sorted(esperados):", "    if set(esperados) - set(nombres):")]),
+    ("no mira la etiqueta de lo ya publicado", "ya_publicada", [("        comprueba_etiqueta(gh, etiqueta, commit)\n    except FalloHttp:", "        pass\n    except FalloHttp:")]),
+    ("dice que está publicada sin estarlo", "ya_publicada", [("        raise NoPublicada(", "        raise PublicadaMal(")]),
     ("no tapa el testigo", "github_repite_el_testigo", [('texto = texto.replace(testigo, "***")', "pass")]),
 ]
 

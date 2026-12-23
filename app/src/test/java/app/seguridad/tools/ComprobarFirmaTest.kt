@@ -143,7 +143,9 @@ class ComprobarFirmaTest {
         refused("bytes distintos fuera de la zona de firma", check(signed(gap = ByteArray(hole + 4096))))
         // RP5-4 of the repaso of P.5: what the directory and the end of the ZIP say, which no list of the entries has.
         val directory = ByteBuffer.wrap(unsigned).order(ByteOrder.LITTLE_ENDIAN).getInt(unsigned.size - 6)
-        for ((what, at) in listOf("the internal attributes" to directory + 36, "the number of this disk" to unsigned.size - 18)) {
+        for ((what, at) in listOf("the internal attributes" to directory + 36, "the number of this disk" to unsigned.size - 18,
+            // RO-2 of the review of P.8: each field of the end, not only the first.
+            "the disk of the directory" to unsigned.size - 16, "the entries of this disk" to unsigned.size - 13, "all the entries" to unsigned.size - 11)) {
             val (code, text) = check(signed(unsigned.clone().also { it[at] = 1 }))
             assertEquals("$what: $text", 1 to "comprobar-firma: los dos APK tienen bytes distintos fuera de la zona de firma", code to text.trim())
         }

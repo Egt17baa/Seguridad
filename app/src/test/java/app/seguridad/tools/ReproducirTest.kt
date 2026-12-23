@@ -40,10 +40,12 @@ class ReproducirTest {
     }
 
     /** The code, what it says and what the fake Gradle saw. [so]: what its .so carry; [paths]: what the .so of the control carries. */
-    private fun reproduce(script: String, same: Boolean = true, so: String = "good", paths: String = "PATHS"): Triple<Int, String, List<String>> {
+    private fun reproduce(script: String, same: Boolean = true, so: String = "good", paths: String = "PATHS", control: Boolean = true): Triple<Int, String, List<String>> {
         tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
         script("tools/scripts/publicar/reproducir.sh", "").writeText(script)
         File(repo, "scripts/publicar/comparar-apk.py").copyTo(File(tmp.root, "tools/scripts/publicar/comparar-apk.py"))
+        // RO-2 of the review of P.8: a comparar-apk.py whose own control fails.
+        if (!control) File(tmp.root, "tools/scripts/publicar/comparar-apk.py").apply { writeText("import sys\nif '--control' in sys.argv: sys.exit(1)\n" + readText()) }
         script("tools/scripts/nucleo/comprobar-so.sh", "if grep -q PATHS \"¤1\"; then echo 'carries the path of CARGO_HOME' >&2; exit 1; fi\n! grep -q bad \"¤1\"")
         val input = apk("sin-firmar.apk", "code", so)
         val compiled = apk("compiled.apk", if (same) "code" else "another", so)
@@ -85,6 +87,7 @@ class ReproducirTest {
         }
         reproduce(script, so = "bad").let { (c, t) -> if (c != 1) problems += "a .so that does not pass: $c, $t" }
         reproduce(script, paths = "good").let { (c, t) -> if (c != 1 || "no rechaza una .so con las rutas" !in t) problems += "the control of the paths: $c, $t" }
+        reproduce(script, control = false).let { (c, t) -> if (c != 1 || "no ve lo que tiene que ver" !in t) problems += "the control of the comparison: $c, $t" }
         return problems
     }
 
@@ -100,6 +103,7 @@ class ReproducirTest {
             "libclavero_nucleo.so\" || codigo=1" to "libclavero_nucleo.so\" || true",
             "for abi in arm64-v8a armeabi-v7a x86_64" to "for abi in",
             "[ \"\$codigo\" -eq 0 ] ||" to "true ||",
+            "|| falla \"comparar-apk.py no ve" to "|| echo \"comparar-apk.py no ve",
             "    falla \"comprobar-so.sh no rechaza" to "    echo \"comprobar-so.sh no rechaza",
         )) {
             // In the code, not in the comments of the head.

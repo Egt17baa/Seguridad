@@ -7,6 +7,7 @@
 #   GITHUB_TOKEN=… python3 -I publicar.py --api https://api.github.com --repo owner/repo --etiqueta vX.Y.Z \
 #       --commit <40 hex> --notas <file> --bloque <file> --archivos <folder>
 #   GITHUB_TOKEN=… python3 -I publicar.py --solo-mirar --api … --repo … --etiqueta vX.Y.Z      (only step 1; read token)
+#   GITHUB_TOKEN=… python3 -I publicar.py --ya-publicada --api … --repo … --etiqueta vX.Y.Z --commit <40 hex>  (read token)
 #
 #   1. no release has that tag, published or draft;       5. uploads the six files;
 #   2. the tag exists and is that commit;                 6. reads the draft back and compares every file;
@@ -21,6 +22,8 @@
 # - The token comes only in GITHUB_TOKEN, goes only to the API's own server (no redirect is followed) and is never
 #   printed. The bloque takes {etiqueta}, {version} and {sumas} (lines «sha256  name», as sha256sum writes them).
 # Exit 0 only if it ended published, whole and immutable (with --solo-mirar, if there is no release); 1 otherwise.
+# --ya-publicada writes nothing: 0 if that tag is published, immutable, at that commit and with the names of the six files and
+# no other; 3 if it is not published; 4 if it is and something of that does not hold; 1 if it could not find out.
 # In the workflow it runs with `exec`: a cancellation only signals the step's first process.
 import argparse
 import hashlib
@@ -50,7 +53,7 @@ testigo = ""
 
 
 class Fallo(Exception):
-    pass
+    codigo = 1
 
 
 class FalloHttp(Fallo):
@@ -67,6 +70,14 @@ class FalloHttp(Fallo):
 
 class SinTiempo(Fallo):
     pass
+
+
+class NoPublicada(Fallo):
+    codigo = 3
+
+
+class PublicadaMal(Fallo):
+    codigo = 4
 
 
 class NoSeBorra(Fallo):
@@ -219,7 +230,8 @@ def sin_release(gh, etiqueta, propia=None):
             cuantos = len(r.get("assets") or [])
             raise Fallo(f"ya hay una release publicada con la etiqueta {etiqueta} {cual}, "
                         f"{f'con {cuantos} archivos' if cuantos else 'vacía'}. No se toca. "
-                        "Si es inmutable, ese nombre ya no sirve: hace falta otra versión")
+                        "Si la publicó esta misma ejecución, mira antes si está bien: lo dice el trabajo comprobar-publicada. "
+                        "Si no lo está y es inmutable, ese nombre ya no sirve: hace falta otra versión")
     return mia
 
 
@@ -247,6 +259,53 @@ def comprueba_etiqueta(gh, etiqueta, commit):
     raise Fallo(f"la etiqueta {etiqueta} no lleva a un commit")
 
 
+def nombres_de(etiqueta):
+    apk, fuentes = f"Clavero-{etiqueta}.apk", f"Clavero-{etiqueta[1:]}-source.tar.gz"
+    return [apk, apk + ".sha256", fuentes, fuentes + ".sha256", "LICENSE.txt", "NOTICE.txt"]
+
+
+def que_nombres(nombres, esperados):
+    """What is not exactly the six, or None."""
+    if sorted(nombres) != sorted(esperados):
+        faltan, sobran = set(esperados) - set(nombres), [n for n in nombres if n not in esperados]
+        return f"no tiene los seis archivos (faltan: {', '.join(sorted(faltan)) or 'ninguno'}; sobran: {', '.join(sobran) or 'ninguno'})"
+    return None
+
+
+def mira_publicada(gh, etiqueta, commit):
+    """--ya-publicada, once."""
+    try:
+        r = next((r for r in gh.releases() if r.get("tag_name") == etiqueta and r.get("draft") is False), None)
+    except Fallo as x:
+        raise Fallo(f"no se ha podido mirar si {etiqueta} está publicada ({x}). Míralo en Releases") from None
+    if r is None:
+        raise NoPublicada(f"{etiqueta} no está publicada")
+    if r.get("immutable") is not True:
+        raise PublicadaMal(f"{etiqueta} está publicada, pero no es inmutable: mirar el ajuste «Enable release immutability»")
+    assets = r.get("assets")
+    problema = que_nombres([str(a.get("name")) if isinstance(a, dict) else "?" for a in assets] if isinstance(assets, list) else [], nombres_de(etiqueta))
+    if problema:
+        raise PublicadaMal(f"{etiqueta} está publicada, pero {problema}")
+    try:
+        comprueba_etiqueta(gh, etiqueta, commit)
+    except FalloHttp:
+        raise PublicadaMal(f"{etiqueta} está publicada, pero no se ha podido mirar su etiqueta") from None
+    except Fallo as x:
+        raise PublicadaMal(f"está publicada, pero {x}") from None
+
+
+def ya_publicada(gh, etiqueta, commit):
+    """GitHub may take a moment to show what it has just published."""
+    for vez in range(LECTURAS):
+        if vez:
+            gh.duerme(gh.espera)
+        try:
+            return mira_publicada(gh, etiqueta, commit)
+        except (NoPublicada, PublicadaMal) as x:
+            ultimo = x
+    raise ultimo
+
+
 def lee_archivo(ruta):
     """The bytes of a regular file, not empty, read once."""
     try:
@@ -269,7 +328,7 @@ def lee_archivo(ruta):
 def lee_seis(carpeta, etiqueta):
     """Step 3: {name: (bytes, sha256)}, exactly the six."""
     apk, fuentes = f"Clavero-{etiqueta}.apk", f"Clavero-{etiqueta[1:]}-source.tar.gz"
-    nombres = [apk, apk + ".sha256", fuentes, fuentes + ".sha256", "LICENSE.txt", "NOTICE.txt"]
+    nombres = nombres_de(etiqueta)
     try:
         hay = os.listdir(carpeta)
     except OSError:
@@ -369,10 +428,8 @@ class Publicacion:
         assets = r.get("assets")
         if not isinstance(assets, list) or not all(isinstance(a, dict) for a in assets):
             return "la lista de archivos no se entiende"
-        nombres = [str(a.get("name")) for a in assets]
-        if sorted(nombres) != sorted(self.archivos):
-            faltan, sobran = set(self.archivos) - set(nombres), [n for n in nombres if n not in self.archivos]
-            return f"no tiene los seis archivos (faltan: {', '.join(sorted(faltan)) or 'ninguno'}; sobran: {', '.join(sobran) or 'ninguno'})"
+        if problema := que_nombres([str(a.get("name")) for a in assets], list(self.archivos)):
+            return problema
         for a in assets:
             datos, suma = self.archivos[a["name"]]
             if a.get("state") != "uploaded":
@@ -563,7 +620,9 @@ def cancela(*_):
 
 def argumentos():
     p = argparse.ArgumentParser(allow_abbrev=False)
-    p.add_argument("--solo-mirar", action="store_true")
+    modo = p.add_mutually_exclusive_group()
+    modo.add_argument("--solo-mirar", action="store_true")
+    modo.add_argument("--ya-publicada", action="store_true")
     for nombre in ("api", "repo", "etiqueta"):
         p.add_argument("--" + nombre, required=True)
     p.add_argument("--commit", default="")
@@ -581,7 +640,7 @@ def argumentos():
     if not a.solo_mirar:
         if not re.fullmatch(r"[0-9a-f]{40}", a.commit):
             raise Fallo("--commit no es un commit entero (40 cifras hexadecimales)")
-        if not (a.notas and a.bloque and a.archivos):
+        if not a.ya_publicada and not (a.notas and a.bloque and a.archivos):
             raise Fallo("faltan --notas, --bloque o --archivos")
     return a
 
@@ -595,6 +654,10 @@ def trabaja():
         raise Fallo("GITHUB_TOKEN falta o no tiene forma de testigo")
     testigo = valor
     gh = GitHub(a.api, a.repo, a.espera)
+    if a.ya_publicada:
+        ya_publicada(gh, a.etiqueta, a.commit)
+        di(f"{a.etiqueta}: publicada, inmutable, en su commit y con los seis archivos.")
+        return
     sin_release(gh, a.etiqueta)
     if a.solo_mirar:
         di(f"Ninguna release con la etiqueta {a.etiqueta}. Con un testigo de solo lectura no se ven los borradores.")
@@ -615,6 +678,7 @@ def main():
         return 0
     except Fallo as x:
         di(f"::error::publicar: {x}.")
+        return x.codigo
     except Cancelado:
         di("::error::publicar: cancelado.")
     except Exception as x:  # its text might carry anything: only its type and where

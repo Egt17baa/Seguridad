@@ -9,6 +9,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -53,6 +54,8 @@ class PuertaTest {
             s = GitHubDeMentira()
             for tag, folder in zip(sys.argv[2::2], sys.argv[3::2]):
                 s.pon_release(tag.lstrip("+"), tag.startswith("+"), [(f.name, f.read_bytes()) for f in sorted(Path(folder).iterdir())] if folder else [])
+                if not tag.startswith("+"):
+                    s.etiqueta(tag, "a" * 40)
             print(s.raiz, flush=True)
             sys.stdin.read()
         """.trimIndent()
@@ -94,14 +97,17 @@ class PuertaTest {
 
         fun tag(tag: String) { git(dir, "tag", tag); git(dir, "push", "-q", "origin", tag) }
 
-        fun run(ref: String, api: String, sha: String = git(dir, "rev-parse", "HEAD"), token: String? = "testigo-de-mentira-que-solo-lee"): Pair<Int, String> = bash(
+        fun run(ref: String, api: String, sha: String = git(dir, "rev-parse", "HEAD"), token: String? = "testigo-de-mentira-que-solo-lee", vararg args: String): Pair<Int, String> = bash(
             tmp.root,
             listOfNotNull(
+                "GITHUB_STEP_SUMMARY" to summary.path,
                 "GITHUB_REF" to ref, "GITHUB_REF_NAME" to ref.removePrefix("refs/tags/").removePrefix("refs/heads/"), "GITHUB_SHA" to sha,
                 "GITHUB_API_URL" to api, "GITHUB_REPOSITORY" to "duenno/repositorio", token?.let { "GITHUB_TOKEN" to it },
             ).toMap(),
-            "bash", File(dir, "scripts/publicar/puerta.sh").path,
+            "bash", File(dir, "scripts/publicar/puerta.sh").path, *args,
         )
+
+        val summary = File(tmp.root, "$name.md").apply { writeText("") }
     }
 
     private var count = 0
@@ -117,6 +123,22 @@ class PuertaTest {
             File(c.dir, "docs/versiones/v3.0.0.md").delete(); c.version("3.0.0"); c.tag("v3.0.0"); "refs/tags/v3.0.0" to server()
         },
         Triple("with empty notes", "está vacío") { c -> c.version("3.0.0", notes = "v3.0.0", text = ""); c.tag("v3.0.0"); "refs/tags/v3.0.0" to server() },
+        Triple("with notes that are a link", "falta docs/versiones/v3.0.0.md") { c ->
+            val notes = File(c.dir, "docs/versiones/v3.0.0.md").apply { delete() }
+            Files.createSymbolicLink(notes.toPath(), File("../../app/build.gradle.kts").toPath())
+            c.version("3.0.0"); c.tag("v3.0.0"); "refs/tags/v3.0.0" to server()
+        },
+        Triple("another version, and the right one only in the folder", "no es el versionName") { c ->
+            c.version("2.1.3"); c.tag("v3.0.0")
+            File(c.dir, "app/build.gradle.kts").apply { writeText(readText().replace("2.1.3", "3.0.0")) }
+            "refs/tags/v3.0.0" to server()
+        },
+        // P8-1 of the review of P.8: it was good when it asked for the approval, and a newer one came out before the owner gave it.
+        Triple("left behind by a newer one", "no es mayor que v3.0.1") { c ->
+            c.tag("v3.0.0"); c.version("3.0.1", notes = "v3.0.1"); c.tag("v3.0.1")
+            git(c.dir, "checkout", "-q", "v3.0.0")
+            "refs/tags/v3.0.0" to server("v3.0.1" to null)
+        },
         // What happened to v2.1.3.
         Triple("with an empty release", "ya hay una release publicada") { c -> c.tag("v3.0.0"); "refs/tags/v3.0.0" to server("v3.0.0" to null) },
         Triple("moved in GitHub", "ya no es") { c ->
@@ -145,6 +167,28 @@ class PuertaTest {
         assertEquals(text, 0, code)
     }
 
+    /**
+     * R24-2 of the director: the page with the button says what each approval does. Only for what passes the gate, and only in the
+     * job puerta: firma and publicar run it too.
+     */
+    @Test fun theSummarySaysWhatEachApprovalDoes() {
+        val c = Clone("summary")
+        c.tag("v3.0.0")
+        val sha = git(c.dir, "rev-parse", "HEAD")
+        assertEquals(0, c.run("refs/tags/v3.0.0", server()).first)
+        assertEquals("", c.summary.readText())
+        assertEquals(0, c.run("refs/tags/v3.0.0", server(), args = arrayOf("--resumen")).first)
+        val tag = c.summary.readText()
+        for (says in listOf(sha, "**firma**: firma el APK de Clavero 3.0.0. No publica nada.", "**publicacion**: publica Clavero 3.0.0 en *Releases*. No tiene vuelta atrás.", "Aprueba solo lo que hayas lanzado tú", "en el resumen de **build**")) assertTrue(tag, says in tag)
+        c.summary.writeText("")
+        assertEquals(0, c.run("refs/heads/main", server(), args = arrayOf("--resumen")).first)
+        assertTrue(c.summary.readText(), sha in c.summary.readText() && "Se firma y no se publica nada." in c.summary.readText() && "publicacion" !in c.summary.readText())
+        c.summary.writeText("")
+        assertTrue(c.run("refs/tags/v3.0.0", server("v3.0.0" to null), args = arrayOf("--resumen")).first != 0)
+        assertEquals("", c.summary.readText())
+        assertTrue(c.run("refs/tags/v3.0.0", server(), args = arrayOf("--otra")).first != 0)
+    }
+
     @Test fun anAnnotatedTagPassesToo() {
         val c = Clone("annotated")
         git(c.dir, "tag", "-a", "-m", "x", "v3.0.0")
@@ -171,8 +215,11 @@ class PuertaTest {
         for ((name, from, to) in listOf(
             Triple("another version", "[ \"\$version\" = \"\${tag#v}\" ]", "true"),
             Triple("an old one", "bash scripts/check-tag-order.sh", "true"),
+            Triple("left behind by a newer one", "bash scripts/check-tag-order.sh", "true"),
+            Triple("with notes that are a link", "[[ \"\$(git ls-tree \"\$sha\" -- \"\$notas\")\" == 100644\\ blob\\ * ]]", "true"),
+            Triple("another version, and the right one only in the folder", "git cat-file blob \"\$sha:app/build.gradle.kts\"", "cat app/build.gradle.kts"),
             Triple("out of main", "git merge-base --is-ancestor \"\$sha\" origin/main", "true"),
-            Triple("with an empty release", "exec python3 -I scripts/publicar/publicar.py --solo-mirar", "echo"),
+            Triple("with an empty release", "python3 -I scripts/publicar/publicar.py --solo-mirar", "echo"),
             Triple("moved in GitHub", "[ \"\$(git rev-parse --verify --quiet \"refs/tags/\$tag^{commit}\")\" = \"\$sha\" ]", "true"),
             Triple("a branch that is not main", "    *) falla", "    *) exit 0; falla"),
             Triple("with empty notes", "[ \"\$(git cat-file -s \"\$sha:\$notas\")\" -gt 0 ]", "true"),
@@ -210,7 +257,7 @@ class PuertaTest {
     private val sources = "Clavero-3.0.0-source.tar.gz"
 
     /** Runs a copy of [script] against a release changed by [change]. [gh] is what the false gh does. The code, the output and the calls to gh. */
-    private fun published(script: String = publicada, gh: String = "exit 0", signature: String = "", draft: Boolean = false, change: (File) -> Unit = {}): Triple<Int, String, List<String>> {
+    private fun published(script: String = publicada, gh: String = "exit 0", signature: String = "", draft: Boolean = false, host: String = "127.0.0.1", api: String? = null, sha: String = "a".repeat(40), change: (File) -> Unit = {}): Triple<Int, String, List<String>> {
         val dir = File(tmp.root, "published-${count++}")
         val folder = File(dir, "release").apply { mkdirs() }
         for ((n, text) in listOf(apk to "signed", sources to "source", "LICENSE.txt" to "licence", "NOTICE.txt" to "notices")) File(folder, n).writeText(text)
@@ -221,24 +268,26 @@ class PuertaTest {
         File(code, "LICENSE").writeText("licence")
         File(code, "NOTICE").writeText("notices")
         File(code, "scripts/publicar/comprobar-publicada.sh").writeText(script)
+        File(repo, "scripts/publicar/publicar.py").copyTo(File(code, "scripts/publicar/publicar.py"))
         File(code, "scripts/publicar/comprobar-firma.py").writeText("import sys\nprint('firma', *sys.argv[1:])\n$signature\n")
         val calls = File(dir, "calls").apply { writeText("") }
         File(dir, "bin/gh").apply {
             parentFile!!.mkdirs()
-            writeText("#!/usr/bin/env bash\necho \"\$*\" >> '${calls.path}'\n[ \"\$GH_TOKEN\" = testigo-inventado ] || exit 9\n$gh\n")
+            writeText("#!/usr/bin/env bash\necho \"\$*\" >> '${calls.path}'\n[ \"\$GH_TOKEN\" = testigo-de-mentira-que-solo-lee ] || exit 9\n$gh\n")
             setExecutable(true)
         }
         val unsigned = File(dir, "unsigned.apk").apply { writeText("unsigned") }
+        val address = server((if (draft) "+v3.0.0" else "v3.0.0") to folder)
         val (exit, text) = bash(
             tmp.root,
             mapOf(
-                "GITHUB_SERVER_URL" to server((if (draft) "+v3.0.0" else "v3.0.0") to folder), "GITHUB_REPOSITORY" to "duenno/repositorio", "GITHUB_REF_NAME" to "v3.0.0",
-                "FIRMADO" to sum("signed".toByteArray()), "FUENTES" to sum("source".toByteArray()), "GH_TOKEN" to "testigo-inventado", "ESPERA" to "0",
-                "PATH" to "${File(dir, "bin").path}:${System.getenv("PATH")}", "no_proxy" to "127.0.0.1", "NO_PROXY" to "127.0.0.1",
+                "GITHUB_SERVER_URL" to address.replace("127.0.0.1", host), "GITHUB_API_URL" to (api ?: address), "GITHUB_SHA" to sha, "GITHUB_REPOSITORY" to "duenno/repositorio", "GITHUB_REF_NAME" to "v3.0.0",
+                "FIRMADO" to sum("signed".toByteArray()), "FUENTES" to sum("source".toByteArray()), "GH_TOKEN" to "testigo-de-mentira-que-solo-lee", "ESPERA" to "0",
+                "PATH" to "${File(dir, "bin").path}:${System.getenv("PATH")}", "no_proxy" to "127.0.0.1,localhost", "NO_PROXY" to "127.0.0.1,localhost",
             ),
             "bash", File(code, "scripts/publicar/comprobar-publicada.sh").path, unsigned.path, "ab".repeat(32), File(dir, "out").path,
         )
-        assertTrue(text, "testigo-inventado" !in text)
+        assertTrue(text, "testigo-de-mentira-que-solo-lee" !in text)
         return Triple(exit, text, calls.readLines())
     }
 
@@ -266,7 +315,11 @@ class PuertaTest {
         "another licence" to { published(script) { File(it, "LICENSE.txt").writeText("x") } },
         "other notices" to { published(script) { File(it, "NOTICE.txt").writeText("x") } },
         "a file missing" to { published(script) { File(it, "$sources.sha256").delete() } },
-        "still a draft" to { published(script, draft = true) },
+        // P8-4 of the review of P.8.
+        "a file more" to { published(script) { File(it, "Clavero-v3.0.0-otro.apk").writeText("x") } },
+        "the tag in another commit" to { published(script, sha = "b".repeat(40)) },
+        // Only https, whatever the address: the one of the rehearsal is 127.0.0.1 and nothing else.
+        "without https" to { published(script, host = "localhost") },
         "the signature" to { published(script, signature = "sys.exit(1)") },
         "no attestation of the release" to { published(script, gh = "[ \"\$2\" != verify ]") },
         "no attestation of a file" to { published(script, gh = "[[ \"\$*\" != *NOTICE.txt* ]]") },
@@ -280,12 +333,28 @@ class PuertaTest {
         }
     }
 
+    /** P8-3 of the review of P.8: publicar failed, so what it says cannot be that it is published if it is not, or if nobody knows. */
+    @Test fun whatIsNotPublishedIsNotSaidToBe() {
+        for ((why, run) in listOf(
+            "v3.0.0 no está publicada: no hay nada que comprobar" to published(draft = true),
+            "no se sabe si v3.0.0 está publicada" to published(api = "http://127.0.0.1:1"),
+        )) {
+            val (code, text, _) = run
+            assertEquals(text, 1, code)
+            assertTrue(text, why in text && "ya está publicada" !in text)
+        }
+        assertEquals("nothing else is asked about a release that is not there", emptyList<String>(), published(draft = true).third)
+    }
+
     @Test fun eachCheckOfWhatWasPublishedIsNeeded() {
         for ((name, from, to) in listOf(
             Triple("another APK, with its sum", "compara \"\$FIRMADO\" \"\$apk\"", "true"),
             Triple("another source, with its sum", "compara \"\$FUENTES\" \"\$fuentes\"", "true"),
             Triple("another licence", "cmp -s LICENSE \"\$carpeta/LICENSE.txt\"", "true"),
             Triple("the signature", "python3 -I scripts/publicar/comprobar-firma.py", "echo"),
+            Triple("a file more", "    4) mal ", "    4) echo "),
+            Triple("the tag in another commit", "    4) mal ", "    4) echo "),
+            Triple("without https", "protocolo=\"=https\"", "protocolo=\"=http\""),
             Triple("no attestation of the release", "intenta gh release verify ", "true "),
             Triple("no attestation of a file", "intenta gh release verify-asset ", "true "),
         )) {

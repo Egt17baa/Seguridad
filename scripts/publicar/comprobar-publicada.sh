@@ -5,7 +5,8 @@
 #
 #   FIRMADO=<sha256> FUENTES=<sha256> GH_TOKEN=… bash scripts/publicar/comprobar-publicada.sh <unsigned.apk> <certificate, 64 hex> <new folder>
 #
-# FIRMADO is the sum of the signed APK (comprobar-firma) and FUENTES that of the source archive (reproducible). It downloads the
+# FIRMADO is the sum of the signed APK (comprobar-firma) and FUENTES that of the source archive (reproducible). First it asks
+# whether the version is published, with the six files and no other (publicar.py --ya-publicada). Then it downloads the
 # six files from their public address, without any token; compares them; repeats comprobar-firma.py; and asks for GitHub's own
 # attestation, which is what needs GH_TOKEN (only to read). It looks at everything before it ends. Nothing here can undo a
 # release: exit 1 is a warning. It needs ANDROID_HOME with the pinned build-tools, gh and the variables of Actions.
@@ -39,6 +40,17 @@ compara() {
     [ "$(sha256sum < "$carpeta/$2")" = "$1  -" ] && [ "$(cat "$carpeta/$2.sha256")" = "$1  $2" ]
 }
 
+publicada="ya está publicada y esto no la deshace"
+codigo=0
+GITHUB_TOKEN="${GH_TOKEN:?}" python3 -I scripts/publicar/publicar.py --ya-publicada --api "${GITHUB_API_URL:?}" --repo "$GITHUB_REPOSITORY" \
+    --etiqueta "$tag" --commit "${GITHUB_SHA:?}" --espera "${ESPERA:-10}" || codigo=$?
+case "$codigo" in
+    0) ;;
+    3) echo "::error::$tag no está publicada: no hay nada que comprobar. Mira en qué se paró el trabajo publicar."; exit 1 ;;
+    4) mal "la release no es la que tiene que ser (arriba, por qué)" ;;
+    *) mal "no se sabe si $tag está publicada: míralo en Releases"; publicada="puede estar publicada, y esto no la deshace" ;;
+esac
+
 mkdir -p "$carpeta"
 for nombre in "$apk" "$apk.sha256" "$fuentes" "$fuentes.sha256" LICENSE.txt NOTICE.txt; do
     intenta baja "$nombre" || { mal "no se puede descargar $nombre"; : > "$carpeta/$nombre"; }
@@ -55,7 +67,7 @@ for nombre in "$apk" "$apk.sha256" "$fuentes" "$fuentes.sha256" LICENSE.txt NOTI
 done
 
 if [ "$males" -ne 0 ]; then
-    echo "::error::$tag ya está publicada y esto no la deshace: $males comprobaciones, mal. Mira las líneas de arriba antes de anunciarla. Si algo no cuadra de verdad, avisa en el README y saca otra versión."
+    echo "::error::$tag $publicada: $males comprobaciones, mal. Mira las líneas de arriba antes de anunciarla. Si algo no cuadra de verdad, avisa en el README y saca otra versión."
     exit 1
 fi
 echo "$tag: lo que se descarga es lo que se comprobó, con la firma de siempre y la atestación de GitHub."

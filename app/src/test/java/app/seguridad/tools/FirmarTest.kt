@@ -51,7 +51,7 @@ class FirmarTest {
         val input = File(tmp.root, "sin.apk").apply { writeText("apk") }
         val output = File(tmp.root, "output/out.apk").apply { parentFile!!.deleteRecursively(); parentFile!!.mkdirs() }
         // RP5-3 of the repaso of P.5: what a step leaves here is public, and GitHub only hides a secret as it is written.
-        val github = listOf("GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_ENV").associateWith { File(tmp.root, it).apply { writeText("") } }
+        val github = listOf("GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH").associateWith { File(tmp.root, it).apply { writeText("") } }
         val log = File(tmp.root, "log.txt")
         val p = ProcessBuilder("bash", File(repo, "scripts/publicar/firmar.sh").path, input.path, output.path).redirectErrorStream(true).redirectOutput(log).apply {
             environment().keys.removeAll(key.keys)

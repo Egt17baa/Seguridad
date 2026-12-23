@@ -74,7 +74,8 @@ class WorkflowHardeningTest {
      * Task P.5 of 3.0 (RP-22, RA-5): the key exists only in the job firma, which compiles nothing, and these are its lines and
      * no other. What it downloads goes outside the checkout: an artifact with a scripts/publicar/firmar.sh of its own must
      * never replace the one that runs with the key. Nothing is signed before every job that can check something without it.
-     * The tag and the commit are looked at in puerta, before the owner is asked to approve (task P.8; I-3 of the review of P.5).
+     * The tag and the commit are looked at in puerta, before the owner is asked to approve (task P.8; I-3 of the review of P.5),
+     * and again here: the approval may come days later, with a newer version out (P8-1 of the review of P.8).
      */
     private val firmaJob = """
         |  firma:
@@ -89,6 +90,11 @@ class WorkflowHardeningTest {
         |      - uses: CHECKOUT
         |        with:
         |          persist-credentials: false
+        |          fetch-depth: 0
+        |      - name: Again, now that it was approved
+        |        env:
+        |          GITHUB_TOKEN: ¤{{ github.token }}
+        |        run: exec bash scripts/publicar/puerta.sh
         |BUILD_TOOLS
         |UNSIGNED
         |      - name: Sign
@@ -111,7 +117,7 @@ class WorkflowHardeningTest {
     /** The one that signs does not approve itself: another job, with no secret, looks at what came out and says its SHA-256. */
     private val comprobarFirmaJob = """
         |  comprobar-firma:
-        |    needs: [build, firma]
+        |    needs: [build, reproducible, firma]
         |    runs-on: ubuntu-latest
         |    timeout-minutes: 15
         |    permissions:
@@ -122,6 +128,13 @@ class WorkflowHardeningTest {
         |      - uses: CHECKOUT
         |        with:
         |          persist-credentials: false
+        |      - name: The source archive is this commit, made again where nothing is compiled
+        |        env:
+        |          FUENTES: ¤{{ needs.reproducible.outputs.fuentes }}
+        |        run: |
+        |          version="¤(sed -n 's/^ *versionName = "\(.*\)"¤/\1/p' app/build.gradle.kts)"
+        |          bash scripts/publicar/fuentes.sh "¤GITHUB_SHA" "¤version" "¤RUNNER_TEMP/fuentes"
+        |          echo "¤FUENTES  ¤RUNNER_TEMP/fuentes/Clavero-¤version-source.tar.gz" | sha256sum --check --strict
         |BUILD_TOOLS
         |UNSIGNED
         |      - uses: DOWNLOAD
@@ -249,7 +262,7 @@ class WorkflowHardeningTest {
         |      - name: The commit is on main and, on a tag, the version can be published
         |        env:
         |          GITHUB_TOKEN: ¤{{ github.token }}
-        |        run: exec bash scripts/publicar/puerta.sh
+        |        run: exec bash scripts/publicar/puerta.sh --resumen
     """
 
     /** Always: a change that breaks publicar.py is seen in its own PR, not on the day of the tag. */
@@ -276,11 +289,12 @@ class WorkflowHardeningTest {
     private val publicarJob = """
         |  publicar:
         |    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        |    environment: publicacion
         |    needs: [build, reproducible, puerta, firma, comprobar-firma]
         |    runs-on: ubuntu-latest
         |    timeout-minutes: 30
         |    concurrency:
-        |      group: publicar-¤{{ github.ref }}
+        |      group: publicar
         |      cancel-in-progress: false
         |    permissions:
         |      contents: write
@@ -288,6 +302,11 @@ class WorkflowHardeningTest {
         |      - uses: CHECKOUT
         |        with:
         |          persist-credentials: false
+        |          fetch-depth: 0
+        |      - name: Again, now that it was approved
+        |        env:
+        |          GITHUB_TOKEN: ¤{{ github.token }}
+        |        run: exec bash scripts/publicar/puerta.sh
         |      - uses: DOWNLOAD
         |        with:
         |          name: Clavero-apk
@@ -325,6 +344,7 @@ class WorkflowHardeningTest {
     /** Task P.8: what anyone downloads, checked without a token that writes. It cannot undo anything: it warns. */
     private val comprobarPublicadaJob = """
         |  comprobar-publicada:
+        |    if: ¤{{ !cancelled() && needs.comprobar-firma.result == 'success' && needs.publicar.result != 'skipped' }}
         |    needs: [build, reproducible, comprobar-firma, publicar]
         |    runs-on: ubuntu-latest
         |    timeout-minutes: 20
@@ -386,7 +406,7 @@ class WorkflowHardeningTest {
         val problems = (signingJobProblems(y) + outside(y) + disguises(y)).toMutableList()
         val code = lines(y).map { it.first to it.second.trimEnd() }
         val environments = code.filter { (_, l) -> Regex("""^\s*(- )?["']?environment["']?\s*:""").containsMatchIn(l) }
-        if (environments != listOf("firma" to "    environment: firma")) problems += "environments: $environments"
+        if (environments != listOf("firma" to "    environment: firma", "publicar" to "    environment: publicacion")) problems += "environments: $environments"
         val miri = "- name: Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)"
         for ((job, l) in code) {
             if (job != "firma" && (Regex("""\bsecrets\b""", RegexOption.IGNORE_CASE).containsMatchIn(l) && l.trim() != miri || l.contains("SEGURIDAD_", ignoreCase = true))) problems += "$job: ${l.trim()}"
@@ -396,9 +416,9 @@ class WorkflowHardeningTest {
         // build runs always, so the signing never waits for a job that was skipped, and what it gives is the sum of its APK.
         val build = code.filter { it.first == "build" }.map { it.second }.takeWhile { it != "    steps:" }
         if (build != listOf("  build:", "    runs-on: ubuntu-latest", "    timeout-minutes: 45", "    outputs:", "      sha256: \${{ steps.sin-firmar.outputs.sha256 }}")) problems += "build: $build"
-        // Task P.8: the token of the run is given by name only to the three steps that need it, and only one of them can write.
+        // Task P.8: the token of the run is given by name only to the steps that need it, and only one of them can write.
         val tokens = code.filter { (_, l) -> Regex("""github\s*(\.\s*token|\[)|toJSON\(\s*github\s*\)""", RegexOption.IGNORE_CASE).containsMatchIn(l) }.map { it.first }
-        if (tokens != listOf("puerta", "publicar", "comprobar-publicada")) problems += "github.token: $tokens"
+        if (tokens != listOf("puerta", "firma", "publicar", "publicar", "comprobar-publicada")) problems += "github.token: $tokens"
         if (code.any { it.first == "release-apk" }) problems += "release-apk"
         problems += publishers(y, scripts)
         return problems + checkouts(y)
@@ -1971,6 +1991,23 @@ class WorkflowHardeningTest {
         // I-3 of the review of P.5: the gate runs in every trusted run, and before the approval.
         refused("puerta", "    if: ${trust.removeSurrounding("(", ")")}\n", "    if: startsWith(github.ref, 'refs/tags/v')\n")
         refused("puerta", "exec bash scripts/publicar/puerta.sh", "bash scripts/publicar/puerta.sh || true")
+        refused("puerta", "puerta.sh --resumen", "puerta.sh")
+        // P8-1 of the review of P.8 (R24-3): what is approved late is looked at again, before the key and before the draft.
+        val again = "      - name: Again, now that it was approved\n        env:\n          GITHUB_TOKEN: \${{ github.token }}\n        run: exec bash scripts/publicar/puerta.sh\n\n"
+        for (job in listOf("firma", "publicar")) {
+            refused(job, again, "")
+            refused(job, "exec bash scripts/publicar/puerta.sh", "bash scripts/publicar/puerta.sh || true")
+            refused(job, "          fetch-depth: 0\n", "")
+        }
+        refused("publicar", "      group: publicar\n", "      group: publicar-\${{ github.ref }}\n")
+        // R24-2 of the director: signing is one approval, and publishing, which cannot be undone, another.
+        for (other in listOf("", "    environment: firma\n", "    environment: otro\n")) refused("publicar", "    environment: publicacion\n", other)
+        // P8-5: the archive is made again where no code of others has run.
+        refused("comprobar-firma", "          echo \"\$FUENTES  ", "          echo \"\$(cut -d ' ' -f 1 \"\$RUNNER_TEMP\"/fuentes/*.sha256)  ")
+        refused("comprobar-firma", "needs: [build, reproducible, firma]", "needs: [build, firma]")
+        // P8-3: also when publicar failed after publishing, and never when nothing was to be published.
+        val looks = "    if: \${{ !cancelled() && needs.comprobar-firma.result == 'success' && needs.publicar.result != 'skipped' }}\n"
+        for (other in listOf("", "    if: always()\n", "    if: \${{ !cancelled() }}\n", "    if: false\n")) refused("comprobar-publicada", looks, other)
         refused("ensayo-publicar", "    needs: [build]\n", "    needs: [build]\n    if: github.event_name == 'workflow_dispatch'\n")
         // The token, in another step or another job; and anyone else who makes a release.
         refused("build", steps, "    env:\n      X: \${{ github.token }}\n$steps")

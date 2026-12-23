@@ -25,7 +25,8 @@ permissions:
 # repository; until then they are repository secrets, which any job could ask for: WorkflowHardeningTest checks that none
 # does. An environment secret takes precedence over a repository secret of the same name, so the repository secrets keep
 # working until they are moved there. A workflow that names an environment that does not exist creates it, with no
-# protection rules and no secrets. Setup steps: README, "Entorno de firma".
+# protection rules and no secrets. Setup steps: README, "Entorno de firma". The other environment, "publicacion", has no
+# secrets: it is only the approval of the job publicar.
 
 # SHA-256 of the upload key's certificate (public; docs/PUBLICAR.md, section 1). comprobar-firma fails if the signed APK has
 # another one. If the upload key is ever replaced (docs/PUBLICAR.md, section 4), change it here too.
@@ -325,7 +326,7 @@ jobs:
       - name: The commit is on main and, on a tag, the version can be published
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: exec bash scripts/publicar/puerta.sh
+        run: exec bash scripts/publicar/puerta.sh --resumen
 
   # The only job with the key (a pushed v* tag, or a manual run from main), and it compiles nothing: no Gradle, no plugin, no
   # crate runs next to it (RP-22). It needs every job that can check something without the key (FA0-02, RA-5), so when the
@@ -343,6 +344,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      # P8-1 of the review of P.8: the approval may come days later, with a newer version out. No secret in this step.
+      - name: Again, now that it was approved
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: exec bash scripts/publicar/puerta.sh
 
       # Of the SDK, only apksigner and zipalign (scripts/android-sdk.sh, sdk-versions.properties).
       - name: Install the build-tools, with their SHA-256
@@ -386,7 +394,7 @@ jobs:
   # The job that signs does not approve itself: this one, with no secret, checks that the signed APK is the unsigned one plus
   # one v2 signature of the upload key, and writes its SHA-256.
   comprobar-firma:
-    needs: [build, firma]
+    needs: [build, reproducible, firma]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -398,6 +406,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # P8-5 of the review of P.8: reproducible compiles code of others (cargo-ndk) before it makes the archive, so its sum is
+      # only good if this job, which compiles nothing, gets the same one.
+      - name: The source archive is this commit, made again where nothing is compiled
+        env:
+          FUENTES: ${{ needs.reproducible.outputs.fuentes }}
+        run: |
+          version="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)"
+          bash scripts/publicar/fuentes.sh "$GITHUB_SHA" "$version" "$RUNNER_TEMP/fuentes"
+          echo "$FUENTES  $RUNNER_TEMP/fuentes/Clavero-$version-source.tar.gz" | sha256sum --check --strict
 
       # Of the SDK, only apksigner, zipalign and aapt2 (scripts/android-sdk.sh, sdk-versions.properties).
       - name: Install the build-tools, with their SHA-256
@@ -442,17 +460,22 @@ jobs:
             echo "SHA-256 de \`Clavero.apk\`: \`$suma\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Task P.8 (AD-13): the only job that can write, only on a pushed tag, and it never sees the key. What it publishes is what
-  # other jobs checked: the signed APK and the source archive, each with the sum its own job gave, and the licence and the
-  # notices, out of that archive (their files travel with no sum: P6-4 of the review of P.6). scripts/publicar/publicar.py makes a draft, uploads the six files, reads them back and publishes with
-  # its last request; before it, any failure deletes the draft and the job can be run again. With `exec`, a cancellation reaches it.
+  # Task P.8 (AD-13): the only job that can write, only on a pushed tag, and it never sees the key. It has an environment
+  # of its own, «publicacion», with no secrets: approving firma signs, and approving publicacion publishes, which cannot
+  # be undone (R24-2 of the director). One at a time, whatever the tag, so two versions never cross. What it publishes is
+  # what other jobs checked: the signed APK and the source archive, each with the sum its own job gave, and the licence
+  # and the notices, out of that archive (their files travel with no sum: P6-4 of the review of P.6).
+  # scripts/publicar/publicar.py makes a draft, uploads the six files, reads them back and publishes with its last
+  # request; before it, any failure deletes the draft and the job can be run again. With `exec`, a cancellation reaches
+  # it.
   publicar:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    environment: publicacion
     needs: [build, reproducible, puerta, firma, comprobar-firma]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: publicar-${{ github.ref }}
+      group: publicar
       cancel-in-progress: false
     permissions:
       contents: write
@@ -460,6 +483,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      # The other approval, and the last look before the draft: see firma.
+      - name: Again, now that it was approved
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: exec bash scripts/publicar/puerta.sh
 
       # Outside the checkout: an artifact must never replace a script that runs here.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -498,8 +528,10 @@ jobs:
           exec python3 -I scripts/publicar/publicar.py --api "$GITHUB_API_URL" --repo "$GITHUB_REPOSITORY" --etiqueta "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" \
             --notas "docs/versiones/$GITHUB_REF_NAME.md" --bloque scripts/publicar/bloque-notas.md --archivos "$RUNNER_TEMP/publicar"
 
-  # What anyone downloads of the published version, checked without a token that writes. It cannot undo anything: it warns.
+  # What anyone downloads of the published version, checked without a token that writes. It cannot undo anything: it warns. Also
+  # when publicar failed: it may have failed after publishing, and that is when it is needed most (P8-3 of the review of P.8).
   comprobar-publicada:
+    if: ${{ !cancelled() && needs.comprobar-firma.result == 'success' && needs.publicar.result != 'skipped' }}
     needs: [build, reproducible, comprobar-firma, publicar]
     runs-on: ubuntu-latest
     timeout-minutes: 20
