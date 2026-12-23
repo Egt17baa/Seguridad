@@ -17,7 +17,7 @@
 //!   Saltárselo rompería ART.
 //! - **Nunca `SIGQUIT` ni la señal 35**, que ART y `debuggerd` usan para las
 //!   trazas de los ANR y los volcados a petición.
-//! - **Solo en Android** (`JNI_OnLoad`, `src/jni.rs`): la JVM de escritorio usa
+//! - **Solo en Android** (`JNI_OnLoad`, `src/jni/mod.rs`): la JVM de escritorio usa
 //!   `SIGSEGV` para sus propias comprobaciones y no tiene `libsigchain`, así que
 //!   la `.so` de linux de los tests no lo instala.
 //!

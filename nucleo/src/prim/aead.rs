@@ -51,6 +51,16 @@ impl Alg {
         })
     }
 
+    /// Su byte en una cabecera (el `id` de `Aead`), el inverso de [`Alg::de`].
+    pub(crate) const fn id(self) -> u8 {
+        self as u8
+    }
+
+    /// Lo que miden todas sus etiquetas (`Aead.overhead`): lo que crece lo cifrado.
+    pub(crate) fn etiquetas(self) -> usize {
+        self.capas().len() * ETIQUETA
+    }
+
     /// Sus capas: una con la clave tal cual, o las tres de la cascada.
     fn capas(self) -> &'static [Capa] {
         match self {
@@ -65,7 +75,7 @@ impl Alg {
 }
 
 /// Los bytes de una etiqueta (128 bits, como `TAG_BYTES` de `crypto/Crypto.kt`).
-const ETIQUETA: usize = 16;
+pub(crate) const ETIQUETA: usize = 16;
 
 /// Una capa: el cifrado y, en la cascada, la `info` de HKDF con que se deriva su clave (`None`: la clave tal cual).
 type Capa = (Alg, Option<&'static [u8]>);
@@ -182,6 +192,110 @@ fn en_orden<'a>(
     Ok(())
 }
 
+/// Una capa con su clave ya expandida.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "vive en el `Vec` de `Preparado`, tres como mucho; una caja por variante sería una reserva que aborta"
+)]
+enum Listo {
+    Aes(AesGcm<Aes256, U12>),
+    ChaCha(ChaCha20Poly1305),
+    Twofish(AesGcm<Twofish, U12>),
+    Serpent(AesGcm<Serpent, U12>),
+    Camellia(AesGcm<Camellia256, U12>),
+}
+
+impl Listo {
+    /// `alg` (que no es la cascada) con `clave`.
+    fn nuevo(alg: Alg, clave: &[u8; 32]) -> Result<Self, Codigo> {
+        Ok(match alg {
+            Alg::Aes256Gcm => Self::Aes(gcm(clave)?),
+            Alg::ChaCha20Poly1305 => {
+                Self::ChaCha(ChaCha20Poly1305::new_from_slice(clave).map_err(|_| Codigo::Interno)?)
+            }
+            Alg::Twofish256Gcm => Self::Twofish(gcm(clave)?),
+            Alg::Serpent256Gcm => Self::Serpent(gcm(clave)?),
+            Alg::Camellia256Gcm => Self::Camellia(gcm(clave)?),
+            Alg::Cascada => return Err(Codigo::Interno),
+        })
+    }
+
+    /// [`capa`] con este cifrado.
+    fn pasar(
+        &self,
+        cifrar: bool,
+        nonce: &[u8; 12],
+        aad: &[u8],
+        buf: &mut Vec<u8>,
+    ) -> Result<(), Codigo> {
+        match self {
+            Self::Aes(c) => capa(c, cifrar, nonce, aad, buf),
+            Self::ChaCha(c) => capa(c, cifrar, nonce, aad, buf),
+            Self::Twofish(c) => capa(c, cifrar, nonce, aad, buf),
+            Self::Serpent(c) => capa(c, cifrar, nonce, aad, buf),
+            Self::Camellia(c) => capa(c, cifrar, nonce, aad, buf),
+        }
+    }
+}
+
+/// Un [`Alg`] con las claves de todas sus capas ya expandidas, para muchos mensajes con la misma clave (los registros de un
+/// archivo): los mismos bytes que [`sellar_en_sitio`] y [`abrir_en_sitio`], sin expandirlas cada vez. No guarda la clave
+/// de la que salen. Al soltarse, cada cifrado borra las suyas, y el asignador, el bloque entero; el límite R-23 de
+/// [`gcm`] (las copias de la pila al construirlo) vale también aquí.
+pub(crate) struct Preparado {
+    capas: Vec<Listo>,
+}
+
+impl Preparado {
+    /// Expande las claves: una sola reserva, con [`reservar`].
+    pub(crate) fn nuevo(alg: Alg, clave: &[u8; 32]) -> Result<Self, Codigo> {
+        let mut capas = Vec::new();
+        reservar(&mut capas, alg.capas().len())?;
+        for &(alg, info) in alg.capas() {
+            capas.push(match info {
+                None => Listo::nuevo(alg, clave)?,
+                Some(info) => {
+                    let mut de_capa = Zeroizing::new([0u8; 32]);
+                    hkdf_sha256(clave, None, info, &mut de_capa[..])?;
+                    Listo::nuevo(alg, &de_capa)?
+                }
+            });
+        }
+        Ok(Self { capas })
+    }
+
+    /// Los bytes de su bloque, para ver en un test que se borran.
+    #[cfg(test)]
+    pub(crate) fn ocupa(&self) -> usize {
+        size_of_val(&self.capas[..])
+    }
+
+    /// [`sellar_en_sitio`]: `buf` trae sitio para las etiquetas ([`Alg::etiquetas`]).
+    pub(crate) fn sellar_en(
+        &self,
+        nonce: &[u8; 12],
+        aad: &[u8],
+        buf: &mut Vec<u8>,
+    ) -> Result<(), Codigo> {
+        self.capas
+            .iter()
+            .try_for_each(|c| c.pasar(true, nonce, aad, buf))
+    }
+
+    /// [`abrir_en_sitio`]: una etiqueta que no autentica es [`Codigo::Autenticacion`], y `buf` se queda sin texto en claro.
+    pub(crate) fn abrir_en(
+        &self,
+        nonce: &[u8; 12],
+        aad: &[u8],
+        buf: &mut Vec<u8>,
+    ) -> Result<(), Codigo> {
+        self.capas
+            .iter()
+            .rev()
+            .try_for_each(|c| c.pasar(false, nonce, aad, buf))
+    }
+}
+
 /// Sella `buf` en su sitio, capa a capa en el orden de `capas`. `buf` ya tiene la capacidad de todas las etiquetas.
 fn sellar_en(
     capas: &[Capa],
@@ -205,6 +319,30 @@ fn abrir_en(
     en_orden(capas.iter().rev(), false, clave, nonce, aad, buf)
 }
 
+/// Sella `buf` en su sitio con `alg`: queda el cifrado seguido de sus etiquetas. `buf` tiene que traer sitio para ellas
+/// ([`Alg::etiquetas`]); si no, [`Codigo::Interno`]. Si falla, lo que quede en `buf` lo borra su dueño.
+pub(crate) fn sellar_en_sitio(
+    alg: Alg,
+    clave: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    buf: &mut Vec<u8>,
+) -> Result<(), Codigo> {
+    sellar_en(alg.capas(), clave, nonce, aad, buf)
+}
+
+/// Abre `buf` en su sitio con `alg`: queda el texto en claro. Una etiqueta que no autentica, o un `buf` más corto que
+/// sus etiquetas, es [`Codigo::Autenticacion`], y `buf` se queda sin texto en claro.
+pub(crate) fn abrir_en_sitio(
+    alg: Alg,
+    clave: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    buf: &mut Vec<u8>,
+) -> Result<(), Codigo> {
+    abrir_en(alg.capas(), clave, nonce, aad, buf)
+}
+
 /// Cifra `datos` con `alg`: da el cifrado seguido de la etiqueta (en la cascada, de las tres, la de Serpent al final).
 /// Una sola reserva con [`reservar`] (los datos y todas las etiquetas; [`Codigo::SinMemoria`] si no cabe); cada capa
 /// cifra en ese búfer, así que no hay resultados intermedios sueltos. Si algo falla, el búfer (con los datos) se pone a
@@ -216,15 +354,14 @@ pub(crate) fn sellar(
     aad: &[u8],
     datos: &[u8],
 ) -> Result<Vec<u8>, Codigo> {
-    let capas = alg.capas();
     let total = datos
         .len()
-        .checked_add(capas.len() * ETIQUETA)
+        .checked_add(alg.etiquetas())
         .ok_or(Codigo::SinMemoria)?;
     let mut buf = Zeroizing::new(Vec::new());
     reservar(&mut buf, total)?;
     buf.extend_from_slice(datos);
-    sellar_en(capas, clave, nonce, aad, &mut buf)?;
+    sellar_en_sitio(alg, clave, nonce, aad, &mut buf)?;
     Ok(core::mem::take(&mut *buf))
 }
 
@@ -238,20 +375,19 @@ pub(crate) fn abrir(
     aad: &[u8],
     sellado: &[u8],
 ) -> Result<Zeroizing<Vec<u8>>, Codigo> {
-    let capas = alg.capas();
-    if sellado.len() < capas.len() * ETIQUETA {
+    if sellado.len() < alg.etiquetas() {
         return Err(Codigo::Autenticacion);
     }
     let mut buf = Zeroizing::new(Vec::new());
     reservar(&mut buf, sellado.len())?;
     buf.extend_from_slice(sellado);
-    abrir_en(capas, clave, nonce, aad, &mut buf)?;
+    abrir_en_sitio(alg, clave, nonce, aad, &mut buf)?;
     Ok(buf)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Alg, CASCADA, Capa, abrir, abrir_en, sellar, sellar_en};
+    use super::{Alg, CASCADA, Capa, Preparado, abrir, abrir_en, sellar, sellar_en};
     use crate::error::Codigo;
     use crate::prim::autoprueba::largo;
     use crate::prim::fallos;
@@ -702,7 +838,7 @@ mod tests {
     /// copia de la clave (`KeyParameter`, `GCMBlockCipher.lastKey`, la copia, las palabras de clave y la de Poly1305 de
     /// `ChaCha20Poly1305`). Cada cifrado que construye [`una_capa`] borra al soltarse su clave expandida (y GCM su
     /// subclave H), y lo dice su tipo: si una versión nueva de un crate dejara de hacerlo, esto no compilaría. La copia
-    /// de la clave que llega por el puente es `Zeroizing` (`copiar_fijo` de `jni.rs`), y las claves de capa de la
+    /// de la clave que llega por el puente es `Zeroizing` (`copiar_fijo` de `jni/mod.rs`), y las claves de capa de la
     /// cascada también ([`en_orden`]). `ChaCha20Poly1305` declara `ZeroizeOnDrop` sin contar la clave de un solo uso de
     /// Poly1305, que no se borra del todo (R-23, en [`poly1305_borra_el_estado_que_suelta`]). Esto prueba el tipo, no la
     /// pila: las copias de la clave de cifrado que quedan ahí al construir y mover el cifrado siguen (R-23).
@@ -787,5 +923,46 @@ mod tests {
         // El control: dos versiones se ven.
         let dos = "[[package]]\nname = \"poly1305\"\nversion = \"0.9.1\"\n\n[[package]]\nname = \"poly1305\"\nversion = \"0.10.0\"\n";
         assert_eq!(versiones(dos, "poly1305"), 2);
+    }
+
+    /// Lo mismo que de una vez, con los seis y en varios mensajes seguidos; y uno que falla no estropea los siguientes.
+    #[test]
+    fn preparado_igual_que_sellar() {
+        let clave = [0x5A; 32];
+        for id in 1..=6 {
+            let alg = Alg::de(id).expect("existe");
+            let p = Preparado::nuevo(alg, &clave).expect("se prepara");
+            for (i, n) in [0usize, 1, 15, 16, 17, 1000].into_iter().enumerate() {
+                let nonce = [u8::try_from(i).expect("cabe"); 12];
+                let datos = vec![7u8; n];
+                let mut buf = Vec::with_capacity(n + alg.etiquetas());
+                buf.extend_from_slice(&datos);
+                p.sellar_en(&nonce, b"aad", &mut buf).expect("sella");
+                assert_eq!(
+                    buf,
+                    sellar(alg, &clave, &nonce, b"aad", &datos).expect("sella")
+                );
+                let mut malo = buf.clone();
+                malo[n] ^= 1;
+                assert_eq!(
+                    p.abrir_en(&nonce, b"aad", &mut malo),
+                    Err(Codigo::Autenticacion)
+                );
+                if n > 15 {
+                    assert!(!malo.windows(n).any(|v| v == datos), "sin texto en claro");
+                }
+                p.abrir_en(&nonce, b"aad", &mut buf).expect("abre");
+                assert_eq!(buf, datos);
+            }
+            // Sin sitio para las etiquetas no se realoja: es un error de quien llama.
+            let mut justo = vec![0; 16];
+            assert_eq!(p.sellar_en(&[0; 12], b"", &mut justo), Err(Codigo::Interno));
+        }
+        fallos::fallar_la(1);
+        assert!(matches!(
+            Preparado::nuevo(Alg::Cascada, &clave),
+            Err(Codigo::SinMemoria)
+        ));
+        fallos::fallar_la(0);
     }
 }

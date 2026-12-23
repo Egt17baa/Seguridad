@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.crypto.pk
 
+import app.seguridad.oraculo.crypto.pk.fileVerifier
+import app.seguridad.oraculo.crypto.pk.hpkeSuite
 import app.seguridad.crypto.Aead
 import app.seguridad.crypto.CHUNK_BYTES
 import app.seguridad.crypto.CryptoFailure
@@ -18,6 +20,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -38,12 +41,14 @@ import kotlin.concurrent.thread
  * diseño y el código se comprueban el uno contra el otro.
  */
 class FileMessageTest {
-    private fun fixedIdentity() = Identity(ByteArray(32) { it.toByte() })
+    @get:Rule val ids = IdentidadesDePrueba()
+
+    private fun fixedIdentity() = ids.de(ByteArray(32) { it.toByte() })
 
     /** «Ana» de los vectores: otra semilla fija. */
-    private fun anaIdentity() = Identity(ByteArray(32) { (0xA0 + it).toByte() })
+    private fun anaIdentity() = ids.de(ByteArray(32) { (0xA0 + it).toByte() })
 
-    private fun carolIdentity() = Identity(ByteArray(32) { (0x60 + it).toByte() })
+    private fun carolIdentity() = ids.de(ByteArray(32) { (0x60 + it).toByte() })
 
     private fun cardOf(id: Identity, name: String = "Contacto") = parseCard(id.cardBytes(name))
 
@@ -114,7 +119,7 @@ class FileMessageTest {
         out.write(sealed0)
         ends.add(out.size())
 
-        val sig = signer?.fileSigner(signContext)
+        val sig = signer?.let(ids::oraculoDe)?.fileSigner(signContext)
         sig?.update(header, 0, header.size)
         val re = recipientEdForSignature
         sig?.update(re, 0, re.size)
@@ -448,7 +453,7 @@ class FileMessageTest {
         val honest = hand(card, a, data(1000))
         val header = honest.bytes.copyOf(1132)
         val record0 = byteArrayOf(1) + a.edPublic + "doc.pdf".toByteArray()
-        val crossSigner = a.fileSigner(sgsigContext)
+        val crossSigner = ids.oraculoDe(a).fileSigner(sgsigContext)
         for (part in listOf(header, card.edPublic, card.kemPublic, record0, data(1000))) crossSigner.update(part, 0, part.size)
         val crossSig = crossSigner.generateSignature()
         // Es una firma válida de `.sgsig` sobre esos bytes: lo comprueba el verificador del `.sgsig`.
@@ -491,7 +496,7 @@ class FileMessageTest {
             .contentEquals(sigOnlyOver.bytes.copyOfRange(sigOnlyOver.ends[sigOnlyOver.ends.size - 2], sigOnlyOver.bytes.size)))
         // Con la firma del archivo «doc.pdf» en un registro 0 con «otro.pdf», se rechaza.
         val sigPlain = run {
-            val s = a.fileSigner(msgContext)
+            val s = ids.oraculoDe(a).fileSigner(msgContext)
             val header = honest.bytes.copyOf(1132)
             val record0 = byteArrayOf(1) + a.edPublic + "doc.pdf".toByteArray()
             for (part in listOf(header, card.edPublic, card.kemPublic, record0, data(50))) s.update(part, 0, part.size)
@@ -527,7 +532,7 @@ class FileMessageTest {
 
     // ---- Unknown key-share (Davis, «Defective Sign & Encrypt», USENIX 2001) ----
 
-    private fun malloryIdentity() = Identity(ByteArray(32) { (0x30 + it).toByte() })
+    private fun malloryIdentity() = ids.de(ByteArray(32) { (0x30 + it).toByte() })
 
     /** La tarjeta de Mallory armada a mano: su Ed25519 con la X-Wing de [victim], firmada por Mallory (válida para `parseCard`). */
     private fun malloryCardWithKemOf(mallory: Identity, victim: Identity, name: String = "Mallory"): Card {
@@ -579,7 +584,7 @@ class FileMessageTest {
 
     /** La clave de ChaCha20-Poly1305 de [file] según [me], con HPKE a mano. */
     private fun hpkeKey(file: ByteArray, me: Identity): ByteArray =
-        hpkeSuite().setupBaseR(file.copyOfRange(5, 1125), me.kemKeyPair(), info).export(keyLabel, 32)
+        hpkeSuite().setupBaseR(file.copyOfRange(5, 1125), ids.oraculoDe(me).kemKeyPair(), info).export(keyLabel, 32)
 
     @Test fun elArchivoNoSePuedeAbrirComoMensajeDeTextoNiAlReves() {
         val b = anaIdentity()

@@ -3,7 +3,8 @@
 package app.seguridad.nucleo
 
 /**
- * The only native methods of the app. The core registers them in `JNI_OnLoad` (`nucleo/src/jni.rs`), so their
+ * The native methods of the primitives; those of the formats are in [NucleoFormatos], [NucleoBoveda] and [NucleoPk], and no
+ * other class has any. The core registers them in `JNI_OnLoad` (`nucleo/src/jni/mod.rs`), so their
  * names are not exported from the .so. The `probar*` methods exist here but are only registered in the .so built
  * for the JVM tests (feature `test-rng`); in the APK, calling them throws `UnsatisfiedLinkError`, and only the
  * tests call them. [probarAbort] is registered only in the .so of the test variant pruebaAbort (feature `prueba-abort`,
@@ -102,6 +103,13 @@ internal object NucleoNativo {
      * test turns it off with 0 afterwards. Per thread, as a JNI call runs on the Java thread that makes it.
      */
     @JvmStatic external fun probarReservaFalla(n: Int)
+
+    /**
+     * The bytes the core's allocator has wiped on this thread so far. The difference between two calls is what was allocated
+     * and freed in between: a test sees with it a copy too many of a big buffer (task 2.6, B-3), with no measure of the
+     * process.
+     */
+    @JvmStatic external fun probarBorrados(): Long
 
     /**
      * What the core's `checkSane` (`comprobar` in `nucleo/src/prim/kdf.rs`) says of a cost with the heap [montonKiB]: 0

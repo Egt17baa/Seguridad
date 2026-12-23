@@ -22,6 +22,30 @@ import java.util.concurrent.TimeUnit
  * into what Kotlin threw before (the table of «Restricciones» of part 1).
  */
 class NucleoCargaTest {
+    /** [Nucleo.conManejador]: the handle is released once, whatever happens, and what failed first is what comes out. */
+    @Test
+    fun elManejadorSeSueltaPaseLoQuePase() {
+        val visto = mutableListOf<String>()
+        fun <T> con(usar: (Long) -> T) = Nucleo.conManejador(crear = { visto += "crear"; 7L }, soltar = { visto += "soltar $it" }) { visto += "usar $it"; usar(it) }
+        val entero = listOf("crear", "usar 7", "soltar 7")
+        assertEquals("a", con { "a" })
+        assertEquals(entero, visto)
+        for (fallo in listOf(CryptoFailure("x"), OutOfMemoryError("y"))) {
+            visto.clear()
+            assertSame(fallo, runCatching { con { throw fallo } }.exceptionOrNull())
+            assertEquals(entero, visto)
+        }
+        // Leaving the caller from inside the use (it is inline) releases it too, and one that was not made is not released.
+        visto.clear()
+        fun sale(): Int = Nucleo.conManejador({ 7L }, { visto += "soltar $it" }) { return 3 }
+        assertEquals(3, sale())
+        assertEquals(listOf("soltar 7"), visto)
+        visto.clear()
+        val fallo = CryptoFailure("z")
+        assertSame(fallo, runCatching { Nucleo.conManejador({ throw fallo }, { visto += "soltar" }) { visto += "usar" } }.exceptionOrNull())
+        assertEquals(emptyList<String>(), visto)
+    }
+
     /**
      * In a child JVM, where nothing loaded the core before: the first call of the facade loads it (one attempt), and
      * the next calls, and [Nucleo.cargar] itself, do not load it again.
@@ -77,7 +101,8 @@ class NucleoCargaTest {
             assertEquals(KDF_PARAMS_INVALID, mensaje(Nucleo.traducir(excepcion(Codigo.KDF_PARAMETROS_INVALIDOS), c)))
             assertEquals(KDF_OUT_OF_MEMORY, mensaje(Nucleo.traducir(excepcion(Codigo.KDF_NO_CABE), c)))
             // INTERNO and BLOQUEADA have no row: the NucleoException itself, with no new text.
-            for (codigo in listOf(Codigo.INTERNO, Codigo.BLOQUEADA)) {
+            // Nor do those of the formats, from 9 on: only their callers know their text.
+            for (codigo in listOf(Codigo.INTERNO, Codigo.BLOQUEADA) + Codigo.entries.filter { it.valor > 8 }) {
                 val e = excepcion(codigo)
                 assertSame(e, Nucleo.traducir(e, c))
             }
@@ -94,6 +119,40 @@ class NucleoCargaTest {
             val e = excepcion(Codigo.ARGUMENTO_INVALIDO)
             assertSame(e, Nucleo.traducir(e, c))
         }
+    }
+
+    /**
+     * 3.0, part 2 (task 2.3): in a format, a code with a text of its caller is a CryptoFailure with it, whatever the code; one
+     * without is the same as in OTRA, and those of the formats stay the NucleoException.
+     */
+    @Test
+    fun traduceConElTextoDeCadaFormato() {
+        for (codigo in Codigo.entries) {
+            val e = excepcion(codigo)
+            assertEquals("su texto", mensaje(Nucleo.traducir(e, Nucleo.Contexto.Formato({ KdfParams() }) { if (it == codigo) "su texto" else null })))
+            val sinTexto = Nucleo.traducir(e, Nucleo.Contexto.Formato({ KdfParams() }) { null })
+            val otra = Nucleo.traducir(e, Nucleo.Contexto.OTRA)
+            if (codigo == Codigo.KDF_NO_CABE) continue // its text depends on the cost: elTextoDeKdfNoCabeEsElDeSuCoste
+            assertEquals("$codigo", otra::class, sinTexto::class)
+            assertEquals("$codigo", otra.message, sinTexto.message)
+            if (codigo.valor > 8) assertSame(e, sinTexto)
+        }
+        // SIN_MEMORIA without a text is still an OutOfMemoryError, which the screens catch.
+        assertTrue(Nucleo.traducir(excepcion(Codigo.SIN_MEMORIA), Nucleo.Contexto.Formato({ KdfParams() }) { null }) is OutOfMemoryError)
+    }
+
+    /**
+     * M-3 of the review of task 2.3: a format says what running out of memory in its derivation says today, by its cost, without its
+     * caller having to remember that code. Without a cost to read, the text that blames none.
+     */
+    @Test
+    fun elTextoDeKdfNoCabeEsElDeSuCoste() {
+        val e = excepcion(Codigo.KDF_NO_CABE)
+        for ((coste, texto) in listOf(KdfParams(65_536, 3, 1) to KDF_NO_MEMORY_NOW, KdfParams(65_537, 3, 1) to KDF_OUT_OF_MEMORY, null to KDF_NO_MEMORY_NOW)) {
+            assertEquals("$coste", texto, mensaje(Nucleo.traducir(e, Nucleo.Contexto.Formato({ coste }) { null })))
+        }
+        // The cost is only read when it is needed.
+        Nucleo.traducir(excepcion(Codigo.AUTENTICACION), Nucleo.Contexto.Formato({ error("not needed") }) { null })
     }
 
     /** Through the bridge: a code thrown by Rust reaches [Nucleo.llamar] and comes out translated. */

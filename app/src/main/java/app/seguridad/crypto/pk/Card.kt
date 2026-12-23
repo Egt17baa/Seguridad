@@ -6,12 +6,13 @@ import app.seguridad.core.base45Decode
 import app.seguridad.core.base45Encode
 import app.seguridad.core.isBase45Char
 import app.seguridad.crypto.CryptoFailure
-import org.bouncycastle.math.ec.rfc7748.X25519
+import app.seguridad.nucleo.Codigo
+import app.seguridad.nucleo.Nucleo
+import app.seguridad.nucleo.NucleoPk
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
-import java.text.Normalizer
 
 /*
  * Tarjeta de contacto (diseño: «Tarjeta de contacto»). Se lee para siempre desde la 1.2.0:
@@ -26,6 +27,9 @@ import java.text.Normalizer
  *
  * La firma demuestra que quien tiene la clave Ed25519 eligió esa clave X-Wing y ese nombre. El nombre es solo una
  * sugerencia, sin ningún valor de seguridad: se enseña tal cual y quien guarda el contacto lo cambia.
+ *
+ * Los bytes de la tarjeta los escribe y los lee el núcleo (3.0, tarea 2.10: `nucleo/src/pk/tarjeta.rs`). Aquí quedan su texto
+ * para un chat o un QR y sus errores.
  */
 
 /** Prefijo del texto de una tarjeta, en las dos formas (Base64url y Base45). */
@@ -37,12 +41,6 @@ const val MAX_CARD_BYTES = 4096
 /** Lo máximo que mide el nombre, ya en UTF-8 y normalizado. */
 const val MAX_NAME_BYTES = 64
 
-private const val CARD_LABEL = "seguridad-card-v1"
-
-/** Treinta y dos bytes cualesquiera para la comprobación de la clave X25519 (X25519 los recorta, RFC 7748 §5): no son secretos. */
-private val PROBE_SCALAR = ByteArray(32) { (it + 1).toByte() }
-
-private const val X25519_PUBLIC_BYTES = 32
 private const val ED_AT = 5 // tras la cabecera (`pkHeader` mide 5 bytes)
 private const val KEM_AT = ED_AT + ED_PUBLIC_BYTES
 private const val NAME_LENGTH_AT = KEM_AT + KEM_PUBLIC_BYTES
@@ -59,6 +57,22 @@ private const val BAD_NAME_CHARACTERS = "El nombre de la tarjeta tiene caractere
 private const val BAD_KEY = "La clave de cifrado de la tarjeta no es válida"
 private const val NOT_A_CARD = "El texto de la tarjeta debe empezar por $CARD_TEXT_PREFIX"
 private const val BAD_CHARACTERS = "La tarjeta tiene caracteres que no son válidos"
+
+/** Lo que falla al escribir o leer una tarjeta. No hay derivación, y ningún coste que decir. */
+private val CARD = Nucleo.Contexto.Formato({ null }) {
+    when (it) {
+        Codigo.DEMASIADO_GRANDE -> TOO_BIG
+        Codigo.FORMATO_NO_COMPATIBLE -> NOT_COMPATIBLE
+        Codigo.FORMATO_OTRO_TIPO -> OTHER_KIND
+        Codigo.DANADO -> DAMAGED
+        Codigo.DEMASIADO_LARGO -> NAME_TOO_LONG
+        Codigo.FIRMA_NO_VALIDA -> BAD_SIGNATURE
+        Codigo.NOMBRE_NO_VALIDO -> BAD_NAME
+        Codigo.NOMBRE_CARACTERES -> BAD_NAME_CHARACTERS
+        Codigo.CLAVE_PUBLICA_NO_VALIDA -> BAD_KEY
+        else -> null
+    }
+}
 
 /**
  * Lo que dice una tarjeta ya comprobada: las dos claves públicas y el nombre que propone. `equals` compara el contenido
@@ -78,62 +92,26 @@ data class Card(val edPublic: ByteArray, val kemPublic: ByteArray, val name: Str
  * si no, lanza [CryptoFailure]. Ed25519 es determinista: el mismo nombre da siempre los mismos bytes.
  */
 fun Identity.cardBytes(name: String): ByteArray {
-    val normalized = Normalizer.normalize(name, Normalizer.Form.NFC)
     val nameBytes = try {
-        strictUtf8(normalized)
+        strictUtf8(name)
     } catch (e: CharacterCodingException) {
         throw CryptoFailure(BAD_NAME)
     }
-    if (nameBytes.size > MAX_NAME_BYTES) throw CryptoFailure(NAME_TOO_LONG)
-    if (hasForbiddenNameCharacter(normalized)) throw CryptoFailure(BAD_NAME_CHARACTERS)
-    val body = pkHeader(PkKind.CARD) + edPublic + kemPublic + byteArrayOf(nameBytes.size.toByte()) + nameBytes
-    return body + sign(CARD_LABEL, body)
+    return conSuNumero(CARD) { id -> NucleoPk.tarjetaEscribir(id, nameBytes) }
 }
 
 /**
  * Lee y comprueba una tarjeta. Lanza [CryptoFailure] (nunca otra excepción) si no mide exactamente lo que dice su
  * longitud de nombre, si la cabecera no es la de una tarjeta de la suite 1, si la firma no es válida para su clave
- * Ed25519, si la clave X-Wing no se decodifica, o si el nombre mide más de [MAX_NAME_BYTES] bytes, no es UTF-8 válido
- * o no está en NFC. Con más de [MAX_CARD_BYTES] bytes se rechaza sin mirarla.
+ * Ed25519, si la clave X-Wing no se decodifica o su parte X25519 es de orden pequeño, o si
+ * el nombre mide más de [MAX_NAME_BYTES] bytes, no es UTF-8 válido o no está en NFC. Con más de [MAX_CARD_BYTES] bytes se
+ * rechaza sin mirarla.
  */
 fun parseCard(bytes: ByteArray): Card {
-    if (bytes.size > MAX_CARD_BYTES) throw CryptoFailure(TOO_BIG)
-    parsePkHeader(bytes, PkKind.CARD)
-    if (bytes.size < MIN_CARD_BYTES) throw CryptoFailure(DAMAGED)
-    val nameLength = bytes[NAME_LENGTH_AT].toInt() and 0xFF
-    if (nameLength > MAX_NAME_BYTES) throw CryptoFailure(NAME_TOO_LONG)
-    if (bytes.size != MIN_CARD_BYTES + nameLength) throw CryptoFailure(DAMAGED)
-
-    val edPublic = bytes.copyOfRange(ED_AT, KEM_AT)
-    val kemPublic = bytes.copyOfRange(KEM_AT, NAME_LENGTH_AT)
-    val signedEnd = bytes.size - SIG_BYTES
-    // `verify` no lanza: una clave que no es un punto de la curva, de orden pequeño o una firma mala dan false.
-    if (!verify(edPublic, CARD_LABEL, bytes.copyOf(signedEnd), bytes.copyOfRange(signedEnd, bytes.size))) {
-        throw CryptoFailure(BAD_SIGNATURE)
-    }
-
-    val name = try {
-        decodeStrictUtf8(bytes.copyOfRange(NAME_AT, signedEnd))
-    } catch (e: CharacterCodingException) {
-        throw CryptoFailure(BAD_NAME)
-    }
-    if (!Normalizer.isNormalized(name, Normalizer.Form.NFC)) throw CryptoFailure(BAD_NAME)
-    if (hasForbiddenNameCharacter(name)) throw CryptoFailure(BAD_NAME_CHARACTERS)
-
-    // Que la clave X-Wing se decodifique no lo garantiza la firma, que solo dice quién la eligió. Bouncy Castle lanza
-    // IllegalArgumentException (por ejemplo, con la comprobación de módulo de ML-KEM, FIPS 203 §7.2), y a veces otras.
-    try {
-        hpkeSuite().deserializePublicKey(kemPublic)
-    } catch (e: RuntimeException) {
-        throw CryptoFailure(BAD_KEY)
-    }
-    // La parte X25519 (los últimos 32 bytes) no puede ser de orden pequeño: Bouncy Castle la decodifica sin mirarlo y
-    // el cifrado fallaría después. RFC 7748 §6.1: el acuerdo da todo ceros (aquí, `false`) con los 7 puntos de orden
-    // pequeño. El escalar es uno cualquiera y no es secreto.
-    if (!X25519.calculateAgreement(PROBE_SCALAR, 0, kemPublic, KEM_PUBLIC_BYTES - X25519_PUBLIC_BYTES, ByteArray(X25519_PUBLIC_BYTES), 0)) {
-        throw CryptoFailure(BAD_KEY)
-    }
-    return Card(edPublic, kemPublic, name)
+    val edPublic = ByteArray(ED_PUBLIC_BYTES)
+    val kemPublic = ByteArray(KEM_PUBLIC_BYTES)
+    val name = Nucleo.llamar(CARD) { NucleoPk.tarjetaLeer(bytes, edPublic, kemPublic) }
+    return Card(edPublic, kemPublic, name.decodeToString())
 }
 
 /** `"SGK1:"` y la tarjeta [bytes] en Base64url sin relleno, para pegarla en un chat o un correo. No comprueba [bytes]. */
@@ -219,17 +197,20 @@ private fun readCardText(text: String): Pair<Card, ByteArray> {
  * | U+E000–F8FF, U+F0000–10FFFF | uso privado, con los no caracteres de esos planos |
  * | U+1BCA0–1BCA3 | controles de formato shorthand |
  * | U+1D173–1D17A | formato musical |
- * | U+E0000–E0FFF | etiquetas y selectores de variación suplementarios (se pierden las banderas de subdivisión, a cambio de evitar el «ASCII smuggling») |
+ * | U+E0000–E0FFF | etiquetas y selectores de variación suplementarios (ver abajo) |
  *
  * **Se admiten expresamente** U+200C y U+200D (no unir y unir de ancho cero: hacen falta en persa, devanagari y emoji
  * compuestos), U+FE00–FE0F (selectores de variación; U+FE0F hace falta en los emoji) y U+180B–180D y U+180F
- * (selectores de variación mongoles).
+ * (selectores de variación mongoles). Los suplementarios no: se pierden las banderas de subdivisión, a cambio de evitar el
+ * «ASCII smuggling».
  *
  * **La lista es fija a propósito.** No se usa `Character.getType`: una categoría que cambie con la versión de Unicode
  * o de ICU haría que un móvil aceptase una tarjeta que otro rechaza. La base es Default_Ignorable_Code_Point de
  * Unicode 15.1, más Cc, Zl y Zp, el uso privado, los sustitutos sueltos y los no caracteres. Se aplica igual al crear
- * ([cardBytes]) y al leer ([parseCard]). **A partir de la 1.2.0, cualquier endurecimiento posterior se hará solo al
- * mostrar el nombre, nunca al leerlo**: la 1.2.x tiene que seguir leyendo toda tarjeta que la 1.2.0 aceptaba.
+ * ([cardBytes]) y al leer ([parseCard]): lo hace el núcleo, con una copia de esta lista (`prohibido` en
+ * `nucleo/src/pk/tarjeta.rs`; `TarjetaDiferencialTest` las compara enteras). Esta es la de los nombres que se
+ * enseñan. **A partir de la 1.2.0, cualquier endurecimiento posterior se hará solo al mostrar el nombre, nunca al leerlo**: la
+ * 1.2.x tiene que seguir leyendo toda tarjeta que la 1.2.0 aceptaba.
  *
  * Los nombres de archivo que se enseñan o se guardan (`safeFileName` y `sanitizeReceivedName`) quitan esta lista y algo
  * más (`isHiddenInName`, en `crypto/FileCrypto.kt`; CIFRADO-2): eso no cambia lo que se lee aquí.

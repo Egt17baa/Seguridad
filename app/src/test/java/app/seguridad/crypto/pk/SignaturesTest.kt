@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -29,9 +30,11 @@ import java.io.InputStream
  * comprueban el uno contra el otro.
  */
 class SignaturesTest {
-    private fun fixedIdentity() = Identity(ByteArray(32) { it.toByte() })
+    @get:Rule val ids = IdentidadesDePrueba()
 
-    private fun otherIdentity() = Identity(ByteArray(32) { (0xA0 + it).toByte() })
+    private fun fixedIdentity() = ids.de(ByteArray(32) { it.toByte() })
+
+    private fun otherIdentity() = ids.de(ByteArray(32) { (0xA0 + it).toByte() })
 
     private fun rejects(message: String = "", block: () -> Unit): CryptoFailure =
         assertThrows(message, CryptoFailure::class.java) { block() }
@@ -63,14 +66,16 @@ class SignaturesTest {
 
     /** Un `.sgsig` hecho a mano con Ed25519ph de BC: el contenido entero de una vez, con [context]. */
     private fun handFile(id: Identity, content: ByteArray, context: String = fileContext, kind: PkKind = PkKind.FILE_SIGNATURE): ByteArray {
-        val signer = id.fileSigner(context)
+        val signer = ids.oraculoDe(id).fileSigner(context)
         signer.update(content, 0, content.size)
         return pkHeader(kind) + id.edPublic + signer.generateSignature()
     }
 
     private fun flip(b: ByteArray, at: Int) = b.copyOf().also { it[at] = (it[at].toInt() xor 1).toByte() }
 
-    // ---- normalizeSignedText ----
+    // ---- El texto normalizado, que es lo que va antes de la firma ----
+
+    private fun normalizeSignedText(s: String) = signText(s, fixedIdentity()).substringBeforeLast("\n" + SIGNATURE_PREFIX)
 
     @Test fun normalizaNfcSaltosYEspacios() {
         assertEquals("Hola\nmundo", normalizeSignedText("  \r\n\tHola\r\nmundo\r\n \n"))

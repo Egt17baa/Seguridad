@@ -5,6 +5,7 @@ package app.seguridad.nucleo
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.crypto.KdfParams
+import app.seguridad.crypto.pk.IdentidadesDePrueba
 import app.seguridad.crypto.pk.Identity
 import app.seguridad.crypto.pk.cardBytes
 import app.seguridad.crypto.pk.decryptFileFor
@@ -133,7 +134,8 @@ class InternoTest {
 
     // ---- RBB-3: a file received ----
 
-    private val yo = Identity(ByteArray(32) { it.toByte() })
+    @get:Rule val ids = IdentidadesDePrueba()
+    private val yo by lazy { ids.de(ByteArray(32) { it.toByte() }) }
 
     private fun cifrado(bytes: Int, me: Identity = yo): ByteArray = ByteArrayOutputStream().also {
         encryptFileFor(ByteArrayInputStream(ByteArray(bytes)), it, "doc.pdf", parseCard(me.cardBytes("Yo")), null)

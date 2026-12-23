@@ -28,9 +28,9 @@ class SingleDecodeTest {
 
     private val master = "maestra-de-prueba-unica"
     private var wraps = 0
-    private val counting: KekDerive = { m, salt, p ->
+    private val counting: KekDerive = { m, use, salt, p, f, dek, nonce ->
         wraps++
-        argon2id(m, salt, p, use = PasswordUse.EXISTING)
+        EXISTING_DERIVE(m, use, salt, p, f, dek, nonce)
     }
 
     private fun store(dir: File, kdf: KdfParams = KdfParams(1024, 1, 1)) = VaultStore(

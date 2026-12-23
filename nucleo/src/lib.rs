@@ -38,8 +38,11 @@ pub mod campo;
 #[cfg(any(target_os = "android", target_os = "linux"))]
 mod cierre;
 pub mod error;
+mod formato;
 mod jni;
+mod manejador;
 mod marcadores;
+mod pk;
 pub mod prim;
 #[cfg(feature = "prueba-abort")]
 mod prueba_abort;

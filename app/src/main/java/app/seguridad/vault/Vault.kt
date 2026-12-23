@@ -6,20 +6,18 @@ import app.seguridad.crypto.KDF_PARAMS_INVALID
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.crypto.KDF_OUT_OF_MEMORY
 import app.seguridad.core.appJson
-import app.seguridad.crypto.Aead
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KEY_BYTES
 import app.seguridad.crypto.KdfParams
 import app.seguridad.crypto.NONCE_BYTES
 import app.seguridad.crypto.PasswordUse
 import app.seguridad.crypto.SALT_BYTES
-import app.seguridad.crypto.TAG_BYTES
 import app.seguridad.crypto.TotpSecret
-import app.seguridad.crypto.aead
 import app.seguridad.crypto.appHeapKiB
-import app.seguridad.crypto.argon2id
 import app.seguridad.crypto.randomBytes
 import app.seguridad.crypto.secureRandom
+import app.seguridad.nucleo.Nucleo
+import app.seguridad.nucleo.NucleoBoveda
 import kotlinx.serialization.Serializable
 import java.security.SecureRandom
 import java.util.Base64
@@ -213,68 +211,57 @@ data class VaultFile(
 private val b64 = Base64.getEncoder()
 private val unb64 = Base64.getDecoder()
 
-/** The plain fields of [f], in a fixed order, as associated data: changing any of them makes opening fail. */
-private fun fieldsAad(label: String, f: VaultFile, version: Int, vararg extra: Any): ByteArray =
-    (listOf(label, f.format, version, f.kdf.memoryKiB, f.kdf.iterations, f.kdf.parallelism, f.salt) + extra)
-        .joinToString("\u0000").toByteArray(Charsets.UTF_8)
+/**
+ * 3.0, task 2.6: the fields in the open of a file as they cross to the core, which binds them as associated data
+ * (`nucleo/src/formato/sobre.rs`, `aad_clave` and `aad_datos`): changing any of them makes opening fail. The label comes from
+ * the file's own [format] ("seguridad-vault-key-v2", "seguridad-vault-data-v2"), and [salt] is the text of the file as it is
+ * written, never encoded again. The wrapped key binds the format, the version, the Argon2id cost and the salt: the version
+ * number inside is what tells 2, 3 and 4 apart, so wrapping again under a 4 needs the master password. The data bind also the
+ * revision and the last master check: a phone with root can neither stretch the 7-day biometric window nor mix an older data
+ * blob into the current file.
+ */
+private class OpenFields(f: VaultFile) {
+    val numbers = longArrayOf(f.version.toLong(), f.kdf.memoryKiB.toLong(), f.kdf.iterations.toLong(), f.kdf.parallelism.toLong(), f.revision, f.masterCheckedAt)
+    val format = f.format.toByteArray(Charsets.UTF_8)
+    val salt = f.salt.toByteArray(Charsets.UTF_8)
+}
 
 /** What [VaultCrypto] can open: a [VaultFile.FORMAT] file of version 2, 3 or 4, or one that does not say its version. */
 private fun supported(f: VaultFile) = f.format == VaultFile.FORMAT && f.version in READ_VERSIONS
 
 private val READ_VERSIONS = setOf(VaultFile.VERSION_UNKNOWN, VaultFile.VERSION_2, VaultFile.VERSION_3, VaultFile.VERSION)
 
-/** Versions to try for [f]: its own, or 3 and 2 when the file does not say (newest first); never 4, which always says it. */
-private fun candidates(f: VaultFile) =
-    if (f.version != VaultFile.VERSION_UNKNOWN) listOf(f.version) else listOf(VaultFile.VERSION_3, VaultFile.VERSION_2)
+/** The data are sealed with the data key itself: nothing derives, and every code says what it says everywhere. */
+private val NO_DERIVATION = Nucleo.Contexto.Formato({ null }) { null }
 
 /**
- * Opens the first candidate version that authenticates. Trying the 2 after the 3 is no downgrade: the version is one
- * of the bound fields, so a blob only opens under the version it was sealed with.
+ * The data of [f] in the open, which the caller wipes, and the version they authenticate under: its own, or 3 and then 2 when
+ * the file does not say (never 4, which always says it). Trying the 2 after the 3 is no downgrade: the version is one of the
+ * bound fields, so a blob only opens under the version it was sealed with. [CryptoFailure] for anything that does not open.
  */
-private fun openAny(key: ByteArray, sealed: String, f: VaultFile, aad: (Int) -> ByteArray): Pair<ByteArray, Int> {
-    for (v in candidates(f)) {
-        try {
-            return open(key, sealed, aad(v)) to v
-        } catch (e: CryptoFailure) {
-            // Next candidate.
-        }
-    }
-    throw CryptoFailure()
-}
-
-/**
- * The label comes from the file's own format ("seguridad-vault-key-v2"). Versions 2, 3 and 4 share it and bind the format,
- * version, Argon2id cost and salt to the wrapped key: the version number inside the associated data is what tells
- * them apart, so wrapping again under a 4 needs the master password. Internal only so a test can wrap the real 1.1.1
- * fixture under the key Bouncy Castle 1.80 derived (`PasswordBytesTest`, review F5, m3).
- */
-internal fun keyAad(f: VaultFile, version: Int) = fieldsAad("${f.format}-key-v2", f, version)
-
-/**
- * Version 2 binds the same fields plus the revision and the last master check to the entries: a phone with root
- * can neither stretch the 7-day biometric window nor mix an older data blob into the current file.
- * Internal only so a test can seal entries that authenticate but do not decode (final review 1.3.1, F1).
- */
-internal fun dataAad(f: VaultFile, version: Int) = fieldsAad("${f.format}-data-v2", f, version, f.revision, f.masterCheckedAt)
-
-/** Encrypts and then wipes [plain]. */
-private fun seal(key: ByteArray, plain: ByteArray, aad: ByteArray, random: SecureRandom, wipe: Boolean = true): String {
-    val nonce = randomBytes(NONCE_BYTES, random)
-    try {
-        return b64.encodeToString(nonce + aead(Aead.AES_256_GCM, true, key, nonce, aad, plain))
-    } finally {
-        if (wipe) plain.fill(0)
-    }
-}
-
-private fun open(key: ByteArray, sealed: String, aad: ByteArray): ByteArray {
-    val raw = try {
-        unb64.decode(sealed)
+private fun openData(f: VaultFile, dek: ByteArray): Pair<ByteArray, Int> {
+    val sealed = try {
+        unb64.decode(f.data)
     } catch (e: IllegalArgumentException) {
         throw CryptoFailure()
     }
-    if (raw.size < NONCE_BYTES + TAG_BYTES) throw CryptoFailure()
-    return aead(Aead.AES_256_GCM, false, key, raw.copyOfRange(0, NONCE_BYTES), aad, raw.copyOfRange(NONCE_BYTES, raw.size))
+    val open = OpenFields(f)
+    val version = IntArray(1)
+    val plain = Nucleo.llamar(NO_DERIVATION) { NucleoBoveda.bovedaAbrirDatos(dek, open.numbers, open.format, open.salt, sealed, version) }
+    return plain to version[0]
+}
+
+/** Only the version the data of [f] authenticate under ([openData]); the data are wiped. */
+private fun openVersion(f: VaultFile, dek: ByteArray): Int {
+    val (plain, version) = openData(f, dek)
+    return Nucleo.conSecreto(plain) { version }
+}
+
+/** Seals [plain] as the data of [f], under the version [f] says, and then wipes it, also if it fails. Internal only for `SealDataTest`. */
+internal fun sealData(f: VaultFile, dek: ByteArray, plain: ByteArray, random: SecureRandom): String = Nucleo.conSecreto(plain) {
+    val nonce = randomBytes(NONCE_BYTES, random)
+    val open = OpenFields(f)
+    b64.encodeToString(Nucleo.llamar(NO_DERIVATION) { NucleoBoveda.bovedaSellarDatos(dek, open.numbers, open.format, open.salt, plain, nonce) })
 }
 
 /** What [VaultCrypto] says of a file it cannot open; the unlock screen shows it, not «Contraseña incorrecta» (F2). */
@@ -325,11 +312,22 @@ fun masterUnlockErrorText(e: CryptoFailure): String = when (val m = e.message) {
 /** RT-21, part a: what [VaultCrypto.afterMasterUnlockWithData] wrote ([file]) and the data in it ([data], decoded once). */
 data class MasterUnlocked(val file: VaultFile, val data: VaultData)
 
-/** The Argon2id of a master password that opens a vault, to wrap its key again: (master, salt, cost) to the key. */
-typealias KekDerive = (CharArray, ByteArray, KdfParams) -> ByteArray
+/**
+ * Wraps a vault's data key with a master password: (master, its use, salt, cost, the file it is for, data key, nonce) to
+ * nonce ‖ wrapped key ‖ tag. 3.0, task 2.6: the key that Argon2id derives never leaves the core, so this is the wrap itself and
+ * not its derivation alone. The file's cost is the cost given, and its salt the text of the salt.
+ */
+typealias KekDerive = (CharArray, PasswordUse, ByteArray, KdfParams, VaultFile, ByteArray, ByteArray) -> ByteArray
 
-/** [KekDerive] of today: [argon2id] with [PasswordUse.EXISTING]; only tests pass another ([VaultCrypto.afterMasterUnlock]). */
-val EXISTING_DERIVE: KekDerive = { m, s, p -> argon2id(m, s, p, use = PasswordUse.EXISTING) }
+/** [KekDerive] of today, in the core; only tests pass another ([VaultCrypto.afterMasterUnlock]). */
+val EXISTING_DERIVE: KekDerive = { m, use, s, p, f, dek, n -> wrapKey(m, use, s, p, f, dek, n) }
+
+private fun wrapKey(master: CharArray, use: PasswordUse, salt: ByteArray, cost: KdfParams, file: VaultFile, dek: ByteArray, nonce: ByteArray): ByteArray {
+    val open = OpenFields(file)
+    return Nucleo.llamar(Nucleo.Contexto.Formato({ cost }) { null }) {
+        NucleoBoveda.bovedaEnvolverClave(master, Nucleo.usoDelPuente(use), salt, appHeapKiB(), open.numbers, open.format, open.salt, dek, nonce)
+    }
+}
 
 /** 2.0: the unlock screen's line for [BiometricRefusal.UPGRADE] (design «Formato v4»). */
 const val UPGRADE_NEEDS_MASTER = "Clavero 2.0 necesita la maestra una vez para pasar la bóveda al formato nuevo."
@@ -411,28 +409,22 @@ object VaultCrypto {
      */
     private fun wrap(
         dek: ByteArray, data: VaultData, master: CharArray, use: PasswordUse, now: Long, kdf: KdfParams, random: SecureRandom, revision: Long = 0,
-        derive: KekDerive = { m, s, p -> argon2id(m, s, p, use = use) },
+        derive: KekDerive = EXISTING_DERIVE,
     ): VaultFile {
         val salt = randomBytes(SALT_BYTES, random)
-        val kek = derive(master, salt, kdf)
-        try {
-            val plain = VaultFile(
-                format = VaultFile.FORMAT, // Required (no default), so it is always written out.
-                version = VaultFile.VERSION, // Always written out, so it is never ambiguous again.
-                kdf = VaultKdf(kdf.memoryKiB, kdf.iterations, kdf.parallelism),
-                salt = b64.encodeToString(salt),
-                wrappedKey = "",
-                data = "",
-                masterCheckedAt = now,
-                revision = revision,
-            )
-            return plain.copy(
-                wrappedKey = seal(kek, dek, keyAad(plain, VaultFile.VERSION), random, wipe = false), // The open DEK stays in use.
-                data = seal(dek, encodeData(data), dataAad(plain, VaultFile.VERSION), random),
-            )
-        } finally {
-            kek.fill(0)
-        }
+        val nonce = randomBytes(NONCE_BYTES, random)
+        val plain = VaultFile(
+            format = VaultFile.FORMAT, // Required (no default), so it is always written out.
+            version = VaultFile.VERSION, // Always written out, so it is never ambiguous again.
+            kdf = VaultKdf(kdf.memoryKiB, kdf.iterations, kdf.parallelism),
+            salt = b64.encodeToString(salt),
+            wrappedKey = "",
+            data = "",
+            masterCheckedAt = now,
+            revision = revision,
+        )
+        val wrapped = b64.encodeToString(derive(master, use, salt, kdf, plain, dek, nonce)) // The open DEK stays in use.
+        return plain.copy(wrappedKey = wrapped, data = sealData(plain, dek, encodeData(data), random))
     }
 
     /** The DEK, or [CryptoFailure] for a wrong master password or a damaged or altered file. */
@@ -444,11 +436,15 @@ object VaultCrypto {
         } catch (e: IllegalArgumentException) {
             throw CryptoFailure()
         }
-        val kek = argon2id(master, salt, kdf, use = PasswordUse.EXISTING)
-        try {
-            return openAny(kek, file.wrappedKey, file) { keyAad(file, it) }.first.also { if (it.size != KEY_BYTES) throw CryptoFailure() }
-        } finally {
-            kek.fill(0)
+        require(salt.size == SALT_BYTES) { "Argon2id salt must be 16 bytes" }
+        val wrapped = try {
+            unb64.decode(file.wrappedKey)
+        } catch (e: IllegalArgumentException) {
+            ByteArray(0) // The core derives first, as always, and then says that it does not open.
+        }
+        val open = OpenFields(file)
+        return Nucleo.llamar(Nucleo.Contexto.Formato({ kdf }) { null }) {
+            NucleoBoveda.bovedaAbrirClave(master, salt, appHeapKiB(), open.numbers, open.format, open.salt, wrapped)
         }
     }
 
@@ -464,7 +460,7 @@ object VaultCrypto {
      * bounds: it opens as it is if there is memory.
      */
     fun read(file: VaultFile, dek: ByteArray, copy: Boolean = false): VaultData {
-        val (json, version) = openAny(dek, file.data, file) { dataAad(file, it) }
+        val (json, version) = openData(file, dek)
         try {
             if (!jsonNestingWithin(json)) throw CryptoFailure()
             if (copy) checkCopyShape(json, version)
@@ -494,7 +490,7 @@ object VaultCrypto {
 
     /** The data's JSON exactly as stored (decrypted, not decoded): for tests that check what was really written. */
     internal fun readJson(file: VaultFile, dek: ByteArray): String {
-        val json = openAny(dek, file.data, file) { dataAad(file, it) }.first
+        val json = openData(file, dek).first
         try {
             return json.toString(Charsets.UTF_8)
         } finally {
@@ -512,21 +508,18 @@ object VaultCrypto {
      * tell a stale key from entries this version cannot decode ([VaultStore.unlockWithKey], F1).
      */
     fun authenticated(file: VaultFile, dek: ByteArray): VaultFile? {
-        val (json, version) = try {
-            openAny(dek, file.data, file) { dataAad(file, it) }
+        val version = try {
+            openVersion(file, dek)
         } catch (e: CryptoFailure) {
             return null
         }
-        json.fill(0)
         return file.copy(version = version)
     }
 
     /** [file] with its real version, found by which associated data opens its entries. */
     fun resolve(file: VaultFile, dek: ByteArray): VaultFile {
         if (file.version != VaultFile.VERSION_UNKNOWN) return file
-        val (json, version) = openAny(dek, file.data, file) { dataAad(file, it) }
-        json.fill(0)
-        return file.copy(version = version)
+        return file.copy(version = openVersion(file, dek))
     }
 
     /**
@@ -540,7 +533,7 @@ object VaultCrypto {
             "Old vault format: unlock with the master password first"
         }
         val next = file.copy(revision = file.revision + 1)
-        return next.copy(data = seal(dek, encodeData(data), dataAad(next, file.version), random))
+        return next.copy(data = sealData(next, dek, encodeData(data), random))
     }
 
     /**
@@ -571,7 +564,7 @@ object VaultCrypto {
      *
      * Branch review, row 45 (option B): when raising the cost runs out of memory ([KDF_OUT_OF_MEMORY], [KDF_NO_MEMORY_NOW]),
      * the file is kept with its own cost (a v4 re-sealed; a 2 or a 3 wrapped with exactly the file's cost) and
-     * [onCostKept] is told. [derive] is the Argon2id of that wrap; only tests pass another one.
+     * [onCostKept] is told. [derive] is that wrap, with its Argon2id; only tests pass another one.
      */
     fun afterMasterUnlock(
         file: VaultFile,

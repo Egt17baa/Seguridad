@@ -203,7 +203,7 @@ class ResumenDiferencialTest {
             assertEquals(Codigo.SIN_MEMORIA, e.codigo)
         }
         // Each later allocation, alone (the controller's ruling: only allocation number n fails). The order is the one of
-        // nucleo/src/jni.rs: resumen copies the input (1) and reserves the output (2); sha1HexContrasena copies the UTF-16
+        // nucleo/src/jni/mod.rs: resumen copies the input (1) and reserves the output (2); sha1HexContrasena copies the UTF-16
         // (1), encodes the UTF-8 (2) and writes the hex (3); hkdfSha256 copies ikm (1), the salt if not null (2) and info
         // (3, or 2 without salt), then reserves the output (4, or 3). An empty array is an allocation too.
         val porReserva = listOf<Triple<String, Int, () -> Any>>(

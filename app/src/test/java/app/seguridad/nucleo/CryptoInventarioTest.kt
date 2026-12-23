@@ -134,14 +134,15 @@ class CryptoInventarioTest {
         }
     }
 
-    /** The core's own two files declare the calls; what goes through them is looked for everywhere else. */
-    private val delNucleo = setOf("nucleo/Nucleo.kt", "nucleo/NucleoNativo.kt")
+    /** The core's own files declare the calls; what goes through them is looked for everywhere else. */
+    private val delNucleo = (listOf("Nucleo", "NucleoNativo") + CARRILES.split("|")).map { "nucleo/$it.kt" }.toSet()
 
     /**
      * The ways a call could hide from a search by its name: an import with another name of anything an inventory looks for,
      * a member of [Nucleo] or of VaultCrypto imported by itself, VaultCrypto as a value (`with`, `apply`, a typealias, an
      * extension…: anything but the name of one of its members after it), and [Nucleo]'s AEAD and derivations, or the bridge,
-     * used past `crypto/`.
+     * used past `crypto/`. The lanes of part 2 are called from the formats themselves, so only their other names, their members
+     * imported and their values hide a call; each call is listed ([inicioDeDerivacion]).
      */
     private fun escondites(de: Map<String, String>): List<String> {
         val suelto = Regex("""(?<!\bobject )\bVaultCrypto\b(?!\s*(\.|::)\s*(${miembrosDeVaultCrypto(de).joinToString("|")})\b)""")
@@ -152,9 +153,10 @@ class CryptoInventarioTest {
         when {
             Regex("""^import\s.*\bVaultCrypto\s*\.""").containsMatchIn(l) -> "$ruta: a member of VaultCrypto: $l"
             !l.startsWith("import ") && suelto.containsMatchIn(l) -> "$ruta: VaultCrypto as a value: $l"
-            Regex("""^import\s+app\.seguridad\.\S*\.($NOMBRES|VaultCrypto|KdfLock|Nucleo|NucleoNativo)\s+as\s""").containsMatchIn(l) -> "$ruta: another name: $l"
-            Regex("""^import\s+app\.seguridad\.nucleo\.Nucleo(Nativo)?\.""").containsMatchIn(l) -> "$ruta: a member of the core: $l"
+            Regex("""^import\s+app\.seguridad\.\S*\.($NOMBRES|VaultCrypto|KdfLock|Nucleo|NucleoNativo|$CARRILES)\s+as\s""").containsMatchIn(l) -> "$ruta: another name: $l"
+            Regex("""^import\s+app\.seguridad\.nucleo\.(Nucleo|NucleoNativo|$CARRILES)\.""").containsMatchIn(l) -> "$ruta: a member of the core: $l"
             Regex("""\bNucleoNativo\b""").containsMatchIn(l) -> "$ruta: the bridge: $l"
+            !l.startsWith("import ") && Regex("""\b($CARRILES)\b(?!\s*(\.|::)\s*\w)""").containsMatchIn(l) -> "$ruta: a lane as a value: $l"
             !ruta.startsWith("crypto/") && Regex("""\bNucleo\s*(\.|::)\s*(aead|argon2id\w*|scrypt|pbkdf2)\b""").containsMatchIn(l) -> "$ruta: past crypto/: $l"
             else -> null
         }
@@ -185,43 +187,44 @@ class CryptoInventarioTest {
 
     // --- AD-16 ---
 
-    /** Every line of the app that calls `aead`, by file, and the source of its nonce (all 12 bytes). */
+    /** Every line of the app that calls `aead` or a lane of the bridge (M-4 of the review of task 2.3), by file, and the source of its nonce (all 12 bytes). */
     private val llamadasAead = mapOf(
-        // The facade itself: the nonce is its caller's, one of these. header.nonce: Header.parse reads exactly
-        // nonceSize(KIND_TEXT) = NONCE_BYTES; newHeader draws that many.
+        // The facade itself: the nonce is its caller's, one of these. The texts seal in the core since task 2.4: newHeader
+        // draws NONCE_BYTES and Rust takes no other size (TextoDiferencialTest.argumentosQueNoValen).
         "crypto/Crypto.kt" to listOf(
             "return Nucleo.aead(alg.id.toInt(), encrypt, key, nonce, aad, input)",
-            "val sealed = aead(alg, true, key, header.nonce, aad, plainBytes, header.dialect)",
-            "val plain = aead(header.alg, false, key, header.nonce, aad, sealed, header.dialect)",
+            "NucleoFormatos.textoCifrar(",
+            "val plain = Nucleo.llamar(contexto) { NucleoFormatos.textoAbrir(token.toCharArray(), secret.tipo, secret.contrasena, secret.clave, heapKiB) }",
         ),
-        // streamNonce: ByteBuffer.allocate(NONCE_BYTES) with a 7-byte prefix, an Int and a byte.
+        // The files seal in the core since task 2.5: it makes each nonce from the prefix of the header and its own counter
+        // (`nonce` in nucleo/src/formato/flujo.rs, el_nonce_es_prefijo_contador_y_ultimo); newHeader draws the prefix.
         "crypto/FileCrypto.kt" to listOf(
-            "val sealedName = aead(alg, true, key, streamNonce(header.nonce, 0, false), aad, nameBytes, header.dialect)",
-            "output.write(aead(alg, true, key, streamNonce(header.nonce, counter, last), aad, plain, header.dialect))",
-            "val name = aead(header.alg, false, key, streamNonce(header.nonce, 0, false), aad, sealedName, header.dialect).toString(Charsets.UTF_8)",
-            "val plain = aead(header.alg, false, key, streamNonce(header.nonce, counter, last), aad, record.copyOf(n), header.dialect)",
-        ),
-        // streamNonce, with a streamPrefix of STREAM_PREFIX_BYTES (checked on encrypting, a fixed slice on decrypting).
-        "crypto/pk/FileMessage.kt" to listOf(
-            "aead(Aead.CHACHA20_POLY1305, true, key, streamNonce(streamPrefix, counter, last), header, plain)",
-            "aead(Aead.CHACHA20_POLY1305, false, key, streamNonce(streamPrefix, counter, last), header, sealed)",
-        ),
+            flujoConCerrojo("Cifrar", "aad"), flujoSinCerrojo("Cifrar", "aad"), flujoConCerrojo("Abrir", "fixed"), flujoSinCerrojo("Abrir", "fixed"),
+        ) + DEL_FLUJO,
+        // The files for a contact seal in the core too (task 2.12), as those of FileCrypto.kt: the prefix is drawn here, and Rust takes no
+        // other size.
+        "crypto/pk/FileMessage.kt" to DE_LOS_ARCHIVOS,
+        // The identity: its keys, a signature, its check and the fingerprint. No cipher and no nonce.
+        "crypto/pk/Identity.kt" to DE_LA_IDENTIDAD,
+        "crypto/pk/Card.kt" to DE_LAS_TARJETAS,
+        // The signed texts and files (task 2.9): no cipher and no nonce either.
+        "crypto/pk/Signatures.kt" to DE_LAS_FIRMAS,
+        // The messages (task 2.11): their cipher is that of HPKE, which makes its own nonce, and each secret seals once.
+        "crypto/pk/Message.kt" to DE_LOS_MENSAJES,
         // randomBytes(NONCE_BYTES), and the first NONCE_BYTES of a file of at least NONCE_BYTES + TAG_BYTES.
         "vault/Attachments.kt" to listOf(
             "val sealed = nonce + aead(Aead.AES_256_GCM, true, key, nonce, aad(id), plain)",
             "val plain = aead(Aead.AES_256_GCM, false, key, sealed.copyOfRange(0, NONCE_BYTES), aad(ref.id), sealed.copyOfRange(NONCE_BYTES, sealed.size))",
         ),
-        // The same in seal and open of the vault.
-        "vault/Vault.kt" to listOf(
-            "return b64.encodeToString(nonce + aead(Aead.AES_256_GCM, true, key, nonce, aad, plain))",
-            "return aead(Aead.AES_256_GCM, false, key, raw.copyOfRange(0, NONCE_BYTES), aad, raw.copyOfRange(NONCE_BYTES, raw.size))",
-        ),
+        // The vault seals in the core since task 2.6: Vault.kt draws NONCE_BYTES and Rust takes no other size
+        // (SobreDiferencialTest.losCodigos); on opening, Rust takes the nonce from what is sealed.
+        "vault/Vault.kt" to listOf(ABRIR_CLAVE, ENVOLVER_CLAVE, ABRIR_DATOS, SELLAR_DATOS),
     )
 
     /** What is wrong with the calls of `aead` in [de]: one not listed, one gone or repeated, or a way to hide one. */
     private fun problemasDeAead(de: Map<String, String>): List<String> =
         escondites(de) + diferencias(
-            llamadas(de, Regex("""\baead\s*\(|::\s*aead\b""")),
+            llamadas(de, Regex("""\baead\s*\(|::\s*aead\b|$DE_UN_CARRIL""")),
             llamadasAead.flatMap { (ruta, lineas) -> lineas.map { ruta to it } }.associateWith { 1 },
         )
 
@@ -240,12 +243,12 @@ class CryptoInventarioTest {
         assertTrue("and read at that size", "val nonce = ByteArray(nonceSize(kind)).also { buf.get(it) }" in crypto)
         val fileMessage = File(main, "crypto/pk/FileMessage.kt").readText()
         assertTrue("FileMessage checks its prefix", "streamPrefix.size != STREAM_PREFIX_BYTES) throw CryptoFailure(CANNOT_ENCRYPT_FILE)" in fileMessage)
-        assertTrue("and slices it at that size", "header.copyOfRange(FILE_HEADER_BYTES - STREAM_PREFIX_BYTES, FILE_HEADER_BYTES)" in fileMessage)
-        for (ruta in listOf("vault/Attachments.kt", "vault/Vault.kt")) {
-            val code = File(main, ruta).readText()
-            assertTrue("$ruta draws NONCE_BYTES", "val nonce = randomBytes(NONCE_BYTES" in code)
-            assertTrue("$ruta checks the size before slicing", Regex("""size < NONCE_BYTES \+ TAG_BYTES""").containsMatchIn(code))
-        }
+        assertTrue("and draws it", "val streamPrefix = randomBytes(STREAM_PREFIX_BYTES, random)" in fileMessage)
+        val adjuntos = File(main, "vault/Attachments.kt").readText()
+        assertTrue("Attachments.kt draws NONCE_BYTES", "val nonce = randomBytes(NONCE_BYTES" in adjuntos)
+        assertTrue("Attachments.kt checks the size before slicing", Regex("""size < NONCE_BYTES \+ TAG_BYTES""").containsMatchIn(adjuntos))
+        val boveda = File(main, "vault/Vault.kt").readText()
+        assertEquals("Vault.kt draws NONCE_BYTES for the key and for the data", 2, boveda.split("val nonce = randomBytes(NONCE_BYTES, random)").size - 1)
     }
 
     /** What changed with Rust (AD-16): a nonce of another size is a [CryptoFailure], with the text of always, for every [Aead]. */
@@ -275,11 +278,14 @@ class CryptoInventarioTest {
         /** Elsewhere in the same file: a lambda or a default that runs there. */
         EN_EL_ARCHIVO,
 
-        /** In crypto/FileCrypto.kt: only the key of a password derives, in fileKey. */
+        /** In crypto/FileCrypto.kt: only the key of a password derives, where the flow is made. */
         FILE_KEY,
 
         /** In what calls it: this is a definition of `crypto/`, the vault or a reader, and every line that calls it is listed too. */
         EN_QUIEN_LA_LLAMA,
+
+        /** Nowhere: a method of a lane that derives nothing. It cannot take a password (M-4 of the review of task 2.3). */
+        NO_DERIVA,
     }
 
     private class Derivacion(val ruta: String, val linea: String, val donde: Guarda, val guarda: String = "", val veces: Int = 1)
@@ -294,21 +300,32 @@ class CryptoInventarioTest {
         Derivacion("crypto/Crypto.kt", "return Nucleo.argon2id(password, use, salt, p, appHeapKiB(), length)", Guarda.EN_QUIEN_LA_LLAMA),
         // argon2idRaw: only the RFC 9106 vector, in the tests (nobody calls it in the app, or its line would be here).
         Derivacion("crypto/Crypto.kt", "Nucleo.argon2idCrudo(password, salt, secret, ad, p, length)", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("crypto/Crypto.kt", "argon2id(secret.chars, header.salt, header.kdf, use = use)", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("crypto/Crypto.kt", "encryptText(plain, Secret.Password(password), alg, kdf, random)", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("crypto/Crypto.kt", "fun decryptText(token: String, password: CharArray): String = decryptText(token, Secret.Password(password))", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("crypto/Crypto.kt", "val key = keyForHeader(secret, header, PasswordUse.NEW)", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("crypto/Crypto.kt", "val key = keyForHeader(secret, header, PasswordUse.EXISTING)", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("crypto/FileCrypto.kt", FILE_KEY, Guarda.AQUI, "KdfLock.deriveBlocking { keyForHeader(secret, header, use) }"),
-        Derivacion("crypto/FileCrypto.kt", "val key = fileKey(secret, header, PasswordUse.NEW)", Guarda.FILE_KEY),
-        Derivacion("crypto/FileCrypto.kt", "val key = fileKey(secret, header, PasswordUse.EXISTING)", Guarda.FILE_KEY),
+        // The texts, whole in the core (task 2.4): encryptText and decryptText, listed below where they are called.
+        Derivacion("crypto/Crypto.kt", "NucleoFormatos.textoCifrar(", Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("crypto/Crypto.kt", "val plain = Nucleo.llamar(contexto) { NucleoFormatos.textoAbrir(token.toCharArray(), secret.tipo, secret.contrasena, secret.clave, heapKiB) }", Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("crypto/FileCrypto.kt", flujoConCerrojo("Cifrar", "aad"), Guarda.AQUI, "KdfLock.deriveBlocking {"),
+        Derivacion("crypto/FileCrypto.kt", flujoConCerrojo("Abrir", "fixed"), Guarda.AQUI, "KdfLock.deriveBlocking {"),
+        // With a key: the other branch of the same `if` (NucleoFuenteTest.cadaManejadorSeSuelta reads which one it is).
+        Derivacion("crypto/FileCrypto.kt", flujoSinCerrojo("Cifrar", "aad"), Guarda.AQUI, "else"),
+        Derivacion("crypto/FileCrypto.kt", flujoSinCerrojo("Abrir", "fixed"), Guarda.AQUI, "else"),
         Derivacion("crypto/FileCrypto.kt", ") = encryptStream(input, output, name, Secret.Password(password), alg, kdf, random)", Guarda.FILE_KEY),
         Derivacion("crypto/FileCrypto.kt", "decryptStream(input, output, Secret.Password(password))", Guarda.FILE_KEY),
+        *DEL_FLUJO.map { Derivacion("crypto/FileCrypto.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         // The vault's own: VaultCrypto, called only from VaultStore and BackupCheck (below).
-        Derivacion("vault/Vault.kt", "val EXISTING_DERIVE: KekDerive = { m, s, p -> argon2id(m, s, p, use = PasswordUse.EXISTING) }", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("vault/Vault.kt", "derive: KekDerive = { m, s, p -> argon2id(m, s, p, use = use) },", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("vault/Vault.kt", "val kek = argon2id(master, salt, kdf, use = PasswordUse.EXISTING)", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("vault/Vault.kt", "derive: KekDerive = EXISTING_DERIVE,", Guarda.EN_QUIEN_LA_LLAMA, veces = 2),
+        Derivacion("vault/Vault.kt", "val EXISTING_DERIVE: KekDerive = { m, use, s, p, f, dek, n -> wrapKey(m, use, s, p, f, dek, n) }", Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("vault/Vault.kt", ENVOLVER_CLAVE, Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("vault/Vault.kt", ABRIR_CLAVE, Guarda.EN_QUIEN_LA_LLAMA),
+        Derivacion("vault/Vault.kt", "derive: KekDerive = EXISTING_DERIVE,", Guarda.EN_QUIEN_LA_LLAMA, veces = 3),
+        // The data, with the data key: nothing derives.
+        Derivacion("vault/Vault.kt", ABRIR_DATOS, Guarda.NO_DERIVA),
+        Derivacion("vault/Vault.kt", SELLAR_DATOS, Guarda.NO_DERIVA),
+        *DE_LA_IDENTIDAD.map { Derivacion("crypto/pk/Identity.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
+        *DE_LAS_TARJETAS.map { Derivacion("crypto/pk/Card.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
+        *DE_LOS_ARCHIVOS.map { Derivacion("crypto/pk/FileMessage.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
+        *DE_LOS_MENSAJES.map { Derivacion("crypto/pk/Message.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
+        *DE_LAS_FIRMAS.map { Derivacion("crypto/pk/Signatures.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         Derivacion("vault/Vault.kt", "): VaultFile = afterMasterUnlockWithData(file, dek, master, now, kdf, random, prepare, derive, onCostKept).file", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("vault/Vault.kt", "): Pair<VaultFile, ByteArray> = createWithData(master, now, kdf, random, name).let { it.file to it.dek }", Guarda.EN_QUIEN_LA_LLAMA),
         // The two defaults that only tests change: the Argon2id of VaultStore's wrap again, run inside its derive.
@@ -331,7 +348,7 @@ class CryptoInventarioTest {
         // «Cifrar texto»: encryptText and decryptText inside KdfLock.derive(Dispatchers.Default).
         Derivacion("ui/screens/SecurityToolsScreen.kt", "val result = KdfLock.derive(Dispatchers.Default) {", Guarda.AQUI, "KdfLock.derive(Dispatchers.Default) {"),
         Derivacion("ui/screens/SecurityToolsScreen.kt", "if (encryptNow) encryptText(plainNow, secret, algNow, kdf) else decryptText(inputNow, secret)", Guarda.AQUI, "val result = KdfLock.derive(Dispatchers.Default) {"),
-        // «Cifrar archivo»: the key of a password through fileKey, KdfLock.deriveBlocking (never on the main thread).
+        // «Cifrar archivo»: the key of a password where the flow is made, KdfLock.deriveBlocking (never on the main thread).
         Derivacion("ui/screens/SecurityToolsScreen.kt", "appContext.contentResolver.openOutputStream(dest, \"wt\")!!.use { out -> encryptStream(input.buffered(), out.buffered(), name, secret, algNow, kdf) }", Guarda.FILE_KEY),
         Derivacion("ui/screens/SecurityToolsScreen.kt", "file.outputStream().buffered().use { out -> decryptStream(input.buffered(), out, secret) }", Guarda.FILE_KEY),
         // «Importar de otra app»: read (readImport) derives only with a password, and then runs in
@@ -355,9 +372,13 @@ class CryptoInventarioTest {
         Derivacion("ui/screens/SecretShareScreen.kt", "runs.combine({ check -> slip.combineShares(r.parts, pass, check) }) { pass.fill('\\u0000') }", Guarda.AQUI, "runs.combine({"),
     )
 
-    /** Where a derivation can start, or its lock is taken: qualified or not, called or as a reference. */
+    /**
+     * Where a derivation can start, or its lock is taken: qualified or not, called or as a reference. Of a lane, any member but
+     * those that only release a handle.
+     */
     private val inicioDeDerivacion = Regex(
-        """\bVaultCrypto\s*(\.|::)\s*($DE_LA_BOVEDA)\b|\b($DERIVAN)\s*\(|::\s*($DERIVAN)\b|\b(EXISTING_DERIVE|kekDerive|vaultKekDerive)\b|\bKdfLock\s*(\.|::)\s*(derive|deriveBlocking)\b""",
+        """\bVaultCrypto\s*(\.|::)\s*($DE_LA_BOVEDA)\b|\b($DERIVAN)\s*\(|::\s*($DERIVAN)\b|\b(EXISTING_DERIVE|kekDerive|vaultKekDerive)\b|\bKdfLock\s*(\.|::)\s*(derive|deriveBlocking)\b|""" +
+            DE_UN_CARRIL,
     )
 
     /** The same inside vault/Vault.kt, where VaultCrypto calls its own without its name. */
@@ -375,7 +396,7 @@ class CryptoInventarioTest {
         }.fold(emptyMap()) { a, b -> a + b }
 
     /** What is wrong with the derivations in [de]: one not listed, gone or repeated, one without its lock, or a way to hide one. */
-    private fun problemasDeDerivacion(de: Map<String, String>): List<String> {
+    private fun problemasDeDerivacion(de: Map<String, String>, derivaciones: List<Derivacion> = this.derivaciones): List<String> {
         val problemas = (escondites(de) + diferencias(derivacionesDe(de), derivaciones.associate { (it.ruta to it.linea) to it.veces })).toMutableList()
         for (d in derivaciones) {
             val lineas = lineasDeCodigo(de).filter { it.first == d.ruta }.map { it.second }
@@ -383,8 +404,9 @@ class CryptoInventarioTest {
                 val conGuarda = when (d.donde) {
                     Guarda.AQUI -> d.guarda in lineas[i] || d.guarda in lineas.getOrElse(i - 1) { "" }
                     Guarda.EN_EL_ARCHIVO -> lineas.any { d.guarda in it }
-                    Guarda.FILE_KEY -> FILE_KEY in de.getValue("crypto/FileCrypto.kt")
+                    Guarda.FILE_KEY -> listOf(flujoConCerrojo("Cifrar", "aad"), flujoConCerrojo("Abrir", "fixed")).all { it in de.getValue("crypto/FileCrypto.kt") }
                     Guarda.EN_QUIEN_LA_LLAMA -> true
+                    Guarda.NO_DERIVA -> sinContrasena(lineas[i], de)
                 }
                 if (!conGuarda) problemas += "${d.ruta}: «${d.linea}» does not run under «${d.guarda}»"
             }
@@ -398,6 +420,16 @@ class CryptoInventarioTest {
         return problemas
     }
 
+    /** Whether [linea] only calls methods of the lanes, all declared without a password. */
+    private fun sinContrasena(linea: String, de: Map<String, String>): Boolean {
+        val metodos = Regex(DE_UN_CARRIL).findAll(linea).map { it.value.split(Regex("""\s*(\.|::)\s*""")) }.toList()
+        val soloCarriles = !Regex(inicioDeDerivacion.pattern.removeSuffix("|$DE_UN_CARRIL")).containsMatchIn(linea)
+        return soloCarriles && metodos.isNotEmpty() && metodos.all { (clase, metodo) ->
+            val entran = Regex("""external fun $metodo\(([^)]*)\)""").find(de.getValue("nucleo/$clase.kt"))?.groupValues?.get(1)
+            entran != null && !entran.tomaContrasena()
+        }
+    }
+
     @Test
     fun todaDerivacionPasaPorKdfLock() {
         assertEquals("every derivation is listed, with the lock it runs under", emptyList<String>(), problemasDeDerivacion(fuentes))
@@ -407,7 +439,10 @@ class CryptoInventarioTest {
         assertTrue("private val compute: CoroutineDispatcher = Dispatchers.Default," in store)
         // «Cifrar archivo»: only a password derives; it waits for the lock off the main thread.
         val fileCrypto = File(main, "crypto/FileCrypto.kt").readText()
-        assertTrue("if (secret is Secret.Password) KdfLock.deriveBlocking { keyForHeader(secret, header, use) } else keyForHeader(secret, header, use)" in fileCrypto)
+        for ((sentido, cabecera) in listOf("Cifrar" to "aad", "Abrir" to "fixed")) {
+            val dos = listOf("if (secret is Secret.Password)", flujoConCerrojo(sentido, cabecera), "else", flujoSinCerrojo(sentido, cabecera), "},")
+            assertTrue(sentido, dos.joinToString("\n") in fileCrypto.lines().joinToString("\n") { it.trim() })
+        }
         val kdfLock = File(main, "crypto/KdfLock.kt").readText()
         assertTrue("check(!isMainThread()) { \"A key derivation must not wait on the main thread\" }" in kdfLock)
     }
@@ -431,7 +466,7 @@ class CryptoInventarioTest {
             "2, the core's" to con("vault/Trash.kt", "Nucleo.aead(1, true, key, ByteArray(8), aad, plain)"),
             "3, another name" to con("vault/Trash.kt", "cifra(alg, true, key, ByteArray(8), aad, plain)", "import app.seguridad.crypto.aead as cifra"),
             "a reference" to con("vault/Trash.kt", "val cifra = ::aead"),
-            "a line repeated" to con("vault/Vault.kt", "return b64.encodeToString(nonce + aead(Aead.AES_256_GCM, true, key, nonce, aad, plain))"),
+            "a line repeated" to con("vault/Vault.kt", SELLAR_DATOS),
         )
         for ((forma, copia) in aead) assertTrue(forma, problemasDeAead(copia).isNotEmpty())
         val repetida = "unlock: (VaultFile, CharArray) -> ByteArray = { file, pw -> VaultCrypto.unlock(file, pw) },"
@@ -506,6 +541,50 @@ class CryptoInventarioTest {
         assertEquals(emptyList<String>(), problemasDeDerivacion(con("ui/screens/ImportScreen.kt", "input.read()")))
     }
 
+    /**
+     * 3.0, part 2: the lanes of the bridge (task 2.3) derive too, so every member of theirs that is used is listed, unless its
+     * name says that it only releases a handle. A new one fails here until it is listed, whether it derives or not.
+     */
+    @Test
+    fun losCarrilesDelPuenteSeVen() {
+        val sondas = listOf("NucleoFormatos" to "textoAbrir", "NucleoBoveda" to "bovedaAbrirClave", "NucleoPk" to "loQueSea").flatMap { (clase, metodo) ->
+            val import = "import app.seguridad.nucleo.$clase"
+            listOf(
+                "called" to con("vault/Trash.kt", "$clase.$metodo(t, 0, pw)", import),
+                "qualified" to con("vault/Trash.kt", "app.seguridad.nucleo.$clase.$metodo(t, 0, pw)"),
+                "in crypto/" to con("crypto/Crypto.kt", "Nucleo.llamar(Nucleo.Contexto.OTRA) { $clase.$metodo(t, 0, pw) }"),
+                "in the vault" to con("vault/Vault.kt", "$clase.$metodo(t, 0, pw)"),
+                "in two lines" to con("vault/Trash.kt", "$clase\n        .$metodo(t, 0, pw)"),
+                "a reference" to con("vault/Trash.kt", "val f = $clase::$metodo"),
+                "another name" to con("vault/Trash.kt", "C.$metodo(t, 0, pw)", "$import as C"),
+                "a member imported" to con("vault/Trash.kt", "$metodo(t, 0, pw)", "$import.$metodo"),
+                "all its members imported" to con("vault/Trash.kt", "$metodo(t, 0, pw)", "$import.*"),
+                "with" to con("vault/Trash.kt", "with($clase) { $metodo(t, 0, pw) }"),
+                "run" to con("vault/Trash.kt", "$clase.run { $metodo(t, 0, pw) }"),
+                "a value" to con("vault/Trash.kt", "val c = $clase\n    c.$metodo(t, 0, pw)"),
+                "a typealias" to fuentes + ("vault/Trash.kt" to fuentes.getValue("vault/Trash.kt") + "\ntypealias Caja = app.seguridad.nucleo.$clase\n"),
+            ).map { (forma, copia) -> "$clase, $forma" to copia }
+        }
+        assertEquals("not seen", emptyList<String>(), sondas.filter { (_, copia) -> problemasDeDerivacion(copia).isEmpty() }.map { it.first })
+        // M-4 of the review of task 2.3: they cipher too.
+        assertEquals("not seen by the ciphers", emptyList<String>(), sondas.filter { (_, copia) -> problemasDeAead(copia).isEmpty() }.map { it.first })
+        // M-2: what ends a file for a contact checks its signature, and is no release.
+        assertTrue("Cerrar", problemasDeDerivacion(con("vault/Trash.kt", "NucleoPk.contactoCerrar(id)")).isNotEmpty())
+        // M-4: a method with a password is not one that derives nothing, whatever the list says.
+        val carril = fuentes.getValue("nucleo/NucleoFormatos.kt")
+        val otros = fuentes + ("nucleo/NucleoFormatos.kt" to carril.trimEnd().removeSuffix("}") +
+            "    @JvmStatic external fun flujoLote(id: Long, a: ByteArray): Int\n    @JvmStatic external fun leer(token: CharArray): Int\n    @JvmStatic external fun otro(pw: CharArray?): Int\n}\n")
+        fun apuntada(linea: String) = problemasDeDerivacion(
+            otros + con("vault/Trash.kt", linea).filterKeys { it == "vault/Trash.kt" },
+            derivaciones + Derivacion("vault/Trash.kt", linea, Guarda.NO_DERIVA),
+        )
+        for (l in listOf("NucleoFormatos.flujoLote(id, a)", "NucleoFormatos.leer(t)")) assertEquals(l, emptyList<String>(), apuntada(l))
+        for (l in listOf("NucleoFormatos.textoAbrir(t, 0, pw)", "NucleoFormatos.otro(null)", "NucleoFormatos.noEsta(a)", "argon2id(NucleoFormatos.flujoLote(id, a))"))
+            assertTrue(l, apuntada(l).isNotEmpty())
+        // Releasing a handle derives nothing, and neither does the import.
+        assertEquals(emptyList<String>(), problemasDeDerivacion(con("vault/Trash.kt", "NucleoFormatos.flujoSoltar(id)", "import app.seguridad.nucleo.NucleoFormatos")))
+    }
+
     /** What is not a call stays out: a comment that names one, and a listed call with a comment or in two lines. */
     @Test
     fun unComentarioNoEsUnaLlamada() {
@@ -534,9 +613,65 @@ class CryptoInventarioTest {
     }
 
     private companion object {
+        /** The four calls of the vault to its lane (task 2.6), the whole lines. */
+        const val ABRIR_CLAVE = "NucleoBoveda.bovedaAbrirClave(master, salt, appHeapKiB(), open.numbers, open.format, open.salt, wrapped)"
+        const val ENVOLVER_CLAVE = "NucleoBoveda.bovedaEnvolverClave(master, Nucleo.usoDelPuente(use), salt, appHeapKiB(), open.numbers, open.format, open.salt, dek, nonce)"
+        const val ABRIR_DATOS = "val plain = Nucleo.llamar(NO_DERIVATION) { NucleoBoveda.bovedaAbrirDatos(dek, open.numbers, open.format, open.salt, sealed, version) }"
+        /** Task 2.8: HKDF of a seed of 32 random bytes, which has no password and no cost. */
+        val DE_LA_IDENTIDAD = listOf(
+            "manejador = Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.identidadNueva(seed, edPublicBytes, kemPublicBytes) }",
+            "return conSuNumero(Nucleo.Contexto.OTRA) { id -> NucleoPk.identidadFirmar(id, etiqueta, data) }",
+            "return Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.firmaVerificar(edPublic, etiqueta, data, sig) }",
+            "return Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.huella(edPublic, kemPublic) }.decodeToString()",
+        )
+        /** Task 2.10: the cards, which are signed and checked. */
+        val DE_LAS_TARJETAS = listOf(
+            "return conSuNumero(CARD) { id -> NucleoPk.tarjetaEscribir(id, nameBytes) }",
+            "val name = Nucleo.llamar(CARD) { NucleoPk.tarjetaLeer(bytes, edPublic, kemPublic) }",
+        )
+
+        /** Task 2.11: the messages for a contact. Their `CharArray` is the text. */
+        val DE_LOS_MENSAJES = listOf(
+            "val encrypt = { id: Long -> NucleoPk.mensajeCifrar(sender != null, id, chars, recipient.edPublic, recipient.kemPublic, ikmE) }",
+            "me.conSuNumero(OPENING) { id -> NucleoPk.mensajeAbrir(id, raw, signer) }",
+        )
+
+        /** Task 2.12: the files for a contact, whose key comes from HPKE and stays in the core. */
+        val DE_LOS_ARCHIVOS = listOf(
+            "crear = { Nucleo.llamar(ENCRYPTING_FILE) { NucleoPk.contactoNuevoCifrar(recipient.edPublic, recipient.kemPublic, signerEd, ikmE, streamPrefix, header) } },",
+            "val sealed0 = Nucleo.llamar(ENCRYPTING_FILE) { NucleoPk.contactoNombre(id, nameBytes) }",
+            "val sealed = Nucleo.llamar(ENCRYPTING_FILE) { NucleoFormatos.flujoLote(id, record, n, last, record) }",
+            "val close = { signer: Long -> NucleoPk.contactoCerrar(id, signer, ByteArray(0)) }",
+            "crear = { me.conSuNumero(OPENING_FILE) { yo -> NucleoPk.contactoNuevoAbrir(yo, header) } },",
+            "val plain0 = Nucleo.llamar(OPENING_FILE) { NucleoPk.contactoNombre(id, sealed0) }",
+            "Nucleo.llamar(OPENING_FILE) { NucleoPk.contactoCerrar(id, 0, final) }",
+            "val plain = Nucleo.llamar(OPENING_FILE) { NucleoFormatos.flujoLote(id, window, length, length < RECORD_BYTES, window) }",
+        )
+
+        /** Task 2.9: the signed texts and files. Their `CharArray` is a text to sign or to check, not a password. */
+        val DE_LAS_FIRMAS = listOf(
+            "text(me.conSuNumero(SIGNING_TEXT) { id -> NucleoPk.textoFirmar(id, text.toCharArray()) })",
+            "val signed = Nucleo.llamar(CHECKING_TEXT) { NucleoPk.textoVerificar(block.toCharArray(), signerEd) }",
+            "crear = { Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.firmaArchivoNueva() } },",
+            "me.conSuNumero(Nucleo.Contexto.OTRA) { yo -> NucleoPk.firmaArchivoFirmar(id, yo) }",
+            "crear = { Nucleo.llamar(CHECKING_FILE) { NucleoPk.firmaArchivoNuevaVerificar(sig) } },",
+            "Nucleo.llamar(CHECKING_FILE) { NucleoPk.firmaArchivoVerificar(id) }",
+            "Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.firmaArchivoDatos(id, chunk, n) }",
+        )
+        const val SELLAR_DATOS = "b64.encodeToString(Nucleo.llamar(NO_DERIVATION) { NucleoBoveda.bovedaSellarDatos(dek, open.numbers, open.format, open.salt, plain, nonce) })"
+
         /** The functions that derive a key from a password, or call one that does. */
-        const val DERIVAN = "encryptText|decryptText|encryptStream|decryptStream|keyForHeader|fileKey|argon2id\\w*|scrypt\\w*|pbkdf2\\w*|" +
+        const val DERIVAN = "encryptText|decryptText|encryptStream|decryptStream|argon2id\\w*|scrypt\\w*|pbkdf2\\w*|" +
             "readImport|openAegis|openTwoFas|openBitwarden|splitSecret|combineShares|feistel"
+
+        /** The classes of the bridge of part 2, one per lane (task 2.3). */
+        const val CARRILES = "NucleoFormatos|NucleoBoveda|NucleoPk"
+
+        /** The members of a lane that release a handle, by the names NucleoFuenteTest asks for (`cadaManejadorSeSuelta`). */
+        const val SOLO_SUELTAN = "\\w*[Ss]oltar"
+
+        /** Any other member of a lane. */
+        const val DE_UN_CARRIL = "\\b($CARRILES)\\s*(\\.|::)\\s*(?!$SOLO_SUELTAN\\b)\\w+"
 
         /** The members of VaultCrypto that derive. */
         const val DE_LA_BOVEDA = "create|createWithData|unlock|changeMaster|afterMasterUnlock\\w*"
@@ -544,7 +679,19 @@ class CryptoInventarioTest {
         /** The function values that derive and have a common name, each in its file only. */
         val VALORES = mapOf("vault/BackupCheck.kt" to "unlock", "ui/screens/ImportScreen.kt" to "read")
         const val NOMBRES = "aead|$DERIVAN|EXISTING_DERIVE"
-        const val FILE_KEY = "if (secret is Secret.Password) KdfLock.deriveBlocking { keyForHeader(secret, header, use) } else keyForHeader(secret, header, use)"
+
+        /** The two lines of crypto/FileCrypto.kt that make a flow, with a password and with a key. */
+        fun flujoSinCerrojo(sentido: String, cabecera: String) =
+            "Nucleo.llamar(context) { NucleoFormatos.flujoNuevo$sentido($cabecera, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) }"
+        fun flujoConCerrojo(sentido: String, cabecera: String) = "KdfLock.deriveBlocking { ${flujoSinCerrojo(sentido, cabecera)} }"
+
+        /** The lines of crypto/FileCrypto.kt that use a flow: its key is already in it. */
+        val DEL_FLUJO = listOf(
+            "val sealedName = Nucleo.llamar(context) { NucleoFormatos.flujoNombre(id, nameBytes) }",
+            "val sealed = Nucleo.llamar(context) { NucleoFormatos.flujoLote(id, current, n, last, current) }",
+            "val name = Nucleo.llamar(context) { NucleoFormatos.flujoNombre(id, sealedName) }.toString(Charsets.UTF_8)",
+            "val plain = Nucleo.llamar(context) { NucleoFormatos.flujoLote(id, batch, n, last, batch) }",
+        )
         const val IMPORTAR = "if (pw == null) withContext(Dispatchers.Default) { read() } else KdfLock.derive(Dispatchers.Default, read)"
     }
 

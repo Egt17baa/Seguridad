@@ -12,6 +12,8 @@
 //!   sale con `Set*ArrayRegion`; nunca con `Get*ArrayElements` ni un `jstring`.
 //!   El array de Kotlin lo pone a cero quien lo creó, en su `finally`
 //!   (`Nucleo.conSecreto` hace lo mismo y solo lo usan los tests).
+//! - Las entradas de los formatos van en un archivo por carril de la parte 2, cada uno con su clase de Kotlin:
+//!   `formatos.rs`, `boveda.rs` y `pk.rs`. Aquí se quedan las de las primitivas (`NucleoNativo`) y lo común.
 
 use core::any::Any;
 use core::ffi::c_void;
@@ -35,6 +37,10 @@ use crate::prim::kdf::{
 use crate::prim::reservar;
 use crate::prim::resumen::{Resumen, hkdf_sha256, resumir, sha1_hex_contrasena};
 use crate::secreto::Secreto;
+
+mod boveda;
+mod formatos;
+mod pk;
 
 /// La clase de `NucleoException`, guardada en `JNI_OnLoad` (con el cargador de
 /// clases de la app, que es el que ve `System.loadLibrary`).
@@ -116,17 +122,69 @@ const TROZO: usize = 16 * 1024;
 /// con [`reservar`] ([`Codigo::SinMemoria`] si no cabe) y se llena por trozos con `GetByteArrayRegion`, sin `unsafe`
 /// para pasar de `jbyte` a `u8`.
 fn copiar_bytes(env: &Env<'_>, array: &JByteArray<'_>) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+    copiar_bytes_con_sitio(env, array, 0)
+}
+
+/// [`copiar_bytes`], con sitio para `sitio` bytes más en la misma reserva: lo que crece al cifrar en el propio búfer.
+fn copiar_bytes_con_sitio(
+    env: &Env<'_>,
+    array: &JByteArray<'_>,
+    sitio: usize,
+) -> Result<Zeroizing<Vec<u8>>, Codigo> {
     let n = array.len(env)?;
     let mut copia = Zeroizing::new(Vec::new());
-    reservar(&mut copia, n)?;
+    reservar(&mut copia, n.checked_add(sitio).ok_or(Codigo::SinMemoria)?)?;
+    anadir_tramo(env, array, 0, n, &mut copia)?;
+    Ok(copia)
+}
+
+/// Comprueba que en `copia` caben `n` bytes más sin volver a reservar. Si no, quien la reservó se equivocó
+/// ([`Codigo::Interno`]): un `Vec` crece solo y, sin memoria, cierra el proceso.
+fn hay_sitio(copia: &Vec<u8>, n: usize) -> Result<(), Codigo> {
+    if copia.capacity() - copia.len() < n {
+        return Err(Codigo::Interno);
+    }
+    Ok(())
+}
+
+/// Añade a `copia` los `n` bytes de `array` que hay desde `en`, por trozos. `copia` ya trae el sitio ([`hay_sitio`]):
+/// aquí no se reserva.
+fn anadir_tramo(
+    env: &Env<'_>,
+    array: &JByteArray<'_>,
+    en: usize,
+    n: usize,
+    copia: &mut Vec<u8>,
+) -> Result<(), Codigo> {
+    hay_sitio(copia, n)?;
     let mut trozo = Zeroizing::new([0i8; TROZO]);
-    while copia.len() < n {
-        let k = (n - copia.len()).min(TROZO);
-        let inicio = jsize::try_from(copia.len()).map_err(|_| Codigo::ArgumentoInvalido)?;
+    let mut hechos = 0;
+    while hechos < n {
+        let k = (n - hechos).min(TROZO);
+        let inicio = jsize::try_from(en + hechos).map_err(|_| Codigo::ArgumentoInvalido)?;
         array.get_region(env, inicio, &mut trozo[..k])?;
         copia.extend(trozo[..k].iter().map(|b| b.cast_unsigned()));
+        hechos += k;
     }
-    Ok(copia)
+    Ok(())
+}
+
+/// Deja `datos` en `array` desde `en`, por trozos y sin `unsafe`, como [`anadir_tramo`].
+fn escribir_tramo(
+    env: &Env<'_>,
+    array: &JByteArray<'_>,
+    en: usize,
+    datos: &[u8],
+) -> Result<(), Codigo> {
+    let mut trozo = Zeroizing::new([0i8; TROZO]);
+    for (i, parte) in datos.chunks(TROZO).enumerate() {
+        for (d, s) in trozo.iter_mut().zip(parte) {
+            *d = s.cast_signed();
+        }
+        let inicio = jsize::try_from(en + i * TROZO).map_err(|_| Codigo::ArgumentoInvalido)?;
+        array.set_region(env, inicio, &trozo[..parte.len()])?;
+    }
+    Ok(())
 }
 
 /// Copia un `char[]` (una contraseña, en UTF-16) a un [`Secreto`], con una sola reserva hecha con [`reservar`].
@@ -140,6 +198,16 @@ pub(crate) fn copiar_utf16(
     copia.exponer_mut().resize(n, 0u16);
     array.get_region(env, 0, copia.exponer_mut())?;
     Ok(copia)
+}
+
+/// [`copiar_utf16`] de una contraseña que se va a derivar en una entrada que reserva además otras cosas: aquí quedarse
+/// sin memoria es ya de la derivación ([`Codigo::KdfNoCabe`], como en `prim::kdf::derivar_contrasena`), y Kotlin dice el
+/// texto de su coste en vez de dar un `OutOfMemoryError`.
+fn copiar_contrasena(env: &Env<'_>, array: &JCharArray<'_>) -> Result<Secreto<Vec<u16>>, Codigo> {
+    copiar_utf16(env, array).map_err(|e| match e {
+        Codigo::SinMemoria => Codigo::KdfNoCabe,
+        otro => otro,
+    })
 }
 
 /// `NucleoNativo.resumen(alg, datos)`: el resumen `alg` ([`Resumen`]) de `datos`.
@@ -549,6 +617,17 @@ mod prueba {
         });
     }
 
+    /// Tarea 2.6 (B-3): los bytes que el asignador ha puesto a cero en este hilo. La diferencia entre dos llamadas es lo
+    /// que se ha reservado y soltado entre ellas.
+    pub(super) extern "system" fn probar_borrados<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+    ) -> jlong {
+        entrada(&mut env, |_: &mut Env<'local>| {
+            jlong::try_from(crate::asignador::cuenta::borrados()).map_err(|_| Codigo::Interno)
+        })
+    }
+
     /// Tarea 1.2: la contraseña de `chars` en UTF-8 para `uso` (0, nueva; 1, existente; 2, reemplazando), para
     /// el test diferencial con el oráculo (`ContrasenaDiferencialTest`). En el APK la codificación nunca sale de
     /// Rust: solo esta entrada de prueba la devuelve.
@@ -624,7 +703,7 @@ mod prueba {
     }
 
     /// Las entradas de prueba, que `registrar` añade solo con `test-rng`.
-    pub(super) fn metodos() -> [NativeMethod<'static>; 9] {
+    pub(super) fn metodos() -> [NativeMethod<'static>; 10] {
         [
             // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
             unsafe {
@@ -672,6 +751,14 @@ mod prueba {
                     jni_str!("probarReservaFalla"),
                     jni_str!("(I)V"),
                     probar_reserva_falla as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass) -> jlong, estático `()J`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarBorrados"),
+                    jni_str!("()J"),
+                    probar_borrados as *mut c_void,
                 )
             },
             // SAFETY: (EnvUnowned, JClass, jint ×3, jlong) -> jint, estático `(IIIJ)I`.
@@ -782,6 +869,33 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     // SAFETY: cada `NativeMethod` de arriba apunta a una función con la firma
     // que declara (comprobado en su línea), y la clase es la que las declara.
     unsafe { env.register_native_methods(&clase, &metodos)? };
+    registrar_carriles(env)
+}
+
+/// Busca la clase de cada carril de la parte 2, que si falta deja la app sin núcleo desde el arranque y no a mitad de un
+/// uso, y registra sus métodos.
+fn registrar_carriles(env: &mut Env<'_>) -> Result<(), Codigo> {
+    let carriles = [
+        (
+            jni_str!("app/seguridad/nucleo/NucleoFormatos"),
+            formatos::metodos_formatos(),
+        ),
+        (
+            jni_str!("app/seguridad/nucleo/NucleoBoveda"),
+            boveda::metodos_boveda(),
+        ),
+        (jni_str!("app/seguridad/nucleo/NucleoPk"), pk::metodos_pk()),
+    ];
+    for (nombre, metodos) in carriles {
+        let clase = env.find_class(nombre)?;
+        // Con una lista vacía, ART escribe un aviso en `logcat`.
+        if metodos.is_empty() {
+            continue;
+        }
+        // SAFETY: cada `NativeMethod` de un carril apunta a una función con la firma que declara (comprobado en su
+        // línea), y la clase es la que los declara.
+        unsafe { env.register_native_methods(&clase, &metodos)? };
+    }
     Ok(())
 }
 
@@ -821,7 +935,7 @@ pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut c_void) -> 
 mod tests {
     use zeroize::Zeroizing;
 
-    use super::aead_y_entregar;
+    use super::{aead_y_entregar, hay_sitio};
     use crate::asignador::pruebas::borrados;
     use crate::error::Codigo;
     use crate::prim::aead::{Alg, sellar};
@@ -854,6 +968,18 @@ mod tests {
                 "cifrar={cifrar}: al entregar, {soltados} bytes soltados (la entrada mide {largo})"
             );
         }
+    }
+
+    /// B-1 de la revisión de la 2.8: lo que no cabe en lo reservado es un fallo del núcleo, no un `Vec` que crece.
+    #[test]
+    fn anadir_no_reserva() {
+        let mut copia = Vec::with_capacity(10);
+        copia.extend([0u8; 4]);
+        let cabe = copia.capacity() - 4;
+        assert_eq!(hay_sitio(&copia, 0), Ok(()));
+        assert_eq!(hay_sitio(&copia, cabe), Ok(()));
+        assert_eq!(hay_sitio(&copia, cabe + 1), Err(Codigo::Interno));
+        assert_eq!(hay_sitio(&Vec::new(), 1), Err(Codigo::Interno));
     }
 
     /// Un fallo de `entregar` llega tal cual.

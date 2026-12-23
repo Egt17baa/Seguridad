@@ -30,6 +30,47 @@ pub enum Codigo {
     /// La memoria de la derivación no cabe en la de la app (Kotlin:
     /// `CryptoFailure(KDF_OUT_OF_MEMORY)`).
     KdfNoCabe = 8,
+    /// La cabecera es más corta que lo fijo o no empieza por la marca «SG».
+    FormatoNoCompatible = 9,
+    /// La versión del formato no es la 1.
+    FormatoVersion = 10,
+    /// La cabecera es de otra clase de dato: un archivo donde se espera un
+    /// texto, un texto donde se espera un archivo, o un tipo que no existe.
+    /// Qué tipo trae lo dice el byte 3 de la cabecera, no este código.
+    FormatoOtroTipo = 11,
+    /// El cifrado de la cabecera no es ninguno de los seis.
+    AlgoritmoDesconocido = 12,
+    /// La derivación de la cabecera no es ni la 1 ni la 3 (la 2, antigua, tampoco
+    /// se admite).
+    DerivacionDesconocida = 13,
+    /// El texto no empieza por el prefijo de su formato.
+    SinPrefijo = 14,
+    /// El Base64url del texto está incompleto o dañado.
+    Danado = 15,
+    /// Se cifró con una contraseña y se intenta abrir con una clave.
+    PideContrasena = 16,
+    /// Se cifró con una clave y se intenta abrir con una contraseña.
+    PideClave = 17,
+    /// El dato pasa del tope de su formato (un archivo con demasiados trozos).
+    DemasiadoGrande = 18,
+    /// El mensaje o el archivo es para otra identidad.
+    NoEsParaTi = 19,
+    /// El mensaje trae marcas que esta versión no conoce.
+    MarcasDesconocidas = 20,
+    /// El texto pasa del tope de su formato.
+    DemasiadoLargo = 21,
+    /// Lo descifrado no es texto válido.
+    TextoNoValido = 22,
+    /// La firma no corresponde a esa clave y ese contenido.
+    FirmaNoValida = 23,
+    /// El nombre no se admite (vacío o demasiado largo).
+    NombreNoValido = 24,
+    /// El nombre tiene caracteres que no se admiten.
+    NombreCaracteres = 25,
+    /// La clave pública no es válida.
+    ClavePublicaNoValida = 26,
+    /// Hay texto después de la firma.
+    TextoTrasLaFirma = 27,
 }
 
 impl Codigo {
@@ -54,5 +95,24 @@ mod tests {
         assert_eq!(Codigo::ContrasenaNoEsTexto as i32, 6);
         assert_eq!(Codigo::KdfParametrosInvalidos as i32, 7);
         assert_eq!(Codigo::KdfNoCabe as i32, 8);
+        assert_eq!(Codigo::FormatoNoCompatible as i32, 9);
+        assert_eq!(Codigo::FormatoVersion as i32, 10);
+        assert_eq!(Codigo::FormatoOtroTipo as i32, 11);
+        assert_eq!(Codigo::AlgoritmoDesconocido as i32, 12);
+        assert_eq!(Codigo::DerivacionDesconocida as i32, 13);
+        assert_eq!(Codigo::SinPrefijo as i32, 14);
+        assert_eq!(Codigo::Danado as i32, 15);
+        assert_eq!(Codigo::PideContrasena as i32, 16);
+        assert_eq!(Codigo::PideClave as i32, 17);
+        assert_eq!(Codigo::DemasiadoGrande as i32, 18);
+        assert_eq!(Codigo::NoEsParaTi as i32, 19);
+        assert_eq!(Codigo::MarcasDesconocidas as i32, 20);
+        assert_eq!(Codigo::DemasiadoLargo as i32, 21);
+        assert_eq!(Codigo::TextoNoValido as i32, 22);
+        assert_eq!(Codigo::FirmaNoValida as i32, 23);
+        assert_eq!(Codigo::NombreNoValido as i32, 24);
+        assert_eq!(Codigo::NombreCaracteres as i32, 25);
+        assert_eq!(Codigo::ClavePublicaNoValida as i32, 26);
+        assert_eq!(Codigo::TextoTrasLaFirma as i32, 27);
     }
 }

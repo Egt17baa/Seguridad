@@ -14,7 +14,7 @@ import app.seguridad.crypto.pk.Identity
 import app.seguridad.crypto.pk.NOT_FOR_ME
 import app.seguridad.crypto.pk.cardBytes
 import app.seguridad.crypto.pk.cardBytesFromAnyText
-import app.seguridad.crypto.pk.hpkeSuite
+import app.seguridad.oraculo.crypto.pk.hpkeSuite
 import app.seguridad.crypto.pk.cardText
 import app.seguridad.crypto.pk.decryptFileFor
 import app.seguridad.crypto.pk.decryptMessage
@@ -49,7 +49,11 @@ class PkActionsTest {
     private val now = 1_790_000_000_000L
     private val tempDirs = ArrayList<File>()
 
+    /** Las que un test deja abiertas: ocupan sitio en el núcleo (3.0, tarea 2.8). */
+    private val abiertas = ArrayList<Identity>()
+
     @After fun cleanUp() {
+        abiertas.forEach { it.close() }
         tempDirs.forEach { it.deleteRecursively() }
     }
 
@@ -57,9 +61,9 @@ class PkActionsTest {
 
     /** Mi bóveda: la identidad y, opcionalmente, contactos. */
     private val meEntry = newIdentityEntry(1)
-    private fun me(): Identity = meEntry.openIdentity()
-    private fun ana() = Identity(ByteArray(32) { (0xA0 + it).toByte() })
-    private fun stranger() = Identity(ByteArray(32) { (0x60 + it).toByte() })
+    private fun me(): Identity = meEntry.openIdentity().also(abiertas::add)
+    private fun ana() = Identity(ByteArray(32) { (0xA0 + it).toByte() }).also(abiertas::add)
+    private fun stranger() = Identity(ByteArray(32) { (0x60 + it).toByte() }).also(abiertas::add)
 
     private fun contactOf(id: Identity, cardName: String, title: String = cardName, verified: Boolean = false): VaultEntry {
         val bytes = id.cardBytes(cardName)
@@ -422,7 +426,7 @@ class PkActionsTest {
     }
 
     @Test fun unMensajeQueNoEsParaMiDaNoEsParaTi() {
-        val other = Identity(ByteArray(32) { (0x10 + it).toByte() })
+        val other = Identity(ByteArray(32) { (0x10 + it).toByte() }).also(abiertas::add)
         val forOther = encryptMessage("hola", parseCard(other.cardBytes("Otro")), ana())
         val outcome = openReceivedText(forOther, entries)
         assertEquals(ReceivedOutcome.Failed(NOT_FOR_ME), outcome)
@@ -732,7 +736,7 @@ class PkActionsTest {
 
     @Test fun unArchivoQueNoEsParaMiDaNoEsParaTiYNoDejaNada() {
         val dir = tempDir()
-        val other = Identity(ByteArray(32) { (0x10 + it).toByte() })
+        val other = Identity(ByteArray(32) { (0x10 + it).toByte() }).also(abiertas::add)
         val out = ByteArrayOutputStream()
         ana().use { encryptFileFor(ByteArrayInputStream(data(100)), out, "x", parseCard(other.cardBytes("Otro")), it) }
         val e = assertThrows(CryptoFailure::class.java) { decryptToTemp(out.toByteArray(), dir) }

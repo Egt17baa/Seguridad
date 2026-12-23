@@ -4,7 +4,8 @@ package app.seguridad.nucleo
 
 /**
  * The error codes of the Rust core (`nucleo/src/error.rs`). Their values never change: 0 is «fine» and is not a
- * code; an unknown value is [INTERNO].
+ * code; an unknown value is [INTERNO]. From 9 on they are those of the formats (part 2), and each caller gives them their text with
+ * [Nucleo.Contexto.Formato]; 28 is kept for part 3.
  */
 enum class Codigo(val valor: Int) {
     INTERNO(1),
@@ -22,7 +23,67 @@ enum class Codigo(val valor: Int) {
     KDF_PARAMETROS_INVALIDOS(7),
 
     /** The derivation's memory does not fit in the app's (`CryptoFailure(KDF_OUT_OF_MEMORY)`). */
-    KDF_NO_CABE(8);
+    KDF_NO_CABE(8),
+
+    /** A header that is too short or does not start with «SG». */
+    FORMATO_NO_COMPATIBLE(9),
+
+    /** A format version other than 1. */
+    FORMATO_VERSION(10),
+
+    /**
+     * A header of another kind (a file where a text goes, a text where a file goes, or a kind that does not exist). The code does
+     * not say which: that is byte 3 of the header.
+     */
+    FORMATO_OTRO_TIPO(11),
+
+    /** A cipher that is none of the six of `Aead`. */
+    ALGORITMO_DESCONOCIDO(12),
+
+    /** A key derivation other than 1 and 3 (the old 2 is refused too). */
+    DERIVACION_DESCONOCIDA(13),
+
+    /** A text without its format's prefix. */
+    SIN_PREFIJO(14),
+
+    /** A text whose Base64url is incomplete or damaged. */
+    DANADO(15),
+
+    /** It was encrypted with a password and a key was given. */
+    PIDE_CONTRASENA(16),
+
+    /** It was encrypted with a key and a password was given. */
+    PIDE_CLAVE(17),
+
+    /** The data passes its format's limit (a file with too many records). */
+    DEMASIADO_GRANDE(18),
+
+    /** The message or the file is for another identity. */
+    NO_ES_PARA_TI(19),
+
+    /** A message with flags this version does not know. */
+    MARCAS_DESCONOCIDAS(20),
+
+    /** A text that passes its format's limit. */
+    DEMASIADO_LARGO(21),
+
+    /** What was decrypted is not valid text. */
+    TEXTO_NO_VALIDO(22),
+
+    /** A signature that does not match that key and that content. */
+    FIRMA_NO_VALIDA(23),
+
+    /** A name that is not accepted (empty or too long). */
+    NOMBRE_NO_VALIDO(24),
+
+    /** A name with characters that are not accepted. */
+    NOMBRE_CARACTERES(25),
+
+    /** A public key that is not valid. */
+    CLAVE_PUBLICA_NO_VALIDA(26),
+
+    /** There is text after the signature. */
+    TEXTO_TRAS_LA_FIRMA(27);
 
     companion object {
         fun de(valor: Int): Codigo = entries.firstOrNull { it.valor == valor } ?: INTERNO

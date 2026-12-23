@@ -37,7 +37,7 @@ con_barras="kt kts rs java aidl gradle c h cpp js"
 con_almohadilla="py sh bash yml yaml toml properties pro"
 con_xml="xml"
 # What the repository has today without a header, outside the exceptions.
-sin_cabecera_ext="md txt json csv pem 2fas sha256 sgbak cpenc lock keystore jar"
+sin_cabecera_ext="md txt json csv pem 2fas sha256 sgbak cpenc lock keystore jar bin"
 sin_cabecera_nombre=".gitignore license notice"
 
 exceptuado() {

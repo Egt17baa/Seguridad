@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.crypto.pk
 
+import app.seguridad.oraculo.crypto.pk.hpkeSuite
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.MAX_TEXT_FILE_BYTES
 import app.seguridad.crypto.extractToken
@@ -17,6 +18,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import java.security.SecureRandom
 
@@ -28,10 +30,12 @@ import java.security.SecureRandom
  * `sellado`, que reimplementa el diseño con `hpkeSuite()` a mano, sin pasar por `encryptMessage`.
  */
 class MessageTest {
-    private fun fixedIdentity() = Identity(ByteArray(32) { it.toByte() })
+    @get:Rule val ids = IdentidadesDePrueba()
+
+    private fun fixedIdentity() = ids.de(ByteArray(32) { it.toByte() })
 
     /** «Ana» de los vectores: otra semilla fija. */
-    private fun anaIdentity() = Identity(ByteArray(32) { (0xA0 + it).toByte() })
+    private fun anaIdentity() = ids.de(ByteArray(32) { (0xA0 + it).toByte() })
 
     private fun cardOf(id: Identity, name: String = "Contacto") = parseCard(id.cardBytes(name))
 
@@ -71,7 +75,7 @@ class MessageTest {
         val raw = decode(token)
         val header = raw.copyOf(5 + 1120)
         val enc = raw.copyOfRange(5, 5 + 1120)
-        return hpkeSuite().setupBaseR(enc, me.kemKeyPair(), info).open(header, raw.copyOfRange(header.size, raw.size))
+        return hpkeSuite().setupBaseR(enc, ids.oraculoDe(me).kemKeyPair(), info).open(header, raw.copyOfRange(header.size, raw.size))
     }
 
     // ---- Ida y vuelta ----
@@ -185,7 +189,7 @@ class MessageTest {
         val token = encryptMessage("Secreto", cardOf(fixedIdentity()), anaIdentity())
         val failure = rejects { decryptMessage(token, anaIdentity()) }
         assertEquals(NOT_FOR_ME, failure.message)
-        assertEquals(NOT_FOR_ME, rejects { decryptMessage(token, Identity(ByteArray(32) { 99 })) }.message)
+        assertEquals(NOT_FOR_ME, rejects { decryptMessage(token, ids.de(ByteArray(32) { 99 })) }.message)
     }
 
     @Test fun otroTipoDeDatoSeRechaza() {
@@ -207,7 +211,7 @@ class MessageTest {
     @Test fun reenvioSubrepticioSeRechaza() {
         val a = fixedIdentity()
         val b = anaIdentity()
-        val c = Identity(ByteArray(32) { (0x70 + it).toByte() })
+        val c = ids.de(ByteArray(32) { (0x70 + it).toByte() })
         val original = encryptMessage("Dile a C que sí", cardOf(b), a)
         assertEquals("Dile a C que sí", decryptMessage(original, b).text)
         val stolen = rawInner(original, b)
@@ -221,7 +225,7 @@ class MessageTest {
     // ---- Unknown key-share (Davis, «Defective Sign & Encrypt», USENIX 2001) ----
 
     /** «Mallory» de los tests del ataque: otra semilla fija. */
-    private fun malloryIdentity() = Identity(ByteArray(32) { (0x30 + it).toByte() })
+    private fun malloryIdentity() = ids.de(ByteArray(32) { (0x30 + it).toByte() })
 
     /**
      * La tarjeta de Mallory armada a mano: **su** Ed25519 con la X-Wing de [victim], firmada por Mallory. Es una tarjeta
@@ -350,7 +354,7 @@ class MessageTest {
         assertEquals(BAD_MESSAGE_SIGNATURE, rejects { decryptMessage(otherLabel, b) }.message)
 
         // Firma de otra persona con la clave de A.
-        val other = Identity(ByteArray(32) { 3 })
+        val other = ids.de(ByteArray(32) { 3 })
         val impostor = sealed(cardOf(b)) { header -> inner(1, a.edPublic + signature(other, header, cardOf(b), msg), msg) }
         assertEquals(BAD_MESSAGE_SIGNATURE, rejects { decryptMessage(impostor, b) }.message)
 

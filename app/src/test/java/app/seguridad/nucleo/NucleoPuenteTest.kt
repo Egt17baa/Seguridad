@@ -126,6 +126,17 @@ class NucleoPuenteTest {
         assertEquals("SIN_MEMORIA, 2.a vez 8388624", out.trim().lines().last())
     }
 
+    /** The codes are the same on both sides, 1 to 27, each with its name; they never change (28 is kept for part 3). */
+    @Test
+    fun losCodigosSonLosDeRust() {
+        val rust = Regex("""(?m)^    ([A-Z]\w+) = (\d+),$""").findAll(repoFile("nucleo/src/error.rs").readText())
+            .associate { it.groupValues[2].toInt() to it.groupValues[1].replace(Regex("(?<!^)(?=[A-Z])"), "_").uppercase() }
+        assertEquals(rust, Codigo.entries.associate { it.valor to it.name })
+        assertEquals((1..27).toList(), Codigo.entries.map { it.valor })
+        for (codigo in Codigo.entries) assertEquals(codigo, Codigo.de(codigo.valor))
+        for (otro in listOf(Int.MIN_VALUE, -1, 0, 28, 99, Int.MAX_VALUE)) assertEquals(Codigo.INTERNO, Codigo.de(otro))
+    }
+
     @Test
     fun losCodigosLleganTalCual() {
         for ((valor, codigo) in listOf(1 to Codigo.INTERNO, 2 to Codigo.SIN_MEMORIA, 3 to Codigo.BLOQUEADA, 4 to Codigo.ARGUMENTO_INVALIDO, 99 to Codigo.INTERNO)) {

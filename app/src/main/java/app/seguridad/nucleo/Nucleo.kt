@@ -154,6 +154,15 @@ object Nucleo {
 
         /** Anything else (the digests, HKDF): out of memory is an [OutOfMemoryError]. */
         data object OTRA : Contexto
+
+        /**
+         * A format of part 2: [texto] gives the text of each code this caller can get, and it is asked before anything else. A
+         * code without one is translated as in [OTRA], so those of the formats (9 on) stay the [NucleoException]. The exception is
+         * KDF_NO_CABE, [kdfOutOfMemoryText] of [coste]: the core says it too when memory runs out in the derivation, and
+         * SIN_MEMORIA (an [OutOfMemoryError]) only for the rest of the call. [coste] is the one that was asked for, read only
+         * then; null if there is none, and the text blames no cost.
+         */
+        class Formato(val coste: () -> KdfParams?, val texto: (Codigo) -> String?) : Contexto
     }
 
     /**
@@ -161,17 +170,27 @@ object Nucleo {
      * AUTENTICACION is `CryptoFailure()`, CONTRASENA_NO_ES_TEXTO [PASSWORD_NOT_TEXT], KDF_PARAMETROS_INVALIDOS
      * [KDF_PARAMS_INVALID], KDF_NO_CABE [KDF_OUT_OF_MEMORY], and SIN_MEMORIA [kdfOutOfMemoryText] in a derivation and an
      * [OutOfMemoryError] outside one (each `catch (e: OutOfMemoryError)` of today still gives its `*_NO_MEMORY`).
-     * ARGUMENTO_INVALIDO is `CryptoFailure()` only in `aead`. The codes with no row (INTERNO, BLOQUEADA, and
-     * ARGUMENTO_INVALIDO elsewhere) stay the [NucleoException] itself, with no new text.
+     * ARGUMENTO_INVALIDO is `CryptoFailure()` only in `aead`. The codes with no row (INTERNO, BLOQUEADA, those of the formats,
+     * and ARGUMENTO_INVALIDO elsewhere) stay the [NucleoException] itself, with no new text. In [Contexto.Formato] a code with
+     * its own text is a `CryptoFailure` with it, whatever its row.
      */
-    internal fun traducir(e: NucleoException, contexto: Contexto): Throwable = when (e.codigo) {
+    internal fun traducir(e: NucleoException, contexto: Contexto): Throwable =
+        (contexto as? Contexto.Formato)?.texto(e.codigo)?.let { CryptoFailure(it) } ?: porSuFila(e, contexto)
+
+    private fun porSuFila(e: NucleoException, contexto: Contexto): Throwable = when (e.codigo) {
         Codigo.AUTENTICACION -> CryptoFailure()
         Codigo.CONTRASENA_NO_ES_TEXTO -> CryptoFailure(PASSWORD_NOT_TEXT)
         Codigo.KDF_PARAMETROS_INVALIDOS -> CryptoFailure(KDF_PARAMS_INVALID)
-        Codigo.KDF_NO_CABE -> CryptoFailure(KDF_OUT_OF_MEMORY)
+        Codigo.KDF_NO_CABE -> CryptoFailure(if (contexto is Contexto.Formato) kdfOutOfMemoryText(contexto.coste() ?: KdfParams()) else KDF_OUT_OF_MEMORY)
         Codigo.SIN_MEMORIA -> if (contexto is Contexto.Derivacion) CryptoFailure(kdfOutOfMemoryText(contexto.p)) else OutOfMemoryError()
         Codigo.ARGUMENTO_INVALIDO -> if (contexto == Contexto.AEAD) CryptoFailure() else e
-        Codigo.INTERNO, Codigo.BLOQUEADA -> e
+        Codigo.INTERNO, Codigo.BLOQUEADA,
+        Codigo.FORMATO_NO_COMPATIBLE, Codigo.FORMATO_VERSION, Codigo.FORMATO_OTRO_TIPO, Codigo.ALGORITMO_DESCONOCIDO,
+        Codigo.DERIVACION_DESCONOCIDA, Codigo.SIN_PREFIJO, Codigo.DANADO, Codigo.PIDE_CONTRASENA, Codigo.PIDE_CLAVE,
+        Codigo.DEMASIADO_GRANDE, Codigo.NO_ES_PARA_TI, Codigo.MARCAS_DESCONOCIDAS, Codigo.DEMASIADO_LARGO, Codigo.TEXTO_NO_VALIDO,
+        Codigo.FIRMA_NO_VALIDA, Codigo.NOMBRE_NO_VALIDO, Codigo.NOMBRE_CARACTERES, Codigo.CLAVE_PUBLICA_NO_VALIDA,
+        Codigo.TEXTO_TRAS_LA_FIRMA,
+        -> e
     }
 
     /**
@@ -185,6 +204,21 @@ object Nucleo {
             f()
         } catch (e: NucleoException) {
             throw traducir(e, contexto)
+        }
+    }
+
+    /**
+     * The only way to use a handle of the core (R16-8, M-1 of the review of task 2.3): [crear] makes it, [usar] works with it
+     * and [soltar] releases it whatever happens, with nothing in between that could fail and leave a key alive. [crear] is the
+     * native call alone, inside [llamar] and, with a password, under `KdfLock`; [soltar] is the `…Soltar` of the same class and
+     * kind, alone. What ends the cryptography and can fail (`contactoCerrar`) goes in [usar]. `NucleoFuenteTest` reads every use.
+     */
+    internal inline fun <T> conManejador(crear: () -> Long, soltar: (Long) -> Unit, usar: (Long) -> T): T {
+        val id = crear()
+        return try {
+            usar(id)
+        } finally {
+            soltar(id)
         }
     }
 

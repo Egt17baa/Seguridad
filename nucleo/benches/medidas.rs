@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
-//! Las medidas de la parte 1 de la 3.0 (tarea 1.9), sin `criterion`:
+//! Las medidas de la 3.0 (tarea 1.9 de la parte 1 y 2.5 de la parte 2), sin `criterion`:
 //!
 //! ```text
 //! cargo bench --locked --bench medidas                    todo
@@ -8,7 +8,7 @@
 //! ```
 //!
 //! Secciones: `autoprueba` (R8-4), `argon2` (con AD-17), `cifrados` (los seis), `cascada` (por capas, R-14) y `memoria`
-//! (el pico de memoria nativa, AD-15 y R-11).
+//! (el pico de memoria nativa, AD-15 y R-11), y `flujo` (V3 de la parte 2: un `.sgenc` por lotes).
 //!
 //! - Compila los mismos archivos de `src/` dentro de este binario (`#[path]`), con el perfil de *release* del APK: así
 //!   llega a lo que es `pub(crate)` sin abrir nada en el núcleo ni añadirle una *feature*.
@@ -31,6 +31,10 @@
 mod asignador;
 #[path = "../src/error.rs"]
 mod error;
+#[path = "../src/formato/mod.rs"]
+mod formato;
+#[path = "../src/pk/mod.rs"]
+mod pk;
 #[path = "../src/prim/mod.rs"]
 mod prim;
 
@@ -40,6 +44,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use asignador::AsignadorQueBorra;
+use formato::flujo::{De, Flujo, Sentido};
 use prim::aead::{Alg, abrir, sellar};
 use prim::autoprueba::autoprueba;
 use prim::contrasena::Uso;
@@ -348,7 +353,7 @@ fn pico<R>(f: impl FnOnce() -> R) -> usize {
     PICO.load(Ordering::Relaxed) - base
 }
 
-/// `aead` del puente (`jni.rs`): una copia de la entrada en Rust, y el resultado, que pasa a un array de Java con la
+/// `aead` del puente (`jni/mod.rs`): una copia de la entrada en Rust, y el resultado, que pasa a un array de Java con la
 /// copia de la entrada ya soltada.
 fn como_el_puente(alg: Alg, cifrar: bool, de_java: &[u8]) {
     let entrada = zeroize::Zeroizing::new(de_java.to_vec());
@@ -402,6 +407,54 @@ fn medir_memoria() {
     );
 }
 
+/// Un archivo de `total` bytes en claro por un [`Flujo`], en lotes de `registros`. `java` hace de los arrays de Kotlin: el
+/// puente copia de él y a él, sin nada más en memoria nativa.
+fn por_el_flujo(alg: Alg, total: usize, registros: usize, java: &std::cell::RefCell<Vec<u8>>) {
+    let mut f = Flujo::nuevo(De::Sgenc, Sentido::Cifrar, alg, &CLAVE, [7; 7], AAD).expect("cabe");
+    f.nombre(De::Sgenc, b"a.txt").expect("el nombre");
+    let lote = registros * REGISTRO;
+    let mut quedan = total;
+    loop {
+        let n = quedan.min(lote);
+        quedan -= n;
+        let sitio = java.borrow().len();
+        let leer = |en: usize, n: usize, buf: &mut Vec<u8>| {
+            buf.extend_from_slice(&java.borrow()[en..en + n]);
+            Ok(())
+        };
+        let escribir = |en: usize, datos: &[u8]| {
+            java.borrow_mut()[en..en + datos.len()].copy_from_slice(datos);
+            Ok(())
+        };
+        f.lote(n, quedan == 0, sitio, leer, escribir)
+            .expect("un lote");
+        if quedan == 0 {
+            break;
+        }
+    }
+}
+
+/// Con uno, que es lo que hace la app (`REGISTROS_POR_LLAMADA`), y con más, para comparar.
+fn medir_flujo() {
+    println!("\n## Un `.sgenc` por lotes, sin el puente (V3: el pico nativo, como mucho 1 MiB)");
+    for registros in [1, 4, 16] {
+        let java = std::cell::RefCell::new(datos(registros * (REGISTRO + 48)));
+        for (nombre, alg) in CIFRADOS {
+            // 1 GB, solo con los rápidos: el pico es el del primer lote.
+            let mucho = matches!(alg, Alg::Aes256Gcm | Alg::ChaCha20Poly1305);
+            let grande: usize = if mucho { 1_000_000_000 } else { 50_000_000 };
+            let picos = [1, 1_000_000, grande]
+                .map(|n| format!("{n} B: {}", pico(|| por_el_flujo(alg, n, registros, &java))));
+            let m = medir(|| por_el_flujo(alg, 20_000_000, registros, &java));
+            println!(
+                "{registros} registros por lote, {nombre}: pico {}; {:.1} MB/s",
+                picos.join(", "),
+                mb_por_s(20_000_000, &m)
+            );
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args()
         .skip(1)
@@ -414,9 +467,10 @@ fn main() {
         return;
     }
     println!("arquitectura: {}", std::env::consts::ARCH);
-    let secciones: [(&str, fn()); 5] = [
+    let secciones: [(&str, fn()); 6] = [
         ("autoprueba", medir_autoprueba),
         ("memoria", medir_memoria),
+        ("flujo", medir_flujo),
         ("argon2", medir_argon2),
         ("cascada", medir_cascada),
         ("cifrados", medir_cifrados),

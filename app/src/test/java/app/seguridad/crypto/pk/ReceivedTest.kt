@@ -5,6 +5,7 @@ package app.seguridad.crypto.pk
 import app.seguridad.crypto.MAX_TEXT_FILE_BYTES
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import java.util.Random
 
@@ -13,9 +14,11 @@ import java.util.Random
  * texto, no lanza nunca y no valida lo que reconoce más que lo imprescindible (una tarjeta se lee para dar `CardText`).
  */
 class ReceivedTest {
-    private fun fixedIdentity() = Identity(ByteArray(32) { it.toByte() })
+    @get:Rule val ids = IdentidadesDePrueba()
 
-    private fun anaIdentity() = Identity(ByteArray(32) { (0xA0 + it).toByte() })
+    private fun fixedIdentity() = ids.de(ByteArray(32) { it.toByte() })
+
+    private fun anaIdentity() = ids.de(ByteArray(32) { (0xA0 + it).toByte() })
 
     private fun cardOf(id: Identity, name: String = "Contacto") = parseCard(id.cardBytes(name))
 

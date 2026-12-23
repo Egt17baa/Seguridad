@@ -15,4 +15,7 @@
 # 3.0, part 0: the Rust core finds these classes by name (RegisterNatives in JNI_OnLoad, and the exception it throws
 # with its (int) constructor). Renaming or removing them would make the .so fail to load or to throw.
 -keep class app.seguridad.nucleo.NucleoNativo { native <methods>; }
+-keep class app.seguridad.nucleo.NucleoFormatos { native <methods>; }
+-keep class app.seguridad.nucleo.NucleoBoveda { native <methods>; }
+-keep class app.seguridad.nucleo.NucleoPk { native <methods>; }
 -keep class app.seguridad.nucleo.NucleoException { <init>(int); }

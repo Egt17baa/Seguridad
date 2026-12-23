@@ -4,6 +4,8 @@ package app.seguridad.crypto.pk
 
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.hex
+import app.seguridad.oraculo.crypto.pk.fileVerifier
+import app.seguridad.oraculo.crypto.pk.hpkeSuite
 import org.bouncycastle.crypto.InvalidCipherTextException
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
@@ -15,7 +17,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -30,6 +34,8 @@ import javax.crypto.spec.SecretKeySpec
  * calculó esta misma implementación: protegen contra un cambio futuro de biblioteca, no prueban nada por sí solos.
  */
 class IdentityTest {
+    @get:Rule val ids = IdentidadesDePrueba()
+
     private fun vectors(name: String): Map<String, String> =
         requireNotNull(javaClass.getResource("/vectors/$name")) { name }.readText().lineSequence()
             .filter { it.isNotBlank() && !it.startsWith("#") }
@@ -95,9 +101,9 @@ class IdentityTest {
         assertTrue(verifier.verifySignature(v.bytes("ed25519ph-abc.signature")))
     }
 
-    /** draft-ietf-hpke-pq-04, apéndice A.5 (MLKEM768-X25519, HKDF-SHA256, ChaCha20Poly1305, modo base). */
-    @Test fun xWingA5() {
-        val v = vectors("hpke-pq-04-A5.txt")
+    /** draft-ietf-hpke-pq-04 y 05, apéndice A.5 (MLKEM768-X25519, HKDF-SHA256, ChaCha20Poly1305, modo base), con Bouncy Castle. */
+    @Test fun xWingA5() = listOf("04", "05").forEach { version ->
+        val v = vectors("hpke-pq-$version-A5.txt")
         val h = hpkeSuite()
         val skRm = v.bytes("skRm")
         val pkRm = v.bytes("pkRm")
@@ -109,7 +115,7 @@ class IdentityTest {
         val exporterContext = v.bytes("exporter_context")
         val exported = v.bytes("exported_value")
         val length = v.getValue("L").toInt()
-        assertEquals(KEM_SECRET_BYTES, skRm.size)
+        assertEquals(32, skRm.size)
         assertEquals(KEM_PUBLIC_BYTES, pkRm.size)
         assertEquals(ENC_BYTES, enc.size)
 
@@ -139,16 +145,16 @@ class IdentityTest {
 
     // Si cambia, cambian las identidades de todos: no actualizar.
     @Test fun identidadFija() {
-        val id = Identity(fixedSeed())
+        val id = ids.de(fixedSeed())
         assertEquals(ED_PUBLIC_BYTES, id.edPublic.size)
         assertEquals(KEM_PUBLIC_BYTES, id.kemPublic.size)
         assertEquals(PINNED_IDENTITY_SHA256, sha256Hex(id.edPublic, id.kemPublic))
         // Siempre las mismas.
-        val again = Identity(fixedSeed())
+        val again = ids.de(fixedSeed())
         assertArrayEquals(id.edPublic, again.edPublic)
         assertArrayEquals(id.kemPublic, again.kemPublic)
         // Otra semilla, otras claves.
-        val other = Identity(ByteArray(32) { (it + 1).toByte() })
+        val other = ids.de(ByteArray(32) { (it + 1).toByte() })
         assertFalse(id.edPublic.contentEquals(other.edPublic))
         assertFalse(id.kemPublic.contentEquals(other.kemPublic))
     }
@@ -156,7 +162,7 @@ class IdentityTest {
     /** La derivación es HKDF-SHA256 con sal vacía y esos `info`, comprobada con otra implementación de HKDF. */
     @Test fun derivacionHkdf() {
         val seed = fixedSeed()
-        val id = Identity(seed)
+        val id = ids.de(seed)
         val edSk = hkdf32(seed, "seguridad-identity-ed25519-v1")
         val kemSk = hkdf32(seed, "seguridad-identity-xwing-v1")
         assertFalse(edSk.contentEquals(kemSk))
@@ -165,32 +171,32 @@ class IdentityTest {
         assertArrayEquals(h.serializePublicKey(h.deserializePrivateKey(kemSk, null).public), id.kemPublic)
     }
 
-    /** Lo que se cifra para `kemPublic` solo lo abre `kemKeyPair()`, también cuando ya se han puesto a cero los temporales. */
+    /** Lo que se cifra para `kemPublic` solo lo abre la privada que sale de la misma semilla, con Bouncy Castle. */
     @Test fun kemIdaYVuelta() {
-        val id = Identity(fixedSeed())
+        val id = ids.de(fixedSeed())
         val h = hpkeSuite()
         val info = "prueba".toByteArray(Charsets.US_ASCII)
         val sender = h.setupBaseS(h.deserializePublicKey(id.kemPublic), info)
         val sealed = sender.seal(ByteArray(0), "hola".toByteArray())
-        val opened = h.setupBaseR(sender.encapsulation, id.kemKeyPair(), info).open(ByteArray(0), sealed)
+        val opened = h.setupBaseR(sender.encapsulation, ids.oraculoDe(id).kemKeyPair(), info).open(ByteArray(0), sealed)
         assertEquals("hola", String(opened))
         // Otra identidad no puede abrirlo.
-        val stranger = Identity(ByteArray(32) { (it + 1).toByte() })
+        val stranger = ids.de(ByteArray(32) { (it + 1).toByte() })
         failsWith<InvalidCipherTextException> {
-            h.setupBaseR(sender.encapsulation, stranger.kemKeyPair(), info).open(ByteArray(0), sealed)
+            h.setupBaseR(sender.encapsulation, ids.oraculoDe(stranger).kemKeyPair(), info).open(ByteArray(0), sealed)
         }
     }
 
     @Test fun semillaDeLongitudIncorrecta() {
         for (n in listOf(0, 1, 31, 33, 64)) {
-            val e = failsWith<CryptoFailure>("semilla de $n bytes") { Identity(ByteArray(n)) }
+            val e = failsWith<CryptoFailure>("semilla de $n bytes") { ids.de(ByteArray(n)) }
             assertEquals("La semilla de la identidad no es válida", e.message)
         }
     }
 
     @Test fun semillaCopiadaYCierre() {
         val seed = fixedSeed()
-        val id = Identity(seed)
+        val id = ids.de(seed)
         val pk = id.edPublic.copyOf()
         val sig = id.sign("etiqueta", "datos".toByteArray())
         // Cambiar la semilla del llamador después no cambia la identidad…
@@ -198,25 +204,25 @@ class IdentityTest {
         assertArrayEquals(sig, id.sign("etiqueta", "datos".toByteArray()))
         // …y cerrarla no toca el array del llamador.
         val seed2 = fixedSeed()
-        val id2 = Identity(seed2)
+        val id2 = ids.de(seed2)
         id2.close()
         assertArrayEquals(fixedSeed(), seed2)
         // Cerrada, ya no firma ni da claves privadas; las públicas siguen ahí. Cerrar otra vez no falla.
         failsWith<IllegalStateException> { id2.sign("etiqueta", ByteArray(0)) }
-        failsWith<IllegalStateException> { id2.fileSigner("contexto") }
-        failsWith<IllegalStateException> { id2.kemKeyPair() }
+        failsWith<IllegalStateException> { signFile(ByteArrayInputStream(ByteArray(0)), id2) }
+        failsWith<IllegalStateException> { decryptMessage(MESSAGE_PREFIX, id2) }
         id2.close()
         assertArrayEquals(pk, id2.edPublic)
         assertEquals(KEM_PUBLIC_BYTES, id2.kemPublic.size)
         // `use` la cierra al terminar.
-        val id3 = Identity(fixedSeed())
+        val id3 = ids.de(fixedSeed())
         id3.use { assertTrue(verify(it.edPublic, "a", "b".toByteArray(), it.sign("a", "b".toByteArray()))) }
         failsWith<IllegalStateException> { id3.sign("a", ByteArray(0)) }
     }
 
     /** Quien recibe una clave pública no puede cambiar la que usan la tarjeta y la huella. */
     @Test fun clavesPublicasSonCopias() {
-        val id = Identity(fixedSeed())
+        val id = ids.de(fixedSeed())
         val ed = id.edPublic
         val kem = id.kemPublic
         assertFalse(ed === id.edPublic)
@@ -245,7 +251,7 @@ class IdentityTest {
     // ---- Firma ----
 
     @Test fun firmaIdaYVuelta() {
-        val id = Identity(fixedSeed())
+        val id = ids.de(fixedSeed())
         val data = "mensaje".toByteArray()
         val sig = id.sign("seguridad-text-sig-v1", data)
         assertEquals(SIG_BYTES, sig.size)
@@ -254,7 +260,7 @@ class IdentityTest {
         // Cualquier cambio la invalida: datos, etiqueta, clave, y cada byte de la firma.
         assertFalse(verify(id.edPublic, "seguridad-text-sig-v1", "mensajE".toByteArray(), sig))
         assertFalse(verify(id.edPublic, "seguridad-card-v1", data, sig))
-        assertFalse(verify(Identity(ByteArray(32) { (it + 1).toByte() }).edPublic, "seguridad-text-sig-v1", data, sig))
+        assertFalse(verify(ids.de(ByteArray(32) { (it + 1).toByte() }).edPublic, "seguridad-text-sig-v1", data, sig))
         for (i in sig.indices) {
             val bad = sig.copyOf().also { it[i] = (it[i].toInt() xor 1).toByte() }
             assertFalse("byte $i de la firma", verify(id.edPublic, "seguridad-text-sig-v1", data, bad))
@@ -263,7 +269,7 @@ class IdentityTest {
 
     /** `verify` da `false` (nunca lanza) con lo que no mide lo que debe o no es una clave. */
     @Test fun verificarEntradaMalFormada() {
-        val id = Identity(fixedSeed())
+        val id = ids.de(fixedSeed())
         val sig = id.sign("a", "b".toByteArray())
         assertFalse(verify(id.edPublic, "a", "b".toByteArray(), sig.copyOf(63)))
         assertFalse(verify(id.edPublic, "a", "b".toByteArray(), sig + 0))
@@ -291,7 +297,10 @@ class IdentityTest {
             for (i in 0 until 64) {
                 assertFalse("$name, mensaje $i", verify(pk, "x", byteArrayOf(i.toByte()), forged))
             }
-            val e = failsWith<CryptoFailure>(name) { fileVerifier(pk, "x") }
+        }
+        // En un `.sgsig` se dice que es la clave, antes de leer el archivo; también si no es un punto de la curva.
+        for (pk in listOf(neutral, order2, order4, ByteArray(32) { 0xFF.toByte() })) {
+            val e = failsWith<CryptoFailure>(pk.toHexString()) { verifyFileSignature(ByteArrayInputStream(ByteArray(0)), pkHeader(PkKind.FILE_SIGNATURE) + pk + forged) }
             assertEquals("La clave pública no es válida", e.message)
         }
     }
@@ -299,7 +308,7 @@ class IdentityTest {
     /** En Ed25519 puro se firma `etiqueta ‖ 0x00 ‖ datos`, comprobado con la biblioteca sin pasar por `Identity.sign`. */
     @Test fun firmaPuraSobreEtiquetaMasDatos() {
         val seed = fixedSeed()
-        val id = Identity(seed)
+        val id = ids.de(seed)
         val sk = Ed25519PrivateKeyParameters(hkdf32(seed, "seguridad-identity-ed25519-v1"), 0)
         val data = byteArrayOf(1, 2, 3)
         val expected = pureSign(sk, "seguridad-msg-sig-v1".toByteArray(Charsets.US_ASCII) + 0 + data)
@@ -307,7 +316,7 @@ class IdentityTest {
     }
 
     @Test fun etiquetasSeparadas() {
-        val id = Identity(fixedSeed())
+        val id = ids.de(fixedSeed())
         val sig = id.sign("a", "bc".toByteArray())
         assertTrue(verify(id.edPublic, "a", "bc".toByteArray(), sig))
         // Sin el 0x00 se podría mover un carácter de los datos a la etiqueta; con él, no.
@@ -325,10 +334,10 @@ class IdentityTest {
     }
 
     @Test fun firmaDeArchivo() {
-        val id = Identity(fixedSeed())
+        val id = ids.de(fixedSeed())
         val data = ByteArray(200_000) { (it * 31).toByte() }
         val context = "seguridad-file-sig-v1"
-        val sig = id.fileSigner(context).run { update(data, 0, data.size); generateSignature() }
+        val sig = signFile(ByteArrayInputStream(data), id).copyOfRange(37, 101) // comprobada con Bouncy Castle
         assertEquals(SIG_BYTES, sig.size)
         fun check(pk: ByteArray, ctx: String, content: ByteArray, s: ByteArray) =
             fileVerifier(pk, ctx).run {
@@ -339,7 +348,7 @@ class IdentityTest {
         assertTrue(check(id.edPublic, context, data, sig))
         assertFalse("otro contexto", check(id.edPublic, "seguridad-file-msg-sig-v1", data, sig))
         assertFalse("un byte distinto", check(id.edPublic, context, data.copyOf().also { it[100_000] = 0 }, sig))
-        assertFalse("otro firmante", check(Identity(ByteArray(32) { 5 }).edPublic, context, data, sig))
+        assertFalse("otro firmante", check(ids.de(ByteArray(32) { 5 }).edPublic, context, data, sig))
         assertFalse("truncado", check(id.edPublic, context, data.copyOf(199_999), sig))
         // Ed25519ph y Ed25519 puro no se confunden: la misma firma no vale en el otro modo.
         assertFalse(verify(id.edPublic, context, data, sig))
@@ -347,20 +356,10 @@ class IdentityTest {
         assertFalse(check(id.edPublic, context, data, pure))
     }
 
-    @Test fun verificadorDeArchivoConClaveMalFormada() {
-        for (n in listOf(0, 31, 33)) {
-            val e = failsWith<CryptoFailure>("clave de $n bytes") { fileVerifier(ByteArray(n), "seguridad-file-sig-v1") }
-            assertEquals("La clave pública no es válida", e.message)
-        }
-        // Del tamaño justo, pero no es un punto de la curva.
-        val off = failsWith<CryptoFailure> { fileVerifier(ByteArray(32) { 0xFF.toByte() }, "seguridad-file-sig-v1") }
-        assertEquals("La clave pública no es válida", off.message)
-    }
-
     // ---- Huella ----
 
     @Test fun huella() {
-        val id = Identity(fixedSeed())
+        val id = ids.de(fixedSeed())
         val fp = fingerprint(id.edPublic, id.kemPublic)
         assertTrue(fp, Regex("^\\d{5}( \\d{5}){5}$").matches(fp))
         assertEquals(PINNED_FINGERPRINT, fp)
@@ -376,13 +375,13 @@ class IdentityTest {
             assertNotEquals("byte $i de la clave X-Wing", fp, fingerprint(id.edPublic, kem))
         }
         // Dos identidades, dos huellas.
-        val other = Identity(ByteArray(32) { (it + 1).toByte() })
+        val other = ids.de(ByteArray(32) { (it + 1).toByte() })
         assertNotEquals(fp, fingerprint(other.edPublic, other.kemPublic))
     }
 
     /** La fórmula del diseño, hecha otra vez aparte con `MessageDigest` y `BigInteger`. */
     @Test fun huellaSegunLaFormula() {
-        val id = Identity(fixedSeed())
+        val id = ids.de(fixedSeed())
         val digest = MessageDigest.getInstance("SHA-512").digest(
             "seguridad-fingerprint-v1".toByteArray(Charsets.US_ASCII) + 0 + byteArrayOf(1) + id.edPublic + id.kemPublic,
         )
@@ -393,7 +392,7 @@ class IdentityTest {
     }
 
     @Test fun huellaRechazaTamanosIncorrectos() {
-        val id = Identity(fixedSeed())
+        val id = ids.de(fixedSeed())
         // Con tamaños libres se podría mover un byte de una clave a la otra y dar la misma huella.
         for ((ed, kem) in listOf(
             id.edPublic.copyOf(31) to id.kemPublic,

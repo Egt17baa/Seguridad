@@ -7,8 +7,10 @@ import app.seguridad.crypto.pk.Card
 import app.seguridad.crypto.pk.Identity
 import app.seguridad.crypto.pk.NOT_FOR_ME
 import app.seguridad.crypto.pk.cardBytes
+import app.seguridad.crypto.pk.decryptMessage
 import app.seguridad.crypto.pk.encryptMessage
 import app.seguridad.crypto.pk.parseCard
+import app.seguridad.crypto.pk.signFile
 import app.seguridad.health.vaultHealth
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -19,6 +21,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.util.Base64
 
 /**
@@ -151,8 +154,8 @@ class ContactsTest {
         val id = newIdentityEntry(now).openIdentity()
         id.close()
         assertThrows(IllegalStateException::class.java) { id.sign("etiqueta", byteArrayOf(1)) }
-        assertThrows(IllegalStateException::class.java) { id.kemKeyPair() }
-        assertThrows(IllegalStateException::class.java) { id.fileSigner("etiqueta") }
+        assertThrows(IllegalStateException::class.java) { decryptMessage("SGM1:", id) }
+        assertThrows(IllegalStateException::class.java) { signFile(ByteArrayInputStream(ByteArray(0)), id) }
         val closedByUse = newIdentityEntry(now).openIdentity().also { it.use { } }
         assertThrows(IllegalStateException::class.java) { closedByUse.sign("etiqueta", byteArrayOf(1)) }
     }

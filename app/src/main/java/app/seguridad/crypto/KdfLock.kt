@@ -25,7 +25,7 @@ import kotlin.coroutines.EmptyCoroutineContext
  *   2FAS) needs a few hundred bytes, but it runs inside the same read, so it waits too;
  * - «Cifrar texto» (its Argon2id with a password, and the encryption of the text, which is short);
  * - «Cifrar archivo» (ruling R40): only the Argon2id of the file's key, through [deriveBlocking] in `FileCrypto.kt`
- *   (`fileKey`); the encryption of the stream runs outside the lock, so an unlock never waits for a whole file.
+ *   (where the core's flow is made); the encryption of the stream runs outside the lock, so an unlock never waits for a whole file.
  *
  * - «Repartir un secreto» (2.1.2, R-10): SLIP-0039's PBKDF2 needs a few hundred bytes, but a split or a combine runs
  *   it for seconds with a high iteration exponent; its whole run takes the lock ([app.seguridad.tools.slip39.SecretShareRuns]),
