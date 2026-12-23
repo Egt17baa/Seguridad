@@ -175,20 +175,74 @@ paquete_del_selector() {
     return 1
 }
 
+# pon_teclado <package> [seconds]: its keyboard, enabled and in use; its identifier, as Android writes it, in $puesto. The system
+# learns of a keyboard from a notice that comes some time after `adb install` ends (CI #183), so each step waits for what it
+# needs and is proved by Android's own lists, not by the exit code of `ime`. In $motivo, on a failure: the step, what `ime`
+# answered (identifiers of keyboards, nothing else) and whether the keyboard was on the list.
+pon_teclado() {
+    local inicio=$SECONDS tope="${2:-60}" paso="ver" dice="nada" lista=""
+    puesto=""
+    while :; do
+        lista="$(adb_ shell ime list -a -s 2> /dev/null | tr -d '\r')" || lista=""
+        puesto="$(sed -n "/^${1//./\\.}\//{p;q}" <<< "$lista")"
+        if [ -n "$puesto" ]; then
+            if [ "$paso" = ver ]; then paso=activar; echo "Android tiene el teclado de $1 en su lista a los $((SECONDS - inicio)) s."; fi
+            if ! grep -qxF "$puesto" <<< "$(adb_ shell ime list -s 2> /dev/null | tr -d '\r')"; then
+                paso=activar
+                dice="$(adb_ shell ime enable "$puesto" 2>&1)" || true
+            fi
+            if grep -qxF "$puesto" <<< "$(adb_ shell ime list -s 2> /dev/null | tr -d '\r')"; then
+                paso=poner
+                if [ "$(teclado_en_uso)" = "$puesto" ]; then return 0; fi
+                dice="$(adb_ shell ime set "$puesto" 2>&1)" || true
+                if [ "$(teclado_en_uso)" = "$puesto" ]; then return 0; fi
+            fi
+        fi
+        [ $((SECONDS - inicio)) -lt "$tope" ] || break
+        sleep 1
+    done
+    if [ "$paso" = ver ]; then dice="$(adb_ shell ime enable "${teclado:-$1}" 2>&1)" || true; fi
+    dice="$(tr -d '\r' <<< "$dice" | paste -s -d ' ' | cut -c1-200)"
+    motivo="en $tope s, no llega a «$paso» el teclado de $1; en la lista de Android, $([ -n "$puesto" ] && echo "sí ($puesto)" || echo "no, entre $(grep -c . <<< "$lista" || true)"); el puesto es $(teclado_en_uso); el paquete, $([[ "$(adb_ shell pm path "$1" 2> /dev/null || true)" == package:* ]] && echo instalado || echo "sin instalar"), y $(grep -q "$1/" <<< "$(adb_ shell cmd package query-services --brief -a android.view.InputMethod 2> /dev/null)" && echo "con su servicio de teclado a la vista" || echo "sin que se vea su servicio de teclado"); «ime» responde: ${dice:-nada}"
+    return 1
+}
+teclado_en_uso() { adb_ shell settings get secure default_input_method 2> /dev/null | tr -d '\r' || true; }
+
 # Gboard as the keyboard in use, on the screen even if the emulator says it has a hardware one. If Android has not chosen it
 # by itself after a while, it is chosen as Settings would.
 prepara_gboard() {
-    local gboard=com.google.android.inputmethod.latin inicio=$SECONDS id pedido=""
+    local gboard=com.google.android.inputmethod.latin inicio=$SECONDS puesto="" motivo=""
     adb_ shell settings put secure show_ime_with_hard_keyboard 1 > /dev/null 2>&1 || { echo "no se puede poner el ajuste del teclado en pantalla" >&2; return 1; }
-    while [ $((SECONDS - inicio)) -lt 45 ]; do
-        if [[ "$(adb_ shell settings get secure default_input_method 2> /dev/null | tr -d '\r')" == "$gboard/"* ]]; then return 0; fi
-        if [ -z "$pedido" ] && [ $((SECONDS - inicio)) -ge 15 ]; then
-            pedido=1
-            id="$(adb_ shell ime list -a -s 2> /dev/null | tr -d '\r' | grep "^$gboard/" | sed -n 1p || true)"
-            if [ -n "$id" ]; then adb_ shell "ime enable '$id'; ime set '$id'" > /dev/null 2>&1 || true; fi
-        fi
+    while [ $((SECONDS - inicio)) -lt 15 ]; do
+        if [[ "$(teclado_en_uso)" == "$gboard/"* ]]; then return 0; fi
         sleep 1
     done
-    echo "Gboard no es el teclado puesto" >&2
-    return 1
+    pon_teclado "$gboard" 30 > /dev/null || { echo "Gboard no es el teclado puesto: $motivo" >&2; return 1; }
 }
+
+segundos_encendido() { adb_ shell cat /proc/uptime 2> /dev/null | tr -d '\r' | sed -n 's/^\([0-9]*\)\..*/\1/p' || true; }
+
+# reinicia_en_espanol: the emulator, restarted with Spanish as its language. Everything installed stays.
+reinicia_en_espanol() {
+    local motivo desde ahora fin
+    # Android keeps the language in both places, and the setting wins if it is there (Settings.System, SYSTEM_LOCALES).
+    adb_ shell 'setprop persist.sys.locale es-ES; settings put system system_locales es-ES; sync' > /dev/null 2>&1 || { echo "no se puede poner el idioma" >&2; return 1; }
+    # The settings go to disk a moment later.
+    sleep 5
+    adb_ shell sync > /dev/null 2>&1 || true
+    desde=$SECONDS
+    adb_ reboot > /dev/null 2>&1 || { echo "«adb reboot» no funciona" >&2; return 1; }
+    fin=$((SECONDS + 120))
+    # esperar.sh would take the old start for the new one.
+    while [ "$SECONDS" -lt "$fin" ] && [ "$(ADB_TOPE=10 adb_ shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; do sleep 1; done
+    # Its own failure is only a reason here: nothing of it goes to the summary or becomes an error of GitHub.
+    if ! motivo="$(GITHUB_STEP_SUMMARY="" EMULADOR_ARRANQUE=300 timeout 420 bash "$raiz/scripts/emulador/esperar.sh" 2>&1)"; then
+        motivo="$(sed -n 's/^::error:://p' <<< "$motivo" | tail -n 1)"
+        echo "el emulador no vuelve después de reiniciar (${motivo:-sin respuesta en 420 s})" >&2
+        return 1
+    fi
+    ahora="$(segundos_encendido)"
+    [ -n "$ahora" ] && [ "$ahora" -le $((SECONDS - desde + 5)) ] || { echo "el emulador no se ha reiniciado" >&2; return 1; }
+    esta_en_espanol || { echo "Android ha reiniciado, pero no está en español" >&2; return 1; }
+}
+esta_en_espanol() { [[ "$(adb_ shell am get-config 2> /dev/null | tr -d '\r' | sed -n 1p)" == *es-rES* ]]; }

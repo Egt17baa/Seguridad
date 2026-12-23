@@ -251,8 +251,14 @@ private fun openData(f: VaultFile, dek: ByteArray): Pair<ByteArray, Int> {
     return plain to version[0]
 }
 
-/** Seals [plain] as the data of [f], under the version [f] says, and then wipes it. */
-private fun sealData(f: VaultFile, dek: ByteArray, plain: ByteArray, random: SecureRandom): String = Nucleo.conSecreto(plain) {
+/** Only the version the data of [f] authenticate under ([openData]); the data are wiped. */
+private fun openVersion(f: VaultFile, dek: ByteArray): Int {
+    val (plain, version) = openData(f, dek)
+    return Nucleo.conSecreto(plain) { version }
+}
+
+/** Seals [plain] as the data of [f], under the version [f] says, and then wipes it, also if it fails. Internal only for `SealDataTest`. */
+internal fun sealData(f: VaultFile, dek: ByteArray, plain: ByteArray, random: SecureRandom): String = Nucleo.conSecreto(plain) {
     val nonce = randomBytes(NONCE_BYTES, random)
     val open = OpenFields(f)
     b64.encodeToString(Nucleo.llamar(NO_DERIVATION) { NucleoBoveda.bovedaSellarDatos(dek, open.numbers, open.format, open.salt, plain, nonce) })
@@ -502,21 +508,18 @@ object VaultCrypto {
      * tell a stale key from entries this version cannot decode ([VaultStore.unlockWithKey], F1).
      */
     fun authenticated(file: VaultFile, dek: ByteArray): VaultFile? {
-        val (json, version) = try {
-            openData(file, dek)
+        val version = try {
+            openVersion(file, dek)
         } catch (e: CryptoFailure) {
             return null
         }
-        json.fill(0)
         return file.copy(version = version)
     }
 
     /** [file] with its real version, found by which associated data opens its entries. */
     fun resolve(file: VaultFile, dek: ByteArray): VaultFile {
         if (file.version != VaultFile.VERSION_UNKNOWN) return file
-        val (json, version) = openData(file, dek)
-        json.fill(0)
-        return file.copy(version = version)
+        return file.copy(version = openVersion(file, dek))
     }
 
     /**

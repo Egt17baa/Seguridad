@@ -263,7 +263,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::{Campo, MAX_CAMPOS, TOPE, Tabla};
-    use crate::asignador::pruebas::sin_memoria;
+    use crate::asignador::pruebas::{borrados, sin_memoria};
     use crate::error::Codigo;
 
     // Un campo no se imprime ni se copia sin querer.
@@ -405,6 +405,19 @@ mod tests {
         c.confirmar(&[0x63; 96]).unwrap();
         assert_eq!(c.largo(false), TOPE);
         assert_eq!(c.unidades()[3999..4001], [0x61, 0x63]);
+    }
+
+    /// Soltar un campo libera su bloque, y el asignador lo pone a cero: sin eso el
+    /// número dejaría de valer, pero el texto seguiría en memoria (H-2 de la
+    /// revisión de la 0b.3).
+    #[test]
+    fn soltar_libera_y_borra_el_bloque() {
+        let t = Tabla::nueva();
+        let id = t.crear().unwrap();
+        t.con(id, |c| c.confirmar(&[0x61; TOPE])).unwrap();
+        let antes = borrados();
+        t.soltar(id).unwrap();
+        assert!(borrados() - antes >= TOPE * 2);
     }
 
     /// Sin memoria para crecer, ni el texto ni la composición cambian: se reserva antes de borrar nada.

@@ -90,9 +90,10 @@ fn aad(c: &Campos<'_>, que: &[u8], version: i32, mas: &[i64]) -> Result<Vec<u8>,
 
 /// Abre `sellado` en su sitio con `clave` y la primera versión del archivo que lo autentica, que da: la que dice, sea la
 /// que sea, y sin ella la 3 y la 2 (`candidates`), nunca la 4, que siempre se dice. Lo que no abre es
-/// [`Codigo::Autenticacion`], también lo más corto que un *nonce* y una etiqueta.
+/// [`Codigo::Autenticacion`], también lo más corto que un *nonce* y una etiqueta. La clave se pide en el tipo que se borra,
+/// aquí y en [`sellar`]: sacarla de él no compila.
 fn abrir(
-    clave: &[u8; CLAVE],
+    clave: &Zeroizing<[u8; CLAVE]>,
     c: &Campos<'_>,
     aad: fn(&Campos<'_>, i32) -> Result<Vec<u8>, Codigo>,
     sellado: &mut Vec<u8>,
@@ -121,7 +122,7 @@ fn abrir(
 
 /// Sella `claro` en su sitio con `clave` y le pone el *nonce* delante. `claro` tiene que venir con [`SITIO`] libre.
 fn sellar(
-    clave: &[u8; CLAVE],
+    clave: &Zeroizing<[u8; CLAVE]>,
     nonce: &[u8; NONCE],
     aad: &[u8],
     claro: &mut Vec<u8>,
@@ -174,7 +175,7 @@ pub(crate) fn envolver_clave(
 
 /// Los datos en claro, en el mismo búfer, y la versión con la que abren ([`abrir`]).
 pub(crate) fn abrir_datos(
-    dek: &[u8; CLAVE],
+    dek: &Zeroizing<[u8; CLAVE]>,
     c: &Campos<'_>,
     mut sellado: Zeroizing<Vec<u8>>,
 ) -> Result<(Zeroizing<Vec<u8>>, i32), Codigo> {
@@ -184,7 +185,7 @@ pub(crate) fn abrir_datos(
 
 /// Sella los datos en su propio búfer, que tiene que venir con [`SITIO`] libre ([`Codigo::Interno`] si no).
 pub(crate) fn sellar_datos(
-    dek: &[u8; CLAVE],
+    dek: &Zeroizing<[u8; CLAVE]>,
     c: &Campos<'_>,
     mut claro: Zeroizing<Vec<u8>>,
     nonce: &[u8; NONCE],
@@ -237,6 +238,10 @@ mod tests {
         }
     }
 
+    fn clave() -> Zeroizing<[u8; 32]> {
+        Zeroizing::new(DEK)
+    }
+
     fn maestra(texto: &str) -> Vec<u16> {
         texto.encode_utf16().collect()
     }
@@ -248,7 +253,7 @@ mod tests {
     }
 
     fn sellados(c: &Campos<'_>, datos: &[u8]) -> Zeroizing<Vec<u8>> {
-        sellar_datos(&DEK, c, con_sitio(datos), &NONCE).unwrap_or_default()
+        sellar_datos(&clave(), c, con_sitio(datos), &NONCE).unwrap_or_default()
     }
 
     /// Los datos asociados de los dos archivos, sacados de ellos con otro programa.
@@ -416,7 +421,7 @@ mod tests {
             let s = sellados(&con(sellada), b"datos");
             assert_eq!(s.len(), 5 + SITIO);
             for dice in [-1, 0, 1, 2, 3, 4, 5] {
-                let r = abrir_datos(&DEK, &con(dice), s.clone());
+                let r = abrir_datos(&clave(), &con(dice), s.clone());
                 if dice == sellada || (dice == 0 && [2, 3].contains(&sellada)) {
                     let (claro, version) = r.unwrap_or_default();
                     assert_eq!((&claro[..], version), (&b"datos"[..], sellada));
@@ -467,7 +472,7 @@ mod tests {
             },
         ];
         for (i, c) in otros.iter().enumerate() {
-            let r = abrir_datos(&DEK, c, s.clone()).err();
+            let r = abrir_datos(&clave(), c, s.clone()).err();
             assert_eq!(r, Some(Codigo::Autenticacion), "campo {i}");
         }
         for i in 0..s.len() {
@@ -475,14 +480,14 @@ mod tests {
             malo[i] ^= 1;
             let corto = Zeroizing::new(s[..i].to_vec());
             for (como, v) in [("tocado", malo), ("cortado", corto)] {
-                let r = abrir_datos(&DEK, &de_la_212(), v).err();
+                let r = abrir_datos(&clave(), &de_la_212(), v).err();
                 assert_eq!(r, Some(Codigo::Autenticacion), "{como} en {i}");
             }
         }
     }
 
-    /// Lo que se borra al soltar la clave derivada es su sitio entero, y lo que da la derivación es de ese tipo: ninguna
-    /// función de aquí la devuelve ni la copia.
+    /// Que el tipo que da la derivación borra su sitio entero al soltarse. No llama a [`abrir_clave`] ni a
+    /// [`envolver_clave`]: que ellas no saquen la KEK de ese tipo lo exigen `abrir` y `sellar`, que no admiten otro.
     #[test]
     fn la_kek_se_borra() {
         let coste = crate::prim::kdf::Coste {
@@ -506,18 +511,19 @@ mod tests {
     /// falla se suelta borrado.
     #[test]
     fn un_solo_bufer() {
-        const N: usize = if cfg!(miri) { 4096 } else { 1024 * 1024 };
+        // Con Miri, lo justo para que una copia de más pase del tope de 1 KiB.
+        const N: usize = if cfg!(miri) { 1024 } else { 1024 * 1024 };
         let claro = con_sitio(&vec![5; N]);
         let donde = claro.as_ptr();
         let antes = borrados();
-        let s = sellar_datos(&DEK, &de_la_212(), claro, &NONCE).unwrap_or_default();
+        let s = sellar_datos(&clave(), &de_la_212(), claro, &NONCE).unwrap_or_default();
         assert_eq!((s.len(), s.as_ptr()), (N + SITIO, donde));
         let otra = s.clone();
-        let (claro, _) = abrir_datos(&DEK, &de_la_212(), s).unwrap_or_default();
+        let (claro, _) = abrir_datos(&clave(), &de_la_212(), s).unwrap_or_default();
         assert_eq!((claro.len(), claro.as_ptr()), (N, donde));
         assert!(borrados() - antes < 1024, "{}", borrados() - antes);
         let antes = borrados();
-        assert!(abrir_datos(&[0; 32], &de_la_212(), otra).is_err());
+        assert!(abrir_datos(&Zeroizing::new([0; 32]), &de_la_212(), otra).is_err());
         assert!(borrados() - antes >= N);
     }
 
@@ -528,7 +534,7 @@ mod tests {
             let mut justo = Vec::new();
             justo.reserve_exact(4 + sitio);
             justo.extend_from_slice(b"hola");
-            let r = sellar_datos(&DEK, &de_la_212(), Zeroizing::new(justo), &NONCE);
+            let r = sellar_datos(&clave(), &de_la_212(), Zeroizing::new(justo), &NONCE);
             assert_eq!(r.err(), Some(Codigo::Interno), "{sitio}");
         }
     }
@@ -566,9 +572,9 @@ mod tests {
             [kdf, kdf, oom]
         );
         assert_eq!(
-            cada(&|| sellar_datos(&DEK, &c, con_sitio(b"datos"), &NONCE).err()),
+            cada(&|| sellar_datos(&clave(), &c, con_sitio(b"datos"), &NONCE).err()),
             [oom]
         );
-        assert_eq!(cada(&|| abrir_datos(&DEK, &c, s.clone()).err()), [oom]);
+        assert_eq!(cada(&|| abrir_datos(&clave(), &c, s.clone()).err()), [oom]);
     }
 }

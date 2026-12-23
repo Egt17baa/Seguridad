@@ -282,7 +282,8 @@ fun VaultScreen(
             if (state is VaultState.Unlocked && selection.isEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = newEntry,
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    // The icon says the name: material3 clears the semantics of the text (TalkBack would say nothing).
+                    icon = { Icon(Icons.Default.Add, contentDescription = if (totpOnly) "Código" else "Añadir") },
                     text = { Text(if (totpOnly) "Código" else "Añadir") },
                 )
             }

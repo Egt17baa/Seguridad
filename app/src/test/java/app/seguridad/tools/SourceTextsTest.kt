@@ -76,8 +76,7 @@ class SourceTextsTest {
     @Test
     fun theTestVariantTextsUseNoForbiddenWord() {
         testVariantTexts("pruebaAbort", "PruebaAbortActivity.kt", atLeast = 10)
-        // Only its name for now; its screen comes with task 0b.5.
-        testVariantTexts("pruebaCampo", "BuferDelCampo.kt", atLeast = 1)
+        testVariantTexts("pruebaCampo", "PruebaCampoActivity.kt", atLeast = 10)
     }
 
     private fun testVariantTexts(name: String, source: String, atLeast: Int) {

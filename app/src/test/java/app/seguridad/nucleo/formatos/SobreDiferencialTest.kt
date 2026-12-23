@@ -283,6 +283,19 @@ class SobreDiferencialTest {
         }
     }
 
+    /** Abrir y sellar los datos cuesta una sola copia nativa, también en la entrada: con 1 MiB, menos de 1,5 veces los datos. */
+    @Test fun unaSolaCopia() {
+        val c = Campos()
+        val claro = ByteArray(1024 * 1024) { 5 }
+        lateinit var sellado: ByteArray
+        fun borrados(f: () -> Unit): Long = NucleoNativo.probarBorrados().let { antes ->
+            f()
+            NucleoNativo.probarBorrados() - antes
+        }
+        for ((que, n) in listOf("sellar" to borrados { sellado = sellarDatos(c, claro) }, "abrir" to borrados { assertArrayEquals(claro, abrirDatos(c, sellado)) }))
+            assertTrue("$que: $n bytes", n in claro.size..claro.size * 3L / 2)
+    }
+
     /** Las claves de otro largo, que podría soltar la huella, no abren nada, y `authenticated` dice que son de otra bóveda. */
     @Test fun claveDeOtroLargo() {
         val (texto, buena) = deAntes(4)

@@ -510,6 +510,61 @@ class NucleoFuenteTest {
         assertTrue("the CI proves it rejects each one", "for feature in ${features.zip(marcas).joinToString(" ") { (f, m) -> "$f:$m" }}; do" in ci)
     }
 
+    /**
+     * H-4 of the review of task 0b.3: which .so goes in each build type. The published ones take only cargoAndroid's directory,
+     * which is built with no feature; each test variant has its own feature, output and target directories, and its code is in
+     * no other source set.
+     */
+    private fun soDeCadaVariante(app: String, nucleo: String): List<String> {
+        val problemas = mutableListOf<String>()
+        fun codigo(t: String) = t.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+        val a = codigo(app)
+        val n = codigo(nucleo)
+        val destinos = Regex("""sourceSets\.getByName\("(\w+)"\)\.jniLibs\.directories\.add\(layout\.buildDirectory\.dir\("(\w+)"\)""")
+            .findAll(a).map { it.groupValues[1] to it.groupValues[2] }.toList()
+        val esperados = listOf(
+            "debug" to "nucleoJniLibs", "release" to "nucleoJniLibs",
+            "pruebaAbort" to "nucleoJniLibsPruebaAbort", "pruebaCampo" to "nucleoJniLibsPruebaCampo",
+        )
+        if (destinos != esperados) problemas += "jniLibs: $destinos"
+        if (Regex("sourceSets").findAll(a).count() != esperados.size) problemas += "another use of sourceSets"
+        if (Regex("jniLibs").findAll(a).count() != esperados.size) problemas += "another use of jniLibs"
+        for (v in listOf("src/pruebaAbort", "src/pruebaCampo")) {
+            if (a.lines().filter { v in it }.any { !it.trim().startsWith("inputs.dir(\"$v\")") }) problemas += "$v used outside its variant"
+        }
+        val tareas = Regex("""= registrarCargoAndroid\(\s*"(\w+)", "[^"]*",\s*(.+), (\w+), "([^"]+)",\s*\)""")
+            .findAll(n).map { it.groupValues.drop(1) }.toList()
+        if (tareas != listOf(
+                listOf("cargoAndroid", "emptyList()", "nucleoJniLibs", "target/android"),
+                listOf("cargoAndroidPruebaAbort", "listOf(\"prueba-abort\")", "nucleoJniLibsPruebaAbort", "target/android-prueba-abort"),
+                listOf("cargoAndroidPruebaCampo", "listOf(\"prueba-campo\")", "nucleoJniLibsPruebaCampo", "target/android-prueba-campo"),
+            )
+        ) problemas += "tasks: $tareas"
+        for (dir in listOf("nucleoJniLibs", "nucleoJniLibsPruebaAbort", "nucleoJniLibsPruebaCampo")) {
+            if ("val $dir = layout.buildDirectory.dir(\"$dir\")\n" !in n) problemas += "$dir is another directory"
+        }
+        for (rama in listOf("\"mergePruebaAbortJniLibFolders\" -> cargoAndroidPruebaAbort\n", "\"mergePruebaCampoJniLibFolders\" -> cargoAndroidPruebaCampo\n", "else -> cargoAndroid\n")) {
+            if (rama !in n) problemas += "without $rama"
+        }
+        return problemas
+    }
+
+    @Test
+    fun cadaVarianteLlevaSuSo() {
+        val app = repoFile("app/build.gradle.kts").readText()
+        val nucleo = repoFile("gradle/nucleo.gradle.kts").readText()
+        assertEquals(emptyList<String>(), soDeCadaVariante(app, nucleo))
+        fun mal(texto: String, de: String, a: String) = texto.also { assertTrue(de, de in it) }.replaceFirst(de, a)
+        val release = "sourceSets.getByName(\"release\").jniLibs.directories.add(layout.buildDirectory.dir(\"nucleoJniLibs"
+        assertTrue(soDeCadaVariante(mal(app, "$release\"", "${release}PruebaCampo\""), nucleo).isNotEmpty())
+        val fuentes = "sourceSets.getByName(\"release\").java.directories.add(\"src/pruebaCampo/java\")\n    $release"
+        assertTrue(soDeCadaVariante(mal(app, release, fuentes), nucleo).isNotEmpty())
+        assertTrue(soDeCadaVariante(app, mal(nucleo, "    emptyList(), nucleoJniLibs,", "    listOf(\"prueba-campo\"), nucleoJniLibs,")).isNotEmpty())
+        assertTrue(soDeCadaVariante(app, mal(nucleo, "nucleoJniLibsPruebaCampo, \"target", "nucleoJniLibs, \"target")).isNotEmpty())
+        assertTrue(soDeCadaVariante(app, mal(nucleo, "buildDirectory.dir(\"nucleoJniLibsPruebaCampo\")", "buildDirectory.dir(\"nucleoJniLibs\")")).isNotEmpty())
+        assertTrue(soDeCadaVariante(app, mal(nucleo, "else -> cargoAndroid\n", "else -> cargoAndroidPruebaCampo\n")).isNotEmpty())
+    }
+
     @Test
     fun nadaDeJString() {
         // I-4 of the branch review: also the names of jni 0.22 (elements and modified UTF-8 copies), in every file.
