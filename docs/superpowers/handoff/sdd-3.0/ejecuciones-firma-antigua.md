@@ -4,7 +4,9 @@ Leído por la API de GitHub el 23-12-2026. GitHub conserva todas las de `build-a
 
 La firma con los secretos entró con el propio flujo (`8432f2d1`, 23-10-2026), y no hay una forma fiable de separar por los pasos las que usaron la clave de las que no. Por eso la tabla lleva **las 191**, que es una cuenta por exceso: muchas solo usaron la clave de prueba. Las otras 56 (la web y sus publicaciones) no firman nada; con los secretos en el repositorio también habrían podido leerlos, y son de la misma cuenta.
 
-**Lo que no dice esto:** no demuestra que nadie copiara la clave, solo que en las ejecuciones conservadas no hay ninguna de otra cuenta. Una ejecución borrada a mano dejaría un hueco en la numeración, y no hay ninguno en `build-apk.yml`; en las otras no se ha mirado. **Falta** que el dueño confirme quién ha tenido permiso de escritura en el repositorio.
+**Lo que no dice esto:** no demuestra que nadie copiara la clave, solo que en las ejecuciones conservadas no hay ninguna de otra cuenta. Una ejecución borrada a mano dejaría un hueco en la numeración, y no hay ninguno en `build-apk.yml`; en las otras no se ha mirado.
+
+**Quién puede escribir:** el 23-12-2026 los ajustes dicen «0 collaborators have access to this repository. Only you can contribute to this repository.» Es el estado de ese día: falta que el dueño confirme que nunca hubo nadie. Aparte de las personas, la aplicación de GitHub con la que trabaja Claude escribe en el repositorio en nombre de su cuenta; no se han mirado otras aplicaciones ni las *deploy keys*.
 
 | Ejecución | Causa | Rama o etiqueta | Commit | Fecha |
 |---|---|---|---|---|

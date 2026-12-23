@@ -516,3 +516,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - B-1, para el plan antes de la 2.12: `flujoLote` solo admite `.sgenc` y rechaza el último registro corto de un archivo para un contacto. Faltan en la 2.12 la clase del flujo, esa regla y el test de uno, dos y tres fallos.
 - B-2, frases viejas: `EfectosDeFlujoTest.kt:19-20` y el plan de la parte 2 (líneas 13 y 471, y «sin tocarlos» de la §2).
 - Pendiente de la ronda: V1 a V4 con un registro, `medidas-parte-2.md` al día, la suite entera y Miri en la CI.
+- O-3 del Abogado: el dueño ha enseñado que hoy no hay ningún colaborador en el repositorio. Falta que confirme que nunca lo hubo; con eso se puede poner O-1.
