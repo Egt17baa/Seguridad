@@ -556,4 +556,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **U-2 (Importante):** decir que las letras sueltas no se ven y, si se puede, apuntarlas. Un trozo de 4 a 7 en «Propio» se mira antes del veredicto.
 - **U-4 y U-5 (Menores):** medir el autorrelleno por sesiones nuevas, con «De hoy» de control; comprobar el contenido de «Propio» tras los volcados de «escrito». **U-6 (Info):** `vuelca` repetida, 16 cierres guardados, R8 y «Basura».
 - Autorrelleno, para la 0b.10: el campo propio no se ofrece ni entrega su contenido (`AUTOFILL_TYPE_NONE`), leído en Android 16. Las «20 líneas» son el tope del historial.
-- U-3 va aparte, al director.
+- U-3 va aparte, al director, que ya ha decidido (R30, fuera del repositorio hasta que haya arreglo).
