@@ -1218,6 +1218,7 @@ class WorkflowHardeningTest {
         // after the dumps of a full field (U-5).
         needs(
             "campo-memoria.sh", "return 1; }\n    ya_hay_basura=1\n", "ni las letras sueltas, que el teclado entrega una a una", "[ \"\$trozo\" -ge 4 ] && [ \"\$trozo\" -le 7 ]",
+            "py trozo \"\$volcado\" \"\$sin_escribir\"", "\n    [ \"\${a_mirar[\$una]}\" -gt \"\$mayor_azar\" ] || continue\n",
             "\n        done\n        if [ \"\$momento\" = escrito ] && [ \"\$campo\" = Propio ]; then\n            mide \"\$campo\" \"bien=\$patron\"\n            [ \"\$cual\" = bien ] || sin_medir ",
         )
         // U-4: only what is new in the history counts, a plain field is the control, and the dump goes to no file.
