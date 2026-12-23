@@ -57,8 +57,22 @@ En la CI #198, `medidas-arm64` acabó en rojo con «La firma del mensaje no es v
 
 - **Lo que se sabe:** la etiqueta de HPKE casó, así que el mensaje llegó bien. Falló la verificación de Ed25519 del oráculo, o los bytes que se le dieron.
 - **Descartado leyendo el código:** hay un solo hilo, la identidad del oráculo guarda y da copias, y nadie la cierra ni borra sus datos.
-- **No se reproduce** en x86_64 (20 000 vueltas) ni con la misma JVM para arm64 bajo qemu (6 000 vueltas con cada una de cuatro combinaciones de CPU y prueba, y unas 20 pasadas más con las opciones de estrés del compilador). qemu no imita el orden de la memoria ni ese procesador.
-- **Hipótesis:** un error del compilador de la JVM en arm64. No hay un aviso público que case. La decide la sección `diagnostico` de `Medidas.kt`, que solo corre en arm64: repite el mismo mensaje en doce procesos nuevos, unos como siempre y otros sin SVE, sin vectorizar, sin el segundo compilador o sin compilar, y cuenta qué pieza falla.
+- **Se reproduce también en x86_64, sin el núcleo** (R1-1 del repaso de la zona 1, que corrige lo que decía aquí). Firmar y comprobar textos solo con el oráculo falla **una vez por proceso**, hacia la vuelta 5 000, si se meten espacios en la firma; un bucle simple no lo enseña. Con la misma JVM para arm64 bajo qemu no salió.
+- **Dónde está en x86_64:** en el código que el segundo compilador de la JVM (C2) genera para `verifySignedText`, que es Kotlin del oráculo. **No es Bouncy Castle.** La JVM es la 21.0.13.1, con AVX-512:
+
+| Opciones | Procesos que fallan |
+|---|---|
+| Por defecto (dos series) | 13 y 15 de 16 |
+| **`-XX:UseAVX=2`** | **0 de 16** |
+| `-XX:TieredStopAtLevel=1` (sin C2) | 0 de 16 |
+| Sin C2 en `rfc8032` de Bouncy Castle | 14 de 16 |
+| Sin C2 en `rfc7748` | 10 de 10 |
+| Sin C2 en `verifySignedText` | 0 de 12 |
+| La misma serie, por defecto | 4 de 12 |
+
+- **Decidido:** los tests de la JVM, de `app` y de `jvm-check`, van con `-XX:UseAVX=2` en x86_64 y sin C2 en cualquier otra (`gradle/nucleo.gradle.kts`). Las medidas no: falsearía los tiempos, y ahí un fallo del oráculo sigue siendo «SIN MEDIR».
+- **En arm64, probable y sin demostrar:** que sea el mismo compilador. AVX-512 no existe allí. Lo decide la sección `diagnostico` de `Medidas.kt`, que solo corre en arm64: repite el mismo mensaje en doce procesos nuevos, unos como siempre y otros sin SVE, sin vectorizar, sin el segundo compilador o sin compilar, y cuenta qué pieza falla.
+- **La app no usa esta JVM.** Avisar a OpenJDK es decisión del dueño.
 - **Desde ahora**, un fallo del oráculo se escribe, se cuenta al final y deja esa comparación en «SIN MEDIR». **Un fallo del núcleo sigue siendo rojo.** Comprobado rompiendo cada uno a propósito.
 - **Qué depende de él:** en arm64, solo las proporciones de estas medidas. Los vectores del núcleo corren allí sin el oráculo, y los tests diferenciales corren en x86_64.
 

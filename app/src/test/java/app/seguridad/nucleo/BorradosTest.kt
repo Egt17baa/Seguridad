@@ -3,35 +3,80 @@
 package app.seguridad.nucleo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import java.io.File
 
 /**
- * 3.0, part 2 (Z1-1 and Z1-3 of its audit): every wipe of a key or of data in the open, in the vault, in the cryptography and in
- * what they use. A wipe that goes missing changes no result, so no other test sees it: that happened twice in the vault. Here the
- * list is closed, in the order of each file: which function wipes, inside which `finally` or `catch`, and what. A new wipe needs
- * its row, and a row only goes when what it wiped is gone too.
+ * 3.0, part 2 (Z1-1, Z1-3 and R1-2 of its audit): every wipe of a key or of data in the open, in the vault, in the cryptography and
+ * in what they use. A wipe that goes missing changes no result, so no other test sees it: that happened twice in the vault. Here the
+ * list is closed, in the order of each file: which function wipes, inside which block (nothing if it is the function's own), and what.
+ * A new wipe needs its row, and a row only goes when what it wiped is gone too. What is in a comment does not count, and a wipe right
+ * after a `throw`, a `return` or an `if` with no braces says so in its row, because it may never run.
  */
 class BorradosTest {
     private val raiz = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/app/seguridad") }.first { it.isDirectory }
 
     private val borrado = Regex("""\.fill\((0|'\\u0000')\)|\bconSecreto\(|\.wipe\(\)""")
     private val funcion = Regex("""\bfun (?:<[^>]+> )?(?:\w+\.)?(\w+)\(""")
+    private val salto = Regex("""^(throw|return)\b""")
+    private val conCondicion = Regex("""^(\} )?(else )?(if|while|for) \(""")
 
     private fun String.margen() = length - trimStart().length
 
+    /** Whether it is an `if`, an `else` or a loop whose body, with no braces, is the next line. */
+    private fun sinLlaves(linea: String): Boolean {
+        if (linea.endsWith("else")) return true
+        val desde = conCondicion.find(linea)?.range?.last ?: return false
+        var hondo = 0
+        val cierra = (desde until linea.length).first { i ->
+            if (linea[i] == '(') hondo++ else if (linea[i] == ')') hondo--
+            hondo == 0 || i == linea.length - 1
+        }
+        return cierra == linea.length - 1
+    }
+
+    /** [codigo] with its comments as spaces, so every line keeps its place. Kotlin's block comments nest. */
+    private fun sinComentarios(codigo: String): String {
+        val sale = StringBuilder()
+        var i = 0
+        var hondo = 0
+        var cadena = ""
+        while (i < codigo.length) {
+            fun sigue(t: String) = codigo.startsWith(t, i)
+            val toma = when {
+                hondo > 0 && sigue("*/") -> { hondo--; "  " }
+                hondo > 0 && sigue("/*") -> { hondo++; "  " }
+                hondo > 0 -> if (codigo[i] == '\n') "\n" else " "
+                cadena.isNotEmpty() && sigue(cadena) -> cadena.also { cadena = "" }
+                cadena.isNotEmpty() && cadena.length == 1 && codigo[i] == '\\' -> codigo.substring(i, i + 2)
+                cadena.isNotEmpty() -> codigo.substring(i, i + 1)
+                sigue("/*") -> { hondo++; "  " }
+                sigue("//") -> " ".repeat(codigo.indexOf('\n', i).let { if (it < 0) codigo.length else it } - i)
+                sigue("\"\"\"") -> { cadena = "\"\"\""; cadena }
+                codigo[i] == '"' || codigo[i] == '\'' -> { cadena = codigo.substring(i, i + 1); cadena }
+                else -> codigo.substring(i, i + 1)
+            }
+            sale.append(toma)
+            i += toma.length
+        }
+        return sale.toString()
+    }
+
     private fun borrados(codigo: String): List<String> {
-        val lineas = codigo.lines()
-        return lineas.indices.filter { i ->
-            val l = lineas[i].trimStart()
-            borrado.containsMatchIn(l) && !l.startsWith("*") && !l.startsWith("//") && "inline fun <T> conSecreto" !in l
-        }.map { i ->
+        val lineas = sinComentarios(codigo).lines()
+        return lineas.indices.filter { borrado.containsMatchIn(lineas[it]) && "inline fun <T> conSecreto" !in lineas[it] }.map { i ->
             val donde = (i downTo 0).firstNotNullOfOrNull { funcion.find(lineas[it])?.groupValues?.get(1) }.orEmpty()
-            val bloque = (i - 1 downTo 0).map { lineas[it] }.firstOrNull { it.isNotBlank() && it.margen() < lineas[i].margen() }.orEmpty()
-            val rama = Regex("^} (finally|catch \\(.*?\\)) \\{").find(bloque.trim())?.groupValues?.get(1).orEmpty()
-            val que = lineas[i].trim().replace(Regex("\\s+//.*"), "")
+            val abre = (i - 1 downTo 0).map { lineas[it] }.firstOrNull { it.isNotBlank() && it.margen() < lineas[i].margen() }.orEmpty().trim()
+            val bloque = when {
+                "fun " in lineas[i] || "fun $donde(" in abre || abre.startsWith(")") -> ""
+                else -> abre.removePrefix("} ").removeSuffix(" {")
+            }
+            val antes = (i - 1 downTo 0).map { lineas[it] }.firstOrNull { it.isNotBlank() }.orEmpty()
+            val sospecha = if (sinLlaves(antes.trim()) || (antes.margen() == lineas[i].margen() && salto.containsMatchIn(antes.trim()))) "TRAS «${antes.trim()}»: " else ""
+            val que = lineas[i].trim()
             // Of a function with its body in the same line, only the body.
-            "$donde | $rama | ${if ("fun " in que) que.substringAfter(" = ") else que}"
+            "$donde | $bloque | $sospecha${if ("fun " in que) que.substringAfter(" = ") else que}"
         }
     }
 
@@ -55,9 +100,27 @@ class BorradosTest {
             ),
         )
     }
+
+    /** R1-2: written, but it does not run. Each one changes the row, or takes it away. */
+    @Test
+    fun unBorradoQueNoSeEjecutaSeVe() {
+        fun de(cuerpo: String) = borrados("fun f() {\n$cuerpo\n}\n")
+        val bien = listOf("f |  | k.fill(0)")
+        assertEquals(bien, de("    k.fill(0)"))
+        assertEquals(bien, de("    val t = \"image/*\"\n    if (a) f(b)\n    k.fill(0)"))
+        for (cuerpo in listOf(
+            "    throw e\n    k.fill(0)",
+            "    return\n\n    // nota\n    k.fill(0)",
+            "    if (false)\n    k.fill(0)",
+            "    if (false)\n        k.fill(0)",
+            "    if (false) {\n        k.fill(0)\n    }",
+            "    /*\n    k.fill(0)\n    */",
+            "    /* a /* b */\n    k.fill(0) */",
+        )) assertNotEquals(cuerpo, bien, de(cuerpo))
+    }
 }
 
-/** `function | finally or catch | what`, by file. */
+/** `function | block | what`, by file. */
 private val BORRADOS = """
     # core/Streams.kt
      | finally | out.wipe()
@@ -65,23 +128,23 @@ private val BORRADOS = """
     wipe |  | if (!handedOver) data.fill(0)
     # crypto/Bip39.kt
     checksumOk |  | entropyOf(list)?.also { it.fill(0) } != null
-    entropyOf |  | hash.fill(0)
-    entropyOf |  | entropy.fill(0)
+    entropyOf | try | hash.fill(0)
+    entropyOf | if (checksum != expected) | entropy.fill(0)
     entropyOf | finally | idx.fill(0)
     phraseOf |  | hash.fill(0)
     phraseOf | finally | idx.fill(0)
     # crypto/Crypto.kt
-    encryptText |  | Nucleo.conSecreto(plain.toByteArray(Charsets.UTF_8)) {
+    encryptText | val token = Nucleo.llamar(Nucleo.Contexto.Formato({ kdf }) { null }) | Nucleo.conSecreto(plain.toByteArray(Charsets.UTF_8)) {
     decryptText |  | return Nucleo.conSecreto(plain) { it.toString(Charsets.UTF_8) }
     # crypto/FileCrypto.kt
     encryptStream | finally | current.fill(0)
     encryptStream | finally | next.fill(0)
-    decryptStream |  | batch.fill(0)
+    decryptStream | while (true) | batch.fill(0)
     decryptStream | finally | batch.fill(0)
     # crypto/Hashes.kt
     sha1HexChars | finally | ascii.fill(0)
     # crypto/OtpMigration.kt
-    otpParameters |  | 1 -> { expect(wire, 2); secret.fill(0); secret = bytes() }
+    otpParameters | when (field) | 1 -> { expect(wire, 2); secret.fill(0); secret = bytes() }
     left | finally | secret.fill(0)
     parseOtpMigration | finally | payload.fill(0)
     # crypto/Totp.kt
@@ -108,9 +171,9 @@ private val BORRADOS = """
     conSecreto | finally | array.fill('\u0000')
     # vault/Attachments.kt
     add | finally | plain.fill(0)
-    read |  | plain.fill(0)
+    read | if (plain.size > MAX_ATTACHMENT_BYTES) | plain.fill(0)
     add | finally | key.fill(0)
-    open |  | plain.fill(0)
+    open | if (plain.size.toLong() != ref.size) | plain.fill(0)
     open | finally | key?.fill(0)
     # vault/BackupCheck.kt
     checkBackup | finally | key?.fill(0)
@@ -122,7 +185,7 @@ private val BORRADOS = """
     newIdentityEntry | finally | seed.fill(0)
     renewedIdentityEntry | finally | seed.fill(0)
     # vault/FormHelpers.kt
-    detectPasted |  | entropy.fill(0)
+    detectPasted | for ((bip, form) in seeds.readers) | entropy.fill(0)
     # vault/PkActions.kt
     saveReceivedFile | finally | buffer.fill(0)
     # vault/TotpImport.kt
@@ -135,22 +198,22 @@ private val BORRADOS = """
     readJson | finally | json.fill(0)
     changeMaster | catch (e: Throwable) | newDek.fill(0)
     # vault/VaultStore.kt
-    commit |  | key.fill(0)
-    opened |  | key.fill(0)
-    opened |  | if (dek !== key) dek?.fill(0)
-    creationFailed |  | key.fill(0)
-    unlock |  | master.fill('\u0000')
+    commit | if (mustSave || (e !is Exception && e !is OutOfMemoryError)) | key.fill(0)
+    opened | if (data == null || epoch != since || !active()) | key.fill(0)
+    opened | synchronized(opening) | if (dek !== key) dek?.fill(0)
+    creationFailed | synchronized(opening) | key.fill(0)
+    unlock | withContext(NonCancellable) | master.fill('\u0000')
     unlockLocked | catch (e: OutOfMemoryError) | key.fill(0)
     unlockLocked | catch (e: Throwable) | key.fill(0)
-    unlockLocked |  | key.fill(0)
+    unlockLocked | if (!active()) | key.fill(0)
     unlockWithKey | catch (e: Throwable) | synchronized(opening) { if (dek !== key) key.fill(0) }
     unlockWithKeyLocked |  | val v = synchronized(opening) { vault } ?: return false.also { key.fill(0) }
     unlockWithKeyLocked |  | if (!active()) return false.also { key.fill(0) }
-    unlockWithKeyLocked |  | key.fill(0)
-    unlockWithKeyLocked |  | key.fill(0)
+    unlockWithKeyLocked | if (!VaultCrypto.opens(v)) | key.fill(0)
+    unlockWithKeyLocked | VaultCrypto.biometricRefusal(v, now(), clockHighWater())?.let { refusal -> | key.fill(0)
     unlockWithKeyLocked | catch (e: OutOfMemoryError) | key.fill(0)
     unlockWithKeyLocked |  | if (!active()) return false.also { key.fill(0) }
-    unlockWithKeyLocked |  | key.fill(0)
+    unlockWithKeyLocked | if (known == null) | key.fill(0)
     unlockWithKeyLocked | catch (e: OutOfMemoryError) | key.fill(0)
     unlockWithKeyLocked | catch (e: CryptoFailure) | key.fill(0)
     unlockWithKeyLocked |  | if (!active()) return false.also { key.fill(0) }
@@ -159,14 +222,14 @@ private val BORRADOS = """
     lock |  | dek?.fill(0)
     modifyData |  | val current = (_state.value as? VaultState.Unlocked)?.data ?: return@withLock false.also { key.fill(0) }
     modifyData | catch (e: Throwable) | key.fill(0)
-    modifyData |  | key.fill(0)
+    modifyData | if (next == null) | key.fill(0)
     addAttachment | finally | plain.fill(0)
     openAttachment | catch (e: Throwable) | plain?.fill(0)
-    openAttachment |  | opened.fill(0)
+    openAttachment | if (epoch != since) | opened.fill(0)
     changeMaster | finally | key.fill(0)
     changeMaster | finally | newKey.fill(0)
     replace | catch (e: OutOfMemoryError) | key.fill(0)
     replace | catch (e: Throwable) | key.fill(0)
-    replace |  | key.fill(0)
+    replace | if (!written) | key.fill(0)
     importedNotOpened |  | key.fill(0)
 """.trimIndent()
