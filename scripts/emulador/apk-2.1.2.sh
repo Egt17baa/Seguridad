@@ -7,7 +7,7 @@
 #
 # Leaves publicado.apk (as downloaded) and clavero-2.1.2.apk (the same entries, signed with the public test key, so that the
 # APK of build can update it: Android asks for the same key). Downloaded from the public release with no credential, and
-# checked before anything uses it: the sum fixed here, the upload key's certificate, versionCode 143 and the commit of v2.1.2.
+# checked before anything uses it: the sum fixed here, the old upload key's certificate, versionCode 143 and the commit of v2.1.2.
 set -euo pipefail
 destino="${1:?uso: apk-2.1.2.sh <carpeta>}"
 export RUNNER_TEMP="${RUNNER_TEMP:-$destino}"
@@ -15,8 +15,9 @@ export RUNNER_TEMP="${RUNNER_TEMP:-$destino}"
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
 URL="https://github.com/Egt17baa/Seguridad/releases/download/v2.1.2/Clavero-v2.1.2.apk"
 SUMA="3ab35808454d3525c44506e1070a241080b5774408be4bed333b33942fe3dd4c"
-# The certificate of the upload key, the same constant as in build-apk.yml.
-HUELLA_DE_SUBIDA="746398EA37065CF0F3B2ACA223FB8CDB79167CB4C53B8D21EFE3C0711793DF9E"
+# The certificate of the old upload key, the one of everything published up to the 2.1.2. It is not the one of build-apk.yml,
+# which is the key of 3.0 onwards (decision of the owner, 23-12-2026): this one is a fact of the 2.1.2 and never changes.
+HUELLA_ANTIGUA_DE_SUBIDA="746398EA37065CF0F3B2ACA223FB8CDB79167CB4C53B8D21EFE3C0711793DF9E"
 COMMIT="9a994b07262e31f128fe89b81099019e16964451"
 mkdir -p "$destino"
 publicado="$destino/publicado.apk"
@@ -42,12 +43,12 @@ curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '
     || falla "No se ha podido descargar el APK publicado de la 2.1.2."
 suma_bien "$publicado" || falla "El APK descargado no tiene la suma SHA-256 de la 2.1.2 publicada."
 huella="$(certificado "$publicado")"
-[ "$huella" = "$HUELLA_DE_SUBIDA" ] || falla "El APK publicado no está firmado con la clave de subida."
+[ "$huella" = "$HUELLA_ANTIGUA_DE_SUBIDA" ] || falla "El APK publicado no está firmado con la clave de subida de entonces."
 ficha="$("$(herramienta aapt2)" dump badging "$publicado")" || falla "aapt2 no lee el APK publicado."
 grep -q "^package: name='io.github.egt17baa.seguridad' versionCode='143' versionName='2.1.2' " <<< "$ficha" || falla "El APK publicado no es Clavero 2.1.2 con versionCode 143."
 control="$(unzip -p "$publicado" META-INF/version-control-info.textproto)" || falla "El APK publicado no dice de qué commit sale."
 grep -Eq "^ *revision: \"$COMMIT\"\$" <<< "$control" || falla "El APK publicado no sale del commit de la v2.1.2."
-di "Publicado: suma, huella de subida, versionCode 143 y commit de la v2.1.2."
+di "Publicado: suma, huella de subida de entonces, versionCode 143 y commit de la v2.1.2."
 
 "$(herramienta apksigner)" sign --ks "$raiz/app/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android \
     --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false --out "$firmado" "$publicado"

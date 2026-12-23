@@ -450,7 +450,7 @@ class WorkflowHardeningTest {
         |permissions:
         |  contents: read
         |env:
-        |  UPLOAD_CERT_SHA256: 746398EA37065CF0F3B2ACA223FB8CDB79167CB4C53B8D21EFE3C0711793DF9E
+        |  UPLOAD_CERT_SHA256: 45621DA96189D23D3E6B25D16A24854F562EC99BD1A001255F21187CD77989D8
         |jobs:
     """.trimMargin().lines().filter { it.isNotBlank() }
 
@@ -483,6 +483,7 @@ class WorkflowHardeningTest {
         val pinned = Regex("""^\s*UPLOAD_CERT_SHA256:\s*([0-9A-Fa-f]{64})\s*$""", RegexOption.MULTILINE).find(y)?.groupValues?.get(1)
         if (published == null || pinned == null || !published.equals(pinned, ignoreCase = true)) problems += "UPLOAD_CERT_SHA256 $pinned, PUBLICAR $published"
         // Task P.5: comprobar-firma compares it (its lines are fixed, above), and nothing sets it again.
+        if (OLD_UPLOAD_CERT.equals(pinned, ignoreCase = true)) problems += "UPLOAD_CERT_SHA256 is the old key"
         val uses = lines(y).filter { (_, l) -> "UPLOAD_CERT_SHA256" in l && "echo " !in l }.map { it.first }
         if (uses != listOf(null, "comprobar-firma", "comprobar-publicada")) problems += "UPLOAD_CERT_SHA256 in $uses"
         return problems
@@ -1168,7 +1169,7 @@ class WorkflowHardeningTest {
         suma_bien "§publicado" || falla "El APK descargado no tiene la suma SHA-256 de la 2.1.2 publicada."
         certs="§("§(herramienta apksigner)" verify --print-certs "§1")" || falla "apksigner no da por buena la firma de §(basename "§1")."
         [[ "§huella" =~ ^[0-9A-F]{64}§ ]] || falla "§(basename "§1") no tiene un solo firmante."
-        [ "§huella" = "§HUELLA_DE_SUBIDA" ] || falla "El APK publicado no está firmado con la clave de subida."
+        [ "§huella" = "§HUELLA_ANTIGUA_DE_SUBIDA" ] || falla "El APK publicado no está firmado con la clave de subida de entonces."
         grep -q "^package: name='io.github.egt17baa.seguridad' versionCode='143' versionName='2.1.2' " <<< "§ficha" || falla "El APK publicado no es Clavero 2.1.2 con versionCode 143."
         grep -Eq "^ *revision: \"§COMMIT\"\§" <<< "§control" || falla "El APK publicado no sale del commit de la v2.1.2."
         [ "§huella" = "§HUELLA_DE_PRUEBA" ] || falla "La copia no está firmada con la clave pública de prueba."
@@ -1218,11 +1219,10 @@ class WorkflowHardeningTest {
      */
     private fun updateScripts(apk: String, update: String): List<String> {
         val problems = mutableListOf<String>()
-        val uploadCert = Regex("""UPLOAD_CERT_SHA256:\s*([0-9A-F]{64})""").find(yaml)!!.groupValues[1]
         fun body(s: String, name: String) = s.substringAfter("\n$name() {\n", "").substringBefore("\n}\n")
         val steps = listOf(
             "releases/download/v2.1.2/Clavero-v2.1.2.apk", "3ab35808454d3525c44506e1070a241080b5774408be4bed333b33942fe3dd4c", "suma_bien \"\$publicado\"",
-            uploadCert, "versionCode='143' versionName='2.1.2'", "9a994b07262e31f128fe89b81099019e16964451", "entradas \"\$publicado\" \"\$firmado\"",
+            "HUELLA_ANTIGUA_DE_SUBIDA=\"$OLD_UPLOAD_CERT\"", "versionCode='143' versionName='2.1.2'", "9a994b07262e31f128fe89b81099019e16964451", "entradas \"\$publicado\" \"\$firmado\"",
         )
         for (s in steps) if (s !in apk) problems += "apk-2.1.2.sh without: $s"
         if ("sha256sum --check --status" !in body(apk, "suma_bien")) problems += "apk-2.1.2.sh does not check the sum"
@@ -1403,7 +1403,8 @@ class WorkflowHardeningTest {
         )) assertTrue("subida.sh: $to", emulatorScripts(without("subida.sh", from, to)).isNotEmpty())
         for ((from, to) in listOf(
             "suma_bien \"\$publicado\" || falla" to "suma_bien \"\$publicado\" || di",
-            "[ \"\$huella\" = \"\$HUELLA_DE_SUBIDA\" ] || falla" to "true || falla",
+            "[ \"\$huella\" = \"\$HUELLA_ANTIGUA_DE_SUBIDA\" ] || falla" to "true || falla",
+            OLD_UPLOAD_CERT to "45621DA96189D23D3E6B25D16A24854F562EC99BD1A001255F21187CD77989D8",
             "<<< \"\$ficha\" || falla" to "<<< \"\$ficha\" || di",
             "<<< \"\$control\" || falla" to "<<< \"\$control\" || di",
             "|| falla \"La copia firmada de nuevo" to "|| di \"La copia firmada de nuevo",
@@ -2037,7 +2038,9 @@ class WorkflowHardeningTest {
         refused("comprobar-firma", "Clavero-sin-firmar.apk\" \\\n", "Clavero-sin-firmar.apk\" \\ # ; exit 0\n")
         refused("comprobar-firma", "            --firmado \"\$RUNNER_TEMP", "            # x\n            --firmado \"\$RUNNER_TEMP")
         assertTrue(secrets(yaml.trimEnd() + "\n\n  play-bundle:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./gradlew :app:bundleRelease\n").isNotEmpty())
-        assertTrue(certificate(altered("746398EA", "746398EB"), publicar).isNotEmpty())
+        assertTrue(certificate(altered("45621DA9", "45621DA8"), publicar).isNotEmpty())
+        // Decision R27: the key of what was published up to 2.1.2 does not sign any more.
+        assertTrue(certificate(altered("45621DA96189D23D3E6B25D16A24854F562EC99BD1A001255F21187CD77989D8", OLD_UPLOAD_CERT), publicar).isNotEmpty())
         assertTrue(certificate(altered("--huella \"\$UPLOAD_CERT_SHA256\"", "--huella C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834"), publicar).isNotEmpty())
     }
 }

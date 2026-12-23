@@ -29,9 +29,9 @@ permissions:
 # secrets: it is only the approval of the job publicar.
 
 # SHA-256 of the upload key's certificate (public; docs/PUBLICAR.md, section 1). comprobar-firma fails if the signed APK has
-# another one. If the upload key is ever replaced (docs/PUBLICAR.md, section 7), change it here too.
+# another one. It is the key of 3.0 onwards: what was published up to 2.1.2 has the old one (apk-2.1.2.sh). If the upload key is ever replaced (docs/PUBLICAR.md, section 7), change it here too.
 env:
-  UPLOAD_CERT_SHA256: 746398EA37065CF0F3B2ACA223FB8CDB79167CB4C53B8D21EFE3C0711793DF9E
+  UPLOAD_CERT_SHA256: 45621DA96189D23D3E6B25D16A24854F562EC99BD1A001255F21187CD77989D8
 
 jobs:
   # Always, and with no secret: tests, compiles the release APK without a signature and checks it. That very APK is the one

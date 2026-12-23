@@ -8,28 +8,35 @@ Clavero se llamaba «Seguridad» hasta la 1.2.2. El nombre visible cambió en la
 
 El APK de *Releases* se firma con la **clave de subida**: un almacén de claves y sus contraseñas, que en GitHub van en los cuatro secretos `SEGURIDAD_*` ([README](../README.md#firma)). Android solo instala una versión encima de otra si las firma la misma clave y son la misma app.
 
-Huella SHA-256 del certificado de esa clave (es pública, no es un secreto):
+**La clave cambió el 23-12-2026, para la 3.0** (decisión del dueño). Huella SHA-256 del certificado de la nueva (es pública, no es un secreto):
+
+```
+45:62:1D:A9:61:89:D2:3D:3E:6B:25:D1:6A:24:85:4F:56:2E:C9:9B:D1:A0:01:25:5F:21:18:7C:D7:79:89:D8
+```
+
+Con `apksigner verify --print-certs` sale así: `Signer #1 certificate SHA-256 digest: 45621da96189d23d3e6b25d16a24854f562ec99bd1a001255f21187cd77989d8`. Es también `UPLOAD_CERT_SHA256` en `.github/workflows/build-apk.yml`: la CI no da por buena ninguna otra, tampoco la antigua.
+
+Los diez APK de Clavero publicados de la 1.3.0 a la 2.1.2 llevan la antigua (comprobado el 22-12-2026):
 
 ```
 74:63:98:EA:37:06:5C:F0:F3:B2:AC:A2:23:FB:8C:DB:79:16:7C:B4:C5:3B:8D:21:EF:E3:C0:71:17:93:DF:9E
 ```
 
-Con `apksigner verify --print-certs` sale así: `Signer #1 certificate SHA-256 digest: 746398ea37065cf0f3b2aca223fb8cdb79167cb4c53b8d21efe3c0711793df9e`. Es también `UPLOAD_CERT_SHA256` en `.github/workflows/build-apk.yml`, y la de los diez APK de Clavero publicados de la 1.3.0 a la 2.1.2 (comprobado el 22-12-2026). Si sale `C0:01:4D:F6:…:18:34`, el APK lleva la clave de prueba pública (`app/debug.keystore`) y no se distribuye: cualquiera puede firmar una «actualización» con esa clave.
+Con la clave antigua no se firma ninguna versión más, y su huella solo sirve para comprobar esos APK. Si sale `C0:01:4D:F6:…:18:34`, el APK lleva la clave de prueba pública (`app/debug.keystore`) y no se distribuye: cualquiera puede firmar una «actualización» con esa clave.
 
-Para ver la huella de tu almacén:
+La clave nueva es RSA de 4096 bits, en un almacén PKCS12 (`clavero-firma.p12`) con el alias `clavero` y una sola contraseña. Para ver su huella:
 
 ```bash
-keytool -list -v -keystore tu-almacen -alias tu-alias | grep SHA256
+keytool -list -v -keystore clavero-firma.p12 -alias clavero | grep SHA256
 ```
 
-### La clave nueva
+### Dónde está la clave
 
-**La clave de firma cambia con la 3.0** (decisión del dueño, 23-12-2026). La huella de arriba es la de todo lo publicado hasta la 2.1.2, y sigue escrita aquí, en `build-apk.yml` y en los demás sitios del apartado 7 hasta que esté la nueva. Con la clave antigua no se firma nada más.
-
-- **Los cuatro `SEGURIDAD_*` del repositorio se borran ya.** No se recuperan, y no hace falta: son los de la clave antigua.
-- **Los nuevos van solo al entorno `firma`,** nunca al repositorio, cuando la parte P de la 3.0 esté cerrada y justo antes de la primera firma. Hasta entonces, GitHub no guarda ninguna clave y no se puede firmar.
+- **Los cuatro `SEGURIDAD_*` del repositorio se borran ya.** Son los de la clave antigua: no se recuperan, y no hace falta.
+- **Los nuevos van solo al entorno `firma`,** nunca al repositorio, cuando la parte P de la 3.0 esté cerrada y justo antes de la primera firma. Hasta entonces, GitHub no guarda ninguna clave que sirva.
 - **La contraseña se apunta antes de crear la clave,** en tu gestor de contraseñas y en papel, y se teclea leyéndola del apunte. Así se prueba el apunte y no la memoria.
 - **Dos copias del almacén,** una de ellas fuera del móvil. En cada una, la suma (`sha256sum`) y la huella (la orden de arriba, con la contraseña del apunte) tienen que salir iguales.
+- **Las copias del almacén antiguo se borran:** ya solo son un riesgo.
 
 Un almacén **nunca** va a Git: `.gitignore` ya ignora `*.p12`, `*.jks` y `*.keystore` (salvo la clave de prueba).
 
@@ -135,7 +142,7 @@ sha256sum --check Clavero-vX.Y.Z.apk.sha256 Clavero-X.Y.Z-source.tar.gz.sha256
 apksigner verify --print-certs Clavero-vX.Y.Z.apk
 ```
 
-La huella tiene que ser la del apartado 1. Las sumas solo dicen que la descarga está entera: están en el mismo sitio que los archivos.
+La huella tiene que ser la del apartado 1 que le toca a esa versión: la nueva desde la 3.0 y la antigua hasta la 2.1.2. Las sumas solo dicen que la descarga está entera: están en el mismo sitio que los archivos.
 
 Con `gh`, la atestación de GitHub:
 
@@ -154,7 +161,7 @@ Para repetirlo, en Linux x86_64, con lo que pide el README en [Compilar](../READ
 export ANDROID_HOME=/ruta/al/android-sdk
 bash scripts/publicar/reproducir.sh Clavero-X.Y.Z-source.tar.gz Clavero-sin-firmar.apk /ruta/a/una/carpeta/nueva
 python3 -I scripts/publicar/comprobar-firma.py --sin-firmar /ruta/a/una/carpeta/nueva/Clavero-recompilado.apk \
-  --firmado Clavero-vX.Y.Z.apk --huella 746398ea37065cf0f3b2aca223fb8cdb79167cb4c53b8d21efe3c0711793df9e
+  --firmado Clavero-vX.Y.Z.apk --huella 45621da96189d23d3e6b25d16a24854f562ec99bd1a001255f21187cd77989d8
 ```
 
 De dónde sale `Clavero-sin-firmar.apk`, y qué hacer si ya no está, lo dice el README en [Repetir el APK publicado](../README.md#repetir-el-apk-publicado).
@@ -180,7 +187,7 @@ De dónde sale `Clavero-sin-firmar.apk`, y qué hacer si ya no está, lo dice el
    ```
 
 2. Cambia los cuatro `SEGURIDAD_*` del entorno `firma`. En un almacén PKCS12 las dos contraseñas son la misma.
-3. Cambia la huella, con un PR, en el apartado 1, en `UPLOAD_CERT_SHA256` de `.github/workflows/build-apk.yml`, en `scripts/publicar/bloque-notas.md`, en `SECURITY.md` y en el README. Sin eso, la CI no da por buena la firma.
+3. Cambia la huella, con un PR, en el apartado 1, en `UPLOAD_CERT_SHA256` de `.github/workflows/build-apk.yml`, en `scripts/publicar/bloque-notas.md`, en `SECURITY.md`, en el README y en `WorkflowHardeningTest`. La que deja de usarse se queda escrita como la de sus versiones. Sin eso, la CI no da por buena la firma.
 4. Si alguien la tiene, avisa en el README y en los avisos de seguridad del repositorio, con lo que hay que hacer ([`SECURITY.md`](../SECURITY.md)).
 
 ## 8. La web, la política y la compilación local

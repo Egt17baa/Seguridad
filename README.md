@@ -178,7 +178,7 @@ bash scripts/publicar/reproducir.sh Clavero-X.Y.Z-source.tar.gz Clavero-sin-firm
 
 ```bash
 python3 -I scripts/publicar/comprobar-firma.py --sin-firmar /ruta/a/una/carpeta/nueva/Clavero-recompilado.apk \
-  --firmado Clavero-vX.Y.Z.apk --huella 746398ea37065cf0f3b2aca223fb8cdb79167cb4c53b8d21efe3c0711793df9e
+  --firmado Clavero-vX.Y.Z.apk --huella 45621da96189d23d3e6b25d16a24854f562ec99bd1a001255f21187cd77989d8
 ```
 
 Si sale igual, el código publicado da el APK publicado. No dice nada más: ni que el código no tenga fallos ni que lo que trae de otros proyectos sea bueno.
@@ -299,7 +299,7 @@ read -rs -p 'Contraseña de la clave: ' CLAVE_ENTRADA; echo
 export CLAVE_ALMACEN CLAVE_ENTRADA
 bash scripts/publicar/firmar.sh app/build/outputs/apk/release/app-release-unsigned.apk Clavero.apk
 python3 -I scripts/publicar/comprobar-firma.py --sin-firmar app/build/outputs/apk/release/app-release-unsigned.apk \
-  --firmado Clavero.apk --huella 746398ea37065cf0f3b2aca223fb8cdb79167cb4c53b8d21efe3c0711793df9e
+  --firmado Clavero.apk --huella 45621da96189d23d3e6b25d16a24854f562ec99bd1a001255f21187cd77989d8
 unset CLAVE_BASE64 CLAVE_ALMACEN CLAVE_ALIAS CLAVE_ENTRADA
 ```
 
@@ -312,7 +312,14 @@ Secretos de firma, solo en el entorno `firma`:
 | `SEGURIDAD_KEY_ALIAS` | alias de la clave |
 | `SEGURIDAD_KEY_PASSWORD` | contraseña de la clave |
 
-La CI, solo en el paso que firma, decodifica el almacén en una carpeta temporal del runner (`$RUNNER_TEMP`) que solo puede leer su usuario, y la borra al acabar; el paso siguiente la vuelve a borrar aunque la firma falle o se cancele. Huella esperada del certificado: [docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 1.
+La CI, solo en el paso que firma, decodifica el almacén en una carpeta temporal del runner (`$RUNNER_TEMP`) que solo puede leer su usuario, y la borra al acabar; el paso siguiente la vuelve a borrar aunque la firma falle o se cancele.
+
+**Huellas SHA-256 del certificado de firma.** La clave cambió el 23-12-2026, para la 3.0:
+
+- desde la 3.0: `45:62:1D:A9:61:89:D2:3D:3E:6B:25:D1:6A:24:85:4F:56:2E:C9:9B:D1:A0:01:25:5F:21:18:7C:D7:79:89:D8`;
+- de la 1.3.0 a la 2.1.2: `74:63:98:EA:37:06:5C:F0:F3:B2:AC:A2:23:FB:8C:DB:79:16:7C:B4:C5:3B:8D:21:EF:E3:C0:71:17:93:DF:9E`. Con esa clave no se firma ninguna versión más.
+
+Descarga Clavero solo desde la página de *Releases* de este repositorio.
 
 ### Entorno de firma
 
@@ -320,7 +327,7 @@ El trabajo que firma (**firma**) declara el entorno `firma` de GitHub. Si el ent
 
 **Qué protege la clave.** Quien consiga que se firme su código (meterlo en `main` y lanzar el workflow a mano, o crear una etiqueta `v*`) obtiene un APK firmado con la clave de subida, y para quien instala desde *Releases* esa es la clave de la app: Android instala ese APK encima y hereda la bóveda y la huella. Las comprobaciones de la CI (commit en `main`, huella) solo paran errores honrados. Lo que lo impide son estos ajustes de GitHub, que no se ven desde el repositorio y que hay que comprobar a mano, y sobre todo tu aprobación del paso 3: **no apruebes nunca una ejecución de firma que no hayas lanzado tú.**
 
-**La clave cambia con la 3.0** (decisión del dueño, 23-12-2026). Los cuatro `SEGURIDAD_*` del repositorio son los de la clave antigua y se borran ya. Los nuevos van solo al entorno `firma`, nunca al repositorio, y justo antes de la primera firma ([docs/PUBLICAR.md](docs/PUBLICAR.md#la-clave-nueva), apartado 1).
+**La clave es nueva desde la 3.0** (decisión del dueño, 23-12-2026). Los cuatro `SEGURIDAD_*` del repositorio son los de la clave antigua y se borran ya. Los nuevos van solo al entorno `firma`, nunca al repositorio, y justo antes de la primera firma ([docs/PUBLICAR.md](docs/PUBLICAR.md#dónde-está-la-clave), apartado 1).
 
 **Lista de ajustes**, en este orden. El paso 5 no espera a los demás.
 

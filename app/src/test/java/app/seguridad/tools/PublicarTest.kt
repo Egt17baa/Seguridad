@@ -9,6 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
+/** The certificate of everything published up to 2.1.2. Its key does not sign any more (R27); a fact of those versions, never what the CI asks for. */
+internal const val OLD_UPLOAD_CERT = "746398EA37065CF0F3B2ACA223FB8CDB79167CB4C53B8D21EFE3C0711793DF9E"
+
 /**
  * 3.0, task P.10: docs/PUBLICAR.md is what the owner follows to publish, so what it must say is fixed here: its sections in
  * order, the texts of the Abogado Digital word for word, where the signing key is and is not, and links and commands
@@ -98,7 +101,7 @@ class PublicarTest {
     fun theNewKeyIsOnlyInItsEnvironment() {
         says(
             "section 1", section(1),
-            "**La clave de firma cambia con la 3.0**", "**Los cuatro `SEGURIDAD_*` del repositorio se borran ya.**",
+            "**La clave cambió el 23-12-2026, para la 3.0**", "**Los cuatro `SEGURIDAD_*` del repositorio se borran ya.**",
             "**Los nuevos van solo al entorno `firma`,** nunca al repositorio,", "**La contraseña se apunta antes de crear la clave,**",
         )
         says("section 5", section(5), "**Tu copia de la clave se abre,** antes de cada versión:")
@@ -158,22 +161,30 @@ class PublicarTest {
         assertEquals(setOf("firma", "publicacion"), used)
     }
 
-    /** O-3: the fingerprint of SECURITY.md is the one the CI asks for. */
+    /** O-4 of the Abogado on the new key, and decision R27-3: the new fingerprint is the one the CI asks for, and the old one is named as such. */
     @Test
-    fun securityMdGivesTheFingerprintTheCiAsksFor() {
-        val security = read("SECURITY.md")
+    fun theTwoFingerprintsAreSaidAndTheCiAsksForTheNewOne() {
+        fun colons(sum: String) = sum.uppercase().chunked(2).joinToString(":")
+        assertFalse("the CI asks for the old key", OLD_UPLOAD_CERT.equals(upload(), ignoreCase = true))
         says(
-            "SECURITY.md", security,
-            "## Claves de firma Los APK de Clavero que se publican en *Releases* están firmados con un certificado cuya huella SHA-256 es:",
-            "Para comprobarla: `apksigner verify --print-certs Clavero-vX.Y.Z.apk`. Si sale otra, no lo instales. Los APK de prueba de " +
-                "*Actions* llevan una clave de prueba pública: no son versiones de Clavero para usar.",
+            "SECURITY.md", read("SECURITY.md"),
+            "## Claves de firma Desde la 3.0, los APK de Clavero publicados en *Releases* están firmados con un certificado cuya huella " +
+                "SHA-256 es: `${colons(upload())}` Las versiones de la 1.3.0 a la 2.1.2 llevan la anterior, que ya no se usa: " +
+                "`${colons(OLD_UPLOAD_CERT)}` Para comprobarla: `apksigner verify --print-certs Clavero-vX.Y.Z.apk`. Si no sale la que " +
+                "le toca a esa versión, no lo instales. Los APK de prueba de *Actions* llevan una clave de prueba pública: no son " +
+                "versiones de Clavero para usar.",
             "Si se supiera que la clave está comprometida, se avisaría en el README y en los avisos de seguridad de este repositorio " +
                 "en GitHub, con lo que hay que hacer. No se promete un plazo.",
         )
-        for (doc in listOf("SECURITY.md", "docs/PUBLICAR.md")) {
+        for (doc in listOf("SECURITY.md", "docs/PUBLICAR.md", "README.md")) {
             val found = Regex("(?:[0-9A-F]{2}:){31}[0-9A-F]{2}").findAll(read(doc)).map { it.value.replace(":", "").lowercase() }.toList()
-            assertEquals(doc, listOf(upload()), found)
+            assertEquals(doc, listOf(upload(), OLD_UPLOAD_CERT.lowercase()), found)
         }
+        // What a reader copies to check a version of now has the new one; the old one, whole, is only where the old versions are named.
+        val old = OLD_UPLOAD_CERT.lowercase()
+        for (doc in listOf("README.md", "docs/PUBLICAR.md", "scripts/publicar/bloque-notas.md", "docs/versiones/README.md")) assertFalse(doc, old in read(doc))
+        val trees = listOf("scripts", ".github").flatMap { File(repo, it).walkTopDown().filter { f -> f.isFile && f.extension in setOf("sh", "py", "yml", "md") }.toList() }
+        assertEquals(listOf("apk-2.1.2.sh"), trees.filter { it.readText().contains(old, ignoreCase = true) }.map { it.name })
     }
 
     private fun upload() = Regex("(?m)^\\s*UPLOAD_CERT_SHA256:\\s*([0-9A-Fa-f]{64})\\s*$").find(read(".github/workflows/build-apk.yml"))!!.groupValues[1].lowercase()
