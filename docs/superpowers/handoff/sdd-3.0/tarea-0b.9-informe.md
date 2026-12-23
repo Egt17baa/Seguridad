@@ -22,7 +22,7 @@ Tres veces, y cada campo y cada manera de escribir en un proceso nuevo de la app
 | Qué | Resultado |
 |---|---|
 | `emulador.py autoprueba`, con volcados inventados | Bien. Entero, a trozos y dos veces, en Latin-1 y en UTF-16 en los dos órdenes; cinco volcados cortados o falsos, rechazados. **En rojo antes** de escribir el buscador |
-| `pruebaCampo` y `WorkflowHardeningTest` | 60 y 15 tests, 0 fallos. Compilados y ejecutados directamente con el compilador de Kotlin, porque la cola de Gradle no avanzaba; la pasada con Gradle está pedida |
+| `pruebaCampo` y `WorkflowHardeningTest` | 60 y 15 tests con Gradle, 0 fallos |
 | El guion con el `adb` falso, sin fallos (una vuelta) | Salida 0, con los 25 volcados |
 | Con un trozo largo en «Propio», escrito o ya vaciado; sin el patrón en «De hoy»; con el volcado cortado; si la app se cierra; si el proceso viejo no acaba | Salida 1, con su medida |
 | Con trozos de 7, y sin la basura | Salida 0. En el segundo, con el aviso de que B6 vale solo para lo referenciado |
