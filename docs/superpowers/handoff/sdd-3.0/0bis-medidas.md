@@ -12,9 +12,9 @@ Los criterios B1 a B10 están fijados antes de medir en la §2 del plan (`docs/s
 | B7, las teclas de adb | **Bien, 3 de 3 veces** | #188 |
 | R-24, lo que el campo pide a Gboard | **Bien**: `0x81`, `0x3000005` | #185, #188 |
 | H-8, una tecla por una conexión vieja (por el teclado y en la app) | **Bien, 3 de 3 veces** | #185, #188 |
-| B8, lo que se da a la accesibilidad (el nodo, los eventos y escribir con TalkBack encendido) | **Sin cerrar.** En la #190, el nodo y los eventos no dieron ningún fallo, pero los eventos se miden ahora campo a campo (S-1) y hay que repetirlos; con TalkBack, rojo por un error del guion (`tarea-0b.8-informe.md`) | #190 |
-| B9, el diálogo, el foco, «Vaciar» con una composición abierta, el giro, «Siguiente» y el teclado que no tapa | **Sin cerrar.** En la #190, rojo en dos medidas por errores del guion; las demás, sin fallos. Hay que repetirlo | #190 |
-| B10, «Medir» (p99 ≤ 16 ms), las órdenes tardías y ningún cierre | **Sin cerrar.** En la #190, p99 de 156, 168 y 330 µs y ningún cierre; el guion no comprobaba que las órdenes tardías llegaran (S-2). Hay que repetirlo | #190 |
+| B8, lo que se da a la accesibilidad (el nodo, los eventos y escribir con TalkBack encendido) | **Bien, 3 de 3 veces**, los eventos campo a campo (S-1); la sesión con TalkBack es una sola | #192 |
+| B9, el diálogo, el foco, «Vaciar» con una composición abierta, el giro, «Siguiente» y el teclado que no tapa | **Bien, 3 de 3 veces.** El guion de la #192 aún podía no ver un campo sordo (T-1): se cierra con la siguiente | #192 |
+| B10, «Medir» (p99 ≤ 16 ms), las órdenes tardías y ningún cierre | **Bien, 3 de 3 veces**: p99 de 93, 86 y 89 µs. Con la siguiente: qué responde cada orden tardía (T-4) y el contador de cierres que no puede callar (T-2) | #192 |
 | B6, lo escrito letra a letra no queda en la memoria de la JVM | **Sin medir.** El guion está hecho (`tarea-0b.9-informe.md`); la tabla la da la CI | |
 
 ## Se apunta, sin ser puerta
@@ -30,13 +30,14 @@ Los criterios B1 a B10 están fijados antes de medir en la §2 del plan (`docs/s
 | «´» y vocal, «´» dos veces, «´» con «b» | `á`; nada; `b` | Lo mismo | #185 |
 | Un retroceso de Gboard sobre «x😀» | (es puerta: `x`) Bien | `x` | #185 |
 | Deslizar sobre borrar, y la letra siguiente | **No cambia nada**; al final. Gboard pide 1 sitio, para elegir hasta el final, se le rechaza, y no manda ningún texto vacío. Queda como diferencia con nombre (R22-1) | **Lo borra todo**; sola | #188 |
-| Mantener pulsada 3 s la tecla de borrar de Gboard, con 60 letras: cuántas quedan (R22-1) | **9**, las tres veces | 10, 10 y 9 | #190 |
+| Mantener pulsada 3 s la tecla de borrar de Gboard, con 60 letras: cuántas quedan (R22-1) | **8**, las tres veces (9 en la #190) | 11, 11 y 10 (10, 10 y 9 en la #190) | #192 |
 | Deslizar sobre el espacio, y la letra siguiente | No cambia nada; al final. Gboard pide 6 sitios y se rechazan | No cambia nada; al principio | #188 |
 | R16-15: borrados y retrocesos de Gboard con una composición abierta (si hay alguno, vuelve al director) | **0**: Gboard no compone aquí. Pide 21 sitios que se rechazan | (no se cuenta) | #185 |
 | Palabras en la tira de Gboard con «cas» escrito («Buscar», de comparación) | 0 | 0 (también 0 en «Buscar»: la comparación no prueba nada) | #185 |
-| Volver a «Propio» sin tocarlo: si escribe | Tras un diálogo, la persiana u otra app, **sí, 3 de 3**; tras quitarle el foco, sin medir (error del guion) | | #190 |
-| Tabuladores de «De hoy» a «Propio 2» | | Sin medir (0b.8) | |
-| Pintar 60 cambios con 4 095 unidades, oculto y con «Ver» (`gfxinfo`; el emulador pinta sin tarjeta gráfica) | Mediana de 46 a 48 ms y p99 de 65 a 89 ms | Mediana de 101 a 105 ms y p99 de 150 ms | #190 |
-| Eventos de accesibilidad de texto y de selección al escribir 10 letras (y en el propio, borrar una) | 11 y 0 | (un campo de Android) 10 y 10 | #190 |
-| Líneas de `dumpsys autofill` que nombran la app, con un servicio puesto | 20: el guion no dice qué campo nombran | | #190 |
+| Volver a «Propio» sin tocarlo: si escribe | Tras un diálogo, la persiana u otra app, **sí, 3 de 3**; tras quitarle el foco, no, 3 de 3 | | #192 |
+| Tabuladores de «De hoy» a «Propio 2» | | 2, las tres veces | #192 |
+| Con TalkBack, tabuladores hasta «Propio» al abrir la pantalla | 0: ya tiene el foco, 3 de 3 | | #192 |
+| Pintar 60 cambios con 4 095 unidades, oculto y con «Ver» (`gfxinfo`; el emulador pinta sin tarjeta gráfica) | Mediana de 44 a 48 ms y p99 de 61 a 85 ms | Mediana de 93 a 97 ms y p99 de 125 a 150 ms | #192 |
+| Eventos de accesibilidad de texto y de selección al escribir 10 letras (y en el propio, borrar una) | 11 y 0 | (un campo de Android) 10 y 10 | #192 |
+| Líneas de `dumpsys autofill` que nombran la app, con un servicio puesto | 20: el guion no dice qué campo nombran | | #192 |
 | Si quien usa TalkBack echa en falta el evento de selección | Solo se sabe escuchándolo en un móvil | | |
