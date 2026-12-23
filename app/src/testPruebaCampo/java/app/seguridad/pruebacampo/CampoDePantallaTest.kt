@@ -134,6 +134,17 @@ class CampoDePantallaTest {
         assertTrue("if (abajo == arriba && antesAbajo > antesArriba) contadores.suma(Contador.SIN_ALTO)" in pantalla)
     }
 
+    /** R39-4: how a field is, in figures, without Android's isActive(), which starts the keyboard again if it was due; and the dialog is looked at too. */
+    @Test
+    fun elEstadoDeLaVistaSoloSeMira() {
+        val mira = pantalla.substringAfter("private fun vista(n: Int): String {", "").substringBefore("\n    }\n")
+        for (dato in listOf("v.width", "v.height", "isLayoutRequested", "v.isFocused", "getGlobalVisibleRect(", "System.identityHashCode(v)")) assertTrue(dato, dato in mira)
+        for (malo in listOf("isActive", "checkFocus", "requestFocus", "requestLayout", "restartInput", "logica")) assertFalse(malo, malo in mira)
+        assertTrue("\"vista\" -> vista(n)\n" in pantalla)
+        assertTrue("contadores.suma(Contador.DIALOGO_SIN_ALTO)" in pantalla)
+        assertTrue("(ancho == 0 || alto == 0) && antesAncho > 0 && antesAlto > 0) contadores.suma(Contador.VISTA_SIN_TAMANO)" in vista)
+    }
+
     /** The control is worth something only if it is the field of the app. */
     @Test
     fun losControlesSonLosDeLaApp() {

@@ -36,9 +36,17 @@ de_veces=3
 dicho=""
 declare -A fallos=() mala=()
 orden_de_fallos=() n_fallos=0
+# With something in $se_apunta, a failure is only written down: what is known to fail, or is being measured (R39-6).
+se_apunta="" n_apuntados=0
 # fallo <row, or the measure> <text>: said at once the first time; all of them again at the end.
 fallo() {
     local que="$1: $2"
+    if [ -n "$se_apunta" ]; then
+        echo "SE APUNTA (vez $vez) $que"
+        apunta "Fallos que no se juzgan. $1" "$2"
+        n_apuntados=$((n_apuntados + 1))
+        return 0
+    fi
     mala[$1]=1
     if [ -z "${fallos[$que]:-}" ]; then orden_de_fallos+=("$que"); echo "FALLA (vez $vez) $que"; fi
     n_fallos=$((n_fallos + 1))
@@ -60,7 +68,7 @@ dato() { tr -d '\r' < "$1" | sed -nE "s/^Broadcast completed: result=-1, data=\"
 autoprueba_de_dato() {
     local uno contadores
     contadores="$(seq -s ' ' "${#CONTADORES[@]}")"
-    for uno in "$contadores" "hecho" "no se puede medir" "3 0x81 0x3000005 0" "1 -" "10 0 0 10 - sí" "2100 4800" "clave editable enfocable nombre pegar poner 10" "clave otro texto" \
+    for uno in "$contadores" "hecho" "no se puede medir" "3 0x81 0x3000005 0" "1 -" "10 0 0 10 - sí" "2100 4800" "clave editable enfocable nombre pegar poner 10" "clave otro texto" "988 147 0 1 147 0xfa3b21" \
         "sin rastro" 'android.view.View.sizeChange androidx.compose.ui.focus.FocusOwnerImpl.clearFocus-$ui'; do
         printf 'Broadcasting: x\nBroadcast completed: result=-1, data="%s"\n' "$uno" > "$trabajo/teclado.txt"
         [ "$(dato "$trabajo/teclado.txt")" = "$uno" ] || falla "El filtro de las respuestas no deja pasar una de las suyas."
@@ -125,7 +133,10 @@ espera_editor() {
     if [ -n "${2:-}" ] && [ -n "${PROPIOS[$2]:-}" ]; then
         dijo="$dicho"
         pide foco || true
-        if [ "$dicho" = "${PROPIOS[$2]}" ]; then dicho="lo tiene"; elif [ "$dicho" = "sin campo" ]; then dicho="no lo tiene, ni otro de los propios"; fi
+        # The screen says the focus of its own window only.
+        if [ "$2" = "Propio del diálogo" ] && pide vista - "${PROPIOS[$2]}"; then
+            if [[ "$dicho" =~ ^([0-9]+\ ){3}1\  ]]; then dicho="lo tiene"; else dicho="no lo tiene"; fi
+        elif [ "$dicho" = "${PROPIOS[$2]}" ]; then dicho="lo tiene"; elif [ "$dicho" = "sin campo" ]; then dicho="no lo tiene, ni otro de los propios"; fi
         apunta "El foco de «$2» al acabar de esperar al teclado, tras $3" "$dicho$([ "$bien" = 0 ] || echo " (y el teclado no tiene campo)")"
         dicho="$dijo"
     fi

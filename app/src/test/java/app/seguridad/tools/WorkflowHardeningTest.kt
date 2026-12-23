@@ -820,7 +820,7 @@ class WorkflowHardeningTest {
             listOf("emulador-fila-18" to "if: $offMain && inputs.fila_18 != ''", "emulador-fila-18" to "VECES: ${'$'}{{ inputs.fila_18 }}")
         if (used != expected.toSet()) problems += "the input is used in: ${used - expected.toSet()}, and not in ${expected.toSet() - used}"
         val row = lines(y).filter { it.first == "emulador-fila-18" }.map { it.second.trim() }
-        for (needed in listOf("fail-fast: false", "imagen: [google33, google]", "IMAGEN: ${'$'}{{ matrix.imagen }}")) if (needed !in row) problems += "emulador-fila-18 without: $needed"
+        for (needed in listOf("fail-fast: false", "imagen: [google33]", "IMAGEN: ${'$'}{{ matrix.imagen }}")) if (needed !in row) problems += "emulador-fila-18 without: $needed"
         if (row.any { it.startsWith("- if:") } || lines(y).any { it.first == "emulador-fila-18" && it.second.startsWith("        if:") }) problems += "emulador-fila-18, a step with if:"
         return problems
     }
@@ -837,7 +837,7 @@ class WorkflowHardeningTest {
             campo to campo.replace(" && inputs.fila_18 == ''", ""),
             "    needs: [prueba-campo]\n" to "    needs: [build, prueba-campo]\n",
             "      fail-fast: false\n" to "",
-            "imagen: [google33, google]" to "imagen: [google]",
+            "imagen: [google33]" to "imagen: [google]",
             "    if: $offMain && inputs.fila_18 != ''\n" to "    if: inputs.fila_18 != ''\n",
             "\n  jvm-check:\n" to "\n  jvm-check:\n    if: inputs.fila_18 == ''\n",
             "\n  nucleo:\n" to "\n  nucleo:\n    if: inputs.fila_18 == ''\n",
@@ -1252,10 +1252,15 @@ class WorkflowHardeningTest {
         )
         needs("campo.sh", "DE_CONTADORES=\"[0-9]{1,9}( [0-9]{1,9}){\$((\${#CONTADORES[@]} - 1))}\"", "    espera_campo \"\$1\" || bien=1\n", "    return \"\$bien\"\n")
         // R37-4: who took the focus away and how tall things are, before anything is touched; only figures of the keyboard's window;
-        // each case of the short run on a screen of its own, and its times with the four mixes of what the first one has.
+        // R39-4 and R39-6: the two windows by turns and each one first half of the times; the control that has to fail; the edges judged by the
+        // counters of the cause; the state said before any cure, and the cures in their order; and no end by a deaf field nor by the time.
         needs(
-            "campo-contrato.sh", "\n        if pierde_alguno; then di_perdida \"\$nombre, \$cual_paso\"; fi\n", "for caso in \"Propio\" \"De hoy\" \"Propio de borde a borde\"; do\n",
-            "&& ! prepara \"", "\nfrio() { [ \"\$vez\" -gt 1 ] && [ \$(((vez - 1) % 4)) -lt 2 ]; }\n", "\ntras_los_controles() { [ \$((vez % 2)) = 1 ]; }\n",
+            "campo-contrato.sh", "\n        if pierde_alguno; then di_perdida \"\$nombre, \$cual_paso\"; fi\n",
+            "if [ \$((vez % 2)) = 1 ]; then casos=(antigua borde); else casos=(borde antigua); fi\n", "if [ \$((vez % 3)) = 0 ]; then casos+=(dialogo); fi\n",
+            "\ntras_los_controles() { [ \$(((vez - 1) / 2 % 2)) = 0 ]; }\n", "    minimo=\$(((veces + 9) / 10))\n",
+            "[ \"\${sin_alto[antigua]}\" -ge \"\$minimo\" ] || fallo \"El control\"", "[ \"\${hechas[\$caso]}\" = \"\${toca[\$caso]}\" ] || fallo \"La pasada\"",
+            "    di_estado \"\$1\"\n    pantalla_dice vacia || true\n    for cura in \"un toque y nada más\" \"otro proceso del teclado de prueba\" \"abrir otra vez la pantalla\"; do\n",
+            "[ \"\$SECONDS\" -lt \"\$TOPE_DE_LA_TANDA\" ] || ", "[ \"\$sdk\" = 33 ] || falla ",
         )
         needs("campo.sh", "        grep -oE '(mGivenContentInsets|mGivenVisibleInsets)=", "DEL_RASTRO=\"\$METODO( \$METODO){0,19}|sin rastro\"\n")
         if (Regex("al_fallar \"[^\n]*\\n +retoma ").findAll(code.getValue("campo-contrato.sh")).count() != 2) problems += "campo-contrato.sh touches the field before saying where the focus is"
@@ -1601,6 +1606,9 @@ class WorkflowHardeningTest {
             "|| falla \"Control: el campo de hoy no deja leer" to "|| di \"Control: el campo de hoy no deja leer",
             "for vez in 1 2 3; do" to "for vez in 1; do",
             "\ncuenta_fallos \"El contrato no se cumple" to "\ndi \"El contrato no se cumple",
+            "-ge \"\$minimo\" ] || fallo \"El control\"" to "-ge 0 ] || fallo \"El control\"",
+            "casos=(borde antigua)" to "casos=(antigua borde)",
+            "    di_estado \"\$1\"\n    pantalla_dice vacia" to "    pantalla_dice vacia",
             "echo \"Controles: bien.\"" to "true",
             "\ncomienza \"\$apk\"\n" to "\ncat \"\$trabajo/resumen.txt\"\n",
         )) assertTrue(from, emulatorScripts(without("campo-contrato.sh", from, to)).isNotEmpty())

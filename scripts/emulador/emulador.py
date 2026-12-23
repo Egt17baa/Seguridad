@@ -33,6 +33,8 @@
 #   emulador.py permisos <dumpsys package>       its permissions of the kind that is asked for and that it does not have, one per line
 #   emulador.py trozo <hprof> <pattern>          «longest times loose»: the longest piece of the pattern in the heap dump, how many times it is whole, and the longest one among the texts of one letter; 1 if the dump is not whole
 #   … | emulador.py autorrelleno <package/class>  from dumpsys autofill, the ids of the sessions of that screen in Android's history, in one line; 1 without a history
+#   … | emulador.py destino <x> <y>              from dumpsys input, which window gets a tap there: its name, «ninguna», or 1 if unreadable
+#   … | emulador.py servida <0xhash>             from dumpsys input_method, whom the keyboard serves in the test app and who is next: «esta», «otra» or «ninguna», each; 1 if unreadable
 #   emulador.py azar <todo|letras>               «pattern units-in-hex»: 24 letters and figures, or only letters, at random and with no pair twice
 #   emulador.py basura                           the pattern of «Basura», by the same formula as the test app
 #   emulador.py elf <apk>                        LOAD alignment of every 64-bit .so of the APK (16 KB); exit 1 if less
@@ -272,6 +274,41 @@ def sesiones(volcado, pantalla_):
     """The ids of the autofill sessions of that screen (package/class) in Android's history, which keeps only the last 20 of all: the
     new ones count. None if there is no history."""
     return set(re.findall(rf"\bid=(-?\d+) uid=\d+ a=\{{{re.escape(pantalla_)}\}}", volcado)) if "Requests history:" in volcado else None
+
+
+VENTANA_DE_TOQUES = re.compile(r"^ *\d+: name='([^']*)', .*?inputConfig=([A-Z0-9_x| ]*), .*?touchableRegion=((?:\[-?\d+,-?\d+\]\[-?\d+,-?\d+\]\|?)+|<empty>)", re.M)
+
+
+def busca_destino(volcado, x, y):
+    """The first window from the top whose touchable region has that point, by its class or its name and nothing else of it."""
+    ventanas = VENTANA_DE_TOQUES.findall(volcado)
+    if not ventanas:
+        return None
+    for nombre, modo, region in ventanas:
+        if {"NOT_TOUCHABLE", "NOT_VISIBLE", "SPY"} & set(modo.replace("|", " ").split()):
+            continue
+        for a, b, c, d in re.findall(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", region):
+            if int(a) <= x < int(c) and int(b) <= y < int(d):
+                nombre = nombre.split(" ")[-1]
+                return nombre if re.fullmatch(r"[A-Za-z0-9._/$:#-]{1,120}", nombre) else "una sin nombre"
+    return "ninguna"
+
+
+def busca_servida(volcado, huella_):
+    """Whom the keyboard serves, and who is next. Read here because InputMethodManager.isActive() is not only a look: it calls
+    checkFocus(), which may start the keyboard again."""
+    salida = []
+    for que in ("mServedView", "mNextServedView"):
+        vistas = re.findall(rf"^ *{que}=(.*)$", volcado, re.M)
+        if not vistas:
+            return None
+        if any(re.search(rf"\.CampoSecretoView\{{{huella_} ", v) for v in vistas):
+            salida.append("esta")
+        elif any("CampoSecretoView{" in v or "AndroidComposeView{" in v for v in vistas):
+            salida.append("otra")
+        else:
+            salida.append("ninguna")
+    return tuple(salida)
 
 
 def cuenta_cierres(volcado):
@@ -665,9 +702,32 @@ SERVICIOS = """     Bound services:{%s}
 """
 
 
+# As InputDispatcher.cpp of Android 13 prints them, from the top.
+TOQUES = """    Windows:
+      0: name='[Gesture Monitor] swipe-up', id=1, displayId=0, inputConfig=NOT_FOCUSABLE | TRUSTED_OVERLAY | SPY, alpha=1.00, frame=[0,0][1080,2400], globalScale=1.0, applicationInfo.name=, applicationInfo.token=<null>, touchableRegion=[0,0][1080,2400], ownerPid=1
+      1: name='7a ScreenDecorOverlay', id=2, displayId=0, inputConfig=NOT_FOCUSABLE | NOT_TOUCHABLE, alpha=1.00, frame=[0,0][1080,128], globalScale=1.0, applicationInfo.name=, applicationInfo.token=<null>, touchableRegion=[0,0][1080,128], ownerPid=1
+      2: name='7b InputMethod', id=3, displayId=0, inputConfig=NOT_FOCUSABLE, alpha=1.00, frame=[0,128][1080,2400], globalScale=1.0, applicationInfo.name=, applicationInfo.token=<null>, touchableRegion=[0,1749][1080,2400], ownerPid=1
+      3: name='7c app.prueba/app.prueba.Pantalla', id=4, displayId=0, inputConfig=0x0, alpha=1.00, frame=[0,0][1080,2400], globalScale=1.0, applicationInfo.name=x, applicationInfo.token=0x1, touchableRegion=[0,0][500,2400]|[600,0][1080,2400], ownerPid=1
+"""
+SERVIDAS = """  mServedView=app.prueba.CampoSecretoView{1a2b VFED..CL. .F...... 0,0-988,147}
+  mNextServedView=androidx.compose.ui.platform.AndroidComposeView{99 VFED..... 0,0-1080,2209}
+  mServedView=null
+  mNextServedView=null
+"""
+
+
 def autoprueba_de_pantallas():
     raiz, otra, lector = ET.fromstring(VENTANAS.partition("?>")[2]), ET.fromstring(OTRA), "{app.lector/app.lector.Servicio}"
     casos = [
+        ("quién recibe el toque, la app", busca_destino(TOQUES, 300, 900), "app.prueba/app.prueba.Pantalla"),
+        ("quién recibe el toque, el teclado", busca_destino(TOQUES, 300, 1749), "InputMethod"),
+        ("quién recibe el toque, el teclado con todo", busca_destino(TOQUES.replace("[0,1749][1080,2400]", "[0,128][1080,2400]"), 300, 900), "InputMethod"),
+        ("quién recibe el toque, entre dos trozos", busca_destino(TOQUES, 550, 900), "ninguna"),
+        ("quién recibe el toque, sin ventanas", busca_destino("Windows: <none>", 1, 1), None),
+        ("a quién sirve el teclado", busca_servida(SERVIDAS, "1a2b"), ("esta", "otra")),
+        ("a quién sirve el teclado, otra", busca_servida(SERVIDAS, "1a2"), ("otra", "otra")),
+        ("a quién sirve el teclado, nadie", busca_servida("  mServedView=null\n  mNextServedView=null\n", "1a2b"), ("ninguna", "ninguna")),
+        ("a quién sirve el teclado, sin leer", busca_servida("", "1a2b"), None),
         ("tecla, la del teclado y no la de la app", busca_tecla(raiz, "app.teclado", "ñ"), (950, 1750)),
         ("tecla, por content-desc", busca_tecla(raiz, "app.teclado", "Eliminar"), (1015, 2050)),
         ("tecla, no una sin tamaño", busca_tecla(raiz, "app.teclado", "p"), (850, 1650)),
@@ -920,6 +980,14 @@ def autorrelleno(pantalla_):
     print(*sorted(suyas))
 
 
+def destino(x, y):
+    imprime(busca_destino(sys.stdin.read(), int(x), int(y)))
+
+
+def servida(huella_):
+    imprime(busca_servida(sys.stdin.read(), huella_.removeprefix("0x")))
+
+
 def azar(cual_):
     uno = al_azar({"letras": LETRAS[:26], "todo": LETRAS}[cual_])
     print(uno, uno.encode("utf-16-be").hex())
@@ -1012,7 +1080,7 @@ ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (emp
            "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "volcado": (volcado, 1), "editor": (editor, 2), "lector": (lector, 2),
            "resumen": (resumen, 1), "secuencias": (secuencias, 0), "quien": (quien, 1), "campo": (campo, 4), "menu": (menu, 1),
            "espacio": (espacio, 2), "tira": (tira, 3), "nodo": (nodo, 6), "eventos": (eventos, 3), "cierres": (cierres, 1), "fotogramas": (fotogramas, 2), "tapado": (tapado, 2), "permisos": (permisos, 1),
-           "trozo": (trozo, 2), "autorrelleno": (autorrelleno, 1), "azar": (azar, 1), "basura": (basura, 0)}
+           "trozo": (trozo, 2), "autorrelleno": (autorrelleno, 1), "destino": (destino, 2), "servida": (servida, 1), "azar": (azar, 1), "basura": (basura, 0)}
 
 
 def main(args):
@@ -1028,7 +1096,7 @@ def main(args):
         print(cual_es(lee(args[1]), args[2], [tuple(con_escapes(x).split("=", 1)) for x in args[3:]]))
         return
     if not args or args[0] not in ORDENES or len(args) - 1 != ORDENES[args[0]][1]:
-        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|volcado|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|nodo|eventos|fotogramas|tapado|permisos|trozo|autorrelleno|azar|basura|elf … (véase la cabecera)")
+        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|volcado|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|nodo|eventos|fotogramas|tapado|permisos|trozo|autorrelleno|destino|servida|azar|basura|elf … (véase la cabecera)")
     ORDENES[args[0]][0](*args[1:])
 
 

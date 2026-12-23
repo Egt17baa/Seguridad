@@ -330,6 +330,12 @@ class CampoSecretoView(context: Context) : View(context) {
         override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) = outRect.set(0, 0, width, height)
     }
 
+    /** It only counts (R39-4): with no width or no height, Android takes the focus away. */
+    override fun onSizeChanged(ancho: Int, alto: Int, antesAncho: Int, antesAlto: Int) {
+        super.onSizeChanged(ancho, alto, antesAncho, antesAlto)
+        if ((ancho == 0 || alto == 0) && antesAncho > 0 && antesAlto > 0) contadores.suma(Contador.VISTA_SIN_TAMANO)
+    }
+
     // The painting.
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Rect
 import android.os.Bundle
 import android.text.InputType
 import android.view.MotionEvent
@@ -42,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,8 +54,13 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -105,6 +112,8 @@ class PruebaCampoActivity : ComponentActivity() {
         // Who took the focus away the last time, and how tall is what the keyboard leaves: content, window and keyboard (R37-4).
         "rastro" -> rastro.leer()
         "altos" -> altos()
+        // How a field of ours is, with the focus or without it, by its number of «foco» (R39-4).
+        "vista" -> vista(n)
         // The window as MainActivity has it. Android 16 already gives it so to this one; Android 13 does not.
         "borde" -> {
             enableEdgeToEdge()
@@ -171,6 +180,20 @@ class PruebaCampoActivity : ComponentActivity() {
         val raiz = window.decorView
         val teclado = ViewCompat.getRootWindowInsets(raiz)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
         return "${contenido()?.height ?: 0} ${raiz.height} $teclado"
+    }
+
+    /** The views of our fields that are on the screen, by their name. */
+    private val vistas = HashMap<String, CampoSecretoView>()
+
+    /**
+     * Its width and its height, how many of it and what is over it wait to be laid out, whether it has the focus, how much of its height is in
+     * sight, and the number with which Android names it in its dumps: whom the keyboard serves is read there.
+     */
+    private fun vista(n: Int): String {
+        val v = vistas[NUESTROS.getOrNull(n - 1)]?.takeIf { it.isAttachedToWindow } ?: return SIN_CAMPO
+        val pendientes = generateSequence<View>(v) { it.parent as? View }.count { it.isLayoutRequested }
+        val aLaVista = Rect().let { if (v.getGlobalVisibleRect(it)) it.height() else 0 }
+        return "${v.width} ${v.height} $pendientes ${if (v.isFocused) 1 else 0} $aLaVista 0x%x".format(Locale.ROOT, System.identityHashCode(v))
     }
 
     /** What the screen is painted in: without the edges, Android makes it as small as the keyboard leaves it. */
@@ -283,7 +306,8 @@ class PruebaCampoActivity : ComponentActivity() {
                 if (campos.dialogo) {
                     Dialog(onDismissRequest = { campos.dialogo = false }) {
                         FilterObscuredTouches()
-                        Surface(shape = MaterialTheme.shapes.large) {
+                        CuentaElDialogo()
+                        Surface(Modifier.pointerInput(Unit) { cuentaToques() }, shape = MaterialTheme.shapes.large) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 CampoPropio(campos, propios[3], PROPIO_DEL_DIALOGO, siguiente = false)
                                 DeAndroid()
@@ -304,6 +328,23 @@ class PruebaCampoActivity : ComponentActivity() {
             Boton(SOLTAR) { suelta() }
             Boton(MEDIR) { mide(propios) }
             Text("Resultado: ${campos.resultado}")
+        }
+    }
+
+    /** It only looks: the dialog is a window of its own, which the counters of the activity do not see (R39-5). */
+    private suspend fun PointerInputScope.cuentaToques() = awaitPointerEventScope {
+        while (true) if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) contadores.suma(Contador.TOQUES)
+    }
+
+    @Composable
+    private fun CuentaElDialogo() {
+        val raiz = LocalView.current
+        DisposableEffect(raiz) {
+            val oyente = View.OnLayoutChangeListener { _, _, arriba, _, abajo, _, antesArriba, _, antesAbajo ->
+                if (abajo == arriba && antesAbajo > antesArriba) contadores.suma(Contador.DIALOGO_SIN_ALTO)
+            }
+            raiz.addOnLayoutChangeListener(oyente)
+            onDispose { raiz.removeOnLayoutChangeListener(oyente) }
         }
     }
 
@@ -341,7 +382,7 @@ class PruebaCampoActivity : ComponentActivity() {
         // B9: the keyboard never covers the field that has the focus.
         LaunchedEffect(enfocado, teclado) { if (enfocado) alaVista.bringIntoView() }
         AndroidView(
-            factory = { CampoSecretoView(it) },
+            factory = { CampoSecretoView(it).also { v -> vistas[nombre] = v } },
             modifier = Modifier.fillMaxWidth().bringIntoViewRequester(alaVista),
             onRelease = { it.quitar() },
             update = {
