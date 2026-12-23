@@ -108,3 +108,11 @@ En un commit aparte, `d7471e21`, los arreglos de la revisión de la 0b.2 (H-3 y 
 - README, lista de trabajos de la CI: «**prueba-campo** (a mano, también desde `main`): la app de prueba de un campo de contraseña propio. Deja el artefacto `Clavero-prueba-campo`, con las mismas reglas que **prueba-abort**.» y la tabla de firmas.
 - Resumen de la ejecución: «solo para las pruebas en el emulador (…). **No se publica.**»
 - Ni la política, ni la ficha, ni la interfaz de Clavero cambian. Ninguna licencia nueva.
+
+## Ronda de la revisión (`tarea-0b.3-revision.md`)
+
+- **H-1:** dos tests en `BuferNativoTest` (`leerNoCambiaElCampo`, `leerNoArreglaLosSustitutos`) y dos directos de `tramo` en `prueba_campo.rs`. Los cinco defectos que se pueden ver desde Kotlin, puestos uno a uno, fallan ahora: terminar la composición, vaciar tras una lectura larga, 1 024 por llamada, U+FFFD y no partir un par. La copia intermedia sin borrar sigue sin verse desde un test, como dice la revisión.
+- **H-2:** `soltar_libera_y_borra_el_bloque`, en `campo.rs`. Con `core::mem::forget` en lugar de `drop`, falla.
+- **H-3:** `WorkflowHardeningTest.theStepsThatKeepTheTestCodeOutAreWhole` fija enteros el *wrapper*, los tests, la compilación y la comprobación de `prueba-campo`, y el bucle de marcadores de `nucleo`. En `prueba-campo`, además, la lista de pasos es exacta y ninguno puede llevar `if:`. Las alteraciones de la revisión están en el test.
+- **H-4:** el mismo test fija el paso de `build` que pasa `comprobar-so.sh` por el APK, y `NucleoFuenteTest.cadaVarianteLlevaSuSo` fija qué directorio, qué *feature* y qué tarea tiene cada variante, y que `src/pruebaCampo` no entra en otra. La comprobación del dex va con la 0b.5.
+- **H-5:** sin cambios, como se pidió.

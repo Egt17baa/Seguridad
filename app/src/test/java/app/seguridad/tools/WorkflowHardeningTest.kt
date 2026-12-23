@@ -362,17 +362,33 @@ class WorkflowHardeningTest {
      * (never build-firma's, signed with the upload key) and prueba-abort, read-only, with no environment, no secret, no
      * step that hides a failure, nothing uploaded and no action but checkout and download-artifact. The same for the job of
      * the 16 KB image (R6-7), which needs only build's APK, and for the job of Google's image with Gboard, TalkBack and the
-     * file picker (task S of 3.0). Refusing any other action, the cache's included, and any upload also keeps Google's image
+     * file picker (task S of 3.0) and the contract of the password field with a keyboard (task 0b.6), whose APK is
+     * prueba-campo's. Refusing any other action, the cache's included, and any upload also keeps Google's image
      * out of Actions' cache and artifacts (O-6 of the Abogado for part 0 bis). The problems, or none.
      */
     private fun emulator(y: String): List<String> =
         emulatorJob(
-            y, "emulador", "[build, prueba-abort]", 2,
+            y, "emulador", "[build, prueba-abort]", listOf("Clavero-apk", "Clavero-prueba-abort"),
             listOf("alineacion.sh Clavero.apk", "arrancar.sh", "esperar.sh", "fa0-10.sh Clavero-prueba-abort.apk", "fa0-08.sh Clavero.apk"),
-        ) + emulatorJob(y, "emulador-16k", "[build]", 1, listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk")) +
-            emulatorJob(y, "emulador-campo", "[build]", 1, listOf("arrancar.sh google", "esperar.sh", "sonda-google.sh Clavero.apk"))
+        ) + emulatorJob(y, "emulador-16k", "[build]", listOf("Clavero-apk"), listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk")) +
+            emulatorJob(
+                y, "emulador-campo", "[build, prueba-campo]", listOf("Clavero-apk", "Clavero-prueba-campo"),
+                listOf("arrancar.sh google", "esperar.sh", "campo-contrato.sh Clavero-prueba-campo.apk", "campo-gboard.sh Clavero-prueba-campo.apk", "sonda-google.sh Clavero.apk"),
+            ) + stepsThatGoOn(y)
 
-    private fun emulatorJob(y: String, job: String, needs: String, downloads: Int, expected: List<String>): List<String> {
+    /**
+     * Task 0b.7: in emulador-campo a red step does not hide what the next ones say, as one run costs an hour; the job is still
+     * red. Only those two steps, only once the emulator is ready, and no other condition.
+     */
+    private fun stepsThatGoOn(y: String): List<String> {
+        val code = lines(y).filter { it.first == "emulador-campo" }.map { it.second.trimEnd() }
+        val found = code.withIndex().filter { it.value.startsWith("        if:") }.map { (i, line) -> line.trim() to code.drop(i).firstOrNull { "run:" in it }?.trim() }
+        val expected = listOf("campo-gboard.sh Clavero-prueba-campo.apk", "sonda-google.sh Clavero.apk")
+            .map { "if: ${'$'}{{ !cancelled() && steps.listo.outcome == 'success' }}" to "run: bash scripts/emulador/$it" }
+        return if (found == expected) emptyList() else listOf("emulador-campo, conditions: $found")
+    }
+
+    private fun emulatorJob(y: String, job: String, needs: String, downloads: List<String>, expected: List<String>): List<String> {
         val code = lines(y).filter { it.first == job }.map { it.second.trimEnd() }
         if (code.isEmpty()) return listOf("no $job job")
         val problems = mutableListOf<String>()
@@ -390,10 +406,150 @@ class WorkflowHardeningTest {
             if (code.any { bad in it }) problems += "the job has $bad"
         }
         val uses = code.mapNotNull { Regex("""uses:\s*([^@\s]+)@""").find(it)?.groupValues?.get(1) }
-        if (uses != listOf("actions/checkout") + List(downloads) { "actions/download-artifact" }) problems += "uses: $uses"
+        if (uses != listOf("actions/checkout") + downloads.map { "actions/download-artifact" }) problems += "uses: $uses"
+        val names = code.filter { it.startsWith("          name: ") }.map { it.trim().removePrefix("name: ") }
+        if (names != downloads) problems += "downloads: $names"
         val runs = code.map { it.trim() }.filter { it.startsWith("run:") }
         if (runs != expected.map { "run: bash scripts/emulador/$it" }) problems += "runs: $runs"
         return problems
+    }
+
+    /**
+     * The review of task 0b.3 (H-3 and H-4): steps whose every line counts, by job. In nucleo, the loop that proves that
+     * comprobar-so.sh refuses each test feature; in build, comprobar-so.sh on the .so of the APK; in prueba-campo, all that runs
+     * after the installation. As [nucleoSteps]: no line more (an `if:`, an `exit 0`) and none less.
+     */
+    private val fixedSteps: Map<String, Map<String, List<String>>> = mapOf(
+        "nucleo" to mapOf(
+            "The check catches a test feature in a release .so" to """
+                working-directory: nucleo
+                run: |
+                export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="@NUCLEO_RUSTFLAGS"
+                for feature in test-rng:CLAVERO_FEATURE_TEST_RNG canario:CLAVERO_FEATURE_CANARIO prueba-abort:CLAVERO_FEATURE_PRUEBA_ABORT prueba-campo:CLAVERO_FEATURE_PRUEBA_CAMPO; do
+                nombre="@{feature%%:*}" marca="@{feature##*:}"
+                cargo ndk --platform 26 -t x86_64 -o "@RUNNER_TEMP/marcador-@nombre" build --release --locked --features "@nombre" --target-dir "target/marcador-@nombre"
+                if salida="@(bash ../scripts/nucleo/comprobar-so.sh "@RUNNER_TEMP/marcador-@nombre/x86_64/libclavero_nucleo.so" 2>&1)"; then
+                echo "::error::comprobar-so.sh ha aceptado una .so de release con @nombre."
+                exit 1
+                fi
+                if ! grep -q "carries @marca" <<< "@salida"; then
+                echo "::error::comprobar-so.sh ha rechazado la .so con @nombre, pero no por su marcador: @salida"
+                exit 1
+                fi
+                echo "comprobar-so.sh rechaza la .so con @nombre por su marcador, como debe."
+                done
+            """,
+        ),
+        "build" to mapOf(
+            "Check the core's .so in the APK" to """
+                run: |
+                rm -rf "@RUNNER_TEMP/so" && mkdir -p "@RUNNER_TEMP/so"
+                unzip -q -o app/build/outputs/apk/release/app-release.apk 'lib/*/libclavero_nucleo.so' -d "@RUNNER_TEMP/so"
+                abis="@(ls "@RUNNER_TEMP/so/lib" | sort | tr '\n' ' ')"
+                if [ "@abis" != "arm64-v8a armeabi-v7a x86_64 " ]; then
+                echo "::error::El APK lleva el núcleo para: @abis (tienen que ser arm64-v8a, armeabi-v7a y x86_64)."
+                exit 1
+                fi
+                for so in "@RUNNER_TEMP"/so/lib/*/libclavero_nucleo.so; do bash scripts/nucleo/comprobar-so.sh "@so"; done
+                contenido="@(unzip -l app/build/outputs/apk/release/app-release.apk)"
+                if ! grep -q ' lib/x86/' <<< "@contenido"; then
+                echo "::error::El APK ya no lleva lib/x86/: un móvil x86 de 32 bits no podrá instalarlo (Ruling de la tarea 0.6)."
+                exit 1
+                fi
+            """,
+            "No code of the test field in the APK" to """
+                run: bash scripts/comprobar-dex.sh app/build/outputs/apk/release/app-release.apk app/build/outputs/mapping/release/mapping.txt
+            """,
+        ),
+        "prueba-campo" to mapOf(
+            "Check the Gradle wrapper (see the build job)" to """
+                run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+            """,
+            "Test the bridge and the rules of the field" to """
+                run: ./gradlew :app:testPruebaCampoUnitTest --tests 'app.seguridad.pruebacampo.*' --no-daemon
+            """,
+            "Build the test app" to """
+                run: ./gradlew :app:assemblePruebaCampo --no-daemon
+            """,
+            "Check the test app" to """
+                run: |
+                set -o pipefail
+                apk=app/build/outputs/apk/pruebaCampo/app-pruebaCampo.apk
+                build_tools="@(ls -d "@ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
+                badging="@("@{build_tools}aapt2" dump badging "@apk")"
+                if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebacampo'" <<< "@badging"; then
+                echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebacampo."
+                exit 1
+                fi
+                if grep -q '^application-debuggable' <<< "@badging"; then
+                echo "::error::La app de prueba es debuggable: no se probaría como en un móvil normal."
+                exit 1
+                fi
+                bash scripts/check-manifest.sh "@apk"
+                if salida="@(bash scripts/check-manifest.sh --release "@apk" 2>&1)" || ! grep -q "variante de prueba pruebaCampo" <<< "@salida"; then
+                echo "::error::check-manifest.sh --release no ha rechazado la app de prueba, o no por ser la de prueba: @salida"
+                exit 1
+                fi
+                if salida="@(bash scripts/comprobar-dex.sh "@apk" 2>&1)" || ! grep -q "lleva código de la variante de prueba pruebaCampo" <<< "@salida"; then
+                echo "::error::comprobar-dex.sh no ha visto el código de prueba en la app de prueba: @salida"
+                exit 1
+                fi
+                certs="@("@{build_tools}apksigner" verify --print-certs "@apk")"
+                fp="@(grep -m 1 'certificate SHA-256 digest' <<< "@certs" | awk '{print toupper(@NF)}')"
+                if [ "@fp" != "C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834" ]; then
+                echo "::error::La app de prueba no está firmada con la clave pública de depuración (@fp)."
+                exit 1
+                fi
+                rm -rf "@RUNNER_TEMP/pc" && mkdir -p "@RUNNER_TEMP/pc"
+                unzip -q -o "@apk" 'lib/*/libclavero_nucleo.so' -d "@RUNNER_TEMP/pc"
+                for abi in arm64-v8a armeabi-v7a x86_64; do
+                so="@RUNNER_TEMP/pc/lib/@abi/libclavero_nucleo.so"
+                if salida="@(bash scripts/nucleo/comprobar-so.sh "@so" 2>&1)" || ! grep -q "carries CLAVERO_FEATURE_PRUEBA_CAMPO" <<< "@salida"; then
+                echo "::error::La .so de @abi de la app de prueba no lleva prueba-campo: @salida"
+                exit 1
+                fi
+                done
+                cp "@apk" Clavero-prueba-campo.apk
+                {
+                echo "### App de prueba del campo de contraseña"
+                echo
+                echo "\`Clavero-prueba-campo.apk\`: solo para las pruebas en el emulador (docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md). **No se publica.**"
+                } >> "@GITHUB_STEP_SUMMARY"
+            """,
+        ),
+    ).mapValues { (_, steps) -> steps.mapValues { (_, s) -> s.replace('@', '$').lines().map { it.trim() }.filter { it.isNotEmpty() } } }
+
+    private fun fixedStepProblems(y: String): List<String> = fixedSteps.flatMap { (job, steps) ->
+        steps.mapNotNull { (name, expected) ->
+            val found = step(y, job, name)?.drop(1)?.map { it.trim() }?.filter { it.isNotEmpty() }
+            if (found == expected) null else "$job, «$name»: $found"
+        }
+    }
+
+    @Test fun theStepsThatKeepTheTestCodeOutAreWhole() {
+        assertEquals(emptyList<String>(), fixedStepProblems(yaml))
+        /** The file with the first [from] after the start of [job] changed. */
+        fun altered(job: String, from: String, to: String): String {
+            val at = yaml.indexOf("\n  $job:\n")
+            assertTrue("$job: $from", at >= 0 && yaml.indexOf(from, at) >= 0)
+            return yaml.substring(0, at) + yaml.substring(at).replaceFirst(from, to)
+        }
+        val accepted = "ha aceptado una .so de release con \$nombre.\"\n              exit 1\n"
+        val noFeature = "no lleva prueba-campo: \$salida\"\n              exit 1\n"
+        for ((job, from, to) in listOf(
+            Triple("prueba-campo", "        run: ./gradlew :app:testPrueba", "        if: false\n        run: ./gradlew :app:testPrueba"),
+            Triple("prueba-campo", "      - name: Check the test app\n", "      - name: Check the test app\n        if: false\n"),
+            Triple("prueba-campo", "          set -o pipefail\n          apk=", "          exit 0\n          apk="),
+            Triple("prueba-campo", noFeature, noFeature.replace("exit 1", "exit 0")),
+            Triple("prueba-campo", "          cp \"\$apk\" Clavero", "          cp Clavero.apk Clavero"),
+            Triple("prueba-campo", " | sha256sum --check --strict\n", "\n"),
+            Triple("nucleo", accepted, accepted.replace("              exit 1\n", "")),
+            Triple("nucleo", " prueba-campo:CLAVERO_FEATURE_PRUEBA_CAMPO; do", "; do"),
+            Triple("build", "; do bash scripts/nucleo/comprobar-so.sh \"\$so\"; done", "; do :; done"),
+            Triple("build", "app-release.apk app/build/outputs/mapping/release/mapping.txt\n", "app-release.apk\n"),
+            Triple("prueba-campo", "scripts/comprobar-dex.sh \"\$apk\"", "true"),
+            Triple("build", "      - name: Check the core's .so in the APK\n", "      - name: Check the core's .so in the APK\n        if: false\n"),
+        )) assertTrue("$job: $from", fixedStepProblems(altered(job, from, to)).isNotEmpty())
     }
 
     /**
@@ -412,6 +568,15 @@ class WorkflowHardeningTest {
         for (bad in listOf("environment:", "secrets.", "github.token", "continue-on-error", "|| true", "SEGURIDAD_", "always()", "permissions:")) {
             if (code.any { bad in it }) problems += "the job has $bad"
         }
+        // The only `if` is the job's: a step turned off would leave the job green (H-3 of the review of task 0b.3).
+        if (code.any { it.startsWith("     ") && Regex("""^(- )?if:""").containsMatchIn(it.trim()) }) problems += "a step with if:"
+        val steps = code.filter { it.startsWith("      - ") }.map { it.trim().removePrefix("- ").substringBefore("@") }
+        val expectedSteps = listOf(
+            "uses: actions/checkout", "name: Check the Gradle wrapper (see the build job)", "uses: actions/setup-java",
+            "name: Install the Rust core's toolchain, cargo-ndk, the NDK and the Android 37 platform",
+            "name: Test the bridge and the rules of the field", "name: Build the test app", "name: Check the test app", "uses: actions/upload-artifact",
+        )
+        if (steps != expectedSteps) problems += "steps: $steps"
         val uses = code.mapNotNull { Regex("""uses:\s*([^@\s]+)@""").find(it)?.groupValues?.get(1) }
         if (uses != listOf("actions/checkout", "actions/setup-java", "actions/upload-artifact")) problems += "uses: $uses"
         val text = code.joinToString("\n") { it.trim() }
@@ -439,6 +604,8 @@ class WorkflowHardeningTest {
             "scripts/check-manifest.sh --release" to "scripts/check-manifest.sh",
             "carries CLAVERO_FEATURE_PRUEBA_CAMPO" to "carries",
             "**No se publica.**" to "",
+            "      - name: Build the test app\n" to "      - name: Build the test app\n        if: false\n",
+            "      - uses: actions/upload-artifact@" to "      - if: false\n        uses: actions/upload-artifact@",
         )) {
             assertTrue(from, from in job)
             assertTrue(from, fieldVariantJob(yaml.replace(job, job.replaceFirst(from, to))).isNotEmpty())
@@ -506,7 +673,35 @@ class WorkflowHardeningTest {
             "[ -z \"\$control_roto\" ] || falla", "[ -z \"\$faltan\" ] || falla",
         )
         // The plain ways of printing what the screen or a dumpsys says. It is no proof that nothing leaks: the review reads the rest.
-        for (bad in listOf("cat \"\$trabajo", "di \"\$(cat", "pull ")) if (bad in code.getValue("sonda-google.sh")) problems += "sonda-google.sh uses $bad"
+        for (name in listOf("sonda-google.sh", "campo.sh", "campo-contrato.sh", "campo-gboard.sh")) {
+            for (bad in listOf("cat \"\$trabajo", "di \"\$(cat", "pull ")) if (bad in code.getValue(name)) problems += "$name uses $bad"
+        }
+        // Task 0b.6: its controls before any sequence, the 16 of them three times in the two fields, and any failure ends it in red.
+        needs(
+            "campo-contrato.sh", "\ncomienza \"\$apk\"\n", "|| falla \"Control: el campo de hoy no deja leer", "|| falla \"Control: con una unidad cambiada",
+            "falla \"Control: «De hoy sin marca»", "for vez in 1 2 3; do\n    for campo in \"De hoy\" \"Propio\"; do", "\ncuenta_fallos \"El contrato no se cumple\"\n",
+        )
+        needs(
+            "campo.sh", "comprobar_apk \"\$1\"", "py autoprueba", "[ \"\${#orden_de_fallos[@]}\" -gt 0 ] || return 0", "\n    falla \"\$1: fallos distintos",
+            // Only what the test app may answer reaches the log.
+            "sed -n 's/^Broadcast completed: result=-1, data=\"\\([0-9a-zñóíá -]*\\)\"$/\\1/p'",
+        )
+        val contrato = code.getValue("campo-contrato.sh")
+        if (contrato.indexOf("Controles: bien.") !in 0 until contrato.indexOf("for vez in 1 2 3; do")) problems += "campo-contrato.sh runs without its controls first"
+        // CI #183: a keyboard just installed is waited for, and Android's own setting says it is in use, not the exit code of `ime`.
+        needs("comun.sh", "if [ \"\$(teclado_en_uso)\" = \"\$puesto\" ]; then return 0; fi", "[ \$((SECONDS - inicio)) -lt \"\$tope\" ] || break", "«ime» responde: ")
+        needs("campo.sh", "pon_teclado \"\$paquete\" \"\$ESPERA_TECLADO\" || falla ")
+        for ((name, s) in code) if (name != "comun.sh" && "ime enable" in s) problems += "$name enables a keyboard by itself, without waiting for it"
+        // Task 0b.7: what is measured with keys and with Gboard, three times, each with its control, and red if anything fails.
+        needs(
+            "campo-gboard.sh", "\ncomienza \"\$apk\"\n", "|| falla \"Control: ninguna orden de copiar", "su control no escribe con la conexión todavía en uso", "\ncuenta_fallos \"El campo no se porta como se espera\"\n",
+            "[ \"\$opciones_del_menu\" = \"Pegar, Vaciar\" ] || fallo", "[ \"\$dicho\" = prueba ] || fallo",
+            // R16-15 goes back to the director: it is said even if everything else is right.
+            "**VUELVE AL DIRECTOR (R16-15):**", "echo \"::warning::VUELVE AL DIRECTOR (R16-15): ",
+        )
+        val gboard = code.getValue("campo-gboard.sh")
+        if (Regex("for vez in 1 2 3; do").findAll(gboard).count() != 2) problems += "campo-gboard.sh does not repeat the keys and Gboard three times"
+        if (gboard.indexOf("\n    control_b4\n") !in 0 until gboard.indexOf("for vez in 1 2 3; do")) problems += "campo-gboard.sh runs without its control first"
         needs("alineacion.sh", "\"\$zipalign\" -c -P 16 4 \"\$apk\"", "falla \"Control: zipalign acepta", "py elf")
         val control = code.getValue("fa0-08.sh")
         if (control.indexOf("instala \"\$sin\"") !in 0 until control.indexOf("instala \"\$apk\"")) problems += "fa0-08.sh runs without its control first"
@@ -536,6 +731,12 @@ class WorkflowHardeningTest {
             " && github.ref != 'refs/heads/main'" to "",
             "actions/download-artifact@" to "actions/cache@",
             "sonda-google.sh Clavero.apk" to "sonda-google.sh Clavero.apk || true",
+            "campo-contrato.sh Clavero-prueba-campo.apk" to "campo-contrato.sh Clavero-prueba-campo.apk || true",
+            "campo-gboard.sh Clavero-prueba-campo.apk" to "campo-gboard.sh teclas Clavero-prueba-campo.apk",
+            "        if: ${'$'}{{ !cancelled() && " to "        if: ${'$'}{{ failure() && ",
+            "      - name: The password field with a keyboard" to "      - name: The password field with a keyboard\n        if: false #",
+            "needs: [build, prueba-campo]" to "needs: [build]",
+            "name: Clavero-prueba-campo\n" to "name: Clavero-apk-publicado\n",
         )) {
             assertTrue(from, from in campo)
             assertTrue("emulador-campo: $to", emulator(yaml.replace(campo, campo.replaceFirst(from, to))).isNotEmpty())
@@ -545,7 +746,7 @@ class WorkflowHardeningTest {
 
         val dir = File(repo, "scripts/emulador")
         val scripts = dir.listFiles { f -> f.isFile }!!.associate { it.name to it.readText() }
-        assertEquals(setOf("alineacion.sh", "arrancar.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh"), scripts.keys)
+        assertEquals(setOf("alineacion.sh", "arrancar.sh", "campo-contrato.sh", "campo-gboard.sh", "campo.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh"), scripts.keys)
         assertEquals(emptyList<String>(), emulatorScripts(scripts))
         fun without(name: String, from: String, to: String) =
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
@@ -575,6 +776,25 @@ class WorkflowHardeningTest {
             "[ -z \"\$sin_primera\" ] || falla" to "[ -z \"\$sin_primera\" ] || di",
         )) assertTrue(from, emulatorScripts(without("sonda-google.sh", from, to)).isNotEmpty())
         assertTrue(emulatorScripts(without("sonda-google.sh", "[ -z \"\$faltan\" ] || falla", "true || falla")).isNotEmpty())
+        for ((from, to) in listOf(
+            "|| falla \"Control: el campo de hoy no deja leer" to "|| di \"Control: el campo de hoy no deja leer",
+            "for vez in 1 2 3; do" to "for vez in 1; do",
+            "\ncuenta_fallos \"El contrato no se cumple" to "\ndi \"El contrato no se cumple",
+            "echo \"Controles: bien.\"" to "true",
+            "\ncomienza \"\$apk\"\n" to "\ncat \"\$trabajo/resumen.txt\"\n",
+        )) assertTrue(from, emulatorScripts(without("campo-contrato.sh", from, to)).isNotEmpty())
+        for ((from, to) in listOf(
+            "py autoprueba" to "cat \"\$trabajo/resumen.txt\"",
+            "pon_teclado \"\$paquete\" \"\$ESPERA_TECLADO\"" to "adb_ shell ime enable \"\$teclado\"",
+            "    falla \"\$1: fallos distintos" to "    di \"\$1: fallos distintos",
+        )) assertTrue(from, emulatorScripts(without("campo.sh", from, to)).isNotEmpty())
+        for ((from, to) in listOf(
+            "\n    control_b4\n" to "\n    copias_buenas=(\"\${COPIAS[@]}\")\n",
+            "for vez in 1 2 3; do" to "for vez in 1; do",
+            "[ \"\$dicho\" = prueba ] || fallo" to "true || fallo",
+            "**VUELVE AL DIRECTOR (R16-15):**" to "Nota:",
+            "\ncuenta_fallos " to "\ntrue ",
+        )) assertTrue(from, emulatorScripts(without("campo-gboard.sh", from, to)).isNotEmpty())
         // The counter's patterns are the ones the harness writes (InformeDeCierreTest fixes the same bytes).
         val python = scripts.getValue("emulador.py")
         for (sitio in 1..2) {

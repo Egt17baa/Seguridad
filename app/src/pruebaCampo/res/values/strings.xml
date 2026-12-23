@@ -4,4 +4,5 @@
 <!-- 3.0, part 0 bis: the name of the test variant pruebaCampo (never published), so it is not taken for Clavero. -->
 <resources>
     <string name="app_name">Prueba del campo de Clavero</string>
+    <string name="teclado_de_prueba">Teclado de prueba de Clavero (no usar)</string>
 </resources>

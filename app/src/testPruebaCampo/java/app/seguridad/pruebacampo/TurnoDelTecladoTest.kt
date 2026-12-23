@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
+package app.seguridad.pruebacampo
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 3.0, part 0 bis: which connection of a keyboard writes, in the orders in which Android asks for them and closes them
+ * (`InputMethodManager.startInputInner`, android-16.0.0_r1). Found by row 18 of campo-contrato.sh in CI #184.
+ */
+class TurnoDelTecladoTest {
+    private val logica = LogicaDelCampo(BuferNativo()) { }
+    private val turno = TurnoDelTeclado { logica.terminar() }
+
+    @After
+    fun suelta() = logica.soltar()
+
+    private fun texto() = logica.conTexto { String(it) }
+
+    /** What [ConexionDelCampo] does with each order. */
+    private fun confirma(pase: TurnoDelTeclado.Pase, s: String) = turno.usa(pase) && logica.confirmar(s.toCharArray())
+
+    private fun compone(pase: TurnoDelTeclado.Pase, s: String) = turno.usa(pase) && logica.componer(s.toCharArray())
+
+    /** Another keyboard: Android closes the one in use, takes a new one, and once bound asks for one more, which it throws away. */
+    @Test
+    fun laQueAndroidPideYTiraNoDejaSinTeclado() {
+        val primera = turno.pide()
+        confirma(primera, "ab")
+        compone(primera, "cd")
+        turno.cierra(primera)
+        val segunda = turno.pide()
+        turno.pide()
+        assertTrue("the one Android kept still writes", confirma(segunda, "e"))
+        assertEquals("abcde", texto())
+        assertTrue(confirma(segunda, "f"))
+    }
+
+    /** The one that is thrown away changes nothing: the keyboard goes on with what it was composing. */
+    @Test
+    fun pedirUnaNoTocaLaComposicion() {
+        val una = turno.pide()
+        compone(una, "ca")
+        turno.pide()
+        assertTrue(compone(una, "cas"))
+        assertEquals("cas", texto())
+    }
+
+    /** H-1: `restartInput` in the middle of a composition, whether the old one is closed before the new one writes or after. */
+    @Test
+    fun unaConexionNuevaNoSeComeLaComposicion() {
+        for (tarde in listOf(false, true)) {
+            logica.vaciar()
+            val vieja = turno.pide()
+            confirma(vieja, "ab")
+            compone(vieja, "cd")
+            val nueva = turno.pide()
+            if (!tarde) turno.cierra(vieja)
+            assertTrue(compone(nueva, "e"))
+            if (tarde) turno.cierra(vieja)
+            assertTrue(compone(nueva, "ef"))
+            assertEquals("closed late: $tarde", "abcdef", texto())
+            assertFalse("the old one writes no more", confirma(vieja, "x"))
+            assertFalse(turno.manda(vieja))
+            assertTrue(turno.manda(nueva))
+            turno.cierra(nueva)
+        }
+    }
+
+    /** H-8 and H-2: without the focus none of them writes, not even one never used; and the field knows it needs another. */
+    @Test
+    fun sinElFocoNoEscribeNinguna() {
+        assertFalse("it never had one", turno.seQuedoSin)
+        val usada = turno.pide()
+        confirma(usada, "a")
+        val sinUsar = turno.pide()
+        assertFalse(turno.seQuedoSin)
+        turno.retiraTodos()
+        assertTrue(turno.seQuedoSin)
+        assertFalse(confirma(usada, "x"))
+        assertFalse(confirma(sinUsar, "x"))
+        assertTrue(confirma(turno.pide(), "b"))
+        assertEquals("ab", texto())
+    }
+
+    /** One that never wrote and is closed does not end what another one is composing. */
+    @Test
+    fun cerrarUnaSinUsarNoTocaNada() {
+        val una = turno.pide()
+        compone(una, "ca")
+        turno.cierra(turno.pide())
+        assertTrue(compone(una, "cas"))
+        assertEquals("cas", texto())
+    }
+}
