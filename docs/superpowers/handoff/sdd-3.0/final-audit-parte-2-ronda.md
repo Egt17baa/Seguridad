@@ -101,12 +101,13 @@ El aviso no salía cuando el contacto deja de leerse por marcas que el Unicode d
 
 Con las mismas marcas, tampoco avisaban una tarjeta con mi nombre (`NameIsMine`), un contacto legible con el título cambiado a mano ni un U+200D entre las marcas contra un contacto legible. Corregidos con el arreglo del repaso (`final-audit-parte-2-repaso-rz2-1.md`, apartado 3).
 
-- **Qué cambió:** `contactNameKey` pasa por el NFC del núcleo después de `compareKey`, y `titleIs` vuelve a la comparación simple. Sustituye a lo que dicen arriba «Qué cambió» y «Por qué las dos formas».
+- **Qué cambió:** `contactNameKey` pasa por el NFC del núcleo después de `compareKey`, y `titleIs` conserva sus dos comparaciones. Lo que dice arriba «Qué cambió» de `contactNameKey` ya no vale.
 - **Usos de `contactNameKey`:** solo `checkIncomingCard`, siempre en los dos lados de la comparación. No está en listas, búsqueda ni orden, y nadie la guarda. Su único uso en la app corre en `Dispatchers.Default` (`ContactAddScreen.kt`, `IncomingCardSection`).
 - **Tests,** en `TarjetaDiferencialTest`, con tarjetas firmadas y los cuatro nombres: `elAvisoDeMiNombrePorSuNfc`, `elAvisoDelTituloCambiadoPorSuNfc` y `elAvisoConUnInvisibleEntreLasMarcas`, los tres en rojo antes. `laClaveDeUnNombreCorrienteNoCambia` compara con la fórmula de antes, también en nombres que el núcleo rechaza.
-- **Límite con nombre, nuevo:** un nombre de hasta 64 bytes que al ponerlo en NFKC pasa de 64 (por ejemplo, con U+FDFA) y que además lleva esas marcas desordenadas. Con `0c36231b` avisaba si el contacto no se leía, y ahora da `New`. El repaso decía que lo que ya coincidía sigue coincidiendo, y aquí no. Lo fija `unNombreQueCreceDemasiadoNoSeOrdena`. Se evitaría dejando también la segunda comparación en `titleIs`.
+- **Por qué `titleIs` conserva las dos:** con la simple se perdía un aviso que `0c36231b` daba, el de un contacto que no se lee cuyo nombre cabe en 64 bytes, los pasa al ponerlo en NFKC (por ejemplo, con U+FDFA) y lleva esas marcas desordenadas. Lo fija `unNombreQueCreceDemasiadoAvisaSiElContactoNoSeLee`, en rojo con la simple.
+- **Límite con nombre:** con un nombre así, el mío (paso 4) y el de un contacto que se lee (paso 5) siguen sin avisar, como con `0c36231b`. Está en el KDoc de `checkIncomingCard` y en `unNombreQueCreceDemasiadoNoAvisaEnLosDemas`.
 
-**Ejecutado:** `jvm-check`, dirigidos: `TarjetaDiferencialTest`, `ContactsTest`, `ContactsViewTest`, `CryptoInventarioTest` y `NucleoFuenteTest`; 143 tests, 0 fallos. En ART, sin medir.
+**Ejecutado:** `jvm-check`, dirigidos: `TarjetaDiferencialTest`, `ContactsTest`, `ContactsViewTest`, `CryptoInventarioTest` y `NucleoFuenteTest`; 143 tests, 0 fallos. Con la segunda comparación de vuelta, los tres de tarjetas y contactos: 102, 0 fallos. En ART, sin medir.
 
 ## La CI #201: el puente «sin resultado» en ART
 

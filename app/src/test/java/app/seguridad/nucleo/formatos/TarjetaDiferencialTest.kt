@@ -46,6 +46,9 @@ import app.seguridad.oraculo.crypto.pk.hpkeSuite as hpkeLa212
 import app.seguridad.oraculo.crypto.pk.isForbiddenNameCodePoint as prohibidoLa212
 import app.seguridad.oraculo.crypto.pk.parseCard as leeLa212
 
+/** Doce bytes, que al ponerlos en NFKC pasan de 64, con las marcas del primero de [MARCAS]. */
+private const val CRECE = "\uFDFA\uFDFA\u0628\u0897\u0650"
+
 /**
  * Nombres con marcas que el Unicode del móvil puede no conocer: como los deja su NFC, como los deja el del núcleo, y los primeros
  * con un U+200D entre las marcas, que no deja ordenarlas.
@@ -231,20 +234,31 @@ class TarjetaDiferencialTest {
     }
 
     /**
-     * Límite con nombre (repaso de RZ2-1): un nombre que cabe en una tarjeta, pero que al ponerlo en NFKC pasa de 64 bytes (U+FDFA son
-     * 18 caracteres), y con marcas que el móvil no ordena. El núcleo no admite esa clave y se queda sin ordenar.
+     * Un nombre que cabe en una tarjeta, pero que al ponerlo en NFKC pasa de 64 bytes (U+FDFA son 18 caracteres), y con marcas que el
+     * móvil no ordena: el núcleo no admite esa clave y se queda sin ordenar. El de un contacto que no se lee avisa igual, porque su
+     * título se compara también en el NFC del núcleo antes de crecer.
      */
-    @Test fun unNombreQueCreceDemasiadoNoSeOrdena() {
-        val nombre = "\uFDFA\uFDFA\u0628\u0897\u0650"
-        val contacto = guardadoPorLa212(nombre)
-        val llega = tarjetaDe(8, nombre)
-        assertEquals(null, cardNameOrNull(compareKey(nombre)))
-        // Una plataforma que ya conozca la marca la ordena ella, y avisa.
-        val esperado = if (Normalizer.isNormalized(nombre, Normalizer.Form.NFC)) CardCheck.New(llega) else CardCheck.UnreadableNamesake(contacto, llega)
-        assertEquals(esperado, checkIncomingCard(llega, listOf(contacto)))
-        // Sin esas marcas, el largo no quita el aviso.
+    @Test fun unNombreQueCreceDemasiadoAvisaSiElContactoNoSeLee() {
+        val contacto = guardadoPorLa212(CRECE)
+        val llega = tarjetaDe(8, CRECE)
+        assertEquals(null, cardNameOrNull(compareKey(CRECE)))
+        assertEquals(CardCheck.UnreadableNamesake(contacto, llega), checkIncomingCard(llega, listOf(contacto)))
         val corriente = tarjetaDe(8, "\uFDFA\uFDFA")
         assertEquals(CardCheck.UnreadableNamesake(contacto.copy(title = "\uFDFA\uFDFA"), corriente), checkIncomingCard(corriente, listOf(contacto.copy(title = "\uFDFA\uFDFA"))))
+    }
+
+    /** Límite con nombre (repaso de RZ2-1): con ese mismo nombre, el mío y el título de un contacto que se lee no avisan. */
+    @Test fun unNombreQueCreceDemasiadoNoAvisaEnLosDemas() {
+        val llega = tarjetaDe(8, CRECE)
+        val yo = VaultEntry("yo", EntryType.IDENTITY, "Mi identidad", username = CRECE, identitySeed = Base64.getEncoder().encodeToString(ByteArray(32) { 6 }), createdAt = 1, updatedAt = 1)
+        val renombrado = contactoQueSeLee("Luis", CRECE)
+        // Una plataforma que ya conozca la marca la ordena ella, y avisa.
+        val sinOrdenar = Normalizer.isNormalized(CRECE, Normalizer.Form.NFC)
+        assertEquals(if (sinOrdenar) CardCheck.New(llega) else CardCheck.NameIsMine(yo, llega), checkIncomingCard(llega, listOf(yo)))
+        assertEquals(if (sinOrdenar) CardCheck.New(llega) else CardCheck.KeysChanged(renombrado, llega), checkIncomingCard(llega, listOf(renombrado)))
+        // Sin esas marcas, el largo no quita el aviso.
+        val corriente = tarjetaDe(8, "\uFDFA\uFDFA")
+        assertEquals(CardCheck.NameIsMine(yo.copy(username = corriente.name), corriente), checkIncomingCard(corriente, listOf(yo.copy(username = corriente.name))))
     }
 
     /** Los errores de `tarjetaNombre`, en su orden, con el tope antes de mirar nada. */

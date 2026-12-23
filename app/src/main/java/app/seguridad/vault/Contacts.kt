@@ -233,6 +233,8 @@ sealed interface CardCheck {
  * la latina (revisión final de la 2.1.2, B2-3: la «ı» sin punto, las versalitas como «ʀ» o «ᴀ», una «I» mayúscula por
  * una «l», «rn» por «m») siguen pasando como un nombre distinto (y entonces dan [CardCheck.New]); lo dice [SIMILAR_NAME_WARNING], en el aviso de las claves cambiadas
  * y en la ficha de cada contacto, y la defensa es la huella y la marca «sin verificar».
+ * **Otro límite con nombre** (repaso de RZ2-1): un nombre que al ponerlo en NFKC pasa de 64 bytes (por ejemplo, con U+FDFA) y que
+ * además lleva marcas que el móvil no ordena no coincide en los pasos 4 y 5; en el 6, sí.
  * En cada paso gana la primera entrada de la lista. Una identidad rota se salta. **Límite con
  * nombre:** de un contacto cuya tarjeta no se lee solo se compara el título, nunca las claves: los pasos 1 a 3 no lo ven.
  * Toda la comparación de claves es con `contentEquals`: son públicas.
@@ -262,8 +264,12 @@ fun checkIncomingCard(card: Card, entries: List<VaultEntry>): CardCheck {
     return CardCheck.New(card)
 }
 
-/** Si [title], el de un contacto que no se lee, se compara como [name] (ya en [contactNameKey]). */
-private fun titleIs(title: String, name: String): Boolean = contactNameKey(title) == name
+/**
+ * Si [title], el de un contacto que no se lee, se compara como [name] (ya en [contactNameKey]): tal cual, o puesto antes en el NFC del
+ * núcleo (RZ2-1). Lo segundo solo hace falta si el nombre crece tanto en NFKC que el núcleo no admite su clave.
+ */
+private fun titleIs(title: String, name: String): Boolean =
+    contactNameKey(title) == name || cardNameOrNull(title)?.let(::contactNameKey) == name
 
 private class Known(val entry: VaultEntry, val ed: ByteArray, val kem: ByteArray, val cardName: String?)
 
