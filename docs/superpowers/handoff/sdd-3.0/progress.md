@@ -572,3 +572,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - Cerrados: B-1 e I-1 a I-4 de la 2.9/2.10, e I-4 e I-5 de la 2.8 (las notas, en la parte 7). Abierto: I-1 de la 2.8, en la parte 3.
 - Pendientes: no llevar `pk::archivo` entero a Miri; los tres tests de I-2 y los bytes leídos en `variosFallos`; el texto del plan (I-4); y la suite entera de Gradle sobre el último commit.
 - Carril C con A y B dentro: `e84057e0`; el *fuzzing* suma el sobre de la bóveda (`cfc4fa39`, 8 objetivos). Rust: 162 tests (193 con todas las *features*) y 36 semillas, 0 fallos. *Fuzzing* de 30 min sin fallos: `cabecera` (43 935 640 ejecuciones) y `texto_sg1` (1 752 759); faltan seis. Tarea nueva: los campos de texto, fuera del autorrelleno del sistema, desde un solo componente (rama local `local/campos`).
+- Owner decision (23-12-2026): sigue con la 2.1.2 hasta que salga la 3.0. No habrá una 2.1.4 antes, salvo un arreglo urgente nuevo que él decida.
