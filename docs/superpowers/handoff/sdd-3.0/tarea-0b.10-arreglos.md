@@ -1,6 +1,6 @@
 # Parte 0 bis: los arreglos de R39-3 y la pasada 2
 
-Los tres cambios del campo, el test que fuerza la causa, la app de prueba de borde a borde y el guion de la pasada 2. **Nada ha corrido en Android.** Está en la rama local `local/0b-campo` y no entra en la de la 3.0 hasta que se lea la pasada 1.
+Los tres cambios del campo, el test que fuerza la causa, la app de prueba de borde a borde y el guion de la pasada 2. **Nada ha corrido en Android.**
 
 ## Qué hay, un commit por cosa
 
@@ -21,10 +21,12 @@ Los tres cambios del campo, el test que fuerza la causa, la app de prueba de bor
 - **Android 16:** 30 de borde a borde y 10 del diálogo. No hay control: allí todas las actividades van de borde a borde.
 - **Es roja si:**
   - de borde a borde falla algo, aunque sea una vez;
-  - la ventana antigua pierde el foco menos de 2 veces en 20;
-  - en cualquier caso, una pérdida no se avisa: el teclado sigue ahí y la orden no se queda sin respuesta, o dice `hecho` con lo escrito perdido;
-  - en cualquier caso, tras perder el foco el campo no vuelve con un toque (el campo sordo);
-  - queda algo sin medir.
+  - la ventana antigua pierde el foco **por quedarse sin alto** menos de 2 veces en 20;
+  - en cualquier ventana, tras perder el foco el teclado sigue ahí, aunque la orden se quede sin respuesta;
+  - en cualquier ventana, falta algo de lo escrito y el teclado dice `hecho`, o la fila falla sin que se pierda el foco;
+  - en cualquier ventana, el campo no vuelve con un toque tras perder el foco, o el primer toque de la pantalla recién abierta le llega y no escribe;
+  - queda algo sin medir. También si, antes de la fila, la ventana no ve el teclado: entonces no verlo después no probaría nada.
+- **El teclado «se esconde»** solo si no se ve en dos miradas seguidas, separadas medio segundo al menos.
 
 **El campo sordo de la #202.** En la pasada 1 (CI #204) no se repite: las 8 pérdidas vuelven con un toque. No he podido atribuirlo al guion:
 - busca el campo y lo toca igual en `e24acc65` (#202) que ahora (`campo.sh`, `sitio_de` y `toca_campo`);
@@ -41,11 +43,34 @@ Lo que sí cambia es que la #202 no volvía a abrir la pantalla, y ahora cada ca
 - **En verde después:** los 84 tests de `app.seguridad.pruebacampo`; `WorkflowHardeningTest`, `PublicarTest`, `PublishedFilesNameNoModelTest`, `NoCopyMenuTest`, `PlatformSourcesTest` y `SourceTextsTest`; `checkLicense`, `checkCrateLicenses` y `checkAssets`.
 - **El guion con un `adb` falso:** sin pérdidas (roja por el control), con pérdidas avisadas (verde), con pérdidas calladas (roja), con una pérdida de borde a borde (roja) y en Android 16 (verde).
 - **Sin correr:** las suites enteras, `jvm-check`, `shellcheck`, y los otros guiones del campo con la app de borde a borde.
+- **Tras la revisión:** 181 tests, 0 fallos (los de `app.seguridad.pruebacampo`, `WorkflowHardeningTest`, `PublishedFiles…` y `PlatformSourcesTest`).
+
+## Lo aplicado de la revisión (`tarea-0b.10-revision-etapa-2.md`)
+
+Todos los hallazgos eran ciertos. Las simulaciones son del guion de verdad con un `adb` falso: prueban los juicios, no los tiempos.
+
+| Hallazgo | Qué se ha hecho | Antes | Ahora |
+|---|---|---|---|
+| I-1 | Se exige ver el teclado antes de la fila y no verlo dos veces seguidas después. Si sigue ahí, rojo, aunque la orden dé `sin respuesta` | Verde en 3 simulaciones: sigue ahí, `asoma` siempre 0, y 0 solo un instante | Rojo en las 3 |
+| I-2 | Una letra callada es roja en cualquier ventana, con o sin pérdida de foco | Verde: en el diálogo (13 y 16) y en la ventana antigua | Rojo |
+| M-2 | Un *shadow* apunta a quién se pide otra conexión, y hay un test de perder y recuperar el foco | Los dos fallos pasaban | Sin la llamada a `restartInput`, 4 tests rojos; sin la petición al ganar el foco, 2 |
+| M-3 | El primer toque se mide solo, antes de cualquier cura. Si llega al campo y no escribe, rojo | Verde (13 y 16) | Rojo |
+| M-4 | El control cuenta las filas con «sin alto» y pérdida a la vez | Verde con pérdidas de otra causa | Rojo: «la pasada no vale» |
+| M-5 | Las cuatro líneas, y las nuevas, en la lista exacta, con 10 alteraciones que dan rojo | Verde | Rojo |
+| M-6 | El comentario dice que mira los archivos por nombre | | |
+| M-1 | **Sin cambiar.** Queda con nombre, abajo y en el KDoc | | |
+
+Añadido por mi cuenta, en la línea de I-2: fuera de borde a borde, si la fila falla sin perder el foco, rojo. Antes solo se apuntaba, y una orden `sin respuesta` con el teclado a la vista habría salido verde.
+
+**Riesgo de la pasada 2:** `asoma` no se ha leído nunca en el diálogo en un Android de verdad. Si esa ventana no recibe el aviso del teclado, el diálogo saldrá «sin medir: antes de la fila no se ve el teclado», en rojo. Sería la medida, no el campo.
 
 ## Límites
 
+- **M-1, para el director antes de la parte 4.** Si Android tira una conexión sin cerrarla, el campo cree que aún tiene una y tocarlo no pide otra. Si además llega una orden por la tirada, la buena queda relevada y el campo no oye nada hasta perder y recuperar el foco. No se conoce un camino de Android que lo provoque. El arreglo sería pedir otra conexión en cada toque con foco, y cortaría la composición en cada uno.
+- **La pérdida con la ventana sin foco no se avisa.** Por lectura, Android rehace la conexión al volver; sin medir.
+- **Si el foco lo toma una vista sin editor,** como la de Compose, cuenta como «por otra vista» y el teclado se queda sin que nadie reciba lo escrito. B11 no lo cubre por diseño; para la parte 4.
+
 - Robolectric no tiene un teclado de verdad: prueba que el campo pide esconderlo y pide otra conexión, no que Android lo haga. Eso lo dice la pasada 2.
-- El tercer cambio mira si el campo se quedó sin conexiones. Si Android tiró una sin cerrarla, el campo no lo sabe y no pide otra al tocarlo.
 - La causa se fuerza dando a la ventana los márgenes de un teclado que la ocupa entera.
 
 ## Robolectric (R38-3)
@@ -54,12 +79,13 @@ Lo que sí cambia es que la #202 no volvía a abrir la pantalla, y ahora cada ca
 - **Versión fija** (4.18.1), y todo lo que trae, con su SHA-256 en `verification-metadata.xml`: solo se añaden líneas.
 - **Sin descargas al ejecutar:** las dos imágenes de Android las trae Gradle, comprobadas, y Robolectric va en modo sin red.
 - **Bouncy Castle sigue en 1.87** en esos tests.
+- **Las sumas que faltaban,** contrastadas con las que publica Maven Central (23-12-2026): por SHA-256, el POM de Tomcat, `guava-33.7.2-android.jar` y el POM de `snakeyaml` 2.7; por SHA-512, el `.jar` de Tomcat. Las cuatro coinciden con `verification-metadata.xml` (la del `.jar`, a través del archivo que tiene ese SHA-256).
 - **Tiempo:** unos 50 s más de tests en `prueba-campo`, y la descarga de unos 550 MB, que aquí no se ha medido.
 - `isIncludeAndroidResources` vale para todas las variantes: los tests de `debug` preparan también sus recursos. El APK no cambia.
 
 ## Revisión experto-seguridad-cripto
 
-- B11 solo esconde el teclado (`CampoSecretoView.kt:307-314`): no acepta nada sin foco ni lo recupera, así que H-8 y R-1 siguen igual.
+- B11 solo esconde el teclado (`CampoSecretoView.kt:311-320`): no acepta nada sin foco ni lo recupera, así que H-8 y R-1 siguen igual.
 - Las lecturas dan vacío o nulo, nunca texto (`ConexionDelCampo.kt:57`).
 - La orden nueva, `asoma`, contesta 1 o 0 (`PruebaCampoActivity.kt:196`).
 
