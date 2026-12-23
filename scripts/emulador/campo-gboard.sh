@@ -349,10 +349,8 @@ if [ "$modo" = todo ]; then
             for campo in "De hoy" "Propio"; do
                 if ! enfoca_g "$campo"; then fallo "B5, Gboard en «$campo»" "no se puede escribir en él: $motivo"; continue; fi
                 if [ "$campo" = Propio ]; then pide cuentas || true; r24; fi
-                b5 "$campo"
-                b5_emoji "$campo"
-                deslizamientos "$campo"
-                mantiene "$campo"
+                # Nothing in these four asks for the focus to move (R37-2).
+                for que in b5 b5_emoji deslizamientos mantiene; do vigila "Gboard en «$campo», $que" "$que" "$campo"; done
                 if [ "$campo" = Propio ]; then suma_cuentas; fi
                 palabras "$campo"
             done
@@ -382,6 +380,7 @@ if [ "$modo" = todo ]; then
     di "H-8, una tecla por una conexión vieja: $(bien_en H-8)."
 fi
 di "B10, ningún cierre: $(bien_en B10 | cut -d , -f 1)."
+di_no_pedidas
 di_apuntes
 di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas (sin poder leerlas, $n_ilegibles), en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados; con el foco y tocados otra vez: $n_revividos."
 cuenta_fallos "El campo no se porta como se espera"

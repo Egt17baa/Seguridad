@@ -255,14 +255,20 @@ giro() {
 # --- B10: the work ---
 
 medir() {
-    local que="B10, «Medir»" fin
+    local que="B10, «Medir»" fin antes
     # Nobody listening: with accessibility on, each change also sends it two texts as long as the field.
     espera_que accesibilidad apagada 20 || { fallo "$que" "sin medir: $motivo"; return; }
     listo "$que" "Propio" || return 0
     espera_que accesibilidad apagada 20 && pide mide || { fallo "$que" "no se puede preparar: $dicho"; return; }
+    # From here to the end nobody asks for the focus to move (R37-2).
+    lee_cuentas
+    antes="$cuentas"
     fin=$((SECONDS + 90))
     dicho=midiendo
     while [ "$dicho" = midiendo ] && [ "$SECONDS" -lt "$fin" ]; do sleep 1; pide medida || true; done
+    lee_cuentas
+    compara "$antes" "$cuentas"
+    no_pedido "«Medir»"
     if ! [[ "$dicho" =~ ^([0-9]+)\ ([0-9]+)$ ]]; then fallo "$que" "$dicho"; return; fi
     [ "${BASH_REMATCH[2]}" -le 16000 ] || fallo "$que" "p99 de más de 16 ms"
     apunta "«Medir», 1 000 veces escribir y borrar con el campo lleno" "p50 ${BASH_REMATCH[1]} µs, p99 ${BASH_REMATCH[2]} µs"
@@ -439,6 +445,7 @@ rm -f "$trabajo/ui.xml" "$trabajo/resumen.txt" "$trabajo/teclado.txt" "$trabajo/
 di "B8, lo que se da a la accesibilidad: $(bien_en B8)."
 di "B9, el campo entre los de Compose: $(bien_en B9)."
 di "B10, sin fallar ni frenar: $(bien_en B10)."
+di_no_pedidas
 di_apuntes
 di "No se oye lo que dice TalkBack: si echa en falta el evento de selección, no lo dice este guion."
 di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas (sin poder leerlas, $n_ilegibles), en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados; con el foco y tocados otra vez: $n_revividos."

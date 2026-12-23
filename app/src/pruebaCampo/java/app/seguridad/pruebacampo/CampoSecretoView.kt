@@ -9,6 +9,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.text.TextPaint
 import android.util.TypedValue
@@ -76,6 +78,7 @@ class CampoSecretoView(context: Context) : View(context) {
     private val hueco = dp(8f)
 
     init {
+        contadores.suma(Contador.VISTAS)
         isFocusable = true
         isFocusableInTouchMode = true
         isClickable = true
@@ -99,12 +102,16 @@ class CampoSecretoView(context: Context) : View(context) {
         quitar()
         campo = nuevo
         nuevo.alCambiar = alCambiar
-        if (isFocused) teclado.restartInput(this)
+        if (isFocused) {
+            contadores.suma(Contador.REINICIOS)
+            teclado.restartInput(this)
+        }
         invalidate()
     }
 
     /** The view goes away: the late orders of its keyboard are ignored, and the text stays where it was. */
     fun quitar() {
+        contadores.suma(Contador.QUITADAS)
         turno.retiraTodos()
         menu?.finish()
         campo?.deja(alCambiar)
@@ -187,6 +194,7 @@ class CampoSecretoView(context: Context) : View(context) {
     private fun vaciar() {
         campo?.logica?.let { vaciaSinTeclado(turno, it) }
         // The keyboard did not ask for this: it starts again, with nothing of what it was composing.
+        contadores.suma(Contador.REINICIOS)
         teclado.restartInput(this)
     }
 
@@ -270,7 +278,9 @@ class CampoSecretoView(context: Context) : View(context) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         acento = 0
         // If no other view took the focus, Android still serves this one and does not ask for another connection.
+        if (gainFocus && turno.seQuedoSin) contadores.suma(Contador.REINICIOS)
         if (gainFocus && turno.seQuedoSin) teclado.restartInput(this)
+        if (gainFocus) contadores.suma(Contador.GANANCIAS) else cuentaLaPerdida()
         if (!gainFocus) {
             menu?.finish()
             turno.retiraTodos()
@@ -278,6 +288,19 @@ class CampoSecretoView(context: Context) : View(context) {
         }
         invalidate()
         alEnfocar?.invoke(gainFocus)
+    }
+
+    /**
+     * R37-2: why the focus was lost. Android tells the one that loses it before another one has it, so who has it is looked at
+     * once it has finished; if this same view has it again by then, it is counted as nobody's. It only looks.
+     */
+    private fun cuentaLaPerdida() {
+        if (!hasWindowFocus()) return contadores.suma(Contador.PIERDE_SIN_VENTANA)
+        val raiz = rootView
+        Handler(Looper.getMainLooper()).post {
+            val quien = raiz.findFocus()
+            contadores.suma(if (quien == null || quien === this) Contador.PIERDE_POR_NADIE else Contador.PIERDE_POR_OTRA)
+        }
     }
 
     /** «Pegar» and «Vaciar», and nothing else: Android adds nothing of its own to a menu that is not of a TextView. */

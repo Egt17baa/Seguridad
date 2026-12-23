@@ -32,6 +32,9 @@ class WorkflowHardeningTest {
     /** By hand and off main. */
     private val offMain = "github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'"
 
+    /** The jobs that a run only for row 18 of the field leaves out (R37-3). */
+    private val wholeRun = "$offMain && inputs.fila_18 == ''"
+
     /** The lines that are not comments, with their job (null outside `jobs:`) and without a trailing ` # comment`. */
     private fun lines(y: String): List<Pair<String?, String>> {
         var inJobs = false
@@ -452,7 +455,7 @@ class WorkflowHardeningTest {
 
     /**
      * M-2 of the review of P.5: what is outside `jobs:` reaches every job, firma too (a BASH_ENV there runs in the step with the
-     * key), so it is these lines and no other.
+     * key), so it is these lines and no other. An input is only a value until something reads it: [inputOfRow18] says who does.
      */
     private val outsideTheJobs = """
         |name: Build APK
@@ -462,6 +465,12 @@ class WorkflowHardeningTest {
         |    tags: ["v*"]
         |  pull_request:
         |  workflow_dispatch:
+        |    inputs:
+        |      fila_18:
+        |        description: "Solo fuera de main: veces (1 a 300) que se repite la fila 18 del campo de prueba, en lugar de los demás emuladores"
+        |        type: string
+        |        required: false
+        |        default: ""
         |permissions:
         |  contents: read
         |env:
@@ -790,7 +799,60 @@ class WorkflowHardeningTest {
                     "apk-2.1.2.sh \"\$RUNNER_TEMP/publicado\"", "arrancar.sh google", "esperar.sh",
                     "subida.sh \"\$RUNNER_TEMP/publicado/publicado.apk\" \"\$RUNNER_TEMP/publicado/clavero-2.1.2.apk\" Clavero.apk",
                 ),
-            ) + stepsThatGoOn(y)
+            ) + stepsThatGoOn(y) +
+            // R37-3: row 18 over and over, and nothing of build's.
+            emulatorJob(
+                y, "emulador-fila-18", "[prueba-campo]", listOf("Clavero-prueba-campo"),
+                listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "campo-contrato.sh Clavero-prueba-campo.apk \"\$VECES\""),
+                "$offMain && inputs.fila_18 != ''",
+            ) + inputOfRow18(y)
+
+    /**
+     * R37-3: the only input of a run by hand is empty unless someone fills it in, and it reaches nothing but the conditions of
+     * those jobs and the environment of one step: never a command, nor a job that main asks for or that signs or publishes.
+     */
+    private fun inputOfRow18(y: String): List<String> {
+        val problems = mutableListOf<String>()
+        val on = y.substringAfter("\non:\n").substringBefore("\npermissions:").lines().filter { it.isNotBlank() && !it.trim().startsWith("#") }.dropWhile { it != "  workflow_dispatch:" }
+        if (on.filter { "description:" !in it } != listOf("  workflow_dispatch:", "    inputs:", "      fila_18:", "        type: string", "        required: false", "        default: \"\"")) problems += "the inputs: $on"
+        val used = lines(y).filter { (_, l) -> "inputs" in l.substringBefore(" #") && l != "    inputs:" }.map { (job, l) -> job to l.trim() }.toSet()
+        val expected = listOf("medidas-arm64", "prueba-abort", "emulador", "emulador-16k", "emulador-subida", "emulador-campo").map { it to "if: $wholeRun" } +
+            listOf("emulador-fila-18" to "if: $offMain && inputs.fila_18 != ''", "emulador-fila-18" to "VECES: ${'$'}{{ inputs.fila_18 }}")
+        if (used != expected.toSet()) problems += "the input is used in: ${used - expected.toSet()}, and not in ${expected.toSet() - used}"
+        val row = lines(y).filter { it.first == "emulador-fila-18" }.map { it.second.trim() }
+        for (needed in listOf("fail-fast: false", "imagen: [google33, google]", "IMAGEN: ${'$'}{{ matrix.imagen }}")) if (needed !in row) problems += "emulador-fila-18 without: $needed"
+        if (row.any { it.startsWith("- if:") } || lines(y).any { it.first == "emulador-fila-18" && it.second.startsWith("        if:") }) problems += "emulador-fila-18, a step with if:"
+        return problems
+    }
+
+    /** The red of each rule of row 18, and that a number is asked for by the script itself. */
+    @Test fun theRunOfRow18ChangesNothingElse() {
+        assertEquals(emptyList<String>(), inputOfRow18(yaml))
+        val campo = "    if: $wholeRun\n    needs: [build, prueba-campo]\n"
+        for ((from, to) in listOf(
+            "        default: \"\"\n" to "        default: \"30\"\n",
+            "        required: false\n" to "        required: true\n",
+            "    inputs:\n" to "    inputs:\n      otra:\n        type: string\n",
+            "campo-contrato.sh Clavero-prueba-campo.apk \"\$VECES\"" to "campo-contrato.sh Clavero-prueba-campo.apk ${'$'}{{ inputs.fila_18 }}",
+            campo to campo.replace(" && inputs.fila_18 == ''", ""),
+            "    needs: [prueba-campo]\n" to "    needs: [build, prueba-campo]\n",
+            "      fail-fast: false\n" to "",
+            "imagen: [google33, google]" to "imagen: [google]",
+            "    if: $offMain && inputs.fila_18 != ''\n" to "    if: inputs.fila_18 != ''\n",
+            "\n  jvm-check:\n" to "\n  jvm-check:\n    if: inputs.fila_18 == ''\n",
+            "\n  nucleo:\n" to "\n  nucleo:\n    if: inputs.fila_18 == ''\n",
+        )) {
+            assertTrue(from, from in yaml)
+            assertTrue(from, emulator(yaml.replaceFirst(from, to)).isNotEmpty())
+        }
+        // What is not a number from 1 to 300 ends before anything is installed, and an empty one is not the whole contract.
+        for (bad in listOf("", "0", "301", "1000", "-1", "30 40", "3e1", "\$(true)", "x")) {
+            val p = ProcessBuilder("bash", File(repo, "scripts/emulador/campo-contrato.sh").path, "no-existe.apk", bad).redirectErrorStream(true)
+                .also { it.environment()["RUNNER_TEMP"] = File(System.getProperty("java.io.tmpdir")).path; it.environment()["ANDROID_HOME"] = "/no-existe" }.start()
+            val said = p.inputStream.bufferedReader().readText()
+            assertTrue("$bad: $said", p.waitFor() == 1 && "del 1 al 300" in said)
+        }
+    }
 
     private val stepId = Regex("""^ {6}(?:- | {2})id: *["']?([A-Za-z0-9_-]+)["']? *$""")
 
@@ -834,7 +896,7 @@ class WorkflowHardeningTest {
         return if (found == expected) emptyList() else listOf("emulador-campo, conditions: $found")
     }
 
-    private fun emulatorJob(y: String, job: String, needs: String, downloads: List<String>, expected: List<String>): List<String> {
+    private fun emulatorJob(y: String, job: String, needs: String, downloads: List<String>, expected: List<String>, condition: String = wholeRun): List<String> {
         val code = lines(y).filter { it.first == job }.map { it.second.trimEnd() }
         if (code.isEmpty()) return listOf("no $job job")
         val problems = mutableListOf<String>()
@@ -842,7 +904,7 @@ class WorkflowHardeningTest {
             val found = code.filter { it.startsWith("    $key:") }.map { it.trim() }
             if (found != listOf("$key: $expected")) problems += "$key: $found"
         }
-        alone("if", "github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'")
+        alone("if", condition)
         alone("needs", needs)
         alone("runs-on", "ubuntu-latest")
         val at = code.indexOf("    permissions:")
@@ -1181,7 +1243,17 @@ class WorkflowHardeningTest {
             // Only what the test app may answer reaches the log.
             "\n    autoprueba_de_dato\n", "\n    autoprueba_de_lo_comun\n", "[ -z \"\$(dato \"\$trabajo/teclado.txt\")\" ] || falla", "no recibía lo que se escribe hasta tocar otro campo",
         )
+        // R37-2 and R37-3: the counters around each step, where the focus is said before the field is touched again, and row 18 alone
+        // only after the controls. A counter that sees nothing proves nothing.
+        needs(
+            "campo-contrato.sh", "        antes=\"\$cuentas\" bien=1\n        paso \"\$orden\" \"\$hex\" \"\$n\" || bien=\"\"\n        lee_cuentas\n",
+            "\" -le 300 ]]; then falla ", "[ -z \"\$veces\" ] || falla \"Control: los contadores", "\necho \"Controles: bien.\"\n",
+            "\nif [ -n \"\$veces\" ]; then solo_la_18; fi\n", "\n    cuenta_fallos \"La fila 18 no se cumple\"\n",
+        )
+        needs("campo.sh", "DE_CONTADORES=\"[0-9]{1,9}( [0-9]{1,9}){\$((\${#CONTADORES[@]} - 1))}\"", "    espera_campo \"\$1\" || bien=1\n", "    return \"\$bien\"\n")
+        if (Regex("al_fallar \"[^\n]*\\n +retoma ").findAll(code.getValue("campo-contrato.sh")).count() != 2) problems += "campo-contrato.sh touches the field before saying where the focus is"
         val contrato = code.getValue("campo-contrato.sh")
+        if (contrato.indexOf("\necho \"Controles: bien.\"") !in 0 until contrato.indexOf("then solo_la_18; fi")) problems += "campo-contrato.sh repeats row 18 without its controls first"
         if (contrato.indexOf("Controles: bien.") !in 0 until contrato.indexOf("for vez in 1 2 3; do")) problems += "campo-contrato.sh runs without its controls first"
         problems += updateScripts(code.getValue("apk-2.1.2.sh"), code.getValue("subida.sh"))
         // CI #183: a keyboard just installed is waited for, and Android's own setting says it is in use, not the exit code of `ime`.
@@ -2041,8 +2113,8 @@ class WorkflowHardeningTest {
             if (image != listOf("runs-on: ubuntu-26.04")) problems += "$job: $image"
         }
         for ((job, l) in code) Regex("""retention-days:\s*(.*)""").find(l)?.let { if ((it.groupValues[1].trim().toIntOrNull() ?: 0) < 35) problems += "$job: ${l.trim()}" }
-        for (job in listOf("prueba-abort", "prueba-campo")) {
-            if (code.filter { it.first == job && it.second.startsWith("    if:") }.map { it.second.trim() } != listOf("if: $offMain")) problems += "$job on main"
+        for ((job, condition) in listOf("prueba-abort" to wholeRun, "prueba-campo" to offMain)) {
+            if (code.filter { it.first == job && it.second.startsWith("    if:") }.map { it.second.trim() } != listOf("if: $condition")) problems += "$job on main"
             if (job in jobs) problems += "the chain waits for $job"
         }
         return problems

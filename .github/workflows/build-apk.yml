@@ -10,7 +10,15 @@ on:
   # pull_request_target: it could expose them to untrusted code. Only a pushed v* tag and a manual run from main sign
   # (the owner's ruling of 31-10-2026, «firmar solo al publicar»): a merge into main asks for no approval.
   pull_request:
+  # fila_18 is only for a run by hand off main: with a number, the emulators do nothing but the job emulador-fila-18. Empty, as
+  # always, it changes nothing; on main it is not looked at. No job that main asks for depends on it.
   workflow_dispatch:
+    inputs:
+      fila_18:
+        description: "Solo fuera de main: veces (1 a 300) que se repite la fila 18 del campo de prueba, en lugar de los demás emuladores"
+        type: string
+        required: false
+        default: ""
 
 # Read-only by default; only the job that publishes the release may write, and it never sees the signing key.
 permissions:
@@ -1049,7 +1057,7 @@ jobs:
   # v3.0.0 is still a phone. No secret, no artifact and nothing else needs it: the figures go to the summary of the run.
   # The figures against v2.1.2 come from the oracle on a desktop JVM (jvm-check/src/test/kotlin/app/seguridad/medidas).
   medidas-arm64:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 == ''
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
     permissions:
@@ -1099,7 +1107,7 @@ jobs:
   # (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). No environment and no secret: it never sees the upload key. The
   # artifact Clavero-prueba-abort is for the owner's phone only.
   prueba-abort:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 == ''
     needs: [nucleo]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -1196,7 +1204,7 @@ jobs:
   # the upload key (the scripts check the certificate too). No environment, no secret, nothing uploaded: the log has fixed
   # texts and counts, never logcat, a report or a screenshot.
   emulador:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 == ''
     needs: [build, prueba-abort]
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -1243,7 +1251,7 @@ jobs:
   # R6-7 of the director (22-12-2026): FA0-08 again on Google's image with 16 KB pages, where the core's .so really loads
   # with them. Its own job, so an image that does not start never blocks the rest; the same rules as the job above.
   emulador-16k:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 == ''
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -1273,7 +1281,7 @@ jobs:
   # build in Google's image, with a vault made there: the copy from before 3.0 is that vault, byte for byte. The same rules
   # as emulador-16k; the image is downloaded every time and never cached or uploaded (O-6 of the Abogado).
   emulador-subida:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 == ''
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -1309,7 +1317,7 @@ jobs:
   # Gboard in Spanish (task 0b.7), on the APK of prueba-campo. The same
   # rules as emulador-16k. The image is downloaded every time and never cached or uploaded (O-6 of the Abogado).
   emulador-campo:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 == ''
     needs: [build, prueba-campo]
     runs-on: ubuntu-latest
     timeout-minutes: 230
@@ -1360,6 +1368,43 @@ jobs:
         if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
         timeout-minutes: 30
         run: bash scripts/emulador/sonda-google.sh Clavero.apk
+
+  # 3.0, part 0 bis (R37-3 of the director): only row 18 of the contract, as many times as the input fila_18 says, on Android 13 and
+  # on Android 16 at once, without stopping at the first failure. The same rules as emulador-campo, but it waits only for
+  # prueba-campo. The number goes through the environment, never inside a command, and the script refuses what is not one.
+  emulador-fila-18:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 != ''
+    needs: [prueba-campo]
+    runs-on: ubuntu-latest
+    timeout-minutes: 230
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        imagen: [google33, google]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-prueba-campo
+
+      - name: KVM and the emulator with Google's image
+        env:
+          IMAGEN: ${{ matrix.imagen }}
+        run: bash scripts/emulador/arrancar.sh "$IMAGEN"
+
+      - name: The start and adb root
+        timeout-minutes: 15
+        run: bash scripts/emulador/esperar.sh
+
+      - name: Row 18 of the contract, over and over
+        env:
+          VECES: ${{ inputs.fila_18 }}
+        run: bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk "$VECES"
 
   # 3.0, part 0 bis (DD-3): the test app pruebaCampo, the prototype of the password field, only in a manual run off main. The same rules
   # as prueba-abort: never published, its own applicationId (….pruebacampo), not debuggable, signed with the public debug key, its

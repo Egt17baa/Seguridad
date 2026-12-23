@@ -8,6 +8,9 @@ set -euo pipefail
 paquete="io.github.egt17baa.seguridad.pruebacampo"
 teclado="$paquete/app.seguridad.pruebacampo.TecladoDePrueba"
 fuente="app/src/pruebaCampo/java/app/seguridad/pruebacampo/OrdenesDePrueba.kt"
+# The names of the counters (R37-2), in the order in which the screen gives them. The first three are the losses of the focus.
+mapfile -t CONTADORES < <(sed -nE 's/^    [A-Z_]+\("([^"]+)"\),$/\1/p' "$raiz/app/src/pruebaCampo/java/app/seguridad/pruebacampo/Contadores.kt")
+[ "${#CONTADORES[@]}" -gt 3 ] || falla "No están los contadores en Contadores.kt."
 al_teclado="$(texto_de ORDEN_AL_TECLADO "$fuente")"
 a_la_pantalla="$(texto_de ORDEN_A_LA_PANTALLA "$fuente")"
 ESPERA="${EMULADOR_ESPERA:-45}"
@@ -28,13 +31,17 @@ cuantos_con() { case "$1" in "Propio del diálogo" | "De Android") echo "$EN_DIA
 CLAVE=0043006c0061007600650072006f002d00390033
 
 n_ordenes=0 n_resumenes=0 n_pantallas=0 n_ilegibles=0 n_tarde=0 n_recuperados=0 n_revividos=0
+# How many times each thing is done: cuenta_fallos says it.
+de_veces=3
+dicho=""
 declare -A fallos=() mala=()
-orden_de_fallos=()
+orden_de_fallos=() n_fallos=0
 # fallo <row, or the measure> <text>: said at once the first time; all of them again at the end.
 fallo() {
     local que="$1: $2"
     mala[$1]=1
     if [ -z "${fallos[$que]:-}" ]; then orden_de_fallos+=("$que"); echo "FALLA (vez $vez) $que"; fi
+    n_fallos=$((n_fallos + 1))
     fallos[$que]=$((${fallos[$que]:-0} + 1))
 }
 
@@ -43,15 +50,18 @@ fallo() {
 FRASES='hecho|rechazado|sin campo|sin respuesta|orden desconocida|hexadecimal no válido|prueba|vacío|otra cosa|no estaba|sigue|con foco|sin foco|encendida|apagada|midiendo|no se puede medir'
 CIFRAS='(0x[0-9a-f]{1,8}|[0-9]{1,9}|-)( (0x[0-9a-f]{1,8}|[0-9]{1,9}|-)){0,5}( sí| no)?'
 DEL_NODO='((clave|editable|enfocable|nombre|pegar|poner|copiar|cortar) )*([0-9]{1,5}|otro texto)'
-dato() { tr -d '\r' < "$1" | sed -nE "s/^Broadcast completed: result=-1, data=\"($FRASES|$CIFRAS|$DEL_NODO)\"\$/\\1/p"; }
+# The counters: that many figures and nothing else.
+DE_CONTADORES="[0-9]{1,9}( [0-9]{1,9}){$((${#CONTADORES[@]} - 1))}"
+dato() { tr -d '\r' < "$1" | sed -nE "s/^Broadcast completed: result=-1, data=\"($FRASES|$CIFRAS|$DE_CONTADORES|$DEL_NODO)\"\$/\\1/p"; }
 # autoprueba_de_dato: what may pass and what may not.
 autoprueba_de_dato() {
-    local uno
-    for uno in "hecho" "no se puede medir" "3 0x81 0x3000005 0" "1 -" "10 0 0 10 - sí" "2100 4800" "clave editable enfocable nombre pegar poner 10" "clave otro texto"; do
+    local uno contadores
+    contadores="$(seq -s ' ' "${#CONTADORES[@]}")"
+    for uno in "$contadores" "hecho" "no se puede medir" "3 0x81 0x3000005 0" "1 -" "10 0 0 10 - sí" "2100 4800" "clave editable enfocable nombre pegar poner 10" "clave otro texto"; do
         printf 'Broadcasting: x\nBroadcast completed: result=-1, data="%s"\n' "$uno" > "$trabajo/teclado.txt"
         [ "$(dato "$trabajo/teclado.txt")" = "$uno" ] || falla "El filtro de las respuestas no deja pasar una de las suyas."
     done
-    for uno in "casa secreta" "hecho casa" "clavero 93" "casa" "10 casa"; do
+    for uno in "casa secreta" "hecho casa" "clavero 93" "casa" "10 casa" "$contadores 1" "$contadores casa"; do
         printf 'Broadcast completed: result=-1, data="%s"\n' "$uno" > "$trabajo/teclado.txt"
         [ -z "$(dato "$trabajo/teclado.txt")" ] || falla "El filtro de las respuestas deja pasar un texto."
     done
@@ -102,9 +112,23 @@ editor() {
     read -r arranques tipo opciones inicial <<< "$dicho"
     [[ "$arranques" =~ ^[0-9]+$ ]]
 }
-# espera_editor <starts before>: until the keyboard has a field given to it after that and nothing more comes for a while. If
-# it had it already, Android may not give it again: then the last one is good, after waiting.
+# espera_editor <starts before> [field] [after what]: espera_campo, and then it writes down whether that field of ours has the focus,
+# which changes nothing of the answer (R37-2).
 espera_editor() {
+    local bien=0 dijo
+    espera_campo "$1" || bien=1
+    if [ -n "${2:-}" ] && [ -n "${PROPIOS[$2]:-}" ]; then
+        dijo="$dicho"
+        pide foco || true
+        if [ "$dicho" = "${PROPIOS[$2]}" ]; then dicho="lo tiene"; elif [ "$dicho" = "sin campo" ]; then dicho="no lo tiene, ni otro de los propios"; fi
+        apunta "El foco de «$2» al acabar de esperar al teclado, tras $3" "$dicho$([ "$bien" = 0 ] || echo " (y el teclado no tiene campo)")"
+        dicho="$dijo"
+    fi
+    return "$bien"
+}
+# espera_campo <starts before>: until the keyboard has a field given to it after that and nothing more comes for a while. If
+# it had it already, Android may not give it again: then the last one is good, after waiting.
+espera_campo() {
     local fin=$((SECONDS + 12)) antes=""
     while [ "$SECONDS" -lt "$fin" ]; do
         if editor && [ "$tipo" != - ] && [ "$arranques" != "$1" ] && [ "$arranques" = "$antes" ]; then return 0; fi
@@ -142,18 +166,90 @@ sitio_de() {
     else motivo="no se ve entre los $(cuantos_con "$1") campos de texto ($nodos nodos de la app; pantallas leídas, $leidas de $intento)"; fi
     return 1
 }
-tocado=""
+tocado="" n_tocados=0
 # toca_campo <field>: touches it in its place, and waits until the test keyboard has it. $tocado, if it got to touch it.
 toca_campo() {
     local antes
     tocado=""
     sitio_de "$1" || return 1
     tocado=1
+    n_tocados=$((n_tocados + 1))
     editor || true
     antes="${arranques:-0}"
     # shellcheck disable=SC2086
     adb_ shell input tap $xy > /dev/null 2>&1 || { motivo="no se puede tocar la pantalla"; return 1; }
-    espera_editor "$antes" || { motivo="tras tocarlo, el teclado no tiene ningún campo ($dicho)"; return 1; }
+    espera_editor "$antes" "$1" "tocarlo" || { motivo="tras tocarlo, el teclado no tiene ningún campo ($dicho)"; return 1; }
+}
+
+# --- The counters of the test app (R37-2) ---
+
+cuentas="" cambia="" n_mirados=0 n_sin_contar=0
+# lee_cuentas: as they are now, in $cuentas; empty if they could not be read. $dicho stays as it was.
+lee_cuentas() {
+    local dijo="$dicho"
+    cuentas=""
+    if pide contadores && [[ "$dicho" =~ ^$DE_CONTADORES$ ]]; then cuentas="$dicho"; fi
+    dicho="$dijo"
+}
+# compara <before> <after>: in $cambia, which ones have gone up and how much. A new process begins again from nothing.
+compara() {
+    local i n
+    local -a antes=() ahora=()
+    cambia=""
+    if [ -z "$1" ] || [ -z "$2" ]; then cambia="sin medir"; return; fi
+    read -ra antes <<< "$1"
+    read -ra ahora <<< "$2"
+    for i in "${!CONTADORES[@]}"; do
+        n=$((ahora[i] - antes[i]))
+        if [ "$n" -lt 0 ]; then cambia="sin medir: el proceso es otro"; return; fi
+        if [ "$n" -gt 0 ]; then cambia+="${cambia:+, }${CONTADORES[$i]} +$n"; fi
+    done
+    cambia="${cambia:-nada}"
+}
+# pierde: whether $cambia has any loss of the focus.
+pierde() { [[ "$cambia" == *"${CONTADORES[0]}"* || "$cambia" == *"${CONTADORES[1]}"* || "$cambia" == *"${CONTADORES[2]}"* ]]; }
+# no_pedido <where>: $cambia is of a moment in which the script does not move the focus: if it was lost, that is written down.
+no_pedido() {
+    n_mirados=$((n_mirados + 1))
+    if [[ "$cambia" == "sin medir"* ]]; then n_sin_contar=$((n_sin_contar + 1)); fi
+    if pierde; then apunta "Pérdidas de foco que el guion no ha pedido" "$1: $cambia"; fi
+}
+# vigila <where> <order>…: the order, with the counters read before and after it. If on the way the script itself had to touch a
+# field, what is lost may be its own doing, and it is written down apart.
+vigila() {
+    local donde="$1" antes tocados="$n_tocados"
+    shift
+    lee_cuentas
+    antes="$cuentas"
+    "$@"
+    lee_cuentas
+    compara "$antes" "$cuentas"
+    if [ "$n_tocados" = "$tocados" ]; then no_pedido "$donde"
+    elif pierde; then apunta "Pérdidas de foco en un rato en que el guion ha tocado algún campo" "$donde: $cambia"; fi
+}
+# control_de_cuentas: touching another field, and taking the focus away, have to be seen. 1 if they are not: a nought proves nothing.
+control_de_cuentas() {
+    local antes
+    enfoca "Propio" || return 1
+    lee_cuentas
+    antes="$cuentas"
+    toca_campo "De hoy" || return 1
+    lee_cuentas
+    compara "$antes" "$cuentas"
+    apunta "Control de los contadores, al tocar otro campo" "$cambia"
+    pierde || { motivo="al tocar otro campo: $cambia"; return 1; }
+    toca_campo "Propio" || return 1
+    lee_cuentas
+    antes="$cuentas"
+    pide quita && [ "$dicho" = hecho ] || { motivo="no se puede quitar el foco: $dicho"; return 1; }
+    lee_cuentas
+    compara "$antes" "$cuentas"
+    apunta "Control de los contadores, al quitar el foco" "$cambia"
+    pierde || { motivo="al quitar el foco: $cambia"; return 1; }
+}
+di_no_pedidas() {
+    if [ "$n_mirados" -le "$n_sin_contar" ]; then di "Contadores: sin medir. No se sabe si se ha perdido el foco."; return; fi
+    di "Contadores: leídos antes y después de $n_mirados pasos en los que el guion no mueve el foco (sin poder leerlos, $n_sin_contar). Pérdidas de foco que no ha pedido: $([ -n "${apuntes["Pérdidas de foco que el guion no ha pedido"]:-}" ] && echo "las que se apuntan" || echo "ninguna")."
 }
 
 # limpia: the keyboard itself deletes everything; if it cannot, the screen does, and the field has to be touched again.
@@ -238,6 +334,11 @@ autoprueba_de_lo_comun() {
     for ilegibles in 0 1; do
         [ "$(caso_de_enfoca sordo "$ilegibles")" = "«Propio» no recibía lo que se escribe hasta tocar otro campo" ] || falla "«enfoca» da por bueno un campo sordo ($ilegibles lecturas de la pantalla fallidas)."
     done
+    cambia=""
+    compara "$(seq -s ' ' "${#CONTADORES[@]}")" "$(seq -s ' ' 2 "$((${#CONTADORES[@]} + 1))")"
+    [[ "$cambia" == "${CONTADORES[0]} +1, "*", ${CONTADORES[-1]} +1" ]] || falla "La cuenta de lo que cambia no ve lo que cambia."
+    compara "$(seq -s ' ' "${#CONTADORES[@]}")" "$(seq -s ' ' "${#CONTADORES[@]}")"
+    [ "$cambia" = nada ] || falla "La cuenta de lo que cambia ve lo que no cambia."
     [ -z "$(caso_de_cierres "2 0")" ] && [ -n "$(caso_de_cierres "0 0")" ] && [ -n "$(caso_de_cierres "2 1")" ] && [ -n "$(caso_de_cierres "")" ] || falla "«mira_cierres» da por bueno lo que no se ha podido contar."
 }
 
@@ -450,6 +551,6 @@ mira_cierres() {
 cuenta_fallos() {
     local que
     [ "${#orden_de_fallos[@]}" -gt 0 ] || return 0
-    for que in "${orden_de_fallos[@]}"; do di "$que (${fallos[$que]} de 3 veces)."; done
+    for que in "${orden_de_fallos[@]}"; do di "$que (${fallos[$que]} de $de_veces veces)."; done
     falla "$1: fallos distintos, ${#orden_de_fallos[@]}, arriba."
 }

@@ -139,4 +139,32 @@ class TurnoDelTecladoTest {
         assertTrue(compone(una, "cas"))
         assertEquals("cas", texto())
     }
+
+    /** R37-2: what is refused is counted by its reason, and what is done is not. Counting changes no answer. */
+    @Test
+    fun cadaOrdenDescartadaSeCuentaPorSuMotivo() {
+        val cuentas = Contadores()
+        val turno = TurnoDelTeclado(LoteDeCambios { }, cuentas) { }
+        fun mira(vararg esperado: Pair<Contador, Int>) =
+            assertEquals(Contador.entries.map { esperado.toMap()[it] ?: 0 }.joinToString(" "), cuentas.leer())
+
+        val primera = turno.pide()
+        assertTrue(turno.usa(primera))
+        val segunda = turno.pide()
+        assertTrue(turno.usa(segunda))
+        mira(Contador.CONEXIONES to 2)
+        assertFalse(turno.usa(primera))
+        mira(Contador.CONEXIONES to 2, Contador.RELEVADAS to 1)
+        turno.cierra(segunda)
+        assertFalse(turno.usa(segunda))
+        assertFalse(turno.usa(segunda))
+        mira(Contador.CONEXIONES to 2, Contador.RELEVADAS to 1, Contador.CERRADAS to 2)
+        val tercera = turno.pide()
+        turno.retiraTodos()
+        assertFalse(turno.usa(tercera))
+        // Closed after its batch was withdrawn, the reason is still the first one.
+        turno.cierra(tercera)
+        assertFalse(turno.usa(tercera))
+        mira(Contador.CONEXIONES to 3, Contador.RELEVADAS to 1, Contador.CERRADAS to 2, Contador.RETIRADAS to 2)
+    }
 }
