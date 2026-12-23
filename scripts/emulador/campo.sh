@@ -52,16 +52,21 @@ CIFRAS='(0x[0-9a-f]{1,8}|[0-9]{1,9}|-)( (0x[0-9a-f]{1,8}|[0-9]{1,9}|-)){0,5}( s�
 DEL_NODO='((clave|editable|enfocable|nombre|pegar|poner|copiar|cortar) )*([0-9]{1,5}|otro texto)'
 # The counters: that many figures and nothing else.
 DE_CONTADORES="[0-9]{1,9}( [0-9]{1,9}){$((${#CONTADORES[@]} - 1))}"
-dato() { tr -d '\r' < "$1" | sed -nE "s/^Broadcast completed: result=-1, data=\"($FRASES|$CIFRAS|$DE_CONTADORES|$DEL_NODO)\"\$/\\1/p"; }
+# The trail of who took the focus away (Rastro.kt, R37-4): whole names of methods of Android and Compose, one or more.
+METODO='(android|androidx\.compose)(\.[a-z0-9_]+)+(\.[A-Z][A-Za-z0-9_$]*)\.[A-Za-z0-9_$<>-]+'
+DEL_RASTRO="$METODO( $METODO){0,19}|sin rastro"
+dato() { tr -d '\r' < "$1" | sed -nE "s/^Broadcast completed: result=-1, data=\"($FRASES|$CIFRAS|$DE_CONTADORES|$DEL_NODO|$DEL_RASTRO)\"\$/\\1/p"; }
 # autoprueba_de_dato: what may pass and what may not.
 autoprueba_de_dato() {
     local uno contadores
     contadores="$(seq -s ' ' "${#CONTADORES[@]}")"
-    for uno in "$contadores" "hecho" "no se puede medir" "3 0x81 0x3000005 0" "1 -" "10 0 0 10 - sí" "2100 4800" "clave editable enfocable nombre pegar poner 10" "clave otro texto"; do
+    for uno in "$contadores" "hecho" "no se puede medir" "3 0x81 0x3000005 0" "1 -" "10 0 0 10 - sí" "2100 4800" "clave editable enfocable nombre pegar poner 10" "clave otro texto" \
+        "sin rastro" 'android.view.View.sizeChange androidx.compose.ui.focus.FocusOwnerImpl.clearFocus-$ui'; do
         printf 'Broadcasting: x\nBroadcast completed: result=-1, data="%s"\n' "$uno" > "$trabajo/teclado.txt"
         [ "$(dato "$trabajo/teclado.txt")" = "$uno" ] || falla "El filtro de las respuestas no deja pasar una de las suyas."
     done
-    for uno in "casa secreta" "hecho casa" "clavero 93" "casa" "10 casa" "$contadores 1" "$contadores casa"; do
+    for uno in "casa secreta" "hecho casa" "clavero 93" "casa" "10 casa" "$contadores 1" "$contadores casa" \
+        "android.view.View.sizeChange casa" "android.casa" "app.seguridad.Casa.secreta" "android.view.View.sizeChange 93"; do
         printf 'Broadcast completed: result=-1, data="%s"\n' "$uno" > "$trabajo/teclado.txt"
         [ -z "$(dato "$trabajo/teclado.txt")" ] || falla "El filtro de las respuestas deja pasar un texto."
     done
@@ -227,6 +232,30 @@ vigila() {
     if [ "$n_tocados" = "$tocados" ]; then no_pedido "$donde"
     elif pierde; then apunta "Pérdidas de foco en un rato en que el guion ha tocado algún campo" "$donde: $cambia"; fi
 }
+# pierde_alguno: whether $cambia has a loss of the focus of ours or of today's (R37-4).
+pierde_alguno() { pierde || [[ "$cambia" == *"pérdidas de foco del de hoy"* ]]; }
+# ventana_del_teclado: what Android has of the keyboard's window: its frame, what it takes from the app and where it takes the
+# taps. Figures and nothing else.
+ventana_del_teclado() {
+    local dice
+    dice="$(adb_ shell dumpsys window windows 2> /dev/null | tr -d '\r' | awk '/^ *Window #[0-9]+ Window/ { suya = /InputMethod}/ } suya' |
+        grep -oE '(mGivenContentInsets|mGivenVisibleInsets)=\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]|mTouchableInsets=[0-9]+|mGivenInsetsPending=(true|false)|touchable region=SkRegion\([0-9(),-]*\)|[ (]frame=\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]|isOnScreen=(true|false)' |
+        paste -s -d ' ' | tr -s ' ' | cut -c1-600)" || dice=""
+    echo "${dice:-sin ventana}"
+}
+# di_perdida <where>: just after a loss, before anything is touched: who took the focus away and how tall things are.
+di_perdida() {
+    local dijo="$dicho" rastro altos
+    pide rastro || true
+    rastro="$dicho"
+    pide altos || true
+    altos="$dicho"
+    echo "    $1: el foco lo quita: ${rastro// / < }"
+    echo "    $1: altos (contenido, ventana y teclado): $altos. Ventana del teclado: $(ventana_del_teclado)"
+    apunta "Quién quita el foco, $1" "${rastro// / < }"
+    dicho="$dijo"
+}
+
 # control_de_cuentas: touching another field, and taking the focus away, have to be seen. 1 if they are not: a nought proves nothing.
 control_de_cuentas() {
     local antes

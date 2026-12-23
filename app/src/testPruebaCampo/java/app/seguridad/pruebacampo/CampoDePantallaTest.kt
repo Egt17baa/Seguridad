@@ -104,6 +104,36 @@ class CampoDePantallaTest {
         assertEquals(listOf(Contador.PIERDE_SIN_VENTANA, Contador.PIERDE_POR_OTRA, Contador.PIERDE_POR_NADIE), Contador.entries.take(3))
     }
 
+    /** R37-4: the trail has names of methods of Android and Compose, and nothing of ours nor of what they had in hand. */
+    @Test
+    fun elRastroSoloDiceNombres() {
+        fun paso(clase: String, metodo: String) = StackTraceElement(clase, metodo, "View.java", 1)
+        val sube = paso("android.view.ViewGroup", "clearFocus")
+        val pila = arrayOf(
+            paso("app.seguridad.pruebacampo.CampoSecretoView", "onFocusChanged"), paso("android.view.View", "clearFocus"), sube, sube, sube,
+            paso("java.lang.Thread", "run"), paso("androidx.compose.ui.focus.FocusOwnerImpl", "clearFocus-\u0024ui"), paso("androidx.compose.x", "casa secreta"),
+        )
+        assertEquals("android.view.View.clearFocus android.view.ViewGroup.clearFocus androidx.compose.ui.focus.FocusOwnerImpl.clearFocus-\u0024ui", nombresDe(pila))
+        assertEquals("sin rastro", nombresDe(arrayOf(paso("app.seguridad.X", "y"))))
+        assertEquals(20, nombresDe(Array(40) { paso("android.view.V$it", "f") }).split(" ").size)
+        val rastro = codigo(variante("Rastro.kt"))
+        for (malo in listOf("campo.", "logica", "CharArray", "conTexto", "message", "clearFocus", "requestFocus")) assertFalse(malo, malo in rastro.substringAfter("package app.seguridad.pruebacampo\n"))
+        // Taken where the focus is lost, before anybody else runs.
+        assertTrue("private fun cuentaLaPerdida() {\n        rastro.apunta()\n" in vista)
+        assertTrue("if (!deHoyEnfocado) rastro.apunta()\n" in pantalla)
+    }
+
+    /** R37-4: the screen only looks at the taps and at its height, and is as Android gives it until a script asks for the edges. */
+    @Test
+    fun laPantallaMiraSinCambiarNada() {
+        val toque = pantalla.substringAfter("override fun dispatchTouchEvent(ev: MotionEvent): Boolean {").substringBefore("\n    }\n")
+        assertTrue(toque.trimEnd().endsWith("return super.dispatchTouchEvent(ev)"))
+        assertEquals(1, Regex("\\breturn\\b").findAll(toque).count())
+        assertEquals("only by its order", 1, Regex("enableEdgeToEdge\\(").findAll(pantalla).count())
+        assertTrue("\"borde\" -> {\n            enableEdgeToEdge()\n" in pantalla)
+        assertTrue("if (abajo == arriba && antesAbajo > antesArriba) contadores.suma(Contador.SIN_ALTO)" in pantalla)
+    }
+
     /** The control is worth something only if it is the field of the app. */
     @Test
     fun losControlesSonLosDeLaApp() {

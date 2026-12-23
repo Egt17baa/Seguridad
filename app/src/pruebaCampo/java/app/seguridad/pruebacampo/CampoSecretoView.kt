@@ -250,7 +250,10 @@ class CampoSecretoView(context: Context) : View(context) {
     // Touch, focus and the menu.
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) pulsacionLarga = false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            pulsacionLarga = false
+            contadores.suma(Contador.TOQUES_EN_LA_VISTA)
+        }
         val dentro = event.x >= 0 && event.y >= 0 && event.x < width && event.y < height
         val sinFoco = !isFocused
         val suyo = super.onTouchEvent(event)
@@ -295,6 +298,7 @@ class CampoSecretoView(context: Context) : View(context) {
      * once it has finished; if this same view has it again by then, it is counted as nobody's. It only looks.
      */
     private fun cuentaLaPerdida() {
+        rastro.apunta()
         if (!hasWindowFocus()) return contadores.suma(Contador.PIERDE_SIN_VENTANA)
         val raiz = rootView
         Handler(Looper.getMainLooper()).post {

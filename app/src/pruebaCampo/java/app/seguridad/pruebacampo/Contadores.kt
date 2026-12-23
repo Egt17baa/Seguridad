@@ -6,6 +6,9 @@ package app.seguridad.pruebacampo
  * What is counted to find out how a letter gets lost (R37-2). Their names are what the scripts say, which read them from here
  * (scripts/emulador/campo.sh): one in each line, and the three losses of the focus first.
  *
+ * The last six are for the cause (R37-4): whether a tap gets here at all, whether the content of the window is left with no height,
+ * and whether the same happens to today's field. A tap is its first finger going down.
+ *
  * A withdrawn batch is one of before the focus was lost, the field was emptied or the view stopped showing it.
  */
 enum class Contador(val nombre: String) {
@@ -21,6 +24,12 @@ enum class Contador(val nombre: String) {
     ACTIVIDADES("pantallas creadas"),
     VISTAS("vistas creadas"),
     QUITADAS("vistas que dejan el texto"),
+    TOQUES("toques que llegan a la pantalla"),
+    TAPADOS("toques con otra ventana encima"),
+    TOQUES_EN_LA_VISTA("toques que llegan a la vista"),
+    SIN_ALTO("veces que la pantalla se queda sin alto"),
+    GANANCIAS_DE_HOY("ganancias de foco del de hoy"),
+    PERDIDAS_DE_HOY("pérdidas de foco del de hoy"),
 }
 
 /** Figures and nothing else: nobody reads them but the scripts. Only for the main thread. */

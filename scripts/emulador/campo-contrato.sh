@@ -4,7 +4,12 @@
 # 3.0, part 0 bis (task 0b.6): the contract of the password field with a keyboard (B1, B2 and B3), on arrancar.sh google.
 #
 #   bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk        # the contract, three times
-#   bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk 30     # only row 18 in «Propio», that many times (R37-3)
+#   bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk 3      # only row 18, that many times (R37-3 and R37-4)
+#
+# Only row 18: in «Propio» and in «De hoy» as the screen is, and in «Propio» with the window from edge to edge, as MainActivity has
+# it. The first time, «Propio» just after the controls; from then on, each one on a screen just opened. If a field cannot be used
+# even so, with a new process for the keyboard, and it is written down. Four times are the four mixes of what the first one has of
+# its own: the other keyboard without a process, and the focus just moved and taken away.
 #
 # The keyboard is the test's own (TecladoDePrueba.kt): a real one for Android, which writes what `am broadcast` orders.
 #
@@ -32,10 +37,27 @@ py secuencias > "$trabajo/secuencias.txt"
 declare -A apuntado=() avisos_al_elegir=()
 
 # cambia_de_teclado: to another one and back, as from its button. The new session has its own count of starts.
+# Only row 18: what may make its first time different (R37-4). Of each four times, the first two have the other keyboard without a
+# process, and the odd ones come just after the control that moves the focus and takes it away. The first of all is left as it is.
+frio() { [ "$vez" -gt 1 ] && [ $(((vez - 1) % 4)) -lt 2 ]; }
+tras_los_controles() { [ $((vez % 2)) = 1 ]; }
+# prepara_el_otro <package>: takes its process away if this time wants it so, and says whether it had one.
+prepara_el_otro() {
+    local suyo
+    suyo="$(pid_de "$1")"
+    if frio && [[ "$suyo" =~ ^[0-9]+$ ]]; then
+        adb_ shell kill -9 "$suyo" > /dev/null 2>&1 || true
+        sleep 1
+        suyo="$(pid_de "$1")"
+    fi
+    echo "    Vez $vez, «$campo»$variante: el otro teclado, $([ -n "$suyo" ] && echo "en marcha" || echo "sin proceso")."
+}
 cambia_de_teclado() {
     local otro
     otro="$(adb_ shell ime list -s 2> /dev/null | tr -d '\r' | grep -v "^$paquete/" | sed -n 1p || true)"
     [ -n "$otro" ] || { dicho="no hay otro teclado"; return 1; }
+    if [[ "$otro" =~ ^[A-Za-z0-9._]+/[A-Za-z0-9._]+$ ]]; then apunta "El otro teclado" "$otro"; fi
+    if [ -n "$veces" ]; then prepara_el_otro "${otro%%/*}"; fi
     adb_ shell ime set "$otro" > /dev/null 2>&1 || { dicho="no se puede poner el otro teclado"; return 1; }
     sleep 2
     [ "$(teclado_en_uso)" = "$otro" ] || { dicho="Android no pone el otro teclado"; return 1; }
@@ -75,9 +97,18 @@ paso() {
 como_vuelve() { if [ -n "$recuperado" ]; then echo "vuelve al tocar otro campo"; else echo "vuelve al tocarlo"; fi; }
 # retoma <field>: after a row that failed, for the next one.
 retoma() {
-    if enfoca "$1"; then echo "«$1» $(como_vuelve)."; else echo "«$1» no vuelve: $motivo."; fi
+    local antes tocados="$n_tocados"
+    lee_cuentas
+    antes="$cuentas"
+    if enfoca "$1"; then echo "«$1»$variante $(como_vuelve)."; else echo "«$1»$variante no vuelve: $motivo."; fi
+    lee_cuentas
+    compara "$antes" "$cuentas"
+    pide altos || true
+    echo "    Al volver, con $((n_tocados - tocados)) toques: $cambia. Altos: $dicho. Ventana del teclado: $(ventana_del_teclado)"
 }
 
+# What the screen has of its own in this row, for its name.
+variante=""
 traza=()
 # al_fallar <row and field> <what>: where the focus is, before anything is touched, and what each step changed.
 al_fallar() {
@@ -93,11 +124,11 @@ al_fallar() {
 # una_fila <field> <row>: its steps, one by one, with the field looked at after each one. 1 if the field cannot be used at all.
 una_fila() {
     local campo="$1" fila="$2" n_paso de orden hex n nombre antes bien cual_paso
-    nombre="Fila $fila en «$campo»"
+    nombre="Fila $fila en «$campo»$variante"
     # Each row begins with a field that writes, whatever the one before did to it.
     if ! recibe "$campo"; then
-        if ! enfoca "$campo"; then fallo "«$campo»" "se deja en la fila $fila, que no puede empezar: $motivo"; return 1; fi
-        fallo "«$campo»" "al empezar la fila $fila no recibía lo que se escribe; $(como_vuelve)"
+        if ! enfoca "$campo"; then fallo "«$campo»$variante" "se deja en la fila $fila, que no puede empezar: $motivo"; return 1; fi
+        fallo "«$campo»$variante" "al empezar la fila $fila no recibía lo que se escribe; $(como_vuelve)"
     fi
     traza=() cuentas=""
     while read -r n_paso de orden hex n <&3; do
@@ -115,7 +146,8 @@ una_fila() {
         compara "$antes" "$cuentas"
         traza+=("$cual_paso: $cambia")
         no_pedido "$nombre, $cual_paso"
-        if [ "$fila" = 18 ] && [ "$campo" = Propio ]; then apunta "$nombre, $cual_paso, contadores" "$cambia"; fi
+        if [ "$fila" = 18 ] && { [ "$campo" = Propio ] || [ -n "$veces" ]; }; then apunta "$nombre, $cual_paso, contadores" "$cambia"; fi
+        if pierde_alguno; then di_perdida "$nombre, $cual_paso"; fi
         if [ -z "$bien" ]; then
             fallo "$nombre" "paso $n_paso de $de ($orden): $dicho"
             al_fallar "$nombre" "en el $cual_paso"
@@ -185,15 +217,51 @@ if ! control_de_cuentas; then
 fi
 echo "Controles: bien."
 
-# solo_la_18: row 18 in «Propio», $veces times, whatever fails (R37-3). It ends the script.
+# prepara <field> [edges]: that field ready on a screen just opened. If touching it is not enough, the keyboard gets a new process
+# and the screen is opened again: that says which of the two had gone deaf.
+prepara() {
+    local suyo
+    reabre "${2:-}"
+    if enfoca "$1"; then return 0; fi
+    echo "«$1»$variante, con la pantalla recién abierta: $motivo. Ventana del teclado: $(ventana_del_teclado)"
+    suyo="$(pid_de "$paquete:teclado")"
+    if [[ "$suyo" =~ ^[0-9]+$ ]]; then adb_ shell kill -9 "$suyo" > /dev/null 2>&1 || true; fi
+    sleep 3
+    pon_teclado "$paquete" "$ESPERA_TECLADO" > /dev/null || { motivo="el teclado no vuelve: $motivo"; return 1; }
+    reabre "${2:-}"
+    if enfoca "$1"; then apunta "Con la pantalla recién abierta no recibía nada" "con otro proceso del teclado, sí"; return 0; fi
+    apunta "Con la pantalla recién abierta no recibía nada" "con otro proceso del teclado, tampoco"
+    return 1
+}
+# reabre [edges]: closes the screen and opens it.
+reabre() {
+    pide acaba || true
+    sleep 1
+    abre_la_pantalla
+    if [ -n "${1:-}" ]; then pide borde || true; sleep 1; fi
+}
+
+# solo_la_18: row 18, $veces times, whatever fails (R37-3 and R37-4). It ends the script.
 solo_la_18() {
-    local antes hechas=0 malas=0 seguidas=0
+    local antes hechas=0 malas=0 seguidas=0 caso
     de_veces="$veces"
     # The control of the counters has just taken the focus away.
     enfoca "Propio" || falla "No se puede escribir en «Propio»: $motivo."
     for vez in $(seq 1 "$veces"); do
         antes="$n_fallos"
-        if una_fila "Propio" 18; then seguidas=0; else seguidas=$((seguidas + 1)); fi
+        for caso in "Propio" "De hoy" "Propio de borde a borde"; do
+            variante=""
+            if [ "$caso" = "Propio de borde a borde" ]; then variante=" de borde a borde"; fi
+            if [ "$vez $caso" != "1 Propio" ] && ! prepara "${caso%"$variante"}" "$variante"; then
+                fallo "«${caso%"$variante"}»$variante" "no se puede preparar: $motivo"
+                seguidas=$((seguidas + 1))
+            elif [ "$vez" -gt 1 ] && [ "$caso" = Propio ] && tras_los_controles && ! { control_de_cuentas && enfoca Propio; }; then
+                fallo "«Propio»" "no se puede preparar tras los controles: $motivo"
+                seguidas=$((seguidas + 1))
+            elif una_fila "${caso%"$variante"}" 18; then seguidas=0
+            else seguidas=$((seguidas + 1)); fi
+            if [ "$seguidas" = 5 ]; then break; fi
+        done
         hechas="$vez"
         if [ "$n_fallos" != "$antes" ]; then malas=$((malas + 1)); fi
         if [ $((vez % 10)) = 0 ]; then echo "Vez $vez de $veces: hecho, a los $SECONDS s. Con algún fallo, $malas."; fi
@@ -204,7 +272,7 @@ solo_la_18() {
     adb_ shell "ime reset" > /dev/null 2>&1 || true
     adb_ uninstall "$paquete" > /dev/null 2>&1 || true
     rm -f "$trabajo/ui.xml" "$trabajo/resumen.txt" "$trabajo/teclado.txt"
-    di "Solo la fila 18 en «Propio»: $hechas veces de $veces, y $malas con algún fallo, en $SECONDS s."
+    di "Solo la fila 18, en «Propio», en «De hoy» y en «Propio» de borde a borde: $hechas veces de $veces, y $malas con algún fallo, en $SECONDS s."
     di_no_pedidas
     di_apuntes
     cuenta_fallos "La fila 18 no se cumple"

@@ -1251,6 +1251,13 @@ class WorkflowHardeningTest {
             "\nif [ -n \"\$veces\" ]; then solo_la_18; fi\n", "\n    cuenta_fallos \"La fila 18 no se cumple\"\n",
         )
         needs("campo.sh", "DE_CONTADORES=\"[0-9]{1,9}( [0-9]{1,9}){\$((\${#CONTADORES[@]} - 1))}\"", "    espera_campo \"\$1\" || bien=1\n", "    return \"\$bien\"\n")
+        // R37-4: who took the focus away and how tall things are, before anything is touched; only figures of the keyboard's window;
+        // each case of the short run on a screen of its own, and its times with the four mixes of what the first one has.
+        needs(
+            "campo-contrato.sh", "\n        if pierde_alguno; then di_perdida \"\$nombre, \$cual_paso\"; fi\n", "for caso in \"Propio\" \"De hoy\" \"Propio de borde a borde\"; do\n",
+            "&& ! prepara \"", "\nfrio() { [ \"\$vez\" -gt 1 ] && [ \$(((vez - 1) % 4)) -lt 2 ]; }\n", "\ntras_los_controles() { [ \$((vez % 2)) = 1 ]; }\n",
+        )
+        needs("campo.sh", "        grep -oE '(mGivenContentInsets|mGivenVisibleInsets)=", "DEL_RASTRO=\"\$METODO( \$METODO){0,19}|sin rastro\"\n")
         if (Regex("al_fallar \"[^\n]*\\n +retoma ").findAll(code.getValue("campo-contrato.sh")).count() != 2) problems += "campo-contrato.sh touches the field before saying where the focus is"
         val contrato = code.getValue("campo-contrato.sh")
         if (contrato.indexOf("\necho \"Controles: bien.\"") !in 0 until contrato.indexOf("then solo_la_18; fi")) problems += "campo-contrato.sh repeats row 18 without its controls first"

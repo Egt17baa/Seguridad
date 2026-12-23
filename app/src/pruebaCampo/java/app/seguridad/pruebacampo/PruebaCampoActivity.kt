@@ -9,7 +9,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
 import android.text.InputType
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
@@ -18,8 +20,10 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +49,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -52,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import app.seguridad.SeguridadApp
 import app.seguridad.android.FilterObscuredTouches
@@ -94,6 +102,14 @@ class PruebaCampoActivity : ComponentActivity() {
         }
         // What is counted of the focus and of the keyboard's connections since the process began (R37-2).
         "contadores" -> contadores.leer()
+        // Who took the focus away the last time, and how tall is what the keyboard leaves: content, window and keyboard (R37-4).
+        "rastro" -> rastro.leer()
+        "altos" -> altos()
+        // The window as MainActivity has it. Android 16 already gives it so to this one; Android 13 does not.
+        "borde" -> {
+            enableEdgeToEdge()
+            HECHO
+        }
         "cuentas" -> propios[0].logica.cuentas().joinToString(" ")
         // As Android itself does it: the focused field gets a new connection while the keyboard is writing.
         "reinicia" -> currentFocus?.let {
@@ -149,6 +165,33 @@ class PruebaCampoActivity : ComponentActivity() {
             HECHO
         }
         else -> "orden desconocida"
+    }
+
+    private fun altos(): String {
+        val raiz = window.decorView
+        val teclado = ViewCompat.getRootWindowInsets(raiz)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        return "${contenido()?.height ?: 0} ${raiz.height} $teclado"
+    }
+
+    /** What the screen is painted in: without the edges, Android makes it as small as the keyboard leaves it. */
+    private fun contenido(): View? = findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0)
+
+    /** R37-4: it only looks at each tap that Android gives this window, before anybody has it. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            contadores.suma(Contador.TOQUES)
+            if (ev.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) contadores.suma(Contador.TAPADOS)
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private var deHoyEnfocado = false
+
+    private fun cuentaDeHoy(estado: FocusState) {
+        if (estado.hasFocus == deHoyEnfocado) return
+        deHoyEnfocado = estado.hasFocus
+        contadores.suma(if (deHoyEnfocado) Contador.GANANCIAS_DE_HOY else Contador.PERDIDAS_DE_HOY)
+        if (!deHoyEnfocado) rastro.apunta()
     }
 
     /** What accessibility is given of [campo], which `uiautomator` does not say whole: it leaves the actions out. Never its text. */
@@ -209,6 +252,9 @@ class PruebaCampoActivity : ComponentActivity() {
                 }
             }
         }
+        contenido()?.addOnLayoutChangeListener { _, _, arriba, _, abajo, _, antesArriba, _, antesAbajo ->
+            if (abajo == arriba && antesAbajo > antesArriba) contadores.suma(Contador.SIN_ALTO)
+        }
     }
 
     @Composable
@@ -221,7 +267,7 @@ class PruebaCampoActivity : ComponentActivity() {
             NoLearningInput {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CampoPropio(campos, propios[0], PROPIO, ver = campos.ver)
-                    PasswordField(campos.deHoy, { campos.deHoy = it }, label = DE_HOY)
+                    Box(Modifier.onFocusChanged(::cuentaDeHoy)) { PasswordField(campos.deHoy, { campos.deHoy = it }, label = DE_HOY) }
                     CampoPropio(campos, propios[1], PROPIO_2)
                     CampoPropio(campos, propios[2], PROPIO_NUMERICO, numerico = true, siguiente = false)
                     // The options of the search of the vault, letter by letter (VaultList.kt).
