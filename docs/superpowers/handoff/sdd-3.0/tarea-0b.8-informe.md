@@ -25,7 +25,7 @@ Sobre la ronda, con todo dentro:
 | App (`testDebugUnitTest`) | 3 146 | 0 |
 | `pruebaAbort` | 15 | 0 |
 | `pruebaCampo` | 59 | 0 |
-| `jvm-check` | pendiente | |
+| `jvm-check` | 3 010 | 0 |
 
 También bien: `assembleDebug`, `assemblePruebaCampo`, los dos `lint`, las comprobaciones de licencias y *assets*, `check-cabeceras.sh` y la autoprueba de `emulador.py`.
 
