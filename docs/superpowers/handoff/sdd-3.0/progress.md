@@ -746,3 +746,8 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **Para el director, tres casos Bajos con las mismas marcas:** `NameIsMine`, el contacto legible con el título cambiado a mano y, nuevo, un U+200D entre las marcas contra un contacto legible. Con la misma tarjeta, la 2.1.2 tampoco avisaba en ninguno.
 - **Recomendado:** pasar `contactNameKey` por el NFC del núcleo (una línea; los tres casos avisan y 110 tests pasan en una copia), con un test por caso. Si no, un Ruling con nombre.
 - Ruling: los tres casos Bajos se arreglan ahora, en `contactNameKey`, como propone el auditor (regla del dueño: los menores se arreglan). El director lo ve en el cierre. Coste si me equivoco: un aviso de más en un nombre equivalente para Unicode.
+- Repaso final de la zona 1, sobre `28c76f11`: **R1-1 a R1-4, cerrados**; nada nuevo por encima de Info. Falta la CI del emulador con el guion entero.
+- **R1-1:** `-XX:UseAVX=2` llega a las tres tareas de tests de `app` y a la de `jvm-check`, y no a `medidas`. Repetido: 11 de 12 procesos fallan por defecto y 0 de 12 con la opción.
+- **I-1:** matizar «no es Bouncy Castle»: es el código de C2 para `verifySignedText`, y solo falla con el de Bouncy Castle metido dentro (0 de 12 sin él).
+- **I-2:** `BorradosTest` no ve un `break` o `continue` delante, ni un `if` o un `throw` de varias líneas. **I-3:** `marcos_del_nucleo` sumaría pilas si el registro perdiera líneas `#00`. Los dos, opcionales.
+- La `.so` de publicación x86_64 no lleva `debug.clavero.sinbusqueda` (compilada y mirada).
