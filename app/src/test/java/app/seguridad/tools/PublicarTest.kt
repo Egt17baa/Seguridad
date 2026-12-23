@@ -101,19 +101,46 @@ class PublicarTest {
     fun theNewKeyIsOnlyInItsEnvironment() {
         says(
             "section 1", section(1),
-            "**La clave cambió el 23-12-2026, para la 3.0**", "**Los cuatro `SEGURIDAD_*` del repositorio se borran ya.**",
+            "**La clave cambió el 23-12-2026, para la 3.0**", "- **Los cuatro `SEGURIDAD_*` del repositorio ya están borrados** (23-12-2026). Eran los de la clave antigua: no se recuperan, y no hace falta.",
             "**Los nuevos van solo al entorno `firma`,** nunca al repositorio,", "**La contraseña se apunta antes de crear la clave,**",
         )
         says("section 5", section(5), "**Tu copia de la clave se abre,** antes de cada versión:")
         val readme = flat(read("README.md"))
-        says("README.md", readme, "**Borrar los secretos del repositorio, ya:**", "Secretos de firma, solo en el entorno `firma`:")
+        says(
+            "README.md", readme,
+            "Secretos de firma, solo en el entorno `firma`:",
+            // O-2 of the Abogado on the texts of P.10, word for word.
+            "Los cuatro `SEGURIDAD_*` del repositorio, que eran los de la clave antigua, ya están borrados.",
+            "- [x] 5. **Borrar los secretos del repositorio:** hecho por el dueño (23-12-2026). Eran los de la clave antigua. No se " +
+                "vuelve a poner ninguno en *Repository secrets*: cualquier trabajo sin entorno los podría leer, también el de una " +
+                "rama con el YAML cambiado. El paso 7 lo comprueba.",
+        )
         // The rule that these decisions took back.
-        for (doc in listOf(readme, flat(publicar))) assertFalse("haya hecho una firma de verdad" in doc || "no se borran hasta" in doc)
+        for (doc in listOf(readme, flat(publicar))) assertFalse("haya hecho una firma de verdad" in doc || "no se borran hasta" in doc || "se borran ya" in doc || "El paso 5 no espera" in doc)
         // The new store is a .p12, and no store goes into the repository.
         val ignored = read(".gitignore").lines()
         for (kind in listOf("*.p12", "*.jks", "*.keystore")) assertTrue(kind, kind in ignored)
         // No command carries a password: keytool and firmar.sh would leave it in the history of the shell.
         for (doc in documents) assertFalse(doc, Regex("-(?:store|key)pass\\b|--ks-pass pass:").containsMatchIn(read(doc)))
+    }
+
+    /**
+     * O-3 of the Abogado on the texts of P.10: what is still to be done before saying why the key changed. Until then, that
+     * sentence is nowhere but in this list, which says what it needs.
+     */
+    @Test
+    fun whatIsLeftToSayAboutTheKeyIsInTheList() {
+        val clue = "No hay indicios de que alguien la haya copiado o usado"
+        says(
+            "section 9", section(9),
+            "- [ ] **Antes de publicar por qué cambia la clave:** apuntar las ejecuciones que firmaron con la antigua, quién las lanzó " +
+                "y quién ha tenido permiso de escritura en el repositorio. Sin eso no se escribe «$clue».",
+            "- [ ] **Las notas de `v2.1.2`:** añadir arriba «**Para pasar a la 3.0 hace falta una copia de cada bóveda.** No " +
+                "desinstales esta versión sin leer antes los pasos en las notas de la 3.0.»",
+            "- [ ] **La web y el manual, el mismo día que la 3.0:** el aviso encima del botón de descarga, los pasos para pasar a la " +
+                "3.0 y las dos huellas, cada una con sus versiones.",
+        )
+        for (doc in documents) assertEquals(doc, if (doc == "docs/PUBLICAR.md") 2 else 1, flat(read(doc)).split(clue).size)
     }
 
     /** Decision R28 and O-2 of the Abogado (variant A): the ways out that lose data are said before any step, and by name. */
@@ -130,6 +157,11 @@ class PublicarTest {
             "No uses «Importar copia»: reemplaza la bóveda abierta.",
             "6. Solo entonces, desinstala la antigua. Se borrará lo que quede en ella.",
             "elige otra carpeta, distinta de la que usa la antigua",
+            // R-1 and R-2 of the Abogado on the texts of P.10.
+            "Las dos apps tienen el mismo nombre y el mismo icono. Antes de desinstalar, mira la versión en la información de la app, " +
+                "en los ajustes de Android: la nueva es la 3.0, y la antigua, la 2.1.2.",
+            "Tendrás que volver a poner los ajustes (aspecto, bloqueo, portapapeles, modo sencillo, sugerencias de «Salud» y coste de " +
+                "Argon2id), la huella y la copia automática, y dar otra vez el permiso de la cámara.",
         )
         // The names of the buttons are the ones of the app.
         val app = File(repo, "app/src/main/java").walkTopDown().filter { it.extension == "kt" }.joinToString("\n") { it.readText() }
@@ -241,6 +273,14 @@ class PublicarTest {
         assertTrue(left.single(), left.single().endsWith("es el flujo de antes de la 3.0: recházalo."))
         val play = read("docs/PUBLICAR-PLAY.md")
         says("PUBLICAR-PLAY.md", play.substringBefore("### 3.1"), "ya no existen", "sin reescribirlos", "se rehacen desde el historial")
+        // R-6 of the Abogado at the start of part 2, which is here now: X-Wing is a published draft, not a standard.
+        says(
+            "PUBLICAR-PLAY.md", play,
+            "solo con algoritmos publicados: estándar (AES, ChaCha20-Poly1305, Twofish, Serpent, Camellia, Argon2id y, desde la 1.2.0, " +
+                "Ed25519, HPKE y HKDF) y el KEM híbrido X-Wing, publicado como borrador en el IETF para proteger",
+            "y esta app usa únicamente criptografía publicada (",
+        )
+        says("section 4", section(4), "El APK firmado no es el que se comprobó, o la huella no es la de la clave nueva (apartado 1) |")
         assertFalse("docs/PUBLICAR.md still has the steps of Google Play", "Play App Signing" in publicar)
     }
 
