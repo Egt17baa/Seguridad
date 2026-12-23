@@ -1,0 +1,61 @@
+# 3.0, parte 2, tarea 2.12: los archivos para un contacto en el núcleo
+
+23-12-2026. Rama local `local/parte-2-pk`. Código: `ae34aca0`; la ronda de la 2.9 y la 2.10, aparte, en `840f2e6b`. No cambia el formato. `CaracterizacionTest`, `EfectosDeFlujoTest` y `DatosFijosTest` no se han tocado. Ningún choque con un Ruling.
+
+## Qué hay
+
+- **`pk/archivo.rs`:** crea, abre y cierra el archivo. La clave es la exportación `seguridad-file-key-v1` y no sale de Rust.
+- **`formato/flujo.rs`:** el mismo flujo del `.sgenc`. En uno de contacto ningún registro de datos va marcado como último; lo es solo el final. La firma se calcula con lo que pasa por él.
+- **El puente:** `contactoNuevoCifrar`, `contactoNuevoAbrir`, `contactoNombre`, `contactoCerrar` y `contactoSoltar`. Los datos van con `flujoLote`, un registro por llamada (R23-1).
+- **`FileMessage.kt`:** se quedan los flujos, los tamaños, los textos de los errores y el azar.
+- **Bouncy Castle** ya no está en `crypto/pk`. Quedan los cinco archivos que dice el plan, y `FinalLegalReviewTest` comprueba la lista. Los `expect(dead_code)` de la parte han desaparecido.
+- **La 2.5:** `c5244140` une `local/parte-2` en `6bac3599`. La ronda de la 2.5 no estaba en un commit y no está dentro.
+
+## Pruebas
+
+| Criterio | Resultado |
+|---|---|
+| Los dos archivos guardados, byte a byte, y abiertos | pasa |
+| 53 tamaños, con y sin firma y leídos a trozos: con el mismo azar sale lo mismo, y cada lado abre lo del otro | pasa |
+| 832 archivos cambiados, cortados, con el final quitado, repetido o de otro archivo: el mismo error y lo mismo escrito | pasa |
+| El final marcado antes, o un registro de datos vacío | pasa (Rust y `CaracterizacionTest`) |
+| Uno, dos y tres fallos a la vez de la entrada, la salida y los datos: el mismo error y lo mismo escrito que la 2.1.2, sin envolver el del flujo | pasa |
+| Con la firma cambiada, el final quitado o un fallo de lectura, no queda nada en el temporal | pasa |
+| Las 14 claves de orden pequeño: «No se ha podido cifrar el archivo para este contacto», y no se escribe nada | pasa |
+| Las 250 encapsulaciones: 14 rechazadas y 236 abiertas con el secreto de la 2.1.2; cortadas, el mismo error | pasa |
+| Un `.sgenc` en `contactoNombre` o `contactoCerrar`, y uno de contacto en `flujoNombre`: `ARGUMENTO_INVALIDO` | pasa |
+| Un archivo firmado no se cierra nunca sin firma ni con otra identidad | pasa |
+| Lo que queda en claro en Kotlin y en Rust se borra, también si falla | pasa |
+
+- **El control de R17-1:** sin el sondeo de X25519 fallan `noSeCifraParaUnaClaveMala` y dos más.
+- **El rojo:** no hay uno propio. Los tests se escribieron con el código delante, y lo que demuestra que miran son las mutaciones. Es un desvío del plan.
+- **Mutaciones en Rust** (`archivo.rs`, `flujo.rs`, `hpke.rs` y `jni/pk.rs`): en curso al escribir esto.
+- **Borrados quitados uno a uno**, con los de la ronda de la 2.9 y la 2.10: 10 en Kotlin y 4 en Rust. Caen los 14. También caen quitar el `flush`, no mirar que la identidad esté abierta antes de escribir y las dos de I-3 (escribir la clave antes de comprobar).
+
+## La suite entera de la 2.11 y la 2.12
+
+En la cola al escribir esto. Hecho hasta ahora: 508 tests dirigidos de `:app` (los de `crypto.pk`, contactos, caracterización, efectos, datos fijos, inventarios, fuentes y textos), 0 fallos.
+
+## Desvíos y límites con nombre
+
+- **`contactoNombre`** es una función más que las cuatro del plan. Sin ella no sale el orden de errores de la 2.1.2 entre una encapsulación mala y un archivo cortado.
+- **Cerrar la identidad mientras se cifra un archivo firmado** da `IllegalStateException` y el archivo queda sin final; la 2.1.2 lo terminaba. La app no llega: cada operación abre su identidad y la cierra al acabar.
+- `streamNonce` ya solo lo usan los tests. Se queda, porque es de `FileCrypto.kt`, del carril A.
+- El paso de Miri de la CI no lleva `pk::archivo`: `build-apk.yml` lo está tocando otro carril. Apuntado para cuando se unan.
+
+## Revisión experto-seguridad-cripto
+
+Nada se da por bueno hasta `contactoCerrar`, y la firma se saca una sola vez (`Option::take`): después de sacarla no entra nada más ni sale el archivo sin firmar (`pk/archivo.rs`, `por_firmar` y `cerrar`; `cerrar_a_destiempo`). El contexto de Ed25519ph no es el de un `.sgsig`. La firma cubre la cabecera, las dos claves de quien lo recibe, el registro 0 y los datos. El prefijo lo saca Kotlin, y el contador, Rust. Un registro sin autenticar no llega a la salida. Sin primitivas ni crates nuevos.
+
+## Revisión Ingeniero Móvil Senior
+
+`Nucleo.conManejador` suelta siempre el flujo, también con una cancelación; la excepción de la entrada o de la salida sale tal cual. La memoria no crece con el archivo. MASVS-STORAGE: el temporal a medias se borra (`nadaQuedaAMedias`). MASVS-CODE: los tamaños del registro 0 se miran antes de reservar.
+
+## Revisión Doctor Rust PhD
+
+Cinco entradas nuevas en `jni/pk.rs`, con su `SAFETY`; ningún otro `unsafe`. `contactoCerrar` usa las dos tablas una detrás de otra y nunca una dentro de otra. `Firma` vive en `flujo.rs` porque el banco de medidas incluye ese archivo por su ruta. Lo que se reserva pasa por `reservar` (`sin_memoria`).
+
+## Textos para el Abogado Digital (revisión final)
+
+- Con sus literales: la nota de Bouncy Castle en Licencias, el párrafo de los formatos del README y los dos cambios de `docs/PUBLICAR.md`. En el primero de estos he puesto una coma detrás de «en el IETF», porque la frase sigue con «para proteger datos del propio usuario».
+- **Para la parte P (R28):** `README.md`, casilla «3.0, parte 1, abrir la bóveda», dice «instalado encima de la 2.1.3», que deja de valer con otro identificador. No la he tocado.
