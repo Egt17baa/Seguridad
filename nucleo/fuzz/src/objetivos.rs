@@ -20,6 +20,7 @@ use crate::formato::cabecera::{
     Cabecera, Clase, Derivacion, LARGO_ARCHIVO, Nonce, Secreta, derivar,
 };
 use crate::formato::flujo::{De, Flujo, REGISTRO, Sentido};
+use crate::formato::sobre::{self, Campos};
 use crate::formato::texto;
 use crate::pk::archivo::{self, CABEZA};
 use crate::pk::identidad::Identidad;
@@ -553,6 +554,99 @@ fn archivo_de_vuelta(datos: &[u8]) -> bool {
     true
 }
 
+/// El sobre de la bóveda: los campos del archivo, tal como vengan, y lo sellado. El JSON y el Base64 son de Kotlin.
+pub fn sobre(datos: &[u8]) -> bool {
+    let (m, resto) = modo(datos, 3);
+    let ([formato, sal, version], resto) = tomar(resto);
+    let (numeros, resto) = tomar::<28>(resto);
+    let (formato, resto) = resto.split_at(resto.len().min(usize::from(formato)));
+    let (sal, resto) = resto.split_at(resto.len().min(usize::from(sal)));
+    let n = |i: usize| i32::from_le_bytes(tomar(&numeros[4 * i..]).0);
+    let grande = |i: usize| i64::from_le_bytes(tomar(&numeros[4 * i..]).0);
+    let campos = Campos {
+        formato,
+        // De 0 a 5 casi siempre, y a veces cualquiera.
+        version: if version < 0xf0 {
+            i32::from(version % 6)
+        } else {
+            n(0)
+        },
+        kdf: (n(0), n(1), n(2)),
+        sal,
+        revision: grande(3),
+        revisada: grande(5),
+    };
+    let dek = Zeroizing::new(CLAVE);
+    match m {
+        0 => sobre::abrir_datos(&dek, &campos, Zeroizing::new(resto.to_vec())).is_ok(),
+        1 => datos_de_vuelta(&dek, campos, resto),
+        _ => clave_de_vuelta(campos, resto),
+    }
+}
+
+fn datos_de_vuelta(dek: &Zeroizing<[u8; 32]>, mut campos: Campos<'_>, resto: &[u8]) -> bool {
+    let (donde, claro) = tomar(resto);
+    // Uno que no dice su versión es de la 3 o de la 2.
+    let dice = campos.version;
+    if dice == 0 {
+        campos.version = 2 + i32::from(donde[0] & 1);
+    }
+    let real = campos.version;
+    let mut sitio = Zeroizing::new(Vec::with_capacity(claro.len() + sobre::SITIO));
+    sitio.extend_from_slice(claro);
+    let sellado = sobre::sellar_datos(dek, &campos, sitio, &tomar(claro).0).expect("sella");
+    assert_eq!(sellado.len(), claro.len() + sobre::SITIO);
+    campos.version = dice;
+    let (abierto, version) = sobre::abrir_datos(dek, &campos, sellado.clone()).expect("se abre");
+    assert_eq!((&abierto[..], version), (claro, real));
+    let mut malo = sellado.clone();
+    estropear(&mut malo, donde);
+    assert!(sobre::abrir_datos(dek, &campos, malo).is_err());
+    // Con cualquier número cambiado en el archivo, tampoco.
+    match donde[1] % 6 {
+        0 => campos.kdf.0 ^= 1,
+        1 => campos.kdf.1 ^= 1,
+        2 => campos.kdf.2 ^= 1,
+        3 => campos.revision ^= 1,
+        4 => campos.revisada ^= 1,
+        _ => campos.version = real ^ 8,
+    }
+    assert!(sobre::abrir_datos(dek, &campos, sellado).is_err());
+    true
+}
+
+fn clave_de_vuelta(mut campos: Campos<'_>, resto: &[u8]) -> bool {
+    let (sal, resto) = tomar(resto);
+    let (nonce, resto) = tomar(resto);
+    let (donde, resto) = tomar(resto);
+    campos.kdf = (8, 1, 1);
+    campos.version = 2 + i32::from(donde[3] % 3);
+    let maestra = unidades(resto, true);
+    let envuelta = sobre::envolver_clave(
+        &maestra,
+        Uso::Nueva,
+        &sal,
+        u64::MAX,
+        &campos,
+        &CLAVE,
+        &nonce,
+    );
+    let Ok(envuelta) = envuelta else {
+        return false; // no es un texto
+    };
+    let envuelta = Zeroizing::new(envuelta);
+    let abrir = |maestra: &[u16], envuelta: Zeroizing<Vec<u8>>| {
+        sobre::abrir_clave(maestra, &sal, u64::MAX, &campos, envuelta)
+    };
+    assert_eq!(*abrir(&maestra, envuelta.clone()).expect("se abre"), CLAVE);
+    let otra = [&maestra[..], &[0x78]].concat();
+    assert!(abrir(&otra, envuelta.clone()).is_err());
+    let mut mala = envuelta;
+    estropear(&mut mala, donde);
+    assert!(abrir(&maestra, mala).is_err());
+    true
+}
+
 /// Unas semillas de cada objetivo, con su nombre. Las que empiezan por `vale` se aceptan.
 pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
     let con = |m: u8, datos: &[u8]| [&[m][..], datos].concat();
@@ -585,6 +679,8 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
     texto_firmado::firmar(&YO, &mut firmado);
     let firmado = texto_firmado::bloque(&firmado);
     let ancho: Vec<u8> = firmado.iter().flat_map(|&b| [b, 0]).collect();
+    // Un formato de 3 bytes, una sal de 4 y la versión 4 o ninguna; los números, 1.
+    let campos = |version: u8| [&[3, 4, version][..], &[1; 28], b"abcQUJD"].concat();
     let ed_y_nombre = [&[1][..], &YO.ed(), b"a.txt"].concat();
     let uno = u8::try_from(ed_y_nombre.len()).expect("cabe");
     vec![
@@ -683,6 +779,31 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             "vale-vuelta-firmada",
             con(2, b"\x06\x01\x02x\x01\x20\0\0\0a.txt"),
         ),
+        (
+            "sobre",
+            "mal-datos",
+            con(0, &[&campos(4)[..], &[6; 40]].concat()),
+        ),
+        (
+            "sobre",
+            "vale-datos",
+            con(1, &[&campos(4)[..], b"\x03\0\0\0{}"].concat()),
+        ),
+        (
+            "sobre",
+            "vale-datos-sin-version",
+            con(1, &[&campos(0)[..], b"\x02\x05\0\0{}"].concat()),
+        ),
+        (
+            "sobre",
+            "vale-clave",
+            con(2, &[&campos(4)[..], &[8; 32], b"h\0o\0"].concat()),
+        ),
+        (
+            "sobre",
+            "mal-maestra",
+            con(2, &[&campos(4)[..], &[8; 32], b"\0\xd8"].concat()),
+        ),
     ]
 }
 
@@ -690,10 +811,11 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
 pub type Objetivo = fn(&[u8]) -> bool;
 
 /// Los objetivos por su nombre.
-pub const TODOS: [(&str, Objetivo); 7] = [
+pub const TODOS: [(&str, Objetivo); 8] = [
     ("cabecera", cabecera),
     ("texto_sg1", texto_sg1),
     ("flujo_abrir", flujo_abrir),
+    ("sobre", sobre),
     ("tarjeta", tarjeta),
     ("mensaje", mensaje),
     ("texto_firmado", texto_firmado),

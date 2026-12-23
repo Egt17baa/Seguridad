@@ -106,3 +106,10 @@ path = "fuzz_targets/archivo_contacto.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "sobre"
+path = "fuzz_targets/sobre.rs"
+test = false
+doc = false
+bench = false
