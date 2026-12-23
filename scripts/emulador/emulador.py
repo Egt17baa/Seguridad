@@ -30,7 +30,8 @@
 #   emulador.py fotogramas <dumpsys gfxinfo> <package>  «frames p50 p90 p99 slow» of its main process, in ms; exit 1 if none
 #   emulador.py tapado <ui.xml> <package>        whether the text field with the focus is whole and above the test keyboard
 #   emulador.py permisos <dumpsys package>       its permissions of the kind that is asked for and that it does not have, one per line
-#   emulador.py trozo <hprof> <pattern>          «longest times»: the longest piece of the pattern in the heap dump and how many times it is whole; 1 if the dump is not whole
+#   emulador.py trozo <hprof> <pattern>          «longest times loose»: the longest piece of the pattern in the heap dump, how many times it is whole, and the longest one among the texts of one letter; 1 if the dump is not whole
+#   … | emulador.py autorrelleno <package/class>  from dumpsys autofill, the ids of the sessions of that screen in Android's history, in one line; 1 without a history
 #   emulador.py azar <todo|letras>               «pattern units-in-hex»: 24 letters and figures, or only letters, at random and with no pair twice
 #   emulador.py basura                           the pattern of «Basura», by the same formula as the test app
 #   emulador.py elf <apk>                        LOAD alignment of every 64-bit .so of the APK (16 KB); exit 1 if less
@@ -256,6 +257,22 @@ def cuenta_eventos(eventos_, paquete, texto):
     return cambios, malos, largo, elige, con, ",".join(tipos) or "-"
 
 
+# LocalLog, one line per session (AutofillManagerServiceImpl.java, Android 16).
+SESIONES = """Requests history:
+
+2025-12-22T10:00:02 - id=9 uid=10200 a={app.prueba/app.prueba.Pantalla} s=com.otra.app u=0 i=1:i2 b=null hc=true f=0 aa=false
+2025-12-22T10:00:01 - id=8 uid=10201 a={com.otra/.Pantalla} s=app.prueba u=0 i=1 b=null hc=true f=0 aa=false
+2025-12-22T10:00:00 - id=7 uid=10200 a={app.prueba/app.prueba.Pantalla} s=null u=0 i=1 b=null hc=true f=0 aa=true
+2025-12-22T09:59:59 - id=6 uid=10200 a={app.prueba/app.prueba.Control} s=null u=0 i=1 b=null hc=true f=0 aa=false
+"""
+
+
+def sesiones(volcado, pantalla_):
+    """The ids of the autofill sessions of that screen (package/class) in Android's history, which keeps only the last 20 of all: the
+    new ones count. None if there is no history."""
+    return set(re.findall(rf"\bid=(-?\d+) uid=\d+ a=\{{{re.escape(pantalla_)}\}}", volcado)) if "Requests history:" in volcado else None
+
+
 def cuenta_cierres(volcado):
     """How many closes Android has on record, and how many of them were a crash, a native crash or an ANR (4, 5 and 6)."""
     return volcado.count("ApplicationExitInfo #"), len(re.findall(r" reason=[456] ", volcado))
@@ -451,6 +468,10 @@ def autoprueba_del_contrato():
         ("cierres", cuenta_cierres(CIERRES % (13, 10)), (2, 0)),
         ("cierres, uno por un fallo", [cuenta_cierres(CIERRES % (10, uno))[1] for uno in (4, 5, 6)], [1, 1, 1]),
         ("cierres, ninguno apuntado", cuenta_cierres(""), (0, 0)),
+        ("sesiones de autorrelleno", sesiones(SESIONES, "app.prueba/app.prueba.Pantalla"), {"7", "9"}),
+        ("sesiones, otra pantalla", sesiones(SESIONES, "app.prueba/app.prueba.Control"), {"6"}),
+        ("sesiones, otra app", sesiones(SESIONES, "app/app.prueba.Pantalla"), set()),
+        ("sesiones, sin historial", sesiones("Can't find service: autofill", "app.prueba/app.prueba.Pantalla"), None),
         ("fotogramas", lee_fotogramas(GFX, "app.prueba"), (61, 9, 13, 20, 3)),
         ("fotogramas, otra app", lee_fotogramas(GFX, "app"), None),
         ("tapado, no", mira_tapado(ET.fromstring(NODOS % 447), "app.prueba"), "a la vista"),
@@ -483,10 +504,10 @@ def patron_de_la_basura():
 
 
 def al_azar(alfabeto):
-    """No pair twice: a piece of it is in one place of it only."""
+    """No pair twice: a piece of it is in one place of it only. Nor the same letter twice in a row (sueltas_en_orden)."""
     while True:
         uno = "".join(secrets.choice(alfabeto) for _ in range(LARGO_DEL_PATRON))
-        if len({uno[i:i + 2] for i in range(len(uno) - 1)}) == len(uno) - 1:
+        if len({uno[i:i + 2] for i in range(len(uno) - 1)}) == len(uno) - 1 and seguidas_una_vez(uno) == uno:
             return uno
 
 
@@ -504,9 +525,10 @@ def esta_entero(d):
 
 
 def busca_trozo(d, patron):
-    """«longest times»: the longest piece of the pattern that is in the dump, and how many times it is whole. None if the dump is not
+    """«longest times loose»: the longest piece of the pattern that is in the dump, and how many times it is whole. None if the dump is not
     whole. ART keeps a text in Latin-1 if it can, and writes a char in big endian; without the byte of zeros of its edge, UTF-16
-    is the same text in both orders, so none is counted twice."""
+    is the same text in both orders, so none is counted twice. The third figure is the longest piece that comes out of the texts
+    of one letter, in their order in the dump: a keyboard gives them one by one, and they are not a piece. It is only a clue."""
     if not esta_entero(d):
         return None
     mayor = veces = 0
@@ -515,7 +537,21 @@ def busca_trozo(d, patron):
         for i in range(len(patron)):
             while i + mayor < len(patron) and codifica(patron[i:i + mayor + 1]) in d:
                 mayor += 1
-    return mayor, veces
+    return mayor, veces, sueltas_en_orden(d, patron)
+
+
+def seguidas_una_vez(t):
+    return re.sub(r"(.)\1+", r"\1", t)
+
+
+def sueltas_en_orden(d, patron):
+    """hprof.cc: 0x23, id, trace, length 1 and byte (8) or char (5), for a text too. A letter may be there twice in a row."""
+    unas = seguidas_una_vez("".join((m[1] or m[2]).decode() for m in re.finditer(rb"\x23.{8}\0\0\0\x01(?:\x08([a-z0-9])|\x05\0([a-z0-9]))", d, re.S)))
+    patron, mayor = seguidas_una_vez(patron), 0
+    for i in range(len(patron)):
+        while i + mayor < len(patron) and patron[i:i + mayor + 1] in unas:
+            mayor += 1
+    return mayor
 
 
 def volcado_de(contenido):
@@ -535,6 +571,13 @@ def autoprueba_del_volcado():
         sale = busca_trozo(datos, clave)
         if sale is None or sale[1] != veces or (sale[0] != largo if largo > 2 else sale[0] > largo):
             sys.exit(f"emulador.py: el volcado inventado «{que}» da {sale} y tenía que dar {(largo, veces)}")
+    # Letters one by one, each in a text of its own (U-2 of the review of task 0b.9): no piece, but in their order they are seen.
+    suelta = lambda c, tipo=8: b"\x23" + bytes(8) + struct.pack(">IB", 1, tipo) + c.encode("latin-1" if tipo == 8 else "utf-16-be")
+    for que, letras, esperado in (("en su orden", [suelta(c) for c in clave], 24), ("en char[], y cada una dos veces", [suelta(c, 5) * 2 for c in clave], 24), ("al revés", [suelta(c) for c in clave[::-1]], 1),
+                                  ("las nueve primeras, y otras", [suelta(c) for c in clave[:9] + "zzkx"], 9), ("ninguna", [ruido], 0)):
+        sale = busca_trozo(volcado_de(b"\x21\0\0".join(letras)), clave)
+        if sale is None or sale[2] != esperado or sale[1]:
+            sys.exit(f"emulador.py: las letras sueltas, {que}: da {sale} y tenían que ser {esperado}")
     # One that is cut would say «nothing» of what it does not have.
     bien = volcado_de(clave.encode())
     for que, datos in (("cortado", bien[:-20]), ("sin su final", bien[:-9]), ("vacío", b""), ("otra cosa", ruido), ("sin objetos", bien.replace(b"\x1c", b"\x01", 1))):
@@ -546,6 +589,8 @@ def autoprueba_del_volcado():
     for alfabeto in (LETRAS, LETRAS[:26]):
         for _ in range(200):
             uno = al_azar(alfabeto)
+            if seguidas_una_vez(uno) != uno:
+                sys.exit("emulador.py: el patrón al azar tiene dos letras iguales seguidas, y sueltas no se contarían las 24")
             if len(uno) != 24 or not set(uno) <= set(alfabeto) or len({uno[i:i + 2] for i in range(23)}) != 23:
                 sys.exit("emulador.py: un patrón al azar repite un par o no mide 24")
     print("El volcado: el patrón se encuentra en las tres codificaciones, entero o a trozos, y uno cortado no vale.")
@@ -848,6 +893,14 @@ def trozo(ruta, patron):
         imprime(busca_trozo(f.read(), patron))
 
 
+def autorrelleno(pantalla_):
+    """From its input: the dump is written nowhere."""
+    suyas = sesiones(sys.stdin.read(), pantalla_)
+    if suyas is None:
+        sys.exit(1)
+    print(*sorted(suyas))
+
+
 def azar(cual_):
     uno = al_azar({"letras": LETRAS[:26], "todo": LETRAS}[cual_])
     print(uno, uno.encode("utf-16-be").hex())
@@ -940,7 +993,7 @@ ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (emp
            "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "editor": (editor, 2), "lector": (lector, 2),
            "resumen": (resumen, 1), "secuencias": (secuencias, 0), "quien": (quien, 1), "campo": (campo, 4), "menu": (menu, 1),
            "espacio": (espacio, 2), "tira": (tira, 3), "nodo": (nodo, 6), "eventos": (eventos, 3), "cierres": (cierres, 1), "fotogramas": (fotogramas, 2), "tapado": (tapado, 2), "permisos": (permisos, 1),
-           "trozo": (trozo, 2), "azar": (azar, 1), "basura": (basura, 0)}
+           "trozo": (trozo, 2), "autorrelleno": (autorrelleno, 1), "azar": (azar, 1), "basura": (basura, 0)}
 
 
 def main(args):
@@ -956,7 +1009,7 @@ def main(args):
         print(cual_es(lee(args[1]), args[2], [tuple(con_escapes(x).split("=", 1)) for x in args[3:]]))
         return
     if not args or args[0] not in ORDENES or len(args) - 1 != ORDENES[args[0]][1]:
-        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|nodo|eventos|fotogramas|tapado|permisos|trozo|azar|basura|elf … (véase la cabecera)")
+        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|nodo|eventos|fotogramas|tapado|permisos|trozo|autorrelleno|azar|basura|elf … (véase la cabecera)")
     ORDENES[args[0]][0](*args[1:])
 
 

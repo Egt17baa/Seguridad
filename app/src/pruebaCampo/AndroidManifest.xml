@@ -3,7 +3,8 @@
 <!-- Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE. -->
 <!-- 3.0, part 0 bis: only in the test variant pruebaCampo, the prototype of the password field, which is never published
      (docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md). MainActivity is removed, so no vault can be made in this
-     app, which is signed with the public debug key. Its only screen is the one of the test. The keyboard is
+     app, which is signed with the public debug key. Its screens are the one of the test and the control of one measure
+     (ControlActivity, task 0b.9), which goes away when the other comes back. The keyboard is
      the test's too (task 0b.6): in its own process, because the reads of a keyboard wait for the main thread of the app. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
@@ -22,6 +23,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name="app.seguridad.pruebacampo.ControlActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize" />
         <service
             android:name="app.seguridad.pruebacampo.TecladoDePrueba"
             android:exported="true"

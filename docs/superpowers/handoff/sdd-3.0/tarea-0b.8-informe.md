@@ -12,7 +12,7 @@ Hecho el guion `scripts/emulador/campo-pantalla.sh` y lo que necesita de la app 
 | B9 | Escribir en el diálogo; volver al campo tras perder el foco de cuatro maneras (H-2); girar con «cd» en composición y seguir (H-1); «Siguiente» y Tabulador entre campos; el teclado no tapa ningún campo propio | Cada interrupción se comprueba antes de medir (la ventana con el foco, la orientación) |
 | B10 | «Medir» con la accesibilidad apagada, p99 ≤ 16 ms; siete órdenes y teclas con los campos soltados; cerrar la pantalla y abrirla; ningún cierre ni ANR | Android tiene que tener apuntado el cierre que pide el propio guion |
 
-Se apuntan, sin ser puerta: si se escribe al volver sin tocar el campo; cuántos tabuladores hacen falta; los fotogramas de 60 cambios con 4 095 unidades, oculto, con «Ver» y en «De hoy»; los eventos de texto y de selección; y las líneas de `dumpsys autofill`.
+Se apuntan, sin ser puerta: si se escribe al volver sin tocar el campo; cuántos tabuladores hacen falta; los fotogramas de 60 cambios con 4 095 unidades, oculto, con «Ver» y en «De hoy»; los eventos de texto y de selección. El autorrelleno se mide desde la 0b.9 (U-4), con un control.
 
 `campo-contrato.sh` y `campo-gboard.sh` miran también, al acabar, que Android no tenga apuntado ningún cierre.
 
@@ -111,7 +111,7 @@ Con el `adb` falso puesto a hacer lo de 1, 3 y 4, el guion anterior da los mismo
 | T-1 | `enfoca` no toca otro campo hasta haber probado este. Un campo sordo es fallo también si la pantalla no se puede leer la primera vez | Sí: «da por bueno un campo sordo (1 lecturas de la pantalla fallidas)» |
 | T-2 | `mira_cierres`: si el contador no responde, cuenta 0 y 0, que es fallo | Sí: «da por bueno lo que no se ha podido contar» |
 | T-3 | Cada campo propio revivido sale en lo que se apunta, con la medida en que pasó | |
-| T-4 | **Abierto.** El registro de la #192 no dice qué respondió cada orden tardía: el guion solo comprobaba que fuera `hecho` o `rechazado`. Ahora apunta la respuesta de cada una, y con la próxima CI se decide si se exige solo `hecho` | |
+| T-4 | **Cerrado.** En la #194 las seis órdenes tardías dan `hecho`, 3 de 3. Desde la ronda de la 0b.9 el guion exige solo eso | |
 
 Los casos de T-1 y T-2 están en `autoprueba_de_lo_comun` (`campo.sh`). Corre antes de instalar la app en los guiones del campo, y usa las funciones reales con una pantalla y un Android inventados.
 
@@ -120,7 +120,7 @@ Los casos de T-1 y T-2 están en `autoprueba_de_lo_comun` (`campo.sh`). Corre an
 ## Desvíos del plan
 
 1. **El control de los eventos es «De Android», no «Buscar».** Los campos de Compose no mandan eventos si solo escucha `uiautomator`. Está en el diálogo, no guarda su texto y pide al teclado que no aprenda. El plan queda corregido.
-2. **`dumpsys autofill` se apunta y no es puerta.** El plan pedía que no nombrara ningún campo. Si no hay ningún servicio puesto, no nombrarlos no prueba nada; el guion dice si lo hay.
+2. **El autorrelleno no es puerta aquí.** Sin un control no prueba nada; lo tiene desde la 0b.9 (U-4).
 3. **La pintura se mide con 4 095 unidades y no con 4 096**, para que quepa la letra que se escribe y se borra.
 4. «Medir» se juzga en microsegundos redondeados hacia arriba, con la misma función que el botón.
 5. El orden del trabajo es contrato, pantalla, Gboard y sonda. La sonda enciende después TalkBack con el permiso ya concedido, así que su respuesta puede cambiar respecto a la #185.
@@ -128,7 +128,6 @@ Los casos de T-1 y T-2 están en `autoprueba_de_lo_comun` (`campo.sh`). Corre an
 ## Dudas
 
 - **El evento de selección.** El campo no manda `TYPE_VIEW_TEXT_SELECTION_CHANGED`. El guion cuenta los eventos, pero no oye lo que dice TalkBack: si se echa en falta, solo lo sabe quien lo escuche en un móvil.
-- **`dumpsys autofill` nombra la app 20 veces en la #190**, con un servicio puesto. El guion no dice qué campo nombran, así que no prueba ni una cosa ni la otra. El campo propio se excluye en la vista (`CampoSecretoView.kt:85`).
 - **«No frena».** Los fotogramas son de un emulador sin tarjeta gráfica: valen para comparar un campo con otro, no como cifras de un móvil.
 
 ## Revisión experto-seguridad-cripto
