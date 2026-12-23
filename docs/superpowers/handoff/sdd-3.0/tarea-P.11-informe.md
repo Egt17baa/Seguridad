@@ -113,6 +113,8 @@ Las órdenes de `docs/PUBLICAR.md` se ejecutaron aquí de una en una en una term
 
 - La etiqueta queda en el servidor sobre el commit pedido, y no se envía nada más.
 - El testigo no sale en la pantalla ni queda en ningún archivo de la carpeta personal, tampoco en el historial.
+- **Si se corta el envío (RA-1 del repaso):** cortado antes y después de aplicarlo, Git acaba igual, con `Everything up-to-date`. La primera orden del paso 6 distingue los dos casos, y repetir solo la del paso 5 pone la etiqueta. Tras `cd ..` y `rm -rf clavero-etiqueta`, todas las órdenes salen otra vez desde el principio.
+- **Una etiqueta `refs/remotes/origin/main` (RA-2):** repetidas en local las órdenes con las que se baja el código, el fallo solo sale con una etiqueta y con toda la historia (`fetch-depth: 0`). Una rama con ese nombre no lo provoca, así que el texto habla solo de la etiqueta. La orden de borrarla funciona contra el servidor local.
 - Con un ayudante `store` puesto de antes, general y de esa dirección, tampoco queda. Control: sin `-c credential.helper=`, queda en `~/.git-credentials`.
 
 ## Pruebas
@@ -175,4 +177,8 @@ De la ronda de la auditoría (AP-1 a AP-8). El Abogado les dio el visto bueno so
 - **README, «Entorno de firma», paso 3 bis:** «Este entorno protege de los errores del flujo, no de quien ya puede escribir en el repositorio: con su propio flujo podría crear una *release* sobre una etiqueta que ya exista, con los archivos que quisiera, y gastar ese nombre. Sin la clave, no puede firmar un APK como los de Clavero.»
 - **README, «Repetir el APK publicado»:** «La CI lo hace en la imagen `ubuntu-26.04` de GitHub.»
 - **README, lista de trabajos y tabla:** **prueba-abort** y **prueba-campo**, «a mano, fuera de `main`».
+- **Después del visto bueno, sin revisar por el Abogado (RA-1, RA-2 y RA-4 del repaso):**
+  - `docs/PUBLICAR.md`, apartado 3, «La etiqueta, desde el móvil», final del paso 5: «Si se corta o da otro error, no te fíes de `Everything up-to-date`: mira con la primera orden del paso 6. Si enseña la etiqueta con su commit, está puesta. Si no enseña nada, repite solo la orden de este paso. Para dejarlo o empezar de nuevo antes de enviarla: `cd ..`, `rm -rf clavero-etiqueta` y borra el testigo (paso 7).»
+  - `docs/PUBLICAR.md`, apartado 3: «Si una ejecución desde `main` no arranca y dice `ambiguous object name: 'refs/remotes/origin/main'`, hay una etiqueta con ese nombre, que no debería existir. Bórrala con `git push origin --delete refs/tags/refs/remotes/origin/main` y vuelve a lanzarla.»
+  - README, lista de trabajos (y la tabla): «**emulador-subida** (a mano, fuera de `main`, después de **build**): en un emulador con la imagen de Google, instala la 2.1.2 publicada, firmada otra vez con la clave de prueba, crea una bóveda, la actualiza con el APK de **build** y comprueba que la copia de antes de la 3.0 es esa bóveda, byte a byte. No deja ningún artefacto.»
 - **`.github/pull_request_template.md`:** «los secretos de firma solo existen en el entorno `firma`, solo los lee el paso que ejecuta `firmar.sh` y nunca un trabajo que compila».

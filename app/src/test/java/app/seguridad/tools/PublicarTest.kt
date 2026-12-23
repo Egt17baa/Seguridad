@@ -279,6 +279,24 @@ class PublicarTest {
         assertFalse(byHand, "prueba-abort" in byHand || "prueba-campo" in byHand)
     }
 
+    /** RA-2 and RA-4 of the re-check: what stops a run from main and is not the gate, and every job is in README.md. */
+    @Test
+    fun everyJobIsInTheReadmeAndABadTagIsExplained() {
+        says(
+            "section 3", section(3),
+            "Si una ejecución desde `main` no arranca y dice `ambiguous object name: 'refs/remotes/origin/main'`, hay una etiqueta con ese nombre, " +
+                "que no debería existir. Bórrala con `git push origin --delete refs/tags/refs/remotes/origin/main` y vuelve a lanzarla.",
+        )
+        val jobs = Regex("(?ms)^  ([a-z0-9-]+):\n(.*?)(?=^  [a-z0-9-]+:\n|\\z)").findAll(read(".github/workflows/build-apk.yml").substringAfter("\njobs:\n"))
+            .associate { it.groupValues[1] to it.groupValues[2] }
+        val list = read("README.md").lines().filter { it.startsWith("- **") }.joinToString("\n") { it.replace(":**", "**").substringBefore(":") }
+        assertEquals(emptyList<String>(), jobs.keys.filter { "**$it**" !in list })
+        val offMain = jobs.filterValues { "\n    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'\n" in "\n$it" }.keys
+        assertEquals(setOf("medidas-arm64", "prueba-abort", "prueba-campo", "emulador", "emulador-16k", "emulador-subida", "emulador-campo"), offMain)
+        val row = read("README.md").lines().single { it.startsWith("| A mano desde otra rama o desde una etiqueta |") }
+        assertEquals(emptyList<String>(), offMain.filter { "**$it**" !in row })
+    }
+
     /** AP-3: the tag, from a phone. The commands are these because they were run one by one (report of the task, «La etiqueta desde Termux»). */
     @Test
     fun theTagCanBePutFromAPhoneWithoutLeavingTheTokenWritten() {
@@ -294,6 +312,14 @@ class PublicarTest {
         // R-2 of the Abogado: each one at the end of its step.
         says("step 4", phone.substringAfter("\n4. ").substringBefore("\n5. ") + "|", "No añadas `-a`, `-s` ni `-m`: la etiqueta llevaría el nombre y el correo que tenga puestos Git, y serían públicos. |")
         says("step 7", phone.substringAfter("\n7. ").substringBefore("\n\n") + " |", "El testigo puede seguir en el portapapeles: copia otra cosa encima. No lo enseñes en una captura. |")
+        // RA-1 of the re-check: after a cut Git ends with the same words whether the tag arrived or not.
+        says(
+            "step 5", phone.substringAfter("\n5. ").substringBefore("\n6. ") + " |",
+            "Si se corta o da otro error, no te fíes de `Everything up-to-date`: mira con la primera orden del paso 6. Si enseña la etiqueta " +
+                "con su commit, está puesta. Si no enseña nada, repite solo la orden de este paso. Para dejarlo o empezar de nuevo antes de " +
+                "enviarla: `cd ..`, `rm -rf clavero-etiqueta` y borra el testigo (paso 7). |",
+        )
+        assertTrue("the first command of step 6", phone.substringAfter("\n6. ").substringAfter("```bash\n").trim().startsWith("git ls-remote origin refs/tags/vX.Y.Z\n"))
         val orders = Regex("(?s)```bash\n(.*?)```").findAll(phone).flatMap { it.groupValues[1].lines() }.map { it.trim() }.filter { it.isNotEmpty() }.toList()
         assertEquals(
             listOf(
