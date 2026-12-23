@@ -41,6 +41,8 @@ Las dos apps tienen el mismo nombre y el mismo icono. Antes de desinstalar, mira
 
 Para la copia automática de la 3.0, elige otra carpeta, distinta de la que usa la antigua.
 
+**Por qué cambia la clave de firma.** Se perdió la contraseña de la copia de seguridad de la clave anterior. No hay indicios de que alguien la haya copiado o usado. No habrá más versiones firmadas con ella: si te llega un Clavero más nuevo que la 2.1.2 con la firma antigua, no lo instales. Descarga Clavero solo desde la página de *Releases* de este repositorio.
+
 ## Funciones
 
 - **Bóveda** de accesos, frases semilla, notas, códigos 2FA y, desde la 2.0, tarjetas bancarias, redes wifi, licencias y pasaportes, cifrada con una clave de datos envuelta con Argon2id y, si se quiere, con la huella (Android Keystore). Desde la 1.3.0, al activar la huella la clave se crea en el chip de seguridad StrongBox si el móvil lo tiene, y si no o si falla, en la zona aislada del procesador (TEE). Quien ya tenía la huella activada en la 1.2.2 sigue con la clave en la TEE hasta que desactive la huella y vuelva a activarla (Ajustes dice dónde está). Desde la 1.4.0, las operaciones de la huella (activarla, desactivarla y desbloquear) van en una sola fila, de una en una, y sus llamadas al Keystore van fuera del hilo principal (el diálogo de la huella sigue en él). Desactivar la huella mientras se activa cancela la activación. Se bloquea por inactividad o al salir.

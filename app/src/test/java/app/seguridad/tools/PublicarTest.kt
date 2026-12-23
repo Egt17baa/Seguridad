@@ -125,22 +125,29 @@ class PublicarTest {
     }
 
     /**
-     * O-3 of the Abogado on the texts of P.10: what is still to be done before saying why the key changed. Until then, that
-     * sentence is nowhere but in this list, which says what it needs.
+     * O-1 and O-3 of the Abogado on the texts of P.10: why the key changed, word for word, said once the runs that signed
+     * and who could write were noted down; and what is left to do.
      */
     @Test
-    fun whatIsLeftToSayAboutTheKeyIsInTheList() {
+    fun whyTheKeyChangedIsSaidAndWhatIsLeftIsInTheList() {
         val clue = "No hay indicios de que alguien la haya copiado o usado"
         says(
+            "README.md", read("README.md"),
+            "**Por qué cambia la clave de firma.** Se perdió la contraseña de la copia de seguridad de la clave anterior. $clue. No " +
+                "habrá más versiones firmadas con ella: si te llega un Clavero más nuevo que la 2.1.2 con la firma antigua, no lo " +
+                "instales. Descarga Clavero solo desde la página de *Releases* de este repositorio.",
+        )
+        says(
             "section 9", section(9),
-            "- [ ] **Antes de publicar por qué cambia la clave:** apuntar las ejecuciones que firmaron con la antigua, quién las lanzó " +
-                "y quién ha tenido permiso de escritura en el repositorio. Sin eso no se escribe «$clue».",
+            "- [x] **Antes de publicar por qué cambia la clave:** apuntar las ejecuciones que firmaron con la antigua, quién las lanzó " +
+                "y quién ha tenido permiso de escritura en el repositorio. Sin eso no se escribe «$clue». Hecho el 23-12-2026: " +
+                "`docs/superpowers/handoff/sdd-3.0/ejecuciones-firma-antigua.md`.",
             "- [ ] **Las notas de `v2.1.2`:** añadir arriba «**Para pasar a la 3.0 hace falta una copia de cada bóveda.** No " +
                 "desinstales esta versión sin leer antes los pasos en las notas de la 3.0.»",
             "- [ ] **La web y el manual, el mismo día que la 3.0:** el aviso encima del botón de descarga, los pasos para pasar a la " +
                 "3.0 y las dos huellas, cada una con sus versiones.",
         )
-        for (doc in documents) assertEquals(doc, if (doc == "docs/PUBLICAR.md") 2 else 1, flat(read(doc)).split(clue).size)
+        for (doc in documents) assertEquals(doc, if (doc == "docs/PUBLICAR.md" || doc == "README.md") 2 else 1, flat(read(doc)).split(clue).size)
     }
 
     @Test
