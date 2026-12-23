@@ -126,14 +126,14 @@ class CampoDePantallaTest {
         assertFalse("requestFocus" in vista.substringAfter("private fun trasPerderElFoco() {").substringBefore("\n    }\n"))
     }
 
-    /** R37-4: the screen only looks at the taps and at its height, and is as Android gives it until a script asks for the edges. */
+    /** R37-4: the screen only looks at the taps and at its height, and it is as MainActivity unless a script asks for the window of before (R39-2). */
     @Test
     fun laPantallaMiraSinCambiarNada() {
         val toque = pantalla.substringAfter("override fun dispatchTouchEvent(ev: MotionEvent): Boolean {").substringBefore("\n    }\n")
         assertTrue(toque.trimEnd().endsWith("return super.dispatchTouchEvent(ev)"))
         assertEquals(1, Regex("\\breturn\\b").findAll(toque).count())
-        assertEquals("only by its order", 1, Regex("enableEdgeToEdge\\(").findAll(pantalla).count())
-        assertTrue("\"borde\" -> {\n            enableEdgeToEdge()\n" in pantalla)
+        assertEquals(1, Regex("enableEdgeToEdge\\(").findAll(pantalla).count())
+        assertTrue("if (!intent.getBooleanExtra(\"antigua\", false)) enableEdgeToEdge()\n" in pantalla.substringBefore("setContent {"))
         assertTrue("if (abajo == arriba && antesAbajo > antesArriba) contadores.suma(Contador.SIN_ALTO)" in pantalla)
     }
 

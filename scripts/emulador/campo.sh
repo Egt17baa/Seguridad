@@ -397,6 +397,8 @@ comienza() {
     instala "$1" "$paquete"
 }
 teclas() { adb_ shell input keyevent "$@" > /dev/null 2>&1; }
+# With something in $antigua, the screen opens with the window of before, the control of row 18 (R39-2).
+antigua=""
 # abre_la_prueba: the test keyboard in use and the test screen open and answering.
 abre_la_prueba() {
     adb_ shell settings put secure show_ime_with_hard_keyboard 1 > /dev/null 2>&1 || falla "No se puede poner el ajuste del teclado en pantalla."
@@ -407,7 +409,7 @@ abre_la_prueba() {
 abre_la_pantalla() {
     local fin dice
     fin=$((SECONDS + ESPERA))
-    until dice="$(adb_ shell am start -W -n "$paquete/app.seguridad.pruebacampo.PruebaCampoActivity" 2>&1)" && [[ "$dice" != *Error* ]]; do
+    until dice="$(adb_ shell am start -W -n "$paquete/app.seguridad.pruebacampo.PruebaCampoActivity" ${antigua:+--ez antigua true} 2>&1)" && [[ "$dice" != *Error* ]]; do
         [ "$SECONDS" -lt "$fin" ] || falla "No se abre la app de prueba en $ESPERA s."
         sleep 1
     done

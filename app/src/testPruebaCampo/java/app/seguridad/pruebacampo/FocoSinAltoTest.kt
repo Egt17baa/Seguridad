@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.pruebacampo
 
+import android.content.Intent
 import android.graphics.Insets
 import android.os.Build
 import android.os.Looper
@@ -11,7 +12,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
-import androidx.activity.enableEdgeToEdge
 import app.seguridad.SeguridadApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -64,9 +64,7 @@ abstract class FocoSinAltoTest(private val seEncoge: Boolean) {
 
     /** What the counters say of a keyboard that leaves [sobran] px and goes away, and whether anybody has the focus afterwards. */
     private fun mide(deHoy: Boolean, borde: Boolean, sobran: Int): Pair<Map<Contador, Int>, Boolean> {
-        val control = Robolectric.buildActivity(PruebaCampoActivity::class.java).setup()
-        espera()
-        if (borde) control.get().enableEdgeToEdge()
+        val control = Robolectric.buildActivity(PruebaCampoActivity::class.java, Intent().putExtra("antigua", !borde)).setup()
         espera()
         val raiz = control.get().window.decorView
         comoEnUnMovil(raiz)
