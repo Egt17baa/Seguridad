@@ -259,6 +259,17 @@ class CampoDePantallaTest {
         }
     }
 
+    /** U-4 of the review of task 0b.9: the control of the measure is a plain field, in a screen that is only for it. */
+    @Test
+    fun elControlDelAutorrellenoEsUnCampoNormal() {
+        val control = codigo(variante("ControlActivity.kt"))
+        for (pide in listOf("EditText(this)", "IMPORTANT_FOR_AUTOFILL_YES", "FLAG_SECURE", "isSaveEnabled = false", "IME_FLAG_NO_PERSONALIZED_LEARNING")) assertTrue(pide, pide in control)
+        for (malo in listOf("secureWindow", "IMPORTANT_FOR_AUTOFILL_NO", "PasswordField", "compose", "CampoSecreto", "Log.", "println")) assertFalse(malo, malo in control)
+        // It goes away when the test screen comes back, and takes nobody's place in the launcher.
+        val suya = archivo("app/src/pruebaCampo/AndroidManifest.xml").substringAfter("android:name=\"app.seguridad.pruebacampo.ControlActivity\"", "").substringBefore("<activity").substringBefore("<service")
+        assertTrue(suya, "android:noHistory=\"true\"" in suya && "intent-filter" !in suya)
+    }
+
     /** R15-4: the pattern of the garbage control comes out letter by letter and is written nowhere. */
     @Test
     fun elPatronDeLaBasuraNoEstaEnElCodigo() {

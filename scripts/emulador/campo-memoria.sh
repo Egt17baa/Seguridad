@@ -12,7 +12,8 @@
 # whether such a dump sees what nobody keeps (R15-4). The other ways are only written down.
 #
 # The pattern goes only to the test keyboard, which is another process, so the app has it by its field and by no other way.
-# Nothing asks for the summary of the fields while it is in one: today's would copy it. The dumps never leave the runner, and
+# The summary of the fields is asked for only after the dumps of a field of ours that
+# is full (U-5): ours is a hash made in the core, but today's would copy the text. The dumps never leave the runner, and
 # each one is deleted as soon as it is searched. What this does not see: native memory (the copies that Android makes to paint
 # with «Ver», H-5), the stacks, and the processes of the keyboard and of the system.
 set -euo pipefail
@@ -30,39 +31,26 @@ titulo "Lo que se escribe, en la memoria de la JVM (B6)"
 comienza "$apk"
 abre_la_prueba
 
-# estrena: the test screen in a new process: the old one may still have what was typed before. Closed first, and ended by its
-# number: a force-stop would end the test keyboard too, and Android would choose another one.
-estrena() {
-    local viejo fin
-    pide acaba || true
-    sleep 1
-    viejo="$(pid_de "$paquete")"
-    if [[ "$viejo" =~ ^[0-9]+$ ]]; then
-        adb_ shell kill -9 "$viejo" > /dev/null 2>&1 || true
-        fin=$((SECONDS + 15))
-        while [ "$(pid_de "$paquete")" = "$viejo" ]; do
-            [ "$SECONDS" -lt "$fin" ] || falla "La app de prueba no se cierra: lo escrito antes seguiría en su memoria."
-            sleep 1
-        done
-    fi
-    abre_la_pantalla
-    [[ "$pid" =~ ^[0-9]+$ ]] || falla "La app de prueba no tiene un proceso."
-}
+estrena() { proceso_nuevo || falla "La app de prueba no se cierra: lo escrito antes seguiría en su memoria."; }
 
-n_volcados=0 n_con_basura=0 n_antes=0
+n_volcados=0 n_antes=0 n_con_basura=0 n_mientras=0 n_mientras_bien=0
+ya_hay_basura=""
 la_basura="$(py basura)"
-trozo="" veces="" de_basura=""
-# vuelca <antes|después>: a heap dump of the app, before collecting or after it, searched and deleted. $trozo, $veces, $de_basura.
-vuelca() {
-    local con=() bien=""
-    if [ "$1" = después ]; then con=(-g); else pide basura && [ "$dicho" = hecho ] || { motivo="«Basura»: $dicho"; return 1; }; fi
+trozo="" veces="" sueltas="" de_basura=""
+# vuelca_memoria <antes|después>: a heap dump of the app, before collecting or after it, searched and deleted. $trozo, $veces,
+# $sueltas, $de_basura. The first one of a pattern looks for the garbage that was there before its first letter: if that one is
+# still there, so is all that was let go of while typing (U-1 of the review of task 0b.9). Any other, for one made just before.
+vuelca_memoria() {
+    local con=() bien="" de_antes="$ya_hay_basura"
+    ya_hay_basura=""
+    if [ "$1" = después ]; then con=(-g); elif [ -n "$de_antes" ]; then true; else pide basura && [ "$dicho" = hecho ] || { motivo="«Basura»: $dicho"; return 1; }; fi
     motivo="Android no hace el volcado"
-    trozo="" veces="" de_basura=""
+    trozo="" veces="" sueltas="" de_basura=""
     if adb_ shell am dumpheap "${con[@]}" "$pid" "$en_el_emulador" > /dev/null 2>&1 && adb_ exec-out cat "$en_el_emulador" > "$volcado" 2> /dev/null; then
         motivo="el volcado no está entero (mide $(($(stat -c %s "$volcado") / 1000000)) MB)"
-        read -r trozo veces < <(py trozo "$volcado" "$patron" 2> /dev/null) || true
+        read -r trozo veces sueltas < <(py trozo "$volcado" "$patron" 2> /dev/null) || true
         read -r de_basura _ < <(py trozo "$volcado" "$la_basura" 2> /dev/null) || true
-        if [[ "$trozo $veces $de_basura" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]; then bien=1; fi
+        if [[ "$trozo $veces $sueltas $de_basura" =~ ^[0-9]+(\ [0-9]+){3}$ ]]; then bien=1; fi
     fi
     rm -f "$volcado"
     adb_ shell rm -f "$en_el_emulador" > /dev/null 2>&1 || true
@@ -71,23 +59,30 @@ vuelca() {
     n_volcados=$((n_volcados + 1))
     if [ "$1" = antes ]; then
         n_antes=$((n_antes + 1))
-        if [ "$de_basura" = 24 ]; then n_con_basura=$((n_con_basura + 1)); fi
+        if [ -n "$de_antes" ]; then n_mientras=$((n_mientras + 1)); fi
+        if [ "$de_basura" = 24 ]; then
+            n_con_basura=$((n_con_basura + 1))
+            if [ -n "$de_antes" ]; then n_mientras_bien=$((n_mientras_bien + 1)); fi
+        fi
     else apunta "«Basura», después de recolectar" "$([ "$de_basura" = 24 ] && echo "sigue entera" || echo "ya no está")"; fi
 }
 
-declare -A mayor=() enteros=()
+declare -A mayor=() enteros=() unas=() a_mirar=()
 orden_de_la_tabla=()
 # medido <field> <way> <moment> <antes|después>: the dump, for the table: the worst of the three times. 1 if there is none.
 medido() {
     local fila="| $1 | $2 | $3 | $4 |"
-    if [ -z "${mayor[$fila]:-}" ]; then orden_de_la_tabla+=("$fila"); mayor[$fila]="-"; enteros[$fila]="-"; fi
-    if ! vuelca "$4"; then return 1; fi
+    if [ -z "${mayor[$fila]:-}" ]; then orden_de_la_tabla+=("$fila"); mayor[$fila]="-"; enteros[$fila]="-"; unas[$fila]="-"; fi
+    if ! vuelca_memoria "$4"; then return 1; fi
     if [ "${mayor[$fila]}" = - ] || [ "$trozo" -gt "${mayor[$fila]}" ]; then mayor[$fila]="$trozo"; fi
     if [ "${enteros[$fila]}" = - ] || [ "$veces" -gt "${enteros[$fila]}" ]; then enteros[$fila]="$veces"; fi
+    if [ "${unas[$fila]}" = - ] || [ "$sueltas" -gt "${unas[$fila]}" ]; then unas[$fila]="$sueltas"; fi
+    # Under the 8 of B6, but more than chance: whoever gives the verdict has to look at it.
+    if [ "$1" = Propio ] && [ "$trozo" -ge 4 ] && [ "$trozo" -le 7 ]; then a_mirar["$2, $3, $4 de recolectar: $trozo"]=1; fi
 }
 di_tabla() {
-    local fila tabla=$'\n| Campo | Cómo se escribe | Momento | Recolección | Trozo máximo (de 24) | Veces entero |\n|---|---|---|---|---|---|\n'
-    for fila in "${orden_de_la_tabla[@]}"; do tabla+="$fila ${mayor[$fila]} | ${enteros[$fila]} |"$'\n'; done
+    local fila tabla=$'\n| Campo | Cómo se escribe | Momento | Recolección | Trozo máximo (de 24) | Veces entero | Letras sueltas seguidas |\n|---|---|---|---|---|---|---|\n'
+    for fila in "${orden_de_la_tabla[@]}"; do tabla+="$fila ${mayor[$fila]} | ${enteros[$fila]} | ${unas[$fila]} |"$'\n'; done
     echo "$tabla"
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$tabla" >> "$GITHUB_STEP_SUMMARY"; fi
 }
@@ -107,11 +102,14 @@ pon_patron() {
     local campo="$1" manera="$2" una letras=() alfabeto=todo
     patron="" hex="" motivo=""
     if [ "$manera" = "con Gboard" ]; then alfabeto=letras; fi
+    ya_hay_basura=""
     read -r patron hex < <(py azar "$alfabeto") || true
     [[ "$patron" =~ ^[a-z0-9]{24}$ && "$hex" =~ ^[0-9a-f]{96}$ ]] || falla "No hay un patrón al azar."
     estrena
     if [ "$manera" = "con Gboard" ]; then enfoca_g "$campo" || return 1
     else enfoca "$campo" || return 1; fi
+    pide basura && [ "$dicho" = hecho ] || { motivo="«Basura»: $dicho"; return 1; }
+    ya_hay_basura=1
     motivo="el teclado o la pantalla no lo escriben"
     case "$manera" in
         "letra a letra") escribe letras "$hex" || return 1 ;;
@@ -150,6 +148,10 @@ mide_memoria() {
                 [ "$veces" -ge 1 ] || fallo "B6, el control: $que, $cuando de recolectar" "no se encuentra entero en el campo de hoy: no encontrarlo en el propio no prueba nada"
             fi
         done
+        if [ "$momento" = escrito ] && [ "$campo" = Propio ]; then
+            mide "$campo" "bien=$patron"
+            [ "$cual" = bien ] || sin_medir "$que, lo que hay escrito" "$puerta" "no es el patrón: los volcados no prueban nada"
+        fi
     done
 }
 # sin_medir <what> <gate or nothing> <why>
@@ -176,10 +178,15 @@ rm -f "$trabajo/ui.xml" "$trabajo/gboard.xml" "$trabajo/resumen.txt" "$trabajo/t
 
 di "B6, lo escrito letra a letra en el campo propio: $(bien_en B6)."
 di_tabla
+for una in "${!a_mirar[@]}"; do
+    di "**MIRAR ANTES DEL VEREDICTO (U-2):** en «Propio», un trozo de 4 a 7 caracteres. $una."
+    echo "::warning::MIRAR ANTES DEL VEREDICTO (U-2): en «Propio», un trozo de 4 a 7 caracteres. $una."
+done
+la_cuenta="la que había antes de la primera letra, $n_mientras_bien de $n_mientras veces; todas, $n_con_basura de $n_antes"
 if [ "$n_antes" = 0 ]; then di "El control de la basura, sin medir: no hay ningún volcado."
-elif [ "$n_con_basura" = "$n_antes" ]; then di "El control de la basura: un volcado sin recolectar ve lo que ya nadie guarda ($n_con_basura de $n_antes veces)."
-else di "**El control de la basura no sale siempre ($n_con_basura de $n_antes veces):** «antes de recolectar» no prueba nada, y B6 vale solo para lo que sigue referenciado (R15-4)."; fi
-di "No lo dice esta medida: ni la memoria nativa (con «Ver», ahí quedan letras sueltas, H-5), ni la pila, ni los procesos del teclado y del sistema."
+elif [ "$n_con_basura" = "$n_antes" ]; then di "El control de la basura: un volcado sin recolectar ve también lo que se soltó mientras se escribía ($la_cuenta)."
+else di "**El control de la basura no sale siempre ($la_cuenta):** «antes de recolectar» no prueba nada, y B6 vale solo para lo que sigue referenciado (R15-4)."; fi
+di "No lo dice esta medida: ni las letras sueltas, que el teclado entrega una a una (la última columna las apunta, sin ser puerta), ni la memoria nativa (con «Ver», ahí quedan letras sueltas, H-5), ni la pila, ni los procesos del teclado y del sistema."
 di_apuntes
 di "Lecturas: $n_volcados volcados y $n_ordenes órdenes al teclado de prueba, en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados; con el foco y tocados otra vez: $n_revividos."
 cuenta_fallos "B6 no se cumple"

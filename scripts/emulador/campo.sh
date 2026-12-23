@@ -19,9 +19,11 @@ CUANTOS=6
 # The two of the dialog, which are the only ones on the screen then.
 SITIO["Propio del diálogo"]=1 SITIO["De Android"]=2
 EN_DIALOGO=2
+# The only one of its screen (ControlActivity.kt).
+SITIO["De control"]=1
 # The number that the screen gives each field of ours (its order «foco», PruebaCampoActivity.kt).
 declare -A PROPIOS=(["Propio"]=1 ["Propio 2"]=2 ["Propio numérico"]=3 ["Propio del diálogo"]=4)
-cuantos_con() { case "$1" in "Propio del diálogo" | "De Android") echo "$EN_DIALOGO" ;; *) echo "$CUANTOS" ;; esac; }
+cuantos_con() { case "$1" in "Propio del diálogo" | "De Android") echo "$EN_DIALOGO" ;; "De control") echo 1 ;; *) echo "$CUANTOS" ;; esac; }
 # «Clavero-93», what row 1 writes.
 CLAVE=0043006c0061007600650072006f002d00390033
 
@@ -261,6 +263,25 @@ abre_la_pantalla() {
         sleep 1
     done
     pid="$(pid_de "$paquete")"
+}
+
+# proceso_nuevo: the test screen in a new process, or 1 if the old one does not end: the old one may still have what was typed
+# before. Closed first, and ended by its number: a force-stop would end the test keyboard too, and Android would choose another one.
+proceso_nuevo() {
+    local viejo fin
+    pide acaba || true
+    sleep 1
+    viejo="$(pid_de "$paquete")"
+    if [[ "$viejo" =~ ^[0-9]+$ ]]; then
+        adb_ shell kill -9 "$viejo" > /dev/null 2>&1 || true
+        fin=$((SECONDS + 15))
+        while [ "$(pid_de "$paquete")" = "$viejo" ]; do
+            [ "$SECONDS" -lt "$fin" ] || { motivo="el proceso de antes no se cierra"; return 1; }
+            sleep 1
+        done
+    fi
+    abre_la_pantalla
+    [[ "$pid" =~ ^[0-9]+$ ]] || falla "La app de prueba no tiene un proceso."
 }
 
 # --- Gboard, touching its keys ---

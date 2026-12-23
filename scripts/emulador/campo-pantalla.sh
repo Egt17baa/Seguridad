@@ -299,7 +299,8 @@ tarde() {
         # Without an answer, the order has not reached the field, and that it does not close proves nothing (S-2).
         # shellcheck disable=SC2086
         llega ordena $n || { fallo "$que" "sin medir: «${n%% *}» no llega ($dicho)"; continue; }
-        apunta "$que, «${n%% *}»" "$dicho"
+        # T-4: the released field takes it and does nothing (3 of 3 in CI #194).
+        [ "$dicho" = hecho ] || fallo "$que" "«${n%% *}» da «$dicho» y tenía que dar «hecho»"
     done
     teclas 52 67 66 || true
     sleep 1
@@ -380,11 +381,38 @@ con_talkback() {
 
 # --- Autofill ---
 
+# nuevas_sesiones <field> <screen>: how many autofill sessions Android writes down for touching it and typing, in a new process
+# (U-4 of the review of task 0b.9). Its history has only the last 20 of all, so the ones that were not there before are what
+# counts. The field is touched directly: enfoca may touch another one. Only what is asked for here is counted or said.
+nuevas_sesiones() {
+    local antes ahora una n=0 pantalla_="$paquete/app.seguridad.pruebacampo.$2"
+    proceso_nuevo || return 1
+    el_pid="$pid"
+    if [ "$2" = ControlActivity ]; then
+        motivo="no se abre su pantalla"
+        [[ "$(adb_ shell am start -W -n "$pantalla_" 2>&1)" == *"Status: ok"* ]] || return 1
+    fi
+    motivo="Android no da su historial"
+    antes="$(ids_de_autorrelleno "$pantalla_")" || return 1
+    toca_campo "$1" || return 1
+    motivo="no se puede escribir en él"
+    escribe letras 00610062 || return 1
+    if [ "$1" = Propio ]; then hay_texto; [ "$quien" = "Propio 2" ] || { motivo="lo escrito no está en él"; return 1; }; fi
+    sleep 2
+    motivo="Android no da su historial"
+    ahora="$(ids_de_autorrelleno "$pantalla_")" || return 1
+    sigue_viva "B10, escribir en un proceso nuevo"
+    for una in $ahora; do if [[ " $antes " != *" $una "* ]]; then n=$((n + 1)); fi; done
+    nuevas="$n"
+}
+ids_de_autorrelleno() { adb_ shell dumpsys autofill 2> /dev/null | py autorrelleno "$1"; }
 autorrelleno() {
-    local servicio n
-    servicio="$(adb_ shell settings get secure autofill_service 2> /dev/null | tr -d '\r')" || servicio=""
-    if adb_ shell dumpsys autofill > "$trabajo/dumpsys.txt" 2> /dev/null && [ -s "$trabajo/dumpsys.txt" ]; then n="$(grep -c -F "$paquete" "$trabajo/dumpsys.txt" || true)"; else n="sin medir"; fi
-    apunta "Líneas de «dumpsys autofill» que nombran la app" "$n ($(case "$servicio" in "" | null) echo "sin ningún servicio puesto: no prueba nada" ;; *) echo "con un servicio puesto" ;; esac))"
+    local control nuevas="" que="Sesiones de autorrelleno"
+    nuevas_sesiones "De control" ControlActivity || { apunta "$que" "sin medir (el control: $motivo)"; return; }
+    control="$nuevas"
+    nuevas_sesiones "Propio" PruebaCampoActivity || { apunta "$que" "sin medir («Propio»: $motivo)"; return; }
+    apunta "$que" "«Propio», $nuevas; un campo normal, de control, $control$([ "$control" -gt 0 ] || echo " (el control no sale: no prueba nada)")"
+    [ "$nuevas" = 0 ] || fallo "$que" "«Propio» abre alguna, y no tenía que ofrecerse"
 }
 
 motivo="" xy="" estado=""
@@ -397,7 +425,8 @@ for vez in 1 2 3; do
     sigue_viva "B9, el foco y el giro"
     medir
     pintar
-    if [ "$vez" = 3 ]; then autorrelleno; fi
+    sigue_viva "B10, medir y pintar"
+    autorrelleno
     tarde
     reabre
     echo "Vez $vez de 3: hecho, a los $SECONDS s."
