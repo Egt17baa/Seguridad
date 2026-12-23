@@ -5,6 +5,7 @@ package app.seguridad.vault
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.pk.Card
 import app.seguridad.crypto.pk.Identity
+import app.seguridad.crypto.pk.cardNameOrNull
 import app.seguridad.crypto.pk.newIdentitySeed
 import app.seguridad.crypto.pk.parseCard
 import app.seguridad.crypto.secureRandom
@@ -222,7 +223,8 @@ sealed interface CardCheck {
  *  5. [CardCheck.KeysChanged]: el nombre, con la misma clave, es el de un contacto (su título o el nombre de su tarjeta)
  *     con otras claves;
  *  6. [CardCheck.UnreadableNamesake] (3.0, R35-3): el nombre, con la misma clave, es el título de un contacto cuya tarjeta no
- *     se lee (por ejemplo, porque su nombre no está en el NFC del núcleo, R25);
+ *     se lee (por ejemplo, porque su nombre no está en el NFC del núcleo, R25). El título se compara también en ese NFC
+ *     (RZ2-1): el del móvil no ordena las marcas que no conoce;
  *  7. [CardCheck.New].
  * Un nombre vacío no coincide con nada. Los pasos 4 a 6 usan la misma clave: sin invisibles (ZWJ, ZWNJ…), en NFKC (las
  * letras de ancho completo son las normales), con cada tramo de espacios (también el de no separación) como uno solo y
@@ -254,11 +256,18 @@ fun checkIncomingCard(card: Card, entries: List<VaultEntry>): CardCheck {
         // B2-2: a contact with that name too (a namesake who changed phone) gives its saved fingerprint to compare.
         if (own != null && contactNameKey(own.entry.username) == name) return CardCheck.NameIsMine(own.entry, card, namesake?.entry)
         namesake?.let { return CardCheck.KeysChanged(it.entry, card) }
-        entries.firstOrNull { e -> e.type == EntryType.CONTACT && contactNameKey(e.title) == name && known.none { it.entry === e } }
+        entries.firstOrNull { e -> e.type == EntryType.CONTACT && known.none { it.entry === e } && titleIs(e.title, name) }
             ?.let { return CardCheck.UnreadableNamesake(it, card) }
     }
     return CardCheck.New(card)
 }
+
+/**
+ * RZ2-1: si [title], el de un contacto que no se lee, se compara como [name] (ya en [contactNameKey]): tal cual, o en el NFC del
+ * núcleo, que es el del nombre de toda tarjeta que se lee. Si el contacto dejó de leerse por ese NFC, solo así coinciden.
+ */
+private fun titleIs(title: String, name: String): Boolean =
+    contactNameKey(title) == name || cardNameOrNull(title)?.let(::contactNameKey) == name
 
 private class Known(val entry: VaultEntry, val ed: ByteArray, val kem: ByteArray, val cardName: String?)
 

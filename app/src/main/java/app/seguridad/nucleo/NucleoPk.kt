@@ -75,6 +75,12 @@ internal object NucleoPk {
     @JvmStatic external fun tarjetaEscribir(id: Long, nombre: ByteArray): ByteArray
 
     /**
+     * The name [nombre] (in UTF-8) as it would go in a card, in the core's NFC, without writing one. DEMASIADO_LARGO if it is over
+     * 4096 bytes, and then as [tarjetaEscribir].
+     */
+    @JvmStatic external fun tarjetaNombre(nombre: ByteArray): ByteArray
+
+    /**
      * Reads and checks a card: gives its name in UTF-8 and writes its keys in [ed] (32 bytes) and [kem] (1216), only if it is
      * good. In order: DEMASIADO_GRANDE, FORMATO_NO_COMPATIBLE or FORMATO_OTRO_TIPO, DANADO (too short), DEMASIADO_LARGO (its name),
      * DANADO (another length), FIRMA_NO_VALIDA, NOMBRE_NO_VALIDO (not UTF-8, or not NFC), NOMBRE_CARACTERES and

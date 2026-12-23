@@ -256,6 +256,22 @@ extern "system" fn tarjeta_escribir<'local>(
     })
 }
 
+/// `NucleoPk.tarjetaNombre(nombre)`: `nombre` (en UTF-8) como iría en una tarjeta ([`Nombre::de`]), sin escribir ninguna.
+extern "system" fn tarjeta_nombre<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    nombre: JByteArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        // El tope, antes de copiar: en NFC no cabrían de ninguna manera.
+        if nombre.len(env)? > tarjeta::MAXIMO {
+            return Err(Codigo::DemasiadoLargo);
+        }
+        let nombre = Nombre::de(&copiar_bytes(env, &nombre)?)?;
+        Ok(env.byte_array_from_slice(nombre.bytes())?)
+    })
+}
+
 /// `NucleoPk.tarjetaLeer(tarjeta, ed, kem)`: el nombre (en UTF-8) de una tarjeta que vale, y sus claves en `ed` (32) y `kem`
 /// (1216) ([`tarjeta::leer`]).
 extern "system" fn tarjeta_leer<'local>(
@@ -643,6 +659,15 @@ pub(super) fn metodos_pk() -> Vec<NativeMethod<'static>> {
                 jni_str!("tarjetaEscribir"),
                 jni_str!("(J[B)[B"),
                 tarjeta_escribir as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, JByteArray) -> JByteArray, estático
+        // `([B)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("tarjetaNombre"),
+                jni_str!("([B)[B"),
+                tarjeta_nombre as *mut c_void,
             )
         },
         // SAFETY: (EnvUnowned, JClass, JByteArray ×3) -> JByteArray, estático

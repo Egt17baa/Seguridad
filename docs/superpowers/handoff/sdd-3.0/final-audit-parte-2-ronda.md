@@ -83,3 +83,22 @@ Proceso hijo, `-Xmx64m`, KiB libres al llamar. Son mis medidas de esta ronda.
 ## Textos para el Abogado Digital (revisión final)
 
 El aviso de CR-1 lleva su texto, sin cambios (`abogado-parte-2-aviso.md`). Ningún otro texto visible cambia. Los de `pruebaAbort` no se publican.
+
+## Repaso de la zona 2: RZ2-1 (CR-1, segunda parte)
+
+El aviso no salía cuando el contacto deja de leerse por marcas que el Unicode de la plataforma no conoce. Corregido.
+
+- **Qué cambió:** el título de un contacto que no se lee se compara tal cual, como antes, y también en el NFC del núcleo (`titleIs`, en `vault/Contacts.kt`). `contactNameKey` y `compareKey` no cambian.
+- **Por qué las dos formas:** solo con el NFC del núcleo se perdían avisos que ya salían, por ejemplo con un título que el núcleo no admite como nombre.
+- **Entrada nueva del puente, `NucleoPk.tarjetaNombre`:** usa `Nombre::de`, sin identidad. Tope de 4096 bytes antes de copiar, códigos y no frases, registrada con las demás y en `CryptoInventarioTest`. Si el núcleo rechaza el nombre, se compara como antes.
+- **Tests,** en `TarjetaDiferencialTest`: `elAvisoDelContactoQueNoSeLeePorSuNfc` (los cuatro casos, con tarjetas bien firmadas que la 2.1.2 lee y el núcleo no), `unTituloQueElNucleoRechazaSeComparaComoAntes` y `losErroresDelNombre`.
+- **En rojo:** sin el arreglo, el primer test falla, y los cuatro casos, mirados uno a uno, dan `New`. Con solo el NFC del núcleo, falla el segundo.
+- **También:** el comentario de `Contexto.OTRA`, en `Nucleo.kt`, ya no nombra HKDF.
+
+**Ejecutado:** app, dirigidos, 533; `jvm-check`, dirigidos, 55; `cargo test --locked`, 173; `clippy` con todas las *features*. 0 fallos. En ART, sin medir.
+
+**Queda, para decidir.** Con las mismas marcas, otros dos avisos tampoco salen (visto con los cuatro nombres), y no los he tocado porque el encargo era solo este:
+- el de una tarjeta con **mi nombre** y otras claves (`NameIsMine`), si lo escribí con las marcas en otro orden;
+- el de un contacto **que sí se lee**, si su título se cambió a mano y es lo único que coincide.
+
+Se arreglan con la misma comparación en los pasos 4 y 5 de `checkIncomingCard`.
