@@ -2,6 +2,10 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.pruebacampo
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.PersistableBundle
 import android.os.SystemClock
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -62,6 +66,13 @@ internal fun escribe(orden: String, u: String, n: Int, ic: InputConnection?, m: 
     }
     if (!bien) return "rechazado"
     return if (espera(ic)) HECHO_POR_EL_TECLADO else SIN_RESPUESTA
+}
+
+/** Without the notice that Android shows over the screen, which could cover a field: an emulator lets any app ask for that. */
+internal fun ponEnElPortapapeles(context: Context, texto: String) {
+    val clip = ClipData.newPlainText(null, texto)
+    clip.description.extras = PersistableBundle().apply { putBoolean("com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY", true) }
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
 
 /** One text for each code point; a lone surrogate counts as one. */

@@ -30,9 +30,13 @@
 #   emulador.py fotogramas <dumpsys gfxinfo> <package>  «frames p50 p90 p99 slow» of its main process, in ms; exit 1 if none
 #   emulador.py tapado <ui.xml> <package>        whether the text field with the focus is whole and above the test keyboard
 #   emulador.py permisos <dumpsys package>       its permissions of the kind that is asked for and that it does not have, one per line
+#   emulador.py trozo <hprof> <pattern>          «longest times»: the longest piece of the pattern in the heap dump and how many times it is whole; 1 if the dump is not whole
+#   emulador.py azar <todo|letras>               «pattern units-in-hex»: 24 letters and figures, or only letters, at random and with no pair twice
+#   emulador.py basura                           the pattern of «Basura», by the same formula as the test app
 #   emulador.py elf <apk>                        LOAD alignment of every 64-bit .so of the APK (16 KB); exit 1 if less
 import hashlib
 import re
+import secrets
 import struct
 import sys
 import unicodedata
@@ -467,6 +471,86 @@ def autoprueba_del_contrato():
     print("El contrato: las 16 secuencias dan lo escrito a mano, y una unidad cambiada se ve.")
 
 
+# --- The heap dumps (part 0 bis of 3.0, task 0b.9, B6) ---
+
+LETRAS = "abcdefghijklmnopqrstuvwxyz0123456789"
+LARGO_DEL_PATRON = 24
+
+
+def patron_de_la_basura():
+    """The formula of letraDeLaBasura (CamposViewModel.kt), where the whole pattern is not written either."""
+    return "".join(LETRAS[(i * 7 + 3) % len(LETRAS)] for i in range(LARGO_DEL_PATRON))
+
+
+def al_azar(alfabeto):
+    """No pair twice: a piece of it is in one place of it only."""
+    while True:
+        uno = "".join(secrets.choice(alfabeto) for _ in range(LARGO_DEL_PATRON))
+        if len({uno[i:i + 2] for i in range(len(uno) - 1)}) == len(uno) - 1:
+            return uno
+
+
+def esta_entero(d):
+    """The records of ART's hprof.cc one after another, with objects among them, up to its last one and nothing after."""
+    fin = d.find(b"\0", 0, 32)
+    if not d.startswith(b"JAVA PROFILE ") or fin < 0:
+        return False
+    pos, etiqueta, objetos = fin + 13, None, False
+    while pos + 9 <= len(d):
+        etiqueta, _, n = struct.unpack_from(">BII", d, pos)
+        objetos |= etiqueta == 0x1C and n > 0
+        pos += 9 + n
+    return pos == len(d) and etiqueta == 0x2C and objetos
+
+
+def busca_trozo(d, patron):
+    """«longest times»: the longest piece of the pattern that is in the dump, and how many times it is whole. None if the dump is not
+    whole. ART keeps a text in Latin-1 if it can, and writes a char in big endian; without the byte of zeros of its edge, UTF-16
+    is the same text in both orders, so none is counted twice."""
+    if not esta_entero(d):
+        return None
+    mayor = veces = 0
+    for codifica in (lambda t: t.encode("latin-1"), lambda t: t.encode("utf-16-le")[:-1]):
+        veces += d.count(codifica(patron))
+        for i in range(len(patron)):
+            while i + mayor < len(patron) and codifica(patron[i:i + mayor + 1]) in d:
+                mayor += 1
+    return mayor, veces
+
+
+def volcado_de(contenido):
+    """An invented dump with that inside, as hprof.cc writes them."""
+    return b"JAVA PROFILE 1.0.3\0" + bytes(12) + b"".join(struct.pack(">BII", e, 0, len(c)) + c for e, c in ((0x01, b"nombre"), (0x1C, contenido), (0x2C, b"")))
+
+
+def autoprueba_del_volcado():
+    clave = "q7w2e9r4t1y8u3i6o5p0a2sd"
+    ruido = bytes(range(256)) * 64
+    casos = [("sin el patrón", volcado_de(ruido), 0, 2)]
+    for cod in ("latin-1", "utf-16-le", "utf-16-be"):
+        entero = clave.encode(cod)
+        casos += [(f"entero, {cod}", volcado_de(ruido + entero + b"\0\0" + ruido), 1, 24), (f"los 7 primeros, {cod}", volcado_de(ruido + clave[:7].encode(cod) + ruido), 0, 7),
+                  (f"nueve de en medio, {cod}", volcado_de(clave[10:19].encode(cod) + ruido), 0, 9), (f"dos veces, {cod}", volcado_de(entero + ruido + entero), 2, 24)]
+    for que, datos, veces, largo in casos:
+        sale = busca_trozo(datos, clave)
+        if sale is None or sale[1] != veces or (sale[0] != largo if largo > 2 else sale[0] > largo):
+            sys.exit(f"emulador.py: el volcado inventado «{que}» da {sale} y tenía que dar {(largo, veces)}")
+    # One that is cut would say «nothing» of what it does not have.
+    bien = volcado_de(clave.encode())
+    for que, datos in (("cortado", bien[:-20]), ("sin su final", bien[:-9]), ("vacío", b""), ("otra cosa", ruido), ("sin objetos", bien.replace(b"\x1c", b"\x01", 1))):
+        if busca_trozo(datos, clave) is not None:
+            sys.exit(f"emulador.py: se acepta un volcado {que}")
+    # CamposViewModel.kt, letraDeLaBasura; by hand: 3, 10, 17, 24, 31, 38 - 36…
+    if len(set(patron_de_la_basura())) != 24 or not patron_de_la_basura().startswith("dkry5cjq"):
+        sys.exit("emulador.py: el patrón de «Basura» no es el de la app")
+    for alfabeto in (LETRAS, LETRAS[:26]):
+        for _ in range(200):
+            uno = al_azar(alfabeto)
+            if len(uno) != 24 or not set(uno) <= set(alfabeto) or len({uno[i:i + 2] for i in range(23)}) != 23:
+                sys.exit("emulador.py: un patrón al azar repite un par o no mide 24")
+    print("El volcado: el patrón se encuentra en las tres codificaciones, entero o a trozos, y uno cortado no vale.")
+
+
 def autoprueba():
     paquete = "app.prueba"
     con = b"\x00" * 7 + PILA * 3 + b"x" + MONTON * 2 + b"app.prueba" + REGISTRO
@@ -483,6 +567,7 @@ def autoprueba():
     print("El contador de patrones encuentra los que hay y no encuentra los que no hay.")
     autoprueba_de_pantallas()
     autoprueba_del_contrato()
+    autoprueba_del_volcado()
 
 
 # Two invented windows as `uiautomator dump --windows` writes them: the app, with its own «ñ», and the keyboard.
@@ -758,6 +843,20 @@ def eventos(ruta, paquete, texto):
     imprime(cuenta_eventos(lee(ruta), paquete, texto))
 
 
+def trozo(ruta, patron):
+    with open(ruta, "rb") as f:
+        imprime(busca_trozo(f.read(), patron))
+
+
+def azar(cual_):
+    uno = al_azar({"letras": LETRAS[:26], "todo": LETRAS}[cual_])
+    print(uno, uno.encode("utf-16-be").hex())
+
+
+def basura():
+    print(patron_de_la_basura())
+
+
 def cierres(ruta):
     imprime(cuenta_cierres(lee(ruta)))
 
@@ -840,7 +939,8 @@ def elf(apk):
 ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "mapeado": (mapeado, 2), "elf": (elf, 1), "constante": (constante, 2),
            "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "editor": (editor, 2), "lector": (lector, 2),
            "resumen": (resumen, 1), "secuencias": (secuencias, 0), "quien": (quien, 1), "campo": (campo, 4), "menu": (menu, 1),
-           "espacio": (espacio, 2), "tira": (tira, 3), "nodo": (nodo, 6), "eventos": (eventos, 3), "cierres": (cierres, 1), "fotogramas": (fotogramas, 2), "tapado": (tapado, 2), "permisos": (permisos, 1)}
+           "espacio": (espacio, 2), "tira": (tira, 3), "nodo": (nodo, 6), "eventos": (eventos, 3), "cierres": (cierres, 1), "fotogramas": (fotogramas, 2), "tapado": (tapado, 2), "permisos": (permisos, 1),
+           "trozo": (trozo, 2), "azar": (azar, 1), "basura": (basura, 0)}
 
 
 def main(args):
@@ -856,7 +956,7 @@ def main(args):
         print(cual_es(lee(args[1]), args[2], [tuple(con_escapes(x).split("=", 1)) for x in args[3:]]))
         return
     if not args or args[0] not in ORDENES or len(args) - 1 != ORDENES[args[0]][1]:
-        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|nodo|eventos|fotogramas|tapado|permisos|elf … (véase la cabecera)")
+        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|nodo|eventos|fotogramas|tapado|permisos|trozo|azar|basura|elf … (véase la cabecera)")
     ORDENES[args[0]][0](*args[1:])
 
 

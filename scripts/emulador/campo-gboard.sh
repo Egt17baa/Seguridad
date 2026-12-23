@@ -21,7 +21,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/campo.sh"
 modo=todo
 if [ "${1:-}" = teclas ]; then modo=teclas; shift; fi
 apk="${1:?uso: campo-gboard.sh [teclas] <apk de prueba-campo>}"
-gboard="com.google.android.inputmethod.latin"
 SELECCIONAR_TODO=16908319 # android.R.id.selectAll
 TECLA_X=52
 
@@ -202,65 +201,6 @@ llega_tarde() {
 
 # --- Gboard ---
 
-pon_gboard() {
-    if ! esta_en_espanol; then motivo="$(reinicia_en_espanol 2>&1)" || { motivo="${motivo##*$'\n'}"; return 1; }; fi
-    pon_teclado "$gboard" 60 || return 1
-    motivo="$(prepara_gboard 2>&1)" || return 1
-    abre_la_pantalla
-}
-# teclea <key>…: touches those keys, one after another, where they were when the field was touched.
-teclea() {
-    local una xy_ orden=""
-    for una in "$@"; do
-        if [ "$una" = espacio ]; then xy_="$(py espacio "$trabajo/gboard.xml" "$gboard" 2> /dev/null)" || xy_=""
-        else xy_="$(py tecla "$trabajo/gboard.xml" "$gboard" "$una" 2> /dev/null)" || xy_=""; fi
-        if [ -z "$xy_" ]; then motivo="no se ve la tecla «$una» ($(como_es_el_teclado))"; return 1; fi
-        orden+="input tap $xy_; sleep 0.2; "
-    done
-    adb_ shell "$orden" > /dev/null 2>&1 || { motivo="no se puede tocar el teclado"; return 1; }
-}
-# Names of keys and counts, never what is typed: enough to know which layout it is.
-como_es_el_teclado() {
-    local fila borrar
-    fila="$(py fila "$trabajo/gboard.xml" "$gboard" a 2> /dev/null)" || fila="0"
-    borrar="$(py borrar "$trabajo/gboard.xml" "$gboard" 2> /dev/null)" || borrar="ninguna"
-    echo "$(py cuantos "$trabajo/gboard.xml" "$gboard" 2> /dev/null || echo 0) nodos de Gboard; en la fila de la «a», ${fila%% *} teclas; la de borrar, $borrar"
-}
-# ve_gboard <key>: its keys as they are now, with that one among them, in $trabajo/gboard.xml.
-ve_gboard() {
-    local fin=$((SECONDS + 20))
-    while [ "$SECONDS" -lt "$fin" ]; do
-        n_pantallas=$((n_pantallas + 1))
-        if pantalla_ventanas; then
-            mv "$trabajo/ui.xml" "$trabajo/gboard.xml"
-            if py tecla "$trabajo/gboard.xml" "$gboard" "$1" > /dev/null 2>&1; then return 0; fi
-        fi
-        sleep 1
-    done
-    motivo="no se ve la tecla «$1» de Gboard ($(como_es_el_teclado))"
-    return 1
-}
-# The number row may not be there: then, through the keyboard of symbols.
-teclea_7() {
-    if teclea 7; then return 0; fi
-    teclea símbolos && ve_gboard 7 && teclea 7 letras && ve_gboard a
-}
-limpia_g() { pide vacia && pide reinicia && sleep 1; }
-enfoca_g() {
-    local intento
-    motivo=""
-    for intento in 1 2 3; do
-        pide vacia || true
-        # shellcheck disable=SC2086
-        if sitio_de "$1" && adb_ shell input tap $xy > /dev/null 2>&1 && ve_gboard a && limpia_g && teclea a; then
-            mide "$1" bien=a "una A mayúscula=A" nada=
-            if [ "$cual" = bien ] && limpia_g; then if [ "$intento" -gt 1 ]; then n_recuperados=$((n_recuperados + 1)); fi; return 0; fi
-            motivo="al tocar la «a» de Gboard: $cual"
-        fi
-        sleep 1
-    done
-    return 1
-}
 # prueba_g <field> <what> <text it must have> <key>…: touches the keys and looks at the field. The other names are what goes wrong.
 prueba_g() {
     local campo="$1" que="B5, $2 en «$1»" texto="$3"

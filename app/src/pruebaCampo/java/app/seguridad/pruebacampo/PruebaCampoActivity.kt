@@ -3,13 +3,11 @@
 package app.seguridad.pruebacampo
 
 import android.content.BroadcastReceiver
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
-import android.os.PersistableBundle
 import android.text.InputType
 import android.view.View
 import android.view.accessibility.AccessibilityManager
@@ -137,6 +135,11 @@ class PruebaCampoActivity : ComponentActivity() {
         "medida" -> campos.medida
         "suelta" -> {
             suelta()
+            HECHO
+        }
+        // Task 0b.9.
+        "basura" -> {
+            basura()
             HECHO
         }
         "acaba" -> {
@@ -310,11 +313,8 @@ class PruebaCampoActivity : ComponentActivity() {
     @Composable
     private fun Boton(texto: String, alPulsar: () -> Unit) = Button(onClick = alPulsar, modifier = Modifier.fillMaxWidth()) { Text(texto) }
 
-    /** Without the notice that Android shows over the screen, which could cover a field: an emulator lets any app ask for that. */
     private fun pon(texto: String): String {
-        val clip = ClipData.newPlainText(null, texto)
-        clip.description.extras = PersistableBundle().apply { putBoolean("com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY", true) }
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        ponEnElPortapapeles(this, texto)
         return HECHO
     }
 

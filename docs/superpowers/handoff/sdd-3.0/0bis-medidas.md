@@ -15,7 +15,7 @@ Los criterios B1 a B10 están fijados antes de medir en la §2 del plan (`docs/s
 | B8, lo que se da a la accesibilidad (el nodo, los eventos y escribir con TalkBack encendido) | **Sin cerrar.** En la #190, el nodo y los eventos no dieron ningún fallo, pero los eventos se miden ahora campo a campo (S-1) y hay que repetirlos; con TalkBack, rojo por un error del guion (`tarea-0b.8-informe.md`) | #190 |
 | B9, el diálogo, el foco, «Vaciar» con una composición abierta, el giro, «Siguiente» y el teclado que no tapa | **Sin cerrar.** En la #190, rojo en dos medidas por errores del guion; las demás, sin fallos. Hay que repetirlo | #190 |
 | B10, «Medir» (p99 ≤ 16 ms), las órdenes tardías y ningún cierre | **Sin cerrar.** En la #190, p99 de 156, 168 y 330 µs y ningún cierre; el guion no comprobaba que las órdenes tardías llegaran (S-2). Hay que repetirlo | #190 |
-| B6 | Tarea 0b.9 | |
+| B6, lo escrito letra a letra no queda en la memoria de la JVM | **Sin medir.** El guion está hecho (`tarea-0b.9-informe.md`); la tabla la da la CI | |
 
 ## Se apunta, sin ser puerta
 
