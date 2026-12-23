@@ -13,7 +13,8 @@
 #   - it needs liblog or imports __android_log*, or exports any dynamic symbol other than JNI_OnLoad;
 #   - it does not import sigaction, sigfillset and _exit from libc: the guard against crash reports (src/cierre.rs, 3.0, part
 #     1, task 1.6), the only code of the core that uses them, is not in it;
-#   - it carries a path of the machine that built it (/home/, /root/ or /Users/: FA0-09);
+#   - it carries a path of the machine that built it (/home/, /root/ or /Users/: FA0-09), or the one of $HOME, $CARGO_HOME,
+#     $RUSTUP_HOME, $GITHUB_WORKSPACE or $RUNNER_TEMP, wherever it is (3.0, task P.6);
 #   - with a target, `cargo tree -e features` (the build without --features, that is, the default features) shows
 #     test-rng, canario, prueba-abort or prueba-campo enabled for it: it catches a test feature added to `default`, not one passed by hand;
 #   - (3.0, part 1, task 1.4) an arm64 .so (ELF machine AArch64, whatever the target argument) lacks the ARMv8 Crypto
@@ -90,6 +91,15 @@ if grep -a -E -q '/(home|root|Users)/' "$so"; then
     echo "comprobar-so: $so carries a path of the machine that built it: $(grep -a -o -E '/(home|root|Users)/[^/]*' "$so" | sort -u | sed -n '1,3p' | tr '\n' ' ')" >&2
     fallo=1
 fi
+
+for variable in HOME CARGO_HOME RUSTUP_HOME GITHUB_WORKSPACE RUNNER_TEMP; do
+    ruta="${!variable:-}"
+    ruta="${ruta%/}"
+    if [ -n "$ruta" ] && grep -a -F -q -- "$ruta/" "$so"; then
+        echo "comprobar-so: $so carries the path of $variable ($ruta)" >&2
+        fallo=1
+    fi
+done
 
 # 5. The features cargo would enable for that target.
 if [ -n "$target" ]; then

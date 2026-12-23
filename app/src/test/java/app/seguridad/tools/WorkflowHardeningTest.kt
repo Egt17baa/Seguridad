@@ -75,7 +75,7 @@ class WorkflowHardeningTest {
         |  firma:
         |    if: TRUST
         |    environment: firma
-        |    needs: [build, nucleo, jvm-check, ensayo-firma]
+        |    needs: [build, nucleo, jvm-check, reproducible, ensayo-firma]
         |    runs-on: ubuntu-latest
         |    timeout-minutes: 15
         |    permissions:
@@ -166,7 +166,72 @@ class WorkflowHardeningTest {
         |        run: bash scripts/publicar/ensayo-firma.sh "¤RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk"
     """
 
-    private val signingJobs: Map<String, List<String>> = mapOf("firma" to firmaJob, "comprobar-firma" to comprobarFirmaJob, "ensayo-firma" to ensayoFirmaJob).mapValues { (_, job) ->
+    /**
+     * Task P.6 (O-7, RP-25): the archive that is published as the source code gives the APK that is signed, byte for byte. In
+     * another path and with empty caches, and with its own control inside each script. If it does not, the APK it gave stays.
+     */
+    private val reproducibleJob = """
+        |  reproducible:
+        |    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        |    needs: [build]
+        |    runs-on: ubuntu-latest
+        |    timeout-minutes: 60
+        |    permissions:
+        |      contents: read
+        |    outputs:
+        |      fuentes: ¤{{ steps.fuentes.outputs.sha256 }}
+        |    steps:
+        |      - uses: CHECKOUT
+        |        with:
+        |          persist-credentials: false
+        |      - name: Check the Gradle wrapper (see the build job)
+        |        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+        |      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        |        with:
+        |          distribution: temurin
+        |          java-version: 21
+        |      - name: The exact JDK
+        |        run: java -version
+        |      - name: Install the Rust core's toolchain and cargo-ndk
+        |        run: |
+        |          (cd nucleo && rustup toolchain install)
+        |          cargo install cargo-ndk --version 4.1.2 --locked
+        |      - name: Install the Android SDK and NDK, each with its SHA-256
+        |        run: |
+        |          sdk="¤RUNNER_TEMP/android-sdk"
+        |          bash scripts/android-sdk.sh "¤sdk"
+        |          {
+        |            echo "ANDROID_HOME=¤sdk"
+        |            echo "ANDROID_SDK_ROOT=¤sdk"
+        |            echo "ANDROID_NDK_HOME=¤sdk/ndk/30.0.16248370"
+        |          } >> "¤GITHUB_ENV"
+        |      - name: The control of the source archive
+        |        run: bash scripts/publicar/fuentes.sh --control "¤GITHUB_SHA"
+        |      - name: The source archive of this commit
+        |        id: fuentes
+        |        run: |
+        |          version="¤(sed -n 's/^ *versionName = "\(.*\)"¤/\1/p' app/build.gradle.kts)"
+        |          bash scripts/publicar/fuentes.sh "¤GITHUB_SHA" "¤version" "¤RUNNER_TEMP/fuentes"
+        |          echo "sha256=¤(cut -d ' ' -f 1 "¤RUNNER_TEMP/fuentes/Clavero-¤version-source.tar.gz.sha256")" >> "¤GITHUB_OUTPUT"
+        |UNSIGNED
+        |      - name: The same APK from the source archive, in another path
+        |        run: bash scripts/publicar/reproducir.sh "¤RUNNER_TEMP"/fuentes/Clavero-*-source.tar.gz "¤RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" "¤RUNNER_TEMP/otra-carpeta-para-compilar"
+        |      - uses: UPLOAD
+        |        with:
+        |          name: Clavero-fuentes
+        |          path: ¤{{ runner.temp }}/fuentes
+        |          if-no-files-found: error
+        |      - uses: UPLOAD
+        |        if: failure()
+        |        with:
+        |          name: Clavero-recompilado
+        |          path: ¤{{ runner.temp }}/otra-carpeta-para-compilar/Clavero-recompilado.apk
+        |          if-no-files-found: ignore
+    """
+
+    private val signingJobs: Map<String, List<String>> = mapOf(
+        "firma" to firmaJob, "comprobar-firma" to comprobarFirmaJob, "ensayo-firma" to ensayoFirmaJob, "reproducible" to reproducibleJob,
+    ).mapValues { (_, job) ->
         job.replace(
             "BUILD_TOOLS",
             """      - name: Install the build-tools, with their SHA-256
@@ -1122,7 +1187,7 @@ class WorkflowHardeningTest {
         return pinning(y) + readOnly(y, writer = null) + checkouts(y) + bad.filter { b -> code.any { b in it } }
     }
 
-    /** RA-9: no continue-on-error and no other shell by default, anywhere in the jobs firma needs (ensayo-firma's lines are fixed) or for the whole workflow. */
+    /** RA-9: no continue-on-error and no other shell by default, anywhere in the jobs firma needs (the lines of ensayo-firma and reproducible are fixed) or for the whole workflow. */
     private fun hiddenFailures(y: String): List<String> = lines(y).filter { (job, l) ->
         (job == null || job in listOf("build", "nucleo", "jvm-check")) && ("continue-on-error" in l || "defaults" in l)
     }.map { (job, l) -> "$job: ${l.trim()}" }
@@ -1237,7 +1302,7 @@ class WorkflowHardeningTest {
      * in scripts/emulador/arrancar.sh. Any Gradle but jvm-check's builds the app, whatever its options and tasks (H-2 of the
      * review), and [anotherSdk] refuses the other ways of choosing an SDK.
      */
-    private val sdkJobs = listOf("build", "nucleo", "prueba-abort", "prueba-campo")
+    private val sdkJobs = listOf("build", "reproducible", "nucleo", "prueba-abort", "prueba-campo")
     private val sdkStepName = "Install the Android SDK and NDK, each with its SHA-256"
     private val sdkStep = """
         run: |
@@ -1386,14 +1451,16 @@ class WorkflowHardeningTest {
             if (java.any { it.value != jdkStep } || java.size > 1) problems += "$job: ${java.map { it.value }}"
             if (gradle >= 0 && (java.isEmpty() || java.first().index > gradle)) problems += "$job runs Gradle with the runner's JDK"
         }
-        if (step(y, "build", "The exact JDK")?.map { it.trim() } != listOf("- name: The exact JDK", "run: java -version")) problems += "build does not say its JDK"
+        for (job in listOf("build", "reproducible")) {
+            if (step(y, job, "The exact JDK")?.map { it.trim() } != listOf("- name: The exact JDK", "run: java -version")) problems += "$job does not say its JDK"
+        }
         return problems
     }
 
     @Test fun everyGradleRunsOnJdk21() {
         for ((name, y) in workflows) if (y != yaml) assertTrue(name, lines(y).none { "java-version" in it.second || "gradlew" in it.second })
         assertEquals(emptyList<String>(), jdk(yaml))
-        for (job in listOf("build", "jvm-check", "prueba-abort", "prueba-campo")) {
+        for (job in listOf("build", "reproducible", "jvm-check", "prueba-abort", "prueba-campo")) {
             val at = yaml.indexOf("\n  $job:\n")
             fun altered(from: String, to: String) = yaml.substring(0, at) + yaml.substring(at).also { assertTrue(from, from in it) }.replaceFirst(from, to)
             assertTrue(job, jdk(altered("java-version: 21\n", "java-version: 17\n")).isNotEmpty())
@@ -1471,14 +1538,14 @@ class WorkflowHardeningTest {
             assertTrue("$job: $to", secrets(yaml.substring(0, at) + yaml.substring(at).replaceFirst(from, to)).isNotEmpty())
         }
         val steps = "    steps:\n"
-        for (job in listOf("build", "jvm-check", "ensayo-firma", "comprobar-firma", "release-apk")) {
+        for (job in listOf("build", "jvm-check", "reproducible", "ensayo-firma", "comprobar-firma", "release-apk")) {
             refused(job, steps, "    environment: firma\n$steps")
             refused(job, steps, "    env:\n      X: \${{ secrets.SEGURIDAD_KEY_PASSWORD }}\n$steps")
             refused(job, steps, "    env:\n      X: \${{ toJSON(secrets) }}\n$steps")
         }
         refused("build", steps, "    if: github.event_name != 'push'\n$steps")
-        val needs = "    needs: [build, nucleo, jvm-check, ensayo-firma]\n"
-        for (without in listOf("build", "nucleo", "jvm-check", "ensayo-firma")) refused("firma", needs, needs.replace(Regex("$without, |, $without"), ""))
+        val needs = "    needs: [build, nucleo, jvm-check, reproducible, ensayo-firma]\n"
+        for (without in listOf("build", "nucleo", "jvm-check", "reproducible", "ensayo-firma")) refused("firma", needs, needs.replace(Regex("$without, |, $without"), ""))
         refused("firma", "    environment: firma\n", "")
         refused("firma", "    if: ${trust.removeSurrounding("(", ")")}\n", "    if: always()\n")
         for (run in listOf("./gradlew :app:assembleRelease", "cargo build", "rustup show", "bash scripts/android-sdk.sh \"\$RUNNER_TEMP/android-sdk\"")) {
@@ -1491,6 +1558,11 @@ class WorkflowHardeningTest {
         refused("firma", "          path: \${{ runner.temp }}/sin-firmar\n", "")
         refused("firma", " | sha256sum --check --strict\n", "\n")
         refused("comprobar-firma", "--huella \"\$UPLOAD_CERT_SHA256\"", "--huella \"\$UPLOAD_CERT_SHA256\" || true")
+        // Task P.6: the same archive that is published, in another path, against the APK that build checked.
+        refused("reproducible", "        run: bash scripts/publicar/reproducir.sh", "        run: true || bash scripts/publicar/reproducir.sh")
+        refused("reproducible", "        run: bash scripts/publicar/fuentes.sh --control", "        run: echo bash scripts/publicar/fuentes.sh --control")
+        refused("reproducible", " | sha256sum --check --strict\n\n      - name: The same", "\n\n      - name: The same")
+        refused("reproducible", "          path: \${{ runner.temp }}/sin-firmar\n", "")
         refused("release-apk", "needs: [firma, comprobar-firma]", "needs: [firma]")
         assertTrue(secrets(yaml.trimEnd() + "\n\n  play-bundle:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./gradlew :app:bundleRelease\n").isNotEmpty())
         assertTrue(certificate(altered("746398EA", "746398EB"), publicar).isNotEmpty())

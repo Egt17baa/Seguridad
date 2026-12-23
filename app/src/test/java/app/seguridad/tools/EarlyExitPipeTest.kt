@@ -43,7 +43,7 @@ class EarlyExitPipeTest {
     /** More than any pipe holds (a Linux pipe is at most 1 MiB for a normal user, and 64 KiB by default). */
     private val padding = "seq 1 400000"
 
-    private fun checkSo(needed: String, instructions: String): Pair<Int, String> {
+    private fun checkSo(needed: String, instructions: String, content: String = "not a real one", env: Map<String, String> = emptyMap()): Pair<Int, String> {
         val bin = "ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
         tool(
             "$bin/llvm-readelf",
@@ -60,8 +60,8 @@ class EarlyExitPipeTest {
             """.trimIndent(),
         )
         tool("$bin/llvm-objdump", "for i in $(seq 1 1200); do printf ' 0:\\tadd\\tx0\\n'; done\nfor i in $instructions; do printf ' 0:\\t%s\\tv0\\n' \"${'$'}i\"; done")
-        val so = tmp.root.resolve("lib.so").apply { writeText("not a real one") }
-        return bash(mapOf("ANDROID_NDK_HOME" to File(tmp.root, "ndk").path), "scripts/nucleo/comprobar-so.sh", so.path)
+        val so = tmp.root.resolve("lib.so").apply { writeText(content) }
+        return bash(env + mapOf("ANDROID_NDK_HOME" to File(tmp.root, "ndk").path), "scripts/nucleo/comprobar-so.sh", so.path)
     }
 
     @Test fun theArm64CheckOfTheSoIsNeverSkipped() {
@@ -71,6 +71,22 @@ class EarlyExitPipeTest {
         val (bad, badText) = checkSo("libc.so", "")
         assertEquals(badText, 1, bad)
         for (i in listOf("aese", "aesmc", "pmull")) assertTrue(badText, "has no $i instruction" in badText)
+    }
+
+    /** 3.0, task P.6: the paths of the machine that builds, wherever they are and not only in /home, /root or /Users. */
+    @Test fun aSoWithAPathOfTheMachineIsRejected() {
+        val all = "aese aesmc pmull2"
+        for (name in listOf("HOME", "CARGO_HOME", "RUSTUP_HOME", "GITHUB_WORKSPACE", "RUNNER_TEMP")) {
+            val env = mapOf(name to "/mnt/build er")
+            val (code, text) = checkSo("libc.so", all, "x/mnt/build er/registry/src/a.rs", env)
+            assertEquals("$name: $text", 1, code)
+            assertTrue(text, "carries the path of $name" in text)
+            // Another path that only starts the same, and the ones of --remap-path-prefix.
+            checkSo("libc.so", all, "/mnt/build erased/a.rs /cargo/registry /nucleo/src", env).let { (c, t) -> assertEquals(t, 0, c) }
+        }
+        checkSo("libc.so", all, "/root/.cargo/registry").let { (c, t) -> assertEquals(1, c); assertTrue(t, "carries a path of the machine" in t) }
+        // «/» or nothing is no path to look for.
+        for (v in listOf("/", "")) checkSo("libc.so", all, "a/b", mapOf("RUNNER_TEMP" to v)).let { (c, t) -> assertEquals(t, 0, c) }
     }
 
     @Test fun aSoThatNeedsLiblogIsAlwaysRejected() {
