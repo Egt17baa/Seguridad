@@ -104,6 +104,8 @@ android {
         compose = true
         buildConfig = true
     }
+    // Robolectric (testPruebaCampo) inflates the resources of the variant; the other unit tests do not look at them.
+    testOptions.unitTests.isIncludeAndroidResources = true
     androidResources {
         // AGP's default patterns (copied from AGP 8.13, the same in AGP 9.5.0) stop applying once the list is not empty, so
         // they are kept here.
@@ -146,6 +148,29 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    // R38-3: the real views of the field, only in its test variant; nothing of it reaches the other tests nor any APK.
+    // It cannot do without javax.annotation-api (CDDL, or GPL 2 with the classpath exception), which stays in the tests too.
+    "testPruebaCampoImplementation"(libs.robolectric)
+}
+
+// R38-3: by itself Robolectric downloads the images of Android while the tests run, where Gradle checks nothing. Here Gradle brings
+// them, with their SHA-256 in verification-metadata.xml, and Robolectric is told to look only in that directory. They are two
+// versions of one module, which a single configuration would reduce to the higher one.
+val imagenesDeAndroid = listOf(libs.robolectric.android13, libs.robolectric.android16).map { imagen ->
+    configurations.detachedConfiguration(dependencies.create(imagen.get())).apply { isTransitive = false }
+}
+val robolectricSinRed = tasks.register<Sync>("robolectricSinRed") {
+    description = "Las imágenes de Android de Robolectric, comprobadas por Gradle, para los tests de pruebaCampo."
+    from(imagenesDeAndroid)
+    into(layout.buildDirectory.dir("robolectricSinRed"))
+}
+tasks.withType<Test>().matching { it.name == "testPruebaCampoUnitTest" }.configureEach {
+    dependsOn(robolectricSinRed)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectricSinRed").get().asFile.path)
+    // Each version of Android has its own class loader, and the .so of the core is loaded once in each process.
+    forkEvery = 1
+    jvmArgs("--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED")
 }
 
 // Licence gate: the app is GPL-3.0-only (task 1.7 bis), and checkLicense still asks for permissive licences in what goes
