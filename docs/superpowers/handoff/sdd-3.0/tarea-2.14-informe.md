@@ -39,15 +39,28 @@ Con la máquina tranquila, sobre `cd0eebb1`; el detalle, en `medidas-parte-2.md`
 
 | Operación | Veces |
 |---|---|
-| Bóveda de 24 MiB, guardar | 0,34 |
-| Bóveda de 24 MiB, leer | 0,32 |
+| Bóveda de 24 MiB, guardar | no vale en x86_64; **1,10** en arm64 |
+| Bóveda de 24 MiB, leer | no vale en x86_64; **1,13** en arm64 |
 | Abrir la identidad | 0,61 |
 | Mensaje de 1 KB, cifrar | 0,83 |
 | Mensaje de 1 KB, abrir | **1,33** |
-| Archivo de 100 MB para un contacto, cifrar | 0,36 |
-| El mismo, abrir | 0,37 |
+| Archivo de 100 MB para un contacto, cifrar | no vale en x86_64; sin medir en arm64 |
+| El mismo, abrir | no vale en x86_64; sin medir en arm64 |
 
-Abrir un mensaje es lo único más lento, unos 0,2 ms, con los rangos solapados. Nada llega a 1,5, así que nada va al director.
+Abrir un mensaje es más lento, unos 0,2 ms, con los rangos solapados. Nada de lo que vale llega a 1,5, salvo «Cifrar archivo» con AES en arm64 (1,61 y 1,75; en la parte 1, 2,3). Pasa el límite de V2, que se apunta y no bloquea (R23-3): la puerta es la del móvil.
+
+**Corrección.** Este informe daba 0,34 y 0,32 para la bóveda, y 0,36 y 0,37 para el archivo de un contacto. Eran ciertos como tiempos, pero engañaban: comparaban el núcleo con el AES de la JVM en frío, y en un móvil ese AES es nativo. El núcleo no hace la bóveda tres veces más rápida; en arm64 tarda un 10 % más. El porqué y las cifras de arm64, en `medidas-parte-2.md`. Falta repetir la tabla de x86_64 con la máquina callada.
+
+## El fallo del oráculo en arm64
+
+En la CI #198, `medidas-arm64` acabó en rojo con «La firma del mensaje no es válida». Lo lanzó **el oráculo** (la `v2.1.2` con Bouncy Castle), 1,2 s después de empezar a abrir una y otra vez un mensaje que ya había abierto bien. **La causa no está confirmada.**
+
+- **Lo que se sabe:** la etiqueta de HPKE casó, así que el mensaje llegó bien. Falló la verificación de Ed25519 del oráculo, o los bytes que se le dieron.
+- **Descartado leyendo el código:** hay un solo hilo, la identidad del oráculo guarda y da copias, y nadie la cierra ni borra sus datos.
+- **No se reproduce** en x86_64 (20 000 vueltas) ni con la misma JVM para arm64 bajo qemu (6 000 vueltas con cada una de cuatro combinaciones de CPU y prueba, y unas 20 pasadas más con las opciones de estrés del compilador). qemu no imita el orden de la memoria ni ese procesador.
+- **Hipótesis:** un error del compilador de la JVM en arm64. No hay un aviso público que case. La decide la sección `diagnostico` de `Medidas.kt`, que solo corre en arm64: repite el mismo mensaje en doce procesos nuevos, unos como siempre y otros sin SVE, sin vectorizar, sin el segundo compilador o sin compilar, y cuenta qué pieza falla.
+- **Desde ahora**, un fallo del oráculo se escribe, se cuenta al final y deja esa comparación en «SIN MEDIR». **Un fallo del núcleo sigue siendo rojo.** Comprobado rompiendo cada uno a propósito.
+- **Qué depende de él:** en arm64, solo las proporciones de estas medidas. Los vectores del núcleo corren allí sin el oráculo, y los tests diferenciales corren en x86_64.
 
 ## Límites
 

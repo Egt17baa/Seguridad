@@ -97,17 +97,43 @@ Sobre `cd0eebb1`, en el contenedor de la nube: linux-x86_64, 4 CPU, Java 21, con
 
 | | Muestras | `v2.1.2` | Ahora | Ahora / `v2.1.2` |
 |---|---|---|---|---|
-| Guardar una bóveda con 24 MiB de entradas | 9 | 579 ms (567 a 688) | 197 ms (193 a 202) | 0,34 |
-| Leerla | 9 | 581 ms (555 a 1 012) | 185 ms (166 a 252) | 0,32 |
+| Guardar una bóveda con 24 MiB de entradas | 9 | 579 ms (567 a 688) | 197 ms (193 a 202) | **no vale** (0,34 en frío) |
+| Leerla | 9 | 581 ms (555 a 1 012) | 185 ms (166 a 252) | **no vale** (0,32 en frío) |
 | Abrir una identidad y sacar sus públicas | 9 de 100 | 0,29 ms (0,18 a 0,31) | 0,18 ms (0,12 a 0,21) | 0,61 |
 | Un mensaje firmado de 1 KB, cifrar | 9 de 100 | 0,62 ms (0,47 a 0,82) | 0,51 ms (0,37 a 0,62) | 0,83 |
 | Un mensaje firmado de 1 KB, abrir | 9 de 100 | 0,57 ms (0,53 a 0,93) | 0,76 ms (0,54 a 0,84) | **1,33** |
-| Un archivo firmado de 100 MB, cifrar | 5 | 1 695 ms (1 382 a 2 078) | 606 ms (509 a 749) | 0,36 |
-| Un archivo firmado de 100 MB, abrir | 5 | 1 671 ms (1 612 a 1 742) | 616 ms (585 a 729) | 0,37 |
+| Un archivo firmado de 100 MB, cifrar | 5 | 1 695 ms (1 382 a 2 078) | 606 ms (509 a 749) | **no vale** (0,36 en frío) |
+| Un archivo firmado de 100 MB, abrir | 5 | 1 671 ms (1 612 a 1 742) | 616 ms (585 a 729) | **no vale** (0,37 en frío) |
 
 - **Nada pasa de 1,5 veces la `v2.1.2`.** Lo único más lento es abrir un mensaje, unos 0,2 ms, y los dos rangos se solapan.
+- **Corrección (23-12-2026): las proporciones de la bóveda y del archivo para un contacto no valen.** El AES-GCM de la `v2.1.2` es aquí el de la JVM, que solo se compila después de muchas llamadas, y en esa pasada (`boveda,contactos`, sin nada antes) corría en frío. Una bóveda es una sola llamada grande. En un móvil el AES de la `v2.1.2` es el de Android, nativo desde el principio, así que ahí no hay nada que ganar en frío. Con el AES caliente, el servidor arm64 de abajo da 1,10 y 1,13 para la bóveda. `Medidas.kt` ya lo calienta antes de esas secciones. Falta repetir esta tabla con la máquina callada: la pasada de comprobación en x86_64, con ruido, también da alrededor de 1, pero no es una cifra.
 - **La bóveda** es guardar y leer enteros, con su JSON y su Base64, sin Argon2id. Los archivos y los mensajes van en memoria, sin disco.
 - **Límite:** cada fila mide primero la `v2.1.2` y después el núcleo, sin alternar, así que el calentamiento de la JVM puede favorecer al segundo. Esta máquina lleva desactivadas las instrucciones de Base64 de la JVM, para los dos.
 - Para repetirlo: `./gradlew -p jvm-check medidas -Pmedidas=boveda,contactos`.
 
 **La autoprueba,** con 24 casos: la primera de un proceso, **2,8 ms** (2,5 a 3,3; 21 procesos), y las siguientes, 2,3 ms (2,1 a 2,7). El límite son 50. Es la del núcleo, sin la JVM ni cargar la `.so`.
+
+## En arm64: el trabajo `medidas-arm64` de la CI #198 (23-12-2026)
+
+Sobre `1d5b925d`. Es un servidor de GitHub (Neoverse-V3, Temurin 21.0.13.1, montón de 1 GiB), **no un móvil**, y mide la JVM, no ART. Aquí la bóveda se midió con el AES de la JVM ya caliente, porque antes había corrido la sección `archivo`. El trabajo acabó en rojo al llegar a «abrir un mensaje»: falló el oráculo, no el núcleo (`tarea-2.14-informe.md`, «El fallo del oráculo en arm64»).
+
+| | `v2.1.2` | Ahora | Ahora / `v2.1.2` |
+|---|---|---|---|
+| Cargar la `.so`, con la autoprueba | | 9,42 ms (8,42 a 14,80; n = 15) | |
+| Argon2id, 64 MiB y 128 MiB | | | 0,66 y 0,68 |
+| Archivo de 100 MB, AES-256-GCM, cifrar | 61,13 ms | 98,43 ms | 1,61 |
+| El mismo, abrir | 56,33 ms | 98,86 ms | 1,75 |
+| ChaCha20-Poly1305, cifrar y abrir | | | 0,80 y 0,79 |
+| Twofish | | | 0,47 y 0,47 |
+| Serpent | | | 0,61 y 0,61 |
+| Camellia | | | 0,69 y 0,69 |
+| Cascada | | | 0,54 y 0,54 |
+| Bóveda de 24 MiB, guardar | 64,73 ms | 71,24 ms | 1,10 |
+| La misma, leer | 105,51 ms | 119,55 ms | 1,13 |
+| Abrir una identidad (de 100 en 100) | 7,77 ms | 6,19 ms | 0,80 |
+| Mensaje de 1 KB, cifrar (de 100 en 100) | 16,88 ms | 20,45 ms | 1,21 |
+| Mensaje de 1 KB, abrir | | | sin medir |
+| Archivo de 100 MB para un contacto | | | sin medir |
+
+- **El AES pasa de 1,5 veces, el límite de V2.** Se apunta y no bloquea: la puerta es la del móvil (R23-3). En la parte 1 eran 2,3 veces en arm64 (CI #165). El rival es el AES de la JVM, no el de Android. Lo demás medido no llega a 1,5.
+- **La bóveda pasa de 0,33 a 1,1** porque en x86_64 se comparó con el AES de la JVM en frío (la corrección de arriba). Lo que queda en arm64 cuadra con el AES, 1,61 y 1,75, repartido con el JSON y el Base64, que no cambian, y con las copias del puente. Es una explicación por las cuentas, no una medida aparte.
