@@ -4,6 +4,7 @@ package app.seguridad.tools
 
 import app.seguridad.vault.newMasterProblem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -854,6 +855,37 @@ class WorkflowHardeningTest {
                 .also { it.environment()["RUNNER_TEMP"] = File(System.getProperty("java.io.tmpdir")).path; it.environment()["ANDROID_HOME"] = "/no-existe" }.start()
             val said = p.inputStream.bufferedReader().readText()
             assertTrue("$bad: $said", p.waitFor() == 1 && "del 1 al 300" in said)
+        }
+    }
+
+    /** What each step that uploads takes, whole: its `path:` and the lines of its block. */
+    private fun uploads(y: String): List<List<String>> {
+        val code = lines(y).map { it.second.trimEnd() }
+        return code.indices.filter { "actions/upload-artifact@" in code[it] }.map { i ->
+            val step = code.drop(i + 1).takeWhile { it.startsWith("        ") }
+            val at = step.indexOfFirst { it.trim().startsWith("path:") }
+            if (at < 0) emptyList() else listOf(step[at].trim()) + step.drop(at + 1).takeWhile { it.startsWith("            ") }.map { it.trim() }
+        }
+    }
+
+    /**
+     * O-2 of the Abogado (Robolectric): its images of Android are not given to anybody. An artifact takes one of these files, by name, or
+     * the archive of the sources; never a directory of a build nor a pattern. A new one is added here once it is known what it carries.
+     */
+    @Test fun theArtifactsAreTheseFilesAndNoOther() {
+        val expected = listOf(
+            listOf("path: |", "Clavero-sin-firmar.apk", "Clavero-sin-firmar.apk.sha256"), listOf("path: Clavero.apk"),
+            listOf("path: ${'$'}{{ runner.temp }}/fuentes"), listOf("path: ${'$'}{{ runner.temp }}/otra-carpeta-para-compilar/Clavero-recompilado.apk"),
+            listOf("path: ${'$'}{{ runner.temp }}/Clavero.apk"), listOf("path: Clavero-prueba-abort.apk"), listOf("path: Clavero-prueba-campo.apk"),
+        )
+        assertEquals(expected, uploads(yaml))
+        for ((from, to) in listOf(
+            "          path: Clavero-prueba-campo.apk" to "          path: app/build",
+            "          path: Clavero-prueba-campo.apk" to "          path: |\n            Clavero-prueba-campo.apk\n            app/build/robolectricSinRed",
+            "            Clavero-sin-firmar.apk.sha256\n" to "            Clavero-sin-firmar.apk.sha256\n            ~/.gradle/caches\n",
+        )) {
+            assertTrue(from, from in yaml)
+            assertNotEquals(to, expected, uploads(yaml.replace(from, to)))
         }
     }
 

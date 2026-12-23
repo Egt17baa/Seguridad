@@ -149,8 +149,9 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     // R38-3: the real views of the field, only in its test variant; nothing of it reaches the other tests nor any APK.
-    // It cannot do without javax.annotation-api (CDDL, or GPL 2 with the classpath exception), which stays in the tests too.
-    "testPruebaCampoImplementation"(libs.robolectric)
+    // Its javax.annotation-api (CDDL, or GPL 2 only with the classpath exception) is replaced by Tomcat's annotations (Apache-2.0).
+    "testPruebaCampoImplementation"(libs.robolectric) { exclude(group = "javax.annotation", module = "javax.annotation-api") }
+    "testPruebaCampoImplementation"(libs.tomcat.annotations)
 }
 
 // R38-3: by itself Robolectric downloads the images of Android while the tests run, where Gradle checks nothing. Here Gradle brings
