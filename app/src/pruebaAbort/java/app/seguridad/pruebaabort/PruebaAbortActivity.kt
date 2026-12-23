@@ -61,7 +61,6 @@ class PruebaAbortActivity : ComponentActivity() {
                             Button(onClick = { provocar(modo) }, modifier = Modifier.fillMaxWidth()) { Text(modo.boton) }
                         }
                         Button(onClick = ::art, modifier = Modifier.fillMaxWidth()) { Text(COMPROBAR_ART) }
-                        Button(onClick = ::puente, modifier = Modifier.fillMaxWidth()) { Text(COMPROBAR_PUENTE) }
                         Button(onClick = ::leer, modifier = Modifier.fillMaxWidth()) { Text(LEER) }
                         Text(resultado, style = MaterialTheme.typography.bodyLarge)
                     }
@@ -90,24 +89,6 @@ class PruebaAbortActivity : ComponentActivity() {
         resultado = COMPROBANDO
         Thread {
             val texto = comprobarArt()
-            runOnUiThread { resultado = texto }
-        }.start()
-    }
-
-    private fun puente() {
-        if (!(application as SeguridadApp).nucleoListo) {
-            resultado = SIN_NUCLEO
-            return
-        }
-        resultado = COMPROBANDO_PUENTE
-        Thread {
-            // The screen has to be still before the heap is full: anything it asks for then would close the app.
-            Thread.sleep(2000)
-            val texto = try {
-                comprobarPuente()
-            } catch (_: UnsatisfiedLinkError) {
-                SIN_FUNCION
-            }
             runOnUiThread { resultado = texto }
         }.start()
     }

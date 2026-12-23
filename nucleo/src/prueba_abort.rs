@@ -58,6 +58,25 @@ pub(crate) fn patron(sitio: u8) -> [u8; LARGO] {
     p
 }
 
+/// El control de Z2-1 (parte 2): si `debug.clavero.sinbusqueda` vale 1, `registrar` (`jni/mod.rs`) no busca antes la clase
+/// `OutOfMemoryError`, y `fa0-10.sh` tiene que ver cómo se cierra el proceso con el montón lleno. Esa propiedad solo la pone `adb`.
+pub(crate) fn sin_busqueda() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        let mut valor = [0u8; libc::PROP_VALUE_MAX as usize];
+        // SAFETY: el nombre acaba en cero y `valor` mide `PROP_VALUE_MAX`, lo más que escribe, con su cero.
+        let largo = unsafe {
+            libc::__system_property_get(
+                c"debug.clavero.sinbusqueda".as_ptr(),
+                valor.as_mut_ptr().cast(),
+            )
+        };
+        largo == 1 && valor[0] == b'1'
+    }
+    #[cfg(not(target_os = "android"))]
+    false
+}
+
 /// El valor que va en un registro: los 8 primeros bytes del patrón [`REGISTRO`].
 pub(crate) fn valor_registro() -> u64 {
     let p = patron(REGISTRO);

@@ -651,7 +651,9 @@ class NucleoFuenteTest {
         assertTrue(cierreSinInforme(jni, mal(cierre, "libc::SA_SIGINFO | libc::SA_ONSTACK", "libc::SA_SIGINFO")).isNotEmpty())
         assertTrue(cierreSinInforme(jni, mal(cierre, "    libc::SIGTRAP,\n", "    libc::SIGTRAP,\n    libc::SIGQUIT,\n")).isNotEmpty())
         for (f in repoFile("nucleo/src").walk().filter { it.isFile && it.extension == "rs" && it.name != "cierre.rs" }) {
-            assertFalse("${f.name} touches signals", "libc::" in f.readText())
+            // Of libc, prueba_abort.rs only reads the property of its control (Z2-1).
+            val suyo = if (f.name == "prueba_abort.rs") Regex("""libc::(__system_property_get|PROP_VALUE_MAX)\b""") else Regex("$^")
+            assertFalse("${f.name} touches signals", "libc::" in f.readText().replace(suyo, ""))
         }
         // CSI-7 of the review: nothing else in the .so imports these three, so comprobar-so.sh sees the guard in each ABI.
         assertTrue("for simbolo in sigaction sigfillset _exit; do" in repoFile("scripts/nucleo/comprobar-so.sh").readText())
@@ -919,6 +921,46 @@ class NucleoFuenteTest {
         for (licencia in listOf("Zlib", "0BSD", "MPL", "GPL-2.0", "LGPL")) {
             assertFalse("$licencia is not added to the licences", licencia in deny.substringAfter("\n[licenses]\n").substringBefore("\nconfidence-threshold"))
         }
+    }
+
+    /** Clavero writes nothing in the log nor in its output, and neither does the test app: its program (PuenteSolo) uses `Os.write`. */
+    @Test
+    fun nadaSeEscribeEnElRegistro() {
+        val registro = Regex("""\bandroid\.util\.Log\b|\bLog\.(v|d|i|w|e|wtf|println)\(|\bprintln\(|printStackTrace\(|\bSystem\.(out|err)\b""")
+        fun conRegistro(dir: String) = repoFile(dir).walkTopDown().filter { it.extension in setOf("kt", "java") && registro.containsMatchIn(it.readText()) }.map { it.name }.toList()
+        assertEquals(emptyList<String>(), conRegistro("app/src/main/java"))
+        assertEquals(emptyList<String>(), conRegistro("app/src/pruebaAbort/java"))
+        assertTrue(registro.containsMatchIn("Log.i(ETIQUETA, it)"))
+    }
+
+    /**
+     * Part 2, Z2-1: `jni` looks for OutOfMemoryError when the core is loaded, before anything else. Only the test variant can leave
+     * it out, which is the control that `fa0-10.sh` runs in the emulator: with another name of the property, or without that part,
+     * a run in green would no longer prove that the search is needed.
+     */
+    @Test
+    fun laBusquedaDeOutOfMemoryErrorSoloFaltaEnLaPrueba() {
+        fun problemas(jni: String, prueba: String, guion: String): List<String> {
+            val registrar = jni.substringAfter("fn registrar(").substringBefore("\n}\n").lines().filterNot { it.trim().startsWith("//") }.joinToString("\n")
+            val busca = registrar.indexOf("<JOutOfMemoryError as Reference>::lookup_class(env, &LoaderContext::None)?;")
+            val propiedad = Regex("""c"(debug\.[a-z.]+)"\.as_ptr\(\)""").find(prueba)?.groupValues?.get(1).orEmpty()
+            return listOfNotNull(
+                "the search is not first".takeUnless { busca in 0 until registrar.indexOf("find_class") },
+                "the search can be left out of a release".takeUnless {
+                    """#\[cfg\(feature = "prueba-abort"\)]\s+let buscar = !crate::prueba_abort::sin_busqueda\(\);\s+#\[cfg\(not\(feature = "prueba-abort"\)\)]\s+let buscar = true;\s+if buscar \{\s+<JOut"""
+                        .toRegex().containsMatchIn(registrar)
+                },
+                "the control is not run".takeUnless { propiedad.isNotEmpty() && "setprop $propiedad 1" in guion && "setprop $propiedad 0" in guion.substringAfter("setprop $propiedad 1") },
+                "the recursion is not checked".takeUnless { "\n[ \"\$mas\" -ge 20 ] || falla " in guion },
+            )
+        }
+        val jni = repoFile("nucleo/src/jni/mod.rs").readText()
+        val prueba = repoFile("nucleo/src/prueba_abort.rs").readText()
+        val guion = repoFile("scripts/emulador/fa0-10.sh").readText()
+        assertEquals(emptyList<String>(), problemas(jni, prueba, guion))
+        assertEquals(listOf("the search can be left out of a release"), problemas(jni.replace("let buscar = true;", "let buscar = false;"), prueba, guion))
+        assertEquals(listOf("the control is not run"), problemas(jni, prueba.replace("sinbusqueda", "otra"), guion))
+        assertEquals(listOf("the recursion is not checked"), problemas(jni, prueba, guion.replace("-ge 20 ] || falla ", "-ge 20 ] || di ")))
     }
 }
 

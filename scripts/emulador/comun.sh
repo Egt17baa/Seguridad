@@ -4,7 +4,8 @@
 # 3.0, part 1 (closing task 1.6): shared by the scripts of the emulator job; it is sourced, never run.
 #
 # What reaches the log: fixed texts, counts and the harness's own one-line result. Never logcat (only how many «Fatal
-# signal» lines of one process it has, counted inside the emulator), a crash report, a whole screen of Clavero or a
+# signal» lines of one process it has, counted inside the emulator, and two counts about the process of its test
+# program), a crash report, a whole screen of Clavero or a
 # screenshot. Every datum in the emulator is invented.
 
 SDK="${ANDROID_HOME:?falta ANDROID_HOME}"
@@ -109,6 +110,11 @@ hay_tombstones() { cuenta "los tombstones" 'f="$(ls /data/tombstones/)" && echo 
 tombstones_de() { cuenta "los tombstones de $1" "ls /data/tombstones/ > /dev/null && grep -r -l -F $1 /data/tombstones/ | grep -c ."; }
 en_dropbox() { cuenta "las entradas de DropBox" 'f="$(ls /data/system/dropbox/)" && echo "$f" | grep -c SYSTEM_TOMBSTONE'; }
 senales_fatales() { cuenta "las líneas del registro" "logcat -d -b main,crash > /data/local/tmp/registro && [ -s /data/local/tmp/registro ] && grep -a -c 'Fatal signal .* pid $1 ' /data/local/tmp/registro; rm -f /data/local/tmp/registro"; }
+
+# marcos_del_nucleo <pid>: of PuenteSolo, the test program of FA0-10, never of Clavero: how many frames of the core there were in the
+# stack of each OutOfMemoryError, which ART writes in the log, the fewest and the most. Nothing goes to a file, and what is not two
+# numbers fails and is not printed. The .so is loaded from inside the APK, so its frames name base.apk.
+marcos_del_nucleo() { local m; m="$(adb_ shell "logcat -d -v threadtime --pid=$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } /native: #00 / { c(\$4) } /native: #[0-9]+ .*\/base\.apk/ { n[\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'" | tr -d '\r')" || m=""; [[ "$m" =~ ^[0-9]+\ [0-9]+$ ]] || falla "El recuento de marcos no son dos cifras."; echo "$m"; }
 
 # detectores_ven <what> <package> <pid> <entries in DropBox before>: the control of the three: that process was closed by a
 # signal without the core's guard, and each of them must see it, or seeing nothing afterwards would prove nothing.
