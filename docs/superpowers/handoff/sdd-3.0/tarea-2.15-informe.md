@@ -43,9 +43,9 @@ Lo que han dejado los informes de la parte:
 4. **«Cifrado / exportación»,** que la parte P ha llevado a `docs/PUBLICAR-PLAY.md`. Es su literal con una coma más, detrás de «en el IETF».
 5. **La tarjeta que ya no se lee** (`ContactDetailScreen.kt`): el texto no cambia y vale para los dos casos, la firma fabricada y el nombre con marcas nuevas (2.10).
 6. **Las notas de la 3.0** (O-2), en la parte 7.
-7. **Una frase nueva en `README.md`, «Lo que no protege»** (R31-1, `director-pqc.md`). Está sin poner: espera el visto bueno. Iría después de «firmar como tú.» y antes de «Los metadatos…»:
+7. **La frase de R31-1 en `README.md`, «Lo que no protege»: resuelta.** Puesta con el texto definitivo del Abogado (`abogado-android-13.md`, §5), justo antes de «No hay auditoría independiente.»:
 
-   > La firma usa Ed25519, que no es poscuántica: lo diseñado para resistir a ordenadores cuánticos futuros es el cifrado, no la firma.
+   > La firma usa Ed25519, que no es poscuántica: lo diseñado para resistir también a ordenadores cuánticos futuros es el cifrado para un contacto, no la firma. Quien pudiera romperla podría firmar como tú.
 
    La ficha de Google Play ya lo dice en las novedades de la 1.2.0: «Las firmas no: usan Ed25519» (`docs/ficha-google-play.md:97`).
 8. **Dos maneras de decir lo mismo de X-Wing:** «en proceso de estandarización» en `README.md:79` y en la ficha (`:39` y `:97`), y «publicado como borrador» en el resto. Las dos son ciertas. Que diga si se unifican.
