@@ -723,3 +723,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **R39-4:** el campo sordo bloquea solo si es del campo. Se mide en la pasada 1, sin reabrir la pantalla, con toques, tamaño de la vista y tres curas en orden.
 - **R39-5:** los diálogos se miden ahora (10 veces en 13 y en 16). No bloquean salvo que falle B11 o haya campo sordo. Puertas para la parte 4: cada tipo de ventana con campo propio, y ningún campo en un diseño que lo deje sin alto con el foco.
 - **R39-6:** pasada 1, de medida, solo Android 13 (30 parejas y 10 del diálogo). Pasada 2, de cierre: Android 13 con 60 de borde a borde, 20 de control y 10 del diálogo; Android 16 con 30 y 10; y la pasada entera en las dos. No bloquea la parte 2 ni el comienzo de la 3.
+- **La pasada 1 de R39-6** (`f0852d22`, `tarea-0b.10-pasada-1.md`), revisada: solo mide; corre solo en Android 13, 30 parejas y 10 del diálogo. Lanzada.
