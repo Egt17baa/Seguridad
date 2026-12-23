@@ -19,67 +19,33 @@ permissions:
 # Actions are pinned to full commit SHAs (the tag in the comment): a moved or hijacked tag cannot run new code here.
 # Every dependency and plugin is checked against gradle/verification-metadata.xml (sha256) before it is used.
 #
-# Signing secrets (SEGURIDAD_*) are read only by jobs that declare the GitHub environment "firma" (build-firma and
-# play-bundle), which the owner limits to main and the v* tags. That holds once the secrets live in the environment and
-# have been deleted from the repository; until then they are repository secrets, which build gates with the trusted-run
-# expressions below. A job that uses an environment gets its secrets, and an environment secret takes precedence over
-# a repository secret of the same name, so the repository secrets keep working until they are moved there.
-# A workflow that names an environment that does not exist creates it, with no protection rules and no secrets.
-# Setup steps: README, "Entorno de firma".
-#
-# Never rename or move this file: github.run_number, the versionCode of every APK and AAB, is counted per workflow
-# file and would start again at 1 (docs/PUBLICAR.md, 3.4).
+# Signing secrets (SEGURIDAD_*) are read only by the job "firma", which declares the GitHub environment "firma" and compiles
+# nothing (3.0, task P.5, RP-22): it downloads the APK that build compiled and checked, and signs it. The owner limits the
+# environment to main and the v* tags. They are never repository secrets, which any job could ask for: WorkflowHardeningTest
+# checks that no other job names them. A workflow that names an environment that does not exist creates it, with no
+# protection rules and no secrets. Setup steps: README, "Entorno de firma". The other environment, "publicacion", has no
+# secrets: it is only the approval of the job publicar, and puerta.sh stops if either of the two is missing or
+# asks nobody. That is what "actions: read" is for, only in the three jobs that run it: to read the environments.
 
-# SHA-256 of the upload key's certificate (public; docs/PUBLICAR.md, section 1). build-firma and play-bundle fail if what
-# they signed has another one. If the upload key is ever replaced (docs/PUBLICAR.md, section 4), change it here too.
+# SHA-256 of the upload key's certificate (public; docs/PUBLICAR.md, section 1). comprobar-firma fails if the signed APK has
+# another one. It is the key of 3.0 onwards: what was published up to 2.1.2 has the old one (apk-2.1.2.sh). If the upload key is ever replaced (docs/PUBLICAR.md, section 7), change it here too.
 env:
-  UPLOAD_CERT_SHA256: 746398EA37065CF0F3B2ACA223FB8CDB79167CB4C53B8D21EFE3C0711793DF9E
+  UPLOAD_CERT_SHA256: 45621DA96189D23D3E6B25D16A24854F562EC99BD1A001255F21187CD77989D8
 
 jobs:
-  # Untrusted builds (pull requests, pushes to main or claude/**, manual runs off main or on a tag): the same steps
-  # as build-firma, with no environment. Their secret expressions below evaluate to '' here, so they never get the
-  # key and the release APK is signed with the public test key (-PfirmaDePrueba=true): not for distribution. The
-  # checks that the commit is on main, that a trusted run has the key and that the APK has the upload key's
-  # fingerprint run in every job but this one, keyed on the job id "build": renaming build-firma can only make them
-  # run, never skip them (renaming build would make them fail loudly in PRs).
+  # Always, and with no secret: tests, compiles the release APK without a signature and checks it. That very APK is the one
+  # firma signs. Its SHA-256 is an output of the job, so what is signed is what was checked here.
   build:
-    if: ${{ !((startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) }}
-    runs-on: ubuntu-latest
-    # The same list is reused by build-firma (YAML alias; GitHub Actions supports anchors and aliases, not merge keys).
-    steps: &build-steps
-      # Every job but build (build-firma, play-bundle) needs the whole history for the check that the commit is on main.
+    # The jobs that firma, publicar and comprobar-publicada wait for have a fixed image: days can go by between two of them, waiting
+    # for an approval, and another image could have another gzip (AP-6 of the audit of part P). It changes in all of them at once.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    outputs:
+      sha256: ${{ steps.sin-firmar.outputs.sha256 }}
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.job == 'build' && '1' || '0' }}
-
-      # Signing only from main (audit 1.3.0, CADENAS-6): a v* tag or a manual run must point at a commit that is already
-      # on main, so an honest mistake (a tag on another branch) never gets the upload key. It does not stop a tag on an
-      # old commit of main (docs/PUBLICAR.md, "No bajar de versión"), nor someone who can rewrite this file on main or
-      # merge into main: that is up to the GitHub settings (README, "Entorno de firma"). Gated inside the script on
-      # $GITHUB_JOB, which the runner always sets, and skipped only in the untrusted job "build": any other job id runs
-      # it, and with no origin/main it fails closed.
-      - name: Check that the commit is on main
-        run: |
-          if [ "$GITHUB_JOB" != "build" ] && ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::El commit $GITHUB_SHA no está en main: solo se firma lo que ya está en main."
-            exit 1
-          fi
-
-      # 2.1.2, R-30 (fix round 1: I-1, m-1, m-3): a v* tag is signed only if it is exactly vX.Y.Z, newer than every
-      # other vX.Y.Z tag (sort -V, as git's v:refname) and on a descendant of the commit of every earlier vX.Y.Z (all of
-      # them, not only the newest; code-review CR-5), so a tag pushed by mistake (an older version, vprueba, v2.1.2-rc1)
-      # never gets the upload key and never reaches Play with a version that cannot go up. A tag refused here is deleted
-      # before the next one is pushed (docs/PUBLICAR.md, section 1). V2.1.0 in upper case or a -rc tag never counts as an
-      # earlier version. The rules live in
-      # scripts/check-tag-order.sh, which play-bundle runs too. Before anything is built or signed; skipped only in the
-      # untrusted job "build" (renaming build-firma keeps it). The checkout above already fetched every tag
-      # (fetch-depth 0); the fetch makes sure, and a failure stops the job.
-      - name: Check that the tag is the newest version
-        if: startsWith(github.ref, 'refs/tags/v') && github.job != 'build'
-        run: |
-          git fetch --tags --force
-          bash scripts/check-tag-order.sh
 
       # gradlew runs this JAR before anything else is checked: it must be Gradle's own (the official checksum of the
       # wrapper JAR of Gradle 9.9.3, which generated it, at gradle.org/release-checksums; the wrapper then downloads
@@ -90,80 +56,58 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '21.0.13.1+2'
+
+      # 3.0, task P.4 (DP-4): whoever repeats this APK needs the exact version, not only «21».
+      - name: The exact JDK
+        run: |
+          java -version
+          java -version 2>> "$GITHUB_STEP_SUMMARY"
 
       # 3.0, part 0: the Rust core. The toolchain is the one nucleo/rust-toolchain.toml pins (rustup reads it); cargo-ndk
-      # and the NDK are pinned here. No third-party action: rustup, cargo and sdkmanager are already on the runner.
-      - name: Install the Rust core's toolchain, cargo-ndk and the NDK
+      # is pinned here. No third-party action: rustup and cargo are already on the runner.
+      - name: Install the Rust core's toolchain and cargo-ndk
         run: |
           (cd nucleo && rustup toolchain install)
           cargo install cargo-ndk --version 4.1.2 --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
 
-      # 3.0, part 1 (task 1.1 bis, R-1): compileSdk 37 (targetSdk stays 36). Its platform is installed here, pinned,
-      # rather than left to whatever the runner image has.
-      - name: Install the Android 37 platform
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
+      # 3.0, task P.3 (AD-11): the platform (compileSdk 37), the build-tools and the NDK, from the zips of
+      # sdk-versions.properties, in a directory of its own: nothing of the runner's SDK compiles or checks the APK. Both
+      # variables: the runner brings ANDROID_SDK_ROOT set, and AGP refuses two different paths.
+      - name: Install the Android SDK and NDK, each with its SHA-256
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          bash scripts/android-sdk.sh "$sdk"
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
+          } >> "$GITHUB_ENV"
 
-      # All the checks run first, with no signing secret in the environment (audit 1.3.0): the unit tests, lint and the
-      # licence and asset checks cannot read the upload key.
+      # 3.0, part P: only this step may try again, and only a failed download (scripts/gradle-complementos.sh).
+      - name: Get the Gradle plugins (only a failed download is tried again)
+        run: bash scripts/gradle-complementos.sh
+
       - name: Test, lint, licences and assets
         run: ./gradlew :app:testDebugUnitTest :app:lintRelease :app:checkLicense :app:checkFragmentVersion :app:checkAssets :app:checkCrateLicenses --no-daemon
 
-      # 3.0, part 0: the core's .so is built here, with no signing secret in the environment: its build scripts and
-      # proc macros never run next to the key (the packaging step below finds cargoAndroid up to date).
       - name: Build the Rust core (three ABIs)
         run: ./gradlew :app:cargoAndroid --no-daemon
 
-      # The secrets exist only inside this step, which only packages the APK. This narrows what can read them, but does
-      # not close it: the Gradle build scripts and plugins still run here, and a process an earlier step left running
-      # could read this step's environment. Who can merge into main, create v* tags and approve "firma" really protects it.
-      - name: Build the release APK
-        env:
-          KEYSTORE_BASE64: ${{ ((startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) && secrets.SEGURIDAD_KEYSTORE_BASE64 || '' }}
-          SEGURIDAD_KEYSTORE_PASSWORD: ${{ ((startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) && secrets.SEGURIDAD_KEYSTORE_PASSWORD || '' }}
-          SEGURIDAD_KEY_ALIAS: ${{ ((startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) && secrets.SEGURIDAD_KEY_ALIAS || '' }}
-          SEGURIDAD_KEY_PASSWORD: ${{ ((startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) && secrets.SEGURIDAD_KEY_PASSWORD || '' }}
-        run: |
-          # The checks above have passed: a distributable build without the production signing key is refused here. Keyed
-          # on the job, not on a bash copy of the trust condition: build runs exactly when that condition is false.
-          if [ -z "$KEYSTORE_BASE64" ] && [ "$GITHUB_JOB" != "build" ]; then
-            echo "::error::No se genera una release distribuible sin clave de firma de producción. Configura SEGURIDAD_* en Actions."
-            exit 1
-          fi
-
-          # Without the upload key, app/build.gradle.kts refuses to package a release unless asked for the test key.
-          test_key=()
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            trap 'rm -f "$RUNNER_TEMP/upload.jks"' EXIT
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
-            export SEGURIDAD_KEYSTORE_FILE="$RUNNER_TEMP/upload.jks"
-          else
-            echo "::warning::Sin secretos de firma: los PR, las ramas y los push a main usan la clave de prueba pública."
-            test_key=(-PfirmaDePrueba=true)
-          fi
-
-          # Same versionCode as the Play bundle of this run, so every published APK is newer than the one before.
-          # -x cargoAndroid: the core was built in its own step, before the secrets (Minor 6 of the branch review).
-          ./gradlew :app:assembleRelease -x :app:cargoAndroid -PversionCode="$GITHUB_RUN_NUMBER" "${test_key[@]}" --no-daemon
-
-      # Also when the build failed or was cancelled: the decoded keystore never stays on the runner.
-      - name: Delete the keystore
-        if: always()
-        run: rm -f "$RUNNER_TEMP/upload.jks"
+      - name: Build the release APK, unsigned
+        run: ./gradlew :app:assembleRelease --no-daemon
 
       # A17: only MainActivity and the DUMP-protected ProfileInstallReceiver exported, the FileProvider present and not
       # exported, and exactly the permissions of 1.2.2. --release also rejects a debuggable APK.
       - name: Check the merged manifest
-        run: bash scripts/check-manifest.sh --release app/build/outputs/apk/release/app-release.apk
+        run: bash scripts/check-manifest.sh --release app/build/outputs/apk/release/app-release-unsigned.apk
 
       # 3.0, part 0 (I-1): the core's .so in the APK, exactly for arm64-v8a, armeabi-v7a and x86_64, each with 16 KB
       # pages and no marker of a test feature (scripts/nucleo/comprobar-so.sh).
       - name: Check the core's .so in the APK
         run: |
           rm -rf "$RUNNER_TEMP/so" && mkdir -p "$RUNNER_TEMP/so"
-          unzip -q -o app/build/outputs/apk/release/app-release.apk 'lib/*/libclavero_nucleo.so' -d "$RUNNER_TEMP/so"
+          unzip -q -o app/build/outputs/apk/release/app-release-unsigned.apk 'lib/*/libclavero_nucleo.so' -d "$RUNNER_TEMP/so"
           abis="$(ls "$RUNNER_TEMP/so/lib" | sort | tr '\n' ' ')"
           if [ "$abis" != "arm64-v8a armeabi-v7a x86_64 " ]; then
             echo "::error::El APK lleva el núcleo para: $abis (tienen que ser arm64-v8a, armeabi-v7a y x86_64)."
@@ -172,7 +116,7 @@ jobs:
           for so in "$RUNNER_TEMP"/so/lib/*/libclavero_nucleo.so; do bash scripts/nucleo/comprobar-so.sh "$so"; done
           # Ruling of task 0.6: a 32-bit x86 device installs the app (lib/x86/ of AndroidX) and sees NUCLEO_ABI. If that
           # library goes, such a device can no longer install it: the ruling has to be looked at again.
-          contenido="$(unzip -l app/build/outputs/apk/release/app-release.apk)"
+          contenido="$(unzip -l app/build/outputs/apk/release/app-release-unsigned.apk)"
           if ! grep -q ' lib/x86/' <<< "$contenido"; then
             echo "::error::El APK ya no lleva lib/x86/: un móvil x86 de 32 bits no podrá instalarlo (Ruling de la tarea 0.6)."
             exit 1
@@ -180,69 +124,491 @@ jobs:
 
       # 3.0, part 0 bis (H-4 of the review of task 0b.3): no class of the test variant pruebaCampo, renamed by R8 or not.
       - name: No code of the test field in the APK
-        run: bash scripts/comprobar-dex.sh app/build/outputs/apk/release/app-release.apk app/build/outputs/mapping/release/mapping.txt
+        run: bash scripts/comprobar-dex.sh app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/mapping/release/mapping.txt
 
       # Task 1.1 bis (the director's ruling of 9-12-2026): the blake3 of the .so this APK carries, the one Gradle built
       # (cargoAndroid, gradle/nucleo.gradle.kts: nucleo/target/android), has no C code either.
       - name: blake3 has no C code in the APK's core
         run: bash scripts/nucleo/comprobar-blake3.sh nucleo/target/android
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk Clavero.apk
-
-      # Prints the signing certificate's SHA-256 in the job summary, to compare with docs/PUBLICAR.md. In every job but
-      # build (that is, build-firma), anything other than the upload key (UPLOAD_CERT_SHA256) fails, so release-apk never
-      # publishes another key's APK. With pipefail a failing tool fails the step; "|| true" on grep keeps the "no
-      # fingerprint" error below reachable (an empty FP still fails).
-      - name: Signing certificate fingerprint
+      # The one before the approval of firma: the same commit gives the same sum in another run.
+      - name: The unsigned APK and its SHA-256
+        id: sin-firmar
         run: |
-          set -o pipefail # A failing apksigner fails the step, not only an empty fingerprint.
-          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          if [ ! -x "$APKSIGNER" ]; then
-            APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
-          fi
-          "$APKSIGNER" verify --print-certs Clavero.apk | tee certs.txt
-          FP=$( { grep -m 1 'certificate SHA-256 digest' certs.txt || true; } | awk '{print toupper($NF)}')
-          if [ -z "$FP" ]; then
-            echo "::error::apksigner no ha dado la huella SHA-256 del certificado"
-            exit 1
-          fi
-          FP_COLONS=$(echo "$FP" | sed 's/../&:/g; s/:$//')
+          cp app/build/outputs/apk/release/app-release-unsigned.apk Clavero-sin-firmar.apk
+          sha256sum Clavero-sin-firmar.apk | tee Clavero-sin-firmar.apk.sha256
+          suma="$(cut -d ' ' -f 1 Clavero-sin-firmar.apk.sha256)"
+          echo "sha256=$suma" >> "$GITHUB_OUTPUT"
           {
-            echo "### Firma del APK"
+            echo "### APK sin firmar"
             echo
-            echo "Huella SHA-256 del certificado: \`$FP_COLONS\`"
+            echo "SHA-256 de \`Clavero-sin-firmar.apk\`: \`$suma\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$FP" = "C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834" ]; then
-            echo "::warning::El APK está firmado con la clave de prueba pública (C0014DF6…). No es una versión para distribuir."
-            echo "**Clave de prueba pública:** no distribuyas este APK." >> "$GITHUB_STEP_SUMMARY"
-          fi
-          if [ "$GITHUB_JOB" != "build" ] && [ "$FP" != "$UPLOAD_CERT_SHA256" ]; then
-            echo "::error::El APK no está firmado con la clave de subida (docs/PUBLICAR.md, apartado 1): no se publica."
-            exit 1
-          fi
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      # The same script as firma and the same check of what came out, with the public test key, whose password is no secret.
+      - name: A copy signed with the public test key, for the emulators
+        run: |
+          CLAVE_BASE64="$(base64 -w 0 app/debug.keystore)" CLAVE_ALMACEN=android CLAVE_ALIAS=androiddebugkey CLAVE_ENTRADA=android \
+            bash scripts/publicar/firmar.sh Clavero-sin-firmar.apk Clavero.apk
+          python3 -I scripts/publicar/comprobar-firma.py --sin-firmar Clavero-sin-firmar.apk --firmado Clavero.apk \
+            --huella C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834
+          {
+            echo
+            echo "\`Clavero-apk-prueba\` lleva la **clave de prueba pública**: no distribuyas ese APK."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Clavero-apk
-          path: Clavero.apk
+          name: Clavero-sin-firmar
+          path: |
+            Clavero-sin-firmar.apk
+            Clavero-sin-firmar.apk.sha256
+          if-no-files-found: error
 
-  # Trusted builds (a pushed v* tag, or a manual run from main): signed with the upload key from the environment
-  # "firma". Without the key the step fails instead of building a distributable APK with the test key. A push to main
-  # is not one of them: it runs build, with the test key, so a merge needs no approval (owner's ruling, 31-10-2026).
-  build-firma:
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Clavero-apk-prueba
+          path: Clavero.apk
+          if-no-files-found: error
+
+  # Task P.6 (O-7, RP-25): the archive that is published as the source code gives, compiled in another path and with empty
+  # caches, the APK that build checked, byte for byte. If not, scripts/publicar/reproducir.sh says what changes and where, here
+  # and in the summary, and the APK it gave stays as an artifact. publicar (task P.8) takes Clavero-fuentes from here.
+  reproducible:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [build]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      fuentes: ${{ steps.fuentes.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the Gradle wrapper (see the build job)
+        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21.0.13.1+2'
+
+      # Whoever repeats this APK needs the exact version (task P.4).
+      - name: The exact JDK
+        run: |
+          java -version
+          java -version 2>> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install the Rust core's toolchain and cargo-ndk
+        run: |
+          (cd nucleo && rustup toolchain install)
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      # See the build job (task P.3).
+      - name: Install the Android SDK and NDK, each with its SHA-256
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          bash scripts/android-sdk.sh "$sdk"
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
+          } >> "$GITHUB_ENV"
+
+      - name: The control of the source archive
+        run: bash scripts/publicar/fuentes.sh --control "$GITHUB_SHA"
+
+      - name: The source archive of this commit
+        id: fuentes
+        run: |
+          version="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)"
+          bash scripts/publicar/fuentes.sh "$GITHUB_SHA" "$version" "$RUNNER_TEMP/fuentes"
+          echo "sha256=$(cut -d ' ' -f 1 "$RUNNER_TEMP/fuentes/Clavero-$version-source.tar.gz.sha256")" >> "$GITHUB_OUTPUT"
+
+      # Outside the checkout: an artifact must never replace a script that runs here.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-sin-firmar
+          path: ${{ runner.temp }}/sin-firmar
+
+      - name: The unsigned APK is the one build checked
+        env:
+          SUMA: ${{ needs.build.outputs.sha256 }}
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+
+      - name: The same APK from the source archive, in another path
+        run: bash scripts/publicar/reproducir.sh "$RUNNER_TEMP"/fuentes/Clavero-*-source.tar.gz "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" "$RUNNER_TEMP/otra-carpeta-para-compilar"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Clavero-fuentes
+          path: ${{ runner.temp }}/fuentes
+          if-no-files-found: error
+
+      # Only when it is not the same APK (or something before failed, and then there is none).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: Clavero-recompilado
+          path: ${{ runner.temp }}/otra-carpeta-para-compilar/Clavero-recompilado.apk
+          if-no-files-found: ignore
+
+  # The rehearsal of the signing, with a key made there and thrown away: on a tag, before the owner is asked to approve, and
+  # by hand on any branch. The production check has to refuse that key. No environment and no secret.
+  ensayo-firma:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [build]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Of the SDK, only apksigner and zipalign (scripts/android-sdk.sh, sdk-versions.properties).
+      - name: Install the build-tools, with their SHA-256
+        run: |
+          bash scripts/android-sdk.sh "$RUNNER_TEMP/android-sdk" --solo build-tools
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      # Outside the checkout: an artifact must never replace a script that runs here.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-sin-firmar
+          path: ${{ runner.temp }}/sin-firmar
+
+      - name: The unsigned APK is the one build checked
+        env:
+          SUMA: ${{ needs.build.outputs.sha256 }}
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+
+      - name: Rehearse the signing with a throwaway key
+        run: bash scripts/publicar/ensayo-firma.sh "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk"
+
+  # The rehearsal of the publishing: publicar.py against a stand-in for GitHub on the same machine. Always, so a change that
+  # breaks it is seen in its own PR and not on the day of the tag. No environment, no secret, and it never talks to GitHub.
+  ensayo-publicar:
+    needs: [build]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rehearse the publishing against a local server
+        run: python3 -I scripts/publicar/ensayo-publicar.py
+
+      # P.11, step 3: the real files of this run through the whole chain, signed with a key made there and thrown away. The
+      # archive is made here, as in comprobar-firma: this job runs in every PR, and reproducible does not.
+      # Of the SDK, only apksigner and zipalign (scripts/android-sdk.sh, sdk-versions.properties).
+      - name: Install the build-tools, with their SHA-256
+        run: |
+          bash scripts/android-sdk.sh "$RUNNER_TEMP/android-sdk" --solo build-tools
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      # Outside the checkout: an artifact must never replace a script that runs here.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-sin-firmar
+          path: ${{ runner.temp }}/sin-firmar
+
+      - name: The unsigned APK is the one build checked
+        env:
+          SUMA: ${{ needs.build.outputs.sha256 }}
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+
+      - name: The source archive of this commit
+        run: |
+          version="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)"
+          bash scripts/publicar/fuentes.sh "$GITHUB_SHA" "$version" "$RUNNER_TEMP/fuentes"
+
+      - name: The whole chain, with the real files and a throwaway key
+        run: python3 -I scripts/publicar/ensayo-publicar.py --sin-firmar "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" --fuentes "$RUNNER_TEMP"/fuentes/Clavero-*-source.tar.gz
+
+  # What can be refused before the owner is asked to approve (scripts/publicar/puerta.sh). In every trusted run: if it were
+  # skipped by hand from main, firma would be too. Its token only reads, and does not see drafts.
+  puerta:
+    if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: The commit is on main and, on a tag, the version can be published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: exec bash scripts/publicar/puerta.sh --resumen
+
+  # The only job with the key (a pushed v* tag, or a manual run from main), and it compiles nothing: no Gradle, no plugin, no
+  # crate runs next to it (RP-22). It needs every job that can check something without the key (FA0-02, RA-5), so when the
+  # owner is asked to approve, all of that is already green. A push to main is not one of its runs: a merge needs no approval
+  # (owner's ruling, 31-10-2026). WorkflowHardeningTest has every line of this job and of the others of the chain.
+  firma:
     if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
     environment: firma
-    # FA0-02 of the audit of part 0: no signing before cargo-deny, cargo-audit and the checks of the core pass. RA-5 of the
-    # branch review of part 1: nor before jvm-check, which checks the licence headers and the tag apache-2.0-final.
-    needs: [nucleo, jvm-check]
-    runs-on: ubuntu-latest
-    steps: *build-steps
+    needs: [build, nucleo, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # P8-1 of the review of P.8: the approval may come days later, with a newer version out. No secret in this step.
+      - name: Again, now that it was approved
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: exec bash scripts/publicar/puerta.sh
+
+      # Of the SDK, only apksigner and zipalign (scripts/android-sdk.sh, sdk-versions.properties).
+      - name: Install the build-tools, with their SHA-256
+        run: |
+          bash scripts/android-sdk.sh "$RUNNER_TEMP/android-sdk" --solo build-tools
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      # Outside the checkout: an artifact must never replace a script that runs here.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-sin-firmar
+          path: ${{ runner.temp }}/sin-firmar
+
+      - name: The unsigned APK is the one build checked
+        env:
+          SUMA: ${{ needs.build.outputs.sha256 }}
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+
+      # Only this step has the secrets, and it only runs firmar.sh.
+      - name: Sign
+        env:
+          CLAVE_BASE64: ${{ secrets.SEGURIDAD_KEYSTORE_BASE64 }}
+          CLAVE_ALMACEN: ${{ secrets.SEGURIDAD_KEYSTORE_PASSWORD }}
+          CLAVE_ALIAS: ${{ secrets.SEGURIDAD_KEY_ALIAS }}
+          CLAVE_ENTRADA: ${{ secrets.SEGURIDAD_KEY_PASSWORD }}
+        run: bash scripts/publicar/firmar.sh "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" "$RUNNER_TEMP/Clavero.apk"
+
+      # Also when it failed or was cancelled: the decoded keystore never stays on the runner.
+      - name: Delete the keystore
+        if: always()
+        run: rm -rf "$RUNNER_TEMP"/clavero-firma.*
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Clavero-apk
+          path: ${{ runner.temp }}/Clavero.apk
+          if-no-files-found: error
+          # It has the real signature and is not published yet. 35 days is all GitHub gives a run, its approvals included.
+          retention-days: 35
+
+  # The job that signs does not approve itself: this one, with no secret, checks that the signed APK is the unsigned one plus
+  # one v2 signature of the upload key, and writes its SHA-256.
+  comprobar-firma:
+    needs: [build, reproducible, firma]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    # publicar and comprobar-publicada compare with it what they download: the sum of build is that of the unsigned APK.
+    outputs:
+      sha256: ${{ steps.firmado.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # P8-5 of the review of P.8: reproducible compiles code of others (cargo-ndk) before it makes the archive, so its sum is
+      # only good if this job, which compiles nothing, gets the same one.
+      - name: The source archive is this commit, made again where nothing is compiled
+        env:
+          FUENTES: ${{ needs.reproducible.outputs.fuentes }}
+        run: |
+          version="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)"
+          bash scripts/publicar/fuentes.sh "$GITHUB_SHA" "$version" "$RUNNER_TEMP/fuentes"
+          echo "$FUENTES  $RUNNER_TEMP/fuentes/Clavero-$version-source.tar.gz" | sha256sum --check --strict
+
+      # Of the SDK, only apksigner, zipalign and aapt2 (scripts/android-sdk.sh, sdk-versions.properties).
+      - name: Install the build-tools, with their SHA-256
+        run: |
+          bash scripts/android-sdk.sh "$RUNNER_TEMP/android-sdk" --solo build-tools
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      # Outside the checkout: an artifact must never replace a script that runs here.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-sin-firmar
+          path: ${{ runner.temp }}/sin-firmar
+
+      - name: The unsigned APK is the one build checked
+        env:
+          SUMA: ${{ needs.build.outputs.sha256 }}
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-apk
+          path: ${{ runner.temp }}/firmado
+
+      # Again on the signed APK, where no Gradle has run (R20-3 of the director): aapt2 comes with the pinned build-tools.
+      - name: The manifest of the signed APK
+        run: bash scripts/check-manifest.sh --release "$RUNNER_TEMP/firmado/Clavero.apk"
+
+      - name: Only the signature of the upload key was added
+        id: firmado
+        run: |
+          python3 -I scripts/publicar/comprobar-firma.py --sin-firmar "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" \
+            --firmado "$RUNNER_TEMP/firmado/Clavero.apk" --huella "$UPLOAD_CERT_SHA256"
+          suma="$(sha256sum < "$RUNNER_TEMP/firmado/Clavero.apk" | cut -d ' ' -f 1)"
+          echo "sha256=$suma" >> "$GITHUB_OUTPUT"
+          {
+            echo "### APK firmado"
+            echo
+            echo "Huella SHA-256 del certificado, la de la clave de subida: \`$UPLOAD_CERT_SHA256\`"
+            echo
+            echo "SHA-256 de \`Clavero.apk\`: \`$suma\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Task P.8 (AD-13): the only job that can write, only on a pushed tag, and it never sees the key. It has an environment
+  # of its own, «publicacion», with no secrets: approving firma signs, and approving publicacion publishes, which cannot
+  # be undone (R24-2 of the director). One at a time, whatever the tag, so two versions never cross. What it publishes is
+  # what other jobs checked: the signed APK and the source archive, each with the sum its own job gave, and the licence
+  # and the notices, out of that archive (their files travel with no sum: P6-4 of the review of P.6).
+  # scripts/publicar/publicar.py makes a draft, uploads the six files, reads them back and publishes with its last
+  # request; before it, any failure deletes the draft and the job can be run again. With `exec`, a cancellation reaches
+  # it.
+  publicar:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    environment: publicacion
+    needs: [build, reproducible, puerta, firma, comprobar-firma]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    concurrency:
+      group: publicar
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # The other approval, and the last look before the draft: see firma.
+      - name: Again, now that it was approved
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: exec bash scripts/publicar/puerta.sh
+
+      # Outside the checkout: an artifact must never replace a script that runs here.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-apk
+          path: ${{ runner.temp }}/firmado
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-fuentes
+          path: ${{ runner.temp }}/fuentes
+
+      - name: The six files, and what is published is what was checked
+        env:
+          FIRMADO: ${{ needs.comprobar-firma.outputs.sha256 }}
+          FUENTES: ${{ needs.reproducible.outputs.fuentes }}
+        run: |
+          [[ "$FIRMADO" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::comprobar-firma no ha dado una suma SHA-256."; exit 1; }
+          [[ "$FUENTES" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::reproducible no ha dado una suma SHA-256."; exit 1; }
+          apk="Clavero-$GITHUB_REF_NAME.apk"
+          fuentes="Clavero-${GITHUB_REF_NAME#v}-source.tar.gz"
+          mkdir "$RUNNER_TEMP/publicar"
+          cp "$RUNNER_TEMP/firmado/Clavero.apk" "$RUNNER_TEMP/publicar/$apk"
+          cp "$RUNNER_TEMP/fuentes/$fuentes" "$RUNNER_TEMP/publicar/$fuentes"
+          cd "$RUNNER_TEMP/publicar"
+          echo "$FIRMADO  $apk" > "$apk.sha256"
+          echo "$FUENTES  $fuentes" > "$fuentes.sha256"
+          sha256sum --check --strict "$apk.sha256" "$fuentes.sha256"
+          tar -xzOf "$fuentes" "${fuentes%-source.tar.gz}/LICENSE" > LICENSE.txt
+          tar -xzOf "$fuentes" "${fuentes%-source.tar.gz}/NOTICE" > NOTICE.txt
+
+      - name: Publish, whole or not at all
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          exec python3 -I scripts/publicar/publicar.py --api "$GITHUB_API_URL" --repo "$GITHUB_REPOSITORY" --etiqueta "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" \
+            --notas "docs/versiones/$GITHUB_REF_NAME.md" --bloque scripts/publicar/bloque-notas.md --archivos "$RUNNER_TEMP/publicar"
+
+  # What anyone downloads of the published version, checked without a token that writes. It cannot undo anything: it warns. Also
+  # when publicar failed: it may have failed after publishing, and that is when it is needed most (P8-3 of the review of P.8).
+  comprobar-publicada:
+    if: ${{ !cancelled() && needs.comprobar-firma.result == 'success' && needs.publicar.result != 'skipped' }}
+    needs: [build, reproducible, comprobar-firma, publicar]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Of the SDK, only apksigner and zipalign (scripts/android-sdk.sh, sdk-versions.properties).
+      - name: Install the build-tools, with their SHA-256
+        run: |
+          bash scripts/android-sdk.sh "$RUNNER_TEMP/android-sdk" --solo build-tools
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      # Outside the checkout: an artifact must never replace a script that runs here.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-sin-firmar
+          path: ${{ runner.temp }}/sin-firmar
+
+      - name: The unsigned APK is the one build checked
+        env:
+          SUMA: ${{ needs.build.outputs.sha256 }}
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+
+      - name: What anyone downloads is what was checked
+        env:
+          FIRMADO: ${{ needs.comprobar-firma.outputs.sha256 }}
+          FUENTES: ${{ needs.reproducible.outputs.fuentes }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publicar/comprobar-publicada.sh "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" "$UPLOAD_CERT_SHA256" "$RUNNER_TEMP/publicada"
 
   # A10d: how many <component> lines of the dependency checksums change against the base. A change there is reviewed
   # as a security change (README, "Verificación de dependencias"). Reads only Git history; no secrets, no Gradle.
   dependency-metadata:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -296,7 +662,8 @@ jobs:
 
   # Platform-independent sources and unit tests on a plain JVM (toolchain 21), with no Android SDK. No secrets.
   jvm-check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -308,9 +675,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: |
-            21
-            17
+          java-version: 21
 
       # 3.0, part 0: the JVM tests load the core's linux .so (cargoHost, feature test-rng), built with the pinned toolchain.
       - name: Install the Rust core's toolchain
@@ -352,22 +717,32 @@ jobs:
   # the check catches a test feature (review focus 3), and the Cargo.lock changes against the base (M-13). No secrets;
   # every tool pinned.
   nucleo:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Install the toolchains, the tools and the NDK
+      - name: Install the toolchains and the tools
         run: |
           (cd nucleo && rustup toolchain install)
           rustup toolchain install nightly-2026-11-15 --profile minimal --component miri,rust-src
           cargo install cargo-ndk --version 4.1.2 --locked
           cargo install cargo-deny --version 0.22.3 --locked
           cargo install cargo-audit --version 0.23.0 --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      # See the build job (task P.3): here the NDK compiles the core and the tools that check it.
+      - name: Install the Android SDK and NDK, each with its SHA-256
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          bash scripts/android-sdk.sh "$sdk"
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
+          } >> "$GITHUB_ENV"
 
       # 3.0, part 1 (task 1.9 bis; R14-12 of the director): the copy of twofish is the published crate plus its patch, and
       # it is what the core compiles. First, before anything here compiles it (19B-3). Then, on copies of nucleo/, each
@@ -717,15 +1092,17 @@ jobs:
           ./gradlew -p jvm-check medidas -q --no-daemon -Porg.gradle.java.installations.auto-download=false | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-  # 3.0, part 1, task 1.6 (the FA0-10 gate): the test app pruebaAbort, only in a manual run (Actions → Build APK → Run
-  # workflow, on the branch to test). It is never published: its own applicationId (….pruebaabort), not debuggable, signed
-  # with the public debug key, its core built with the feature prueba-abort, and its only screen makes the core abort with
-  # invented data and reads Android's crash report (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). No environment
-  # and no secret: it never sees the upload key. The artifact Clavero-prueba-abort is for the owner's phone only.
+  # 3.0, part 1, task 1.6 (the FA0-10 gate): the test app pruebaAbort, only in a manual run off main (Actions → Build
+  # APK → Run workflow, on the branch to test; AP-2 of the audit of part P). It is never published: its own
+  # applicationId (….pruebaabort), not debuggable, signed with the public debug key, its core built with the feature
+  # prueba-abort, and its only screen makes the core abort with invented data and reads Android's crash report
+  # (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). No environment and no secret: it never sees the upload key. The
+  # artifact Clavero-prueba-abort is for the owner's phone only.
   prueba-abort:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     needs: [nucleo]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -737,14 +1114,27 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
-      - name: Install the Rust core's toolchain, cargo-ndk, the NDK and the Android 37 platform
+      - name: Install the Rust core's toolchain and cargo-ndk
         run: |
           (cd nucleo && rustup toolchain install)
           cargo install cargo-ndk --version 4.1.2 --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" "platforms;android-37.0" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      # See the build job (task P.3).
+      - name: Install the Android SDK and NDK, each with its SHA-256
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          bash scripts/android-sdk.sh "$sdk"
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
+          } >> "$GITHUB_ENV"
+
+      # 3.0, part P: only this step may try again, and only a failed download (scripts/gradle-complementos.sh).
+      - name: Get the Gradle plugins (only a failed download is tried again)
+        run: bash scripts/gradle-complementos.sh
 
       - name: Test and build the test app
         run: ./gradlew :app:testPruebaAbortUnitTest --tests 'app.seguridad.pruebaabort.*' :app:assemblePruebaAbort --no-daemon
@@ -755,8 +1145,8 @@ jobs:
         run: |
           set -o pipefail
           apk=app/build/outputs/apk/pruebaAbort/app-pruebaAbort.apk
-          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
-          badging="$("${build_tools}aapt2" dump badging "$apk")"
+          build_tools="$ANDROID_HOME/build-tools/37.0.0"
+          badging="$("$build_tools/aapt2" dump badging "$apk")"
           if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebaabort'" <<< "$badging"; then
             echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebaabort."
             exit 1
@@ -770,7 +1160,7 @@ jobs:
             echo "::error::check-manifest.sh --release ha aceptado la app de prueba."
             exit 1
           fi
-          certs="$("${build_tools}apksigner" verify --print-certs "$apk")"
+          certs="$("$build_tools/apksigner" verify --print-certs "$apk")"
           fp="$(grep -m 1 'certificate SHA-256 digest' <<< "$certs" | awk '{print toupper($NF)}')"
           if [ "$fp" != "C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834" ]; then
             echo "::error::La app de prueba no está firmada con la clave pública de depuración ($fp)."
@@ -792,7 +1182,7 @@ jobs:
             echo "\`Clavero-prueba-abort.apk\`: solo para la prueba del dueño (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). **No se publica.**"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Clavero-prueba-abort
           path: Clavero-prueba-abort.apk
@@ -802,9 +1192,9 @@ jobs:
   # `adb root` works; FA0-10 (what Android's crash report keeps when the core aborts without its guard, three times, which
   # is the control, and that with the guard there is no report at all, three times per mode); FA0-08 (the release APK, R8
   # and the public test key, starts with its core, the self-test passes and SIGABRT leaves no report); and the 16 KB
-  # alignment. It tests the very APKs of build and prueba-abort, which it needs: build is skipped in a trusted run
-  # (main), so this job never gets an APK signed with the upload key (the scripts check the certificate too). No
-  # environment, no secret, nothing uploaded: the log has fixed texts and counts, never logcat, a report or a screenshot.
+  # alignment. It tests the APK of build signed with the public test key, and the one of prueba-abort: never one signed with
+  # the upload key (the scripts check the certificate too). No environment, no secret, nothing uploaded: the log has fixed
+  # texts and counts, never logcat, a report or a screenshot.
   emulador:
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     needs: [build, prueba-abort]
@@ -817,11 +1207,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: Clavero-apk
+          name: Clavero-apk-prueba
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-prueba-abort
 
@@ -864,9 +1254,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: Clavero-apk
+          name: Clavero-apk-prueba
 
       - name: Probe (KVM and the emulator with 16 KB pages)
         run: bash scripts/emulador/arrancar.sh 16k
@@ -879,153 +1269,39 @@ jobs:
         timeout-minutes: 15
         run: bash scripts/emulador/fa0-08.sh Clavero.apk
 
-  # Attaches the APK of a version tag to that tag's release (created if it does not exist yet). The build-firma job
-  # only gets here with the production key: a tag push without it fails. Can write releases, but never sees the key.
-  release-apk:
-    needs: [build-firma, jvm-check, nucleo]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+  # 3.0, part P, task P.1 (R6-8): the published 2.1.2, checked and signed again with the test key, updated to the APK of
+  # build in Google's image, with a vault made there: the copy from before 3.0 is that vault, byte for byte. The same rules
+  # as emulador-16k; the image is downloaded every time and never cached or uploaded (O-6 of the Abogado).
+  emulador-subida:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    needs: [build]
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: Clavero-apk
-
-      - name: Name the APK after the version and write its SHA-256
-        run: |
-          mv Clavero.apk "Clavero-$GITHUB_REF_NAME.apk"
-          sha256sum "Clavero-$GITHUB_REF_NAME.apk" > "Clavero-$GITHUB_REF_NAME.apk.sha256"
-
-      - name: Attach to the release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          files: |
-            Clavero-${{ github.ref_name }}.apk
-            Clavero-${{ github.ref_name }}.apk.sha256
-
-  # Google Play bundle, signed with the upload key. Runs on tags v* or manually from main, and only once build-firma
-  # (tests, lint, licences, assets and the manifest, on the same commit) and jvm-check have passed (audit 1.3.0, RED-2).
-  # Play rejects the public test key, so without the SEGURIDAD_* secrets this job fails instead of building an unusable
-  # bundle.
-  play-bundle:
-    needs: [build-firma, jvm-check, nucleo]
-    # Signing secrets are used only for pushed version tags or manual runs from main, never arbitrary branches.
-    if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
-    environment: firma
-    runs-on: ubuntu-latest
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
 
-      # As in build-firma: only a commit that is already on main is signed (honest mistakes; see the build job).
-      - name: Check that the commit is on main
-        run: |
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::El commit $GITHUB_SHA no está en main: solo se firma lo que ya está en main."
-            exit 1
-          fi
-
-      # As in build-firma (2.1.2, R-30, m-3): the same script, before the bundle is built or signed.
-      - name: Check that the tag is the newest version
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          git fetch --tags --force
-          bash scripts/check-tag-order.sh
-
-      - name: Check the Gradle wrapper (see the build job)
-        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
-
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          distribution: temurin
-          java-version: 17
+          name: Clavero-apk-prueba
 
-      # 3.0, part 0: the Rust core. The toolchain is the one nucleo/rust-toolchain.toml pins (rustup reads it); cargo-ndk
-      # and the NDK are pinned here. No third-party action: rustup, cargo and sdkmanager are already on the runner.
-      - name: Install the Rust core's toolchain, cargo-ndk and the NDK
-        run: |
-          (cd nucleo && rustup toolchain install)
-          cargo install cargo-ndk --version 4.1.2 --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+      - name: The published 2.1.2 (sum, certificate, version and commit), signed again with the test key
+        timeout-minutes: 10
+        run: bash scripts/emulador/apk-2.1.2.sh "$RUNNER_TEMP/publicado"
 
-      - name: Install the Android 37 platform (see the build job)
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
+      - name: KVM and the emulator with Google's image
+        run: bash scripts/emulador/arrancar.sh google
 
-      # 3.0, part 0: the core's .so is built here, with no signing secret in the environment: its build scripts and
-      # proc macros never run next to the key (the packaging step below finds cargoAndroid up to date).
-      - name: Build the Rust core (three ABIs)
-        run: ./gradlew :app:cargoAndroid --no-daemon
+      - name: The start and adb root
+        timeout-minutes: 15
+        run: bash scripts/emulador/esperar.sh
 
-      # Only packaging runs with the secrets here; the checks ran in build-firma, without them (see the build job).
-      - name: Build signed bundle
-        env:
-          KEYSTORE_BASE64: ${{ secrets.SEGURIDAD_KEYSTORE_BASE64 }}
-          SEGURIDAD_KEYSTORE_PASSWORD: ${{ secrets.SEGURIDAD_KEYSTORE_PASSWORD }}
-          SEGURIDAD_KEY_ALIAS: ${{ secrets.SEGURIDAD_KEY_ALIAS }}
-          SEGURIDAD_KEY_PASSWORD: ${{ secrets.SEGURIDAD_KEY_PASSWORD }}
-          VERSION_CODE: ${{ github.run_number }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Faltan los secretos de firma (SEGURIDAD_KEYSTORE_BASE64, ...). Google Play no acepta la clave de prueba. Ver docs/PUBLICAR.md"
-            exit 1
-          fi
-          trap 'rm -f "$RUNNER_TEMP/upload.jks"' EXIT
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
-          export SEGURIDAD_KEYSTORE_FILE="$RUNNER_TEMP/upload.jks"
-          ./gradlew :app:bundleRelease -x :app:cargoAndroid -PversionCode="$VERSION_CODE" --no-daemon
-
-      - name: Delete the keystore
-        if: always()
-        run: rm -f "$RUNNER_TEMP/upload.jks"
-
-      # 2.1.2, R-29: the same manifest checks as the APK of build-firma (A17, B-2), on the manifest Play receives: the
-      # script reads the AAB's base module (proto manifest and resource table) with aapt2, with no other tool.
-      - name: Check the bundle's merged manifest
-        run: bash scripts/check-manifest.sh --release app/build/outputs/bundle/release/app-release.aab
-
-      # 3.0, part 0: the same check of the core's .so as in the APK, on the bundle Play receives.
-      - name: Check the core's .so in the bundle
-        run: |
-          rm -rf "$RUNNER_TEMP/so" && mkdir -p "$RUNNER_TEMP/so"
-          unzip -q -o app/build/outputs/bundle/release/app-release.aab 'base/lib/*/libclavero_nucleo.so' -d "$RUNNER_TEMP/so"
-          abis="$(ls "$RUNNER_TEMP/so/base/lib" | sort | tr '\n' ' ')"
-          if [ "$abis" != "arm64-v8a armeabi-v7a x86_64 " ]; then
-            echo "::error::El AAB lleva el núcleo para: $abis (tienen que ser arm64-v8a, armeabi-v7a y x86_64)."
-            exit 1
-          fi
-          for so in "$RUNNER_TEMP"/so/base/lib/*/libclavero_nucleo.so; do bash scripts/nucleo/comprobar-so.sh "$so"; done
-
-      # The AAB is JAR-signed: keytool prints its certificate. Anything other than the upload key fails, so the
-      # artefact for Play is never signed with another key.
-      - name: Signing certificate fingerprint
-        run: |
-          set -o pipefail # A failing keytool fails the step, not only an empty fingerprint.
-          keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab | tee certs.txt
-          FP=$( { grep -m 1 'SHA256:' certs.txt || true; } | awk '{print toupper($NF)}' | tr -d ':')
-          if [ -z "$FP" ]; then
-            echo "::error::keytool no ha dado la huella SHA-256 del certificado del AAB"
-            exit 1
-          fi
-          FP_COLONS=$(echo "$FP" | sed 's/../&:/g; s/:$//')
-          {
-            echo "### Firma del AAB"
-            echo
-            echo "Huella SHA-256 del certificado: \`$FP_COLONS\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$FP" != "$UPLOAD_CERT_SHA256" ]; then
-            echo "::error::El AAB no está firmado con la clave de subida (docs/PUBLICAR.md, apartado 1): no se sube."
-            exit 1
-          fi
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: Clavero-google-play-aab
-          path: app/build/outputs/bundle/release/app-release.aab
+      - name: The update, with a folder of copies, by hand and without a copy
+        timeout-minutes: 45
+        run: bash scripts/emulador/subida.sh "$RUNNER_TEMP/publicado/publicado.apk" "$RUNNER_TEMP/publicado/clavero-2.1.2.apk" Clavero.apk
 
   # 3.0, task S (parts P and 0 bis): Google's image with Gboard, TalkBack and the file picker, and the probe that says what
   # can be tested on it: seven answers in one run, yes or no, and red only if one is missing or a control fails. Before it, the
@@ -1036,7 +1312,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     needs: [build, prueba-campo]
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 230
     permissions:
       contents: read
     steps:
@@ -1044,11 +1320,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: Clavero-apk
+          name: Clavero-apk-prueba
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-prueba-campo
 
@@ -1064,22 +1340,32 @@ jobs:
         timeout-minutes: 30
         run: bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk
 
-      # These two also run after a red step: one run of the emulator costs half an hour. The job is red all the same.
+      # These four also run after a red step: one run of the emulator costs an hour. The job is red all the same.
+      - name: The password field with accessibility, in the page and at work (B8, B9 and B10)
+        if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
+        timeout-minutes: 50
+        run: bash scripts/emulador/campo-pantalla.sh Clavero-prueba-campo.apk
+
       - name: The password field with keys and with Gboard (B4, B5, B7 and R-24)
         if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
         timeout-minutes: 40
         run: bash scripts/emulador/campo-gboard.sh Clavero-prueba-campo.apk
+
+      - name: What is typed, in the memory of the JVM (B6)
+        if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
+        timeout-minutes: 45
+        run: bash scripts/emulador/campo-memoria.sh Clavero-prueba-campo.apk
 
       - name: Probe (Gboard, TalkBack and the file picker, seven answers)
         if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
         timeout-minutes: 30
         run: bash scripts/emulador/sonda-google.sh Clavero.apk
 
-  # 3.0, part 0 bis (DD-3): the test app pruebaCampo, the prototype of the password field, only in a manual run. The same rules
+  # 3.0, part 0 bis (DD-3): the test app pruebaCampo, the prototype of the password field, only in a manual run off main. The same rules
   # as prueba-abort: never published, its own applicationId (….pruebacampo), not debuggable, signed with the public debug key, its
   # core built with the feature prueba-campo, no environment and no secret. Its artifact is for the emulator jobs of part 0 bis.
   prueba-campo:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     needs: [nucleo]
     runs-on: ubuntu-latest
     steps:
@@ -1093,14 +1379,27 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
-      - name: Install the Rust core's toolchain, cargo-ndk, the NDK and the Android 37 platform
+      - name: Install the Rust core's toolchain and cargo-ndk
         run: |
           (cd nucleo && rustup toolchain install)
           cargo install cargo-ndk --version 4.1.2 --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" "platforms;android-37.0" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      # See the build job (task P.3).
+      - name: Install the Android SDK and NDK, each with its SHA-256
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          bash scripts/android-sdk.sh "$sdk"
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
+          } >> "$GITHUB_ENV"
+
+      # 3.0, part P: only this step may try again, and only a failed download (scripts/gradle-complementos.sh).
+      - name: Get the Gradle plugins (only a failed download is tried again)
+        run: bash scripts/gradle-complementos.sh
 
       - name: Test the bridge and the rules of the field
         run: ./gradlew :app:testPruebaCampoUnitTest --tests 'app.seguridad.pruebacampo.*' --no-daemon
@@ -1114,8 +1413,8 @@ jobs:
         run: |
           set -o pipefail
           apk=app/build/outputs/apk/pruebaCampo/app-pruebaCampo.apk
-          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
-          badging="$("${build_tools}aapt2" dump badging "$apk")"
+          build_tools="$ANDROID_HOME/build-tools/37.0.0"
+          badging="$("$build_tools/aapt2" dump badging "$apk")"
           if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebacampo'" <<< "$badging"; then
             echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebacampo."
             exit 1
@@ -1133,7 +1432,7 @@ jobs:
             echo "::error::comprobar-dex.sh no ha visto el código de prueba en la app de prueba: $salida"
             exit 1
           fi
-          certs="$("${build_tools}apksigner" verify --print-certs "$apk")"
+          certs="$("$build_tools/apksigner" verify --print-certs "$apk")"
           fp="$(grep -m 1 'certificate SHA-256 digest' <<< "$certs" | awk '{print toupper($NF)}')"
           if [ "$fp" != "C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834" ]; then
             echo "::error::La app de prueba no está firmada con la clave pública de depuración ($fp)."
@@ -1155,7 +1454,7 @@ jobs:
             echo "\`Clavero-prueba-campo.apk\`: solo para las pruebas en el emulador (docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md). **No se publica.**"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Clavero-prueba-campo
           path: Clavero-prueba-campo.apk

@@ -1,12 +1,14 @@
 # Clavero
 
+**¿Ya usas Clavero 2.1.2 o anterior?** La 3.0 no se instala encima. No desinstales nada todavía: lee antes [cómo pasar a la 3.0](#si-ya-usas-clavero-cómo-pasar-a-la-30). Si desinstalas sin una copia, pierdes lo guardado.
+
 **Clavero, antes «Seguridad».** Hasta la 1.2.2 la app se llamaba «Seguridad»; desde la 1.3.0 solo cambia el nombre visible. Es la misma app, con el mismo identificador (`io.github.egt17baa.seguridad`) y los mismos formatos: se instala encima de la 1.2.2 y abre la bóveda, las copias y los archivos de antes. El repositorio y la dirección de la política de privacidad siguen siendo los de siempre.
 
 App Android de seguridad y criptografía, sin cuentas, sin nube propia y sin anuncios. La bóveda y los datos cifrados se guardan localmente en el móvil.
 
 **Licencia: [GPL-3.0-only](LICENSE)** (Licencia Pública General de GNU, versión 3 únicamente). Se permite usar, estudiar, modificar y redistribuir el código según esa licencia, sin ninguna garantía (secciones 15 a 17). Los términos adicionales de su sección 7 y los avisos de terceros están en [NOTICE](NOTICE). El código fuente de cada versión publicada es el de su etiqueta `vX.Y.Z` y el archivo de fuentes adjunto a su *release*. Las versiones hasta la 2.1.3 (hasta la etiqueta `apache-2.0-final`) se publicaron con la licencia Apache-2.0 y siguen disponibles con ella. Las dependencias conservan sus propias licencias. Copyright (C) 2026 Egt17baa.
 
-**Mientras se hace la 3.0:** esta rama es GPL-3.0-only y la rama `main` sigue con Apache-2.0 hasta que se fusione. GitHub enseña en la portada la licencia de `main`; la que vale para cada rama es la de su archivo `LICENSE`.
+**Mientras se hace la 3.0:** esta rama es GPL-3.0-only y la rama `main` sigue con Apache-2.0 hasta que se fusione. GitHub enseña en la portada la licencia de `main`; la que vale para cada rama es la de su archivo `LICENSE`. La 3.0 aún no está publicada: los pasos para pasar a ella son para cuando salga.
 
 **Nombre.** La GPL no da derechos sobre el nombre «Clavero» ni sobre sus logos (término (e) de `NOTICE`), que incluyen el icono de la app, el actual y los anteriores. Los archivos del icono se publican con la GPL-3.0-only, pero su dibujo identifica a Clavero. Las letras «C» y «L» del icono son contornos de Liberation Serif Bold (SIL Open Font License 1.1); la app no incluye la fuente. Si publicas una versión modificada, márcala como distinta y usa otro nombre y otro icono, y mejor también otro identificador de paquete, para que nadie la confunda con esta.
 
@@ -20,7 +22,26 @@ La mayor parte del código de Clavero se escribe con ayuda de un asistente de IA
 
 **Web:** <https://egt17baa.github.io/Seguridad/>
 
-**Identificador:** `io.github.egt17baa.seguridad` desde la 1.1.1 (antes `app.seguridad`). Android lo trata como otra app: para pasar de una versión anterior hay que exportar la bóveda en la antigua e importarla en la nueva (pasos en [`docs/PUBLICAR.md`](docs/PUBLICAR.md#2-descargar-el-apk-instalación-directa)).
+**Identificador:** `io.github.egt17baa.seguridad` desde la 1.1.1 (antes `app.seguridad`). Android lo trata como otra app: para pasar de una versión anterior hay que exportar la bóveda en la antigua e importarla en la nueva (pasos en [`docs/PUBLICAR.md`](docs/PUBLICAR.md#2-descargar-el-apk-e-instalarlo)).
+
+## Si ya usas Clavero: cómo pasar a la 3.0
+
+La 3.0 se instala como una app aparte y empieza vacía. **No borres la antigua hasta terminar.**
+
+1. Si tu Clavero es anterior a la 2.1.2, actualízalo antes a la 2.1.2. Si es la 1.1.0 o anterior, sigue antes [estos pasos](docs/PUBLICAR.md#desde-la-110-o-anterior): la 2.1.2 se instala al lado, vacía.
+2. En la app antigua, abre una bóveda y ve a Ajustes → «Exportar bóveda». Hazlo **con cada bóveda** y apunta qué archivo es de cuál. Guarda cada copia con un nombre distinto: la app propone el mismo para todas las que hagas en un día.
+3. Instala la 3.0 y pulsa «Importar una copia exportada». Te pedirá la contraseña maestra de esa bóveda.
+4. Si tienes más bóvedas, ve a «Bóvedas» → «Importar como bóveda nueva» con cada copia. No uses «Importar copia»: reemplaza la bóveda abierta.
+5. Mira en la 3.0, **en cada bóveda**, que está todo: contraseñas, códigos 2FA y adjuntos.
+6. Solo entonces, desinstala la antigua. Se borrará lo que quede en ella.
+
+Desde que importes, usa solo la nueva: lo que cambies en la antigua no pasa a la 3.0. Tendrás que volver a poner los ajustes (aspecto, bloqueo, portapapeles, modo sencillo, sugerencias de «Salud» y coste de Argon2id), la huella y la copia automática, y dar otra vez el permiso de la cámara. Guarda las copias y sus contraseñas: sin la contraseña maestra, una copia no se puede abrir.
+
+Las dos apps tienen el mismo nombre y el mismo icono. Antes de desinstalar, mira la versión en la información de la app, en los ajustes de Android: la nueva es la 3.0, y la antigua, la 2.1.2.
+
+Para la copia automática de la 3.0, elige otra carpeta, distinta de la que usa la antigua.
+
+**Por qué cambia la clave de firma.** Se perdió la contraseña de la copia de seguridad de la clave anterior. No hay indicios de que alguien la haya copiado o usado. No habrá más versiones firmadas con ella: si te llega un Clavero más nuevo que la 2.1.2 con la firma antigua, no lo instales. Descarga Clavero solo desde la página de *Releases* de este repositorio.
 
 ## Funciones
 
@@ -116,17 +137,26 @@ Estos formatos se leerán siempre: hay tests con datos reales escritos por versi
 
 ## Compilar
 
-Hace falta el JDK 17 o posterior y el SDK de Android con la plataforma 37 (`platforms;android-37.0`; compileSdk 37, targetSdk 36).
+Hace falta el JDK 21, el mismo de la CI (el *bytecode* sigue siendo de Java 17), y el SDK de Android con la plataforma 37 (`platforms;android-37.0`; compileSdk 37, targetSdk 36), las build-tools 37.0.0 y el NDK 30.0.16248370, para el núcleo en Rust. `bash scripts/android-sdk.sh /ruta/al/android-sdk` instala los tres, cada uno con su SHA-256 comprobado.
+
+Para el núcleo hacen falta también [`rustup`](https://rustup.rs) y `cargo-ndk`, con las versiones de la CI. La de Rust la dice `nucleo/rust-toolchain.toml`:
+
+```bash
+(cd nucleo && rustup toolchain install)
+cargo install cargo-ndk --version 4.1.2 --locked
+```
+
+Con eso:
 
 ```bash
 export ANDROID_HOME=/ruta/al/android-sdk
-# Con clave (keystore.properties): el APK para distribuir.
+# Sin firmar: el mismo APK que publica la CI antes de firmarlo.
 ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:checkLicense --no-daemon --max-workers=1
-# De prueba, sin clave: firmado con la clave de prueba pública, solo para probar.
+# De prueba: firmado con la clave de prueba pública, solo para probar.
 ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:checkLicense -PfirmaDePrueba=true --no-daemon --max-workers=1
 ```
 
-El APK queda en `app/build/outputs/apk/release/app-release.apk`, firmado con la clave de subida de `keystore.properties`. Sin ella, `assembleRelease` y `bundleRelease` fallan con «Sin clave de subida…», para que no se reparta por error un APK firmado con la clave de prueba pública (`app/debug.keystore`). Para un APK de prueba firmado con esa clave, añade `-PfirmaDePrueba=true`; ver [Firma](#firma).
+Sin `-PfirmaDePrueba=true` el APK queda sin firmar en `app/build/outputs/apk/release/app-release-unsigned.apk`, y Android no lo instala hasta que se firma aparte ([Firma](#firma)). Con esa opción queda en `app-release.apk`, en la misma carpeta, firmado con la clave de prueba pública (`app/debug.keystore`): no lo distribuyas.
 
 Para comprobar el manifiesto final (componentes exportados, `FileProvider` y permisos), con `aapt2` del SDK:
 
@@ -136,6 +166,24 @@ bash scripts/check-manifest.sh app/build/outputs/apk/debug/app-debug.apk
 ```
 
 `scripts/check-manifest.sh` falla si hay un componente exportado que no sea `MainActivity` o el `ProfileInstallReceiver` protegido por `android.permission.DUMP`, si el `FileProvider` falta o está exportado, si `MainActivity` no lleva `android:taskAffinity=""`, si el manifiesto final tiene alguna `uses-library` o `uses-native-library` (también con `required="false"` y en el APK debug), o si los permisos no son exactamente los de la 1.2.2 (la lista está en el script). En un APK *debuggable* admite además el `PreviewActivity` de las vistas previas de Compose, que solo trae el APK debug. La CI lo ejecuta con `--release` sobre el APK de release, y así un APK *debuggable* falla.
+
+### Repetir el APK publicado
+
+`scripts/publicar/reproducir.sh` compila el archivo de fuentes de una versión en una carpeta nueva, con las cachés vacías, y compara byte a byte el resultado con el APK sin firmar. Es lo que hace el trabajo **reproducible** de la CI. Hace falta lo de [Compilar](#compilar), en Linux x86_64, y el JDK exacto con el que se compiló: Temurin 21.0.13.1+2. La CI lo hace en la imagen `ubuntu-26.04` de GitHub.
+
+```bash
+export ANDROID_HOME=/ruta/al/android-sdk
+bash scripts/publicar/reproducir.sh Clavero-X.Y.Z-source.tar.gz Clavero-sin-firmar.apk /ruta/a/una/carpeta/nueva
+```
+
+`Clavero-sin-firmar.apk` es el artefacto de la ejecución de la etiqueta en *Actions*, y GitHub lo borra pasado un tiempo. Con el APK firmado que se publica no da los mismos bytes, porque lleva además la firma: `scripts/publicar/comprobar-firma.py` comprueba, con el `Clavero-recompilado.apk` que queda en esa carpeta, que el publicado es ese más la firma y nada más. Si el artefacto ya no está, pasa a `reproducir.sh` el APK publicado: dirá que no son iguales, por la firma, pero deja el recompilado en la carpeta.
+
+```bash
+python3 -I scripts/publicar/comprobar-firma.py --sin-firmar /ruta/a/una/carpeta/nueva/Clavero-recompilado.apk \
+  --firmado Clavero-vX.Y.Z.apk --huella 45621da96189d23d3e6b25d16a24854f562ec99bd1a001255f21187cd77989d8
+```
+
+Si sale igual, el código publicado da el APK publicado. No dice nada más: ni que el código no tenga fallos ni que lo que trae de otros proyectos sea bueno.
 
 ### jvm-check
 
@@ -149,36 +197,44 @@ bash scripts/check-manifest.sh app/build/outputs/apk/debug/app-debug.apk
 
 `.github/workflows/build-apk.yml` se ejecuta en cada push a `main` y a `claude/**`, en cada pull request, en las etiquetas `v*` y a mano:
 
-- **build** (pull requests, push a `main` o a `claude/**`, y ejecuciones a mano fuera de `main` o sobre una etiqueta): tests, lint y comprobación de licencias y de assets, en un paso sin ningún secreto; después, en otro paso, el APK de release `Clavero.apk`, firmado con la clave de prueba pública (`-PfirmaDePrueba=true`). No usa ningún entorno ni recibe los secretos. Comprueba el manifiesto con `scripts/check-manifest.sh --release` y que el APK no lleva código de la app de prueba del campo de contraseña con `scripts/comprobar-dex.sh`, escribe en el resumen del trabajo la huella SHA-256 del certificado y avisa de que es la de la clave de prueba.
+- **build** (siempre): tests, lint y comprobación de licencias y de assets; después, el APK de release **sin firmar** (`Clavero-sin-firmar`), con su SHA-256 en el resumen. No usa ningún entorno ni recibe los secretos. Sobre ese APK comprueba el manifiesto con `scripts/check-manifest.sh --release`, el núcleo de las tres ABI y, con `scripts/comprobar-dex.sh`, que no lleva código de la app de prueba del campo de contraseña. Deja además una copia firmada con la clave de prueba pública (`Clavero-apk-prueba`), que es la que usan los emuladores: no se distribuye.
 - **nucleo** (siempre): el núcleo de Rust (`nucleo/`). Comprueba el formato, `clippy`, los tests (también en *release*, con los cifrados por software y con qemu para aarch64 y armv7), las licencias y los avisos de seguridad de los crates (`cargo deny` y `cargo audit`), Miri, que la copia de Twofish es la publicada más su parche y las `.so` de las tres ABI. Sin él en verde no corren ni la firma ni **prueba-abort**, ni con ella **emulador**, ni **prueba-campo**, ni con ella **emulador-campo**.
-- **build-firma** (etiquetas `v*` y ejecuciones a mano desde `main`; un push a `main` no firma, lo compila **build**): los mismos pasos, en el entorno `firma` y con la clave de subida, que solo recibe el paso que empaqueta el APK. Solo corre si **nucleo** y **jvm-check** han pasado en la misma ejecución. Antes de nada comprueba que el commit ya está en `main` (`git merge-base --is-ancestor`), y al final falla si la huella del certificado no es la de la clave de subida (`UPLOAD_CERT_SHA256`, la de [docs/PUBLICAR.md](docs/PUBLICAR.md)). Sin los secretos falla en vez de dar un APK con la clave de prueba. Desde la 2.1.2, con una etiqueta, solo firma una `vX.Y.Z` mayor que la `vX.Y.Z` anterior y sobre un descendiente del commit de todas las `vX.Y.Z` anteriores (`scripts/check-tag-order.sh`; [docs/PUBLICAR.md](docs/PUBLICAR.md)).
+- **reproducible** (etiquetas `v*` y a mano, después de **build**): crea el archivo de fuentes del commit (`scripts/publicar/fuentes.sh`), lo descomprime en otra carpeta, compila el APK desde ahí con las cachés vacías y exige que salga idéntico, byte a byte, al de **build** (`scripts/publicar/reproducir.sh`). Si no sale igual, `scripts/publicar/comparar-apk.py` dice qué entradas cambian y dónde, y el APK recompilado queda en el artefacto `Clavero-recompilado`. Deja `Clavero-fuentes`: el archivo de fuentes con su `.sha256`, `LICENSE.txt` y `NOTICE.txt`. Sin secretos.
+- **ensayo-firma** (etiquetas `v*` y a mano): firma ese APK con una clave de usar y tirar y comprueba que lo que no debe pasar no pasa: otra clave, la de prueba, otro esquema de firma, otro APK o datos añadidos (`scripts/publicar/ensayo-firma.sh`). Sin secretos.
+- **firma** (etiquetas `v*` empujadas y ejecuciones a mano desde `main`; un push a `main` no firma): el único trabajo que recibe la clave de subida, en el entorno `firma`, y no compila nada. Descarga `Clavero-sin-firmar`, comprueba que su SHA-256 es el que dio **build** y lo firma con `scripts/publicar/firmar.sh`. Solo corre si **build**, **nucleo**, **jvm-check**, **reproducible**, **ensayo-firma**, **ensayo-publicar** y **puerta** han pasado en la misma ejecución. Sin los secretos falla.
+- **comprobar-firma** (después de **firma**): sin secretos, comprueba que el APK firmado es el de **build** más una sola firma v2 de la clave de subida (`UPLOAD_CERT_SHA256`), y nada más (`scripts/publicar/comprobar-firma.py`), y que el archivo de fuentes de **reproducible** es el del commit, haciéndolo otra vez. Escribe en el resumen la huella y el SHA-256.
 - **dependency-metadata:** escribe en el resumen del trabajo cuántas líneas, cuántas entradas `<component` y cuántas sumas `<sha256` se añaden, cambian o quitan en `gradle/verification-metadata.xml` y `jvm-check/gradle/verification-metadata.xml` respecto a la base del PR (la rama en la que se fusionaría), al commit anterior del push o, en una rama o etiqueta nueva, a la etiqueta `v*` anterior.
 - **jvm-check:** los tests en la JVM.
 - **medidas-arm64** (a mano, fuera de `main`): los tests y las medidas del núcleo en un servidor ARM. Las cifras salen en el resumen; no deja ningún artefacto.
-- **prueba-abort** (a mano, también desde `main`): la app de prueba de cómo se cierra el núcleo cuando falla. Deja el artefacto `Clavero-prueba-abort`, con otro identificador y firmado con la clave de prueba pública. No usa los secretos y no se publica.
-- **prueba-campo** (a mano, también desde `main`): la app de prueba de un campo de contraseña propio. Deja el artefacto `Clavero-prueba-campo`, con las mismas reglas que **prueba-abort**.
-- **emulador** y **emulador-16k** (a mano, fuera de `main`, después de **build**; **emulador**, además, después de **prueba-abort**): prueban en un emulador de Android el APK de **build** y, el primero, también la app de prueba: que el núcleo carga, que pasa su autoprueba y que un cierre suyo no deja un informe del sistema. El segundo, con páginas de memoria de 16 KB. Como en `main` no corren, se lanzan sobre el último commit de la rama antes de fusionar una versión ([docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 3.7).
-- **emulador-campo** (a mano, fuera de `main`, después de **build** y **prueba-campo**): prueba la app del campo de contraseña con un teclado de prueba, con teclas y con el teclado de la imagen en español, en un emulador con la imagen de Google, y comprueba qué más se puede probar en él. No deja ningún artefacto.
-- **release-apk** (etiquetas `v*`, solo si **build-firma**, **jvm-check** y **nucleo** han pasado): adjunta a la release de esa etiqueta `Clavero-vX.Y.Z.apk` y su `.sha256` (hasta la 1.2.2, `Seguridad-vX.Y.Z.apk`), y crea la release si no existe. No ve los secretos. Es la única forma de publicar un APK: un push a `main` solo deja como artefacto un APK firmado con la clave de prueba.
-- **play-bundle** (etiquetas `v*` y a mano desde `main`, solo si **build-firma**, **jvm-check** y **nucleo** han pasado en la misma ejecución): el AAB para Google Play, en el entorno `firma`. Comprueba, como **build-firma**, que el commit está en `main` y que el AAB lleva la huella de la clave de subida. Sin los secretos falla, porque Play no acepta la clave de prueba. Desde la 2.1.2 pasa la misma comprobación de la etiqueta que **build-firma** y `scripts/check-manifest.sh` sobre el AAB.
+- **prueba-abort** (a mano, fuera de `main`): la app de prueba de cómo se cierra el núcleo cuando falla. Deja el artefacto `Clavero-prueba-abort`, con otro identificador y firmado con la clave de prueba pública. No usa los secretos y no se publica.
+- **prueba-campo** (a mano, fuera de `main`): la app de prueba de un campo de contraseña propio. Deja el artefacto `Clavero-prueba-campo`, con las mismas reglas que **prueba-abort**.
+- **emulador** y **emulador-16k** (a mano, fuera de `main`, después de **build**; **emulador**, además, después de **prueba-abort**): prueban en un emulador de Android el APK de **build** y, el primero, también la app de prueba: que el núcleo carga, que pasa su autoprueba y que un cierre suyo no deja un informe del sistema. El segundo, con páginas de memoria de 16 KB. Como en `main` no corren, se lanzan sobre el último commit de la rama antes de fusionar una versión ([docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 9).
+- **emulador-subida** (a mano, fuera de `main`, después de **build**): en un emulador con la imagen de Google, instala la 2.1.2 publicada, firmada otra vez con la clave de prueba, crea una bóveda, la actualiza con el APK de **build** y comprueba que la copia de antes de la 3.0 es esa bóveda, byte a byte. No deja ningún artefacto.
+- **emulador-campo** (a mano, fuera de `main`, después de **build** y **prueba-campo**): prueba la app del campo de contraseña con un teclado de prueba, con teclas y con el teclado de la imagen en español, en un emulador con la imagen de Google; mira también qué se da a la accesibilidad, el giro, el foco y lo que tarda, y comprueba qué más se puede probar en él. No deja ningún artefacto.
+- **ensayo-publicar** (siempre, después de **build**): publica unos archivos inventados en un servidor local que hace de GitHub, con los fallos que puede dar (`scripts/publicar/ensayo-publicar.py`). No habla con GitHub.
+- **puerta** (etiquetas `v*` empujadas y ejecuciones a mano desde `main`): antes de pedirte nada, comprueba que el commit ya está en `main` y, con una etiqueta, que es una `vX.Y.Z` mayor que la anterior y sobre un descendiente del commit de todas las anteriores (`scripts/check-tag-order.sh`), que es el `versionName`, que tiene sus notas en `docs/versiones/` y que no hay ya una *release* con ese nombre (`scripts/publicar/puerta.sh`). Escribe en el resumen qué hace cada aprobación. **firma** y **publicar** la repiten al empezar, por si se aprueban tarde y ya ha salido otra versión.
+- **publicar** (solo una etiqueta `v*` empujada, después de **comprobar-firma**, en el entorno `publicacion`): el único trabajo que puede escribir, y no ve la clave. Crea un borrador, sube los seis archivos (el APK, el archivo de fuentes, el `.sha256` de cada uno, `LICENSE.txt` y `NOTICE.txt`), los relee y publica con la última petición (`scripts/publicar/publicar.py`). Si algo falla antes, borra su borrador y se puede repetir. Es la única forma de publicar un APK.
+- **comprobar-publicada** (después de **publicar**, también si falla): descarga lo publicado como cualquiera y comprueba que son los seis archivos que se comprobaron y ninguno más. No puede deshacer nada: avisa.
 
-| Qué lo lanza | Trabajos (además de **dependency-metadata**, **jvm-check** y **nucleo**, que van siempre) | Clave |
+| Qué lo lanza | Trabajos (además de **build**, **dependency-metadata**, **ensayo-publicar**, **jvm-check** y **nucleo**, que van siempre) | Clave |
 |---|---|---|
-| Un pull request | **build** | de prueba |
-| Un push a `main` (una fusión) o a `claude/**` | **build** | de prueba, sin aprobación |
-| Una etiqueta `v*` | **build-firma**, **play-bundle** y **release-apk** | de subida; con *Required reviewers* (paso 3), dos aprobaciones |
-| A mano desde `main` | **build-firma**, **play-bundle**, **prueba-abort** y **prueba-campo** | de subida; con *Required reviewers* (paso 3), dos aprobaciones. **prueba-abort** y **prueba-campo**, de prueba y sin aprobación |
-| A mano desde otra rama o desde una etiqueta | **build**, **prueba-abort**, **prueba-campo**, **emulador**, **emulador-16k**, **emulador-campo** y **medidas-arm64** | de prueba (a mano sobre una etiqueta no se firma) |
+| Un pull request | ninguno más | de prueba |
+| Un push a `main` (una fusión) o a `claude/**` | ninguno más | de prueba, sin aprobación |
+| Una etiqueta `v*` | **reproducible**, **ensayo-firma**, **puerta**, **firma**, **comprobar-firma**, **publicar** y **comprobar-publicada** | de subida; con *Required reviewers* (pasos 3 y 3 bis), dos aprobaciones: una para firmar y otra para publicar |
+| A mano desde `main` | **reproducible**, **ensayo-firma**, **puerta**, **firma** y **comprobar-firma** | de subida; con *Required reviewers* (paso 3), una aprobación |
+| A mano desde otra rama o desde una etiqueta | **reproducible**, **ensayo-firma**, **prueba-abort**, **prueba-campo**, **emulador**, **emulador-16k**, **emulador-subida**, **emulador-campo** y **medidas-arm64** | de prueba (a mano sobre una etiqueta no se firma) |
 
-`.github/workflows/avisos.yml` es otro flujo, solo de lectura: una vez por semana, y a mano, busca avisos de seguridad de los crates del núcleo con las mismas órdenes que **nucleo**. Los programados solo corren desde la rama por defecto, así que no hace nada hasta que la 3.0 esté en `main` ([docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 3.7).
+`.github/workflows/avisos.yml` es otro flujo, solo de lectura: una vez por semana, y a mano, busca avisos de seguridad de los crates del núcleo con las mismas órdenes que **nucleo**. Su trabajo **osv** (`scripts/avisos-osv.py`) pregunta además a OSV por los módulos de Gradle y por las acciones de los flujos: solo envía sus nombres y versiones, que son públicos. Los avisos aceptados están en `config/avisos-aceptados.txt`, cada uno con su motivo y una caducidad de 180 días como mucho; uno nuevo, caducado o que ya no existe pone el trabajo en rojo, y también si no se pudo preguntar. Los programados solo corren desde la rama por defecto, así que no hace nada hasta que la 3.0 esté en `main` ([docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 9).
 
 En los pull requests corren **build**, **jvm-check** y **nucleo**, que son las comprobaciones obligatorias de `main` (paso 1 de [Entorno de firma](#entorno-de-firma)).
 
-Todas las acciones están fijadas por SHA y los permisos son de solo lectura salvo en `release-apk`, que puede escribir releases pero no ve los secretos. Las compilaciones de los PR y de los push a `main` o a `claude/**` no reciben los secretos de firma: las expresiones del paso que firma solo los leen con una etiqueta `v*` empujada o una ejecución a mano desde `main`, y en esos dos casos no se ejecuta **build**, sino los trabajos que firman, **build-firma** y **play-bundle** (su condición `if`). Así se firma solo al publicar (decisión del dueño, 31-10-2026): fusionar en `main` no pide ninguna aprobación: solo la piden una etiqueta `v*` o una ejecución a mano desde `main`. Si te llega una que no has lanzado tú, recházala: una sesión de agente con tu cuenta puede empujar una etiqueta o lanzar una ejecución. Cuando los secretos estén en el entorno `firma` y se hayan borrado del repositorio (ver [Entorno de firma](#entorno-de-firma)), solo los podrán leer los trabajos de ese entorno (**build-firma** y **play-bundle**), con las reglas que le pongas en GitHub. Hasta entonces son secretos del repositorio.
+Todas las acciones están fijadas por SHA y los permisos son de solo lectura salvo en **publicar**, que puede escribir *releases* pero no ve los secretos. Ningún trabajo que compila recibe los secretos de firma: solo **firma**, que corre con una etiqueta `v*` empujada o una ejecución a mano desde `main` (su condición `if`). Así se firma solo al publicar (decisión del dueño, 31-10-2026): fusionar en `main` no pide ninguna aprobación: solo la piden una etiqueta `v*` o una ejecución a mano desde `main`. Si te llega una que no has lanzado tú, recházala: una sesión de agente con tu cuenta puede empujar una etiqueta o lanzar una ejecución. Con los secretos solo en el entorno `firma` (ver [Entorno de firma](#entorno-de-firma)), solo los puede leer el trabajo de ese entorno (**firma**), con las reglas que le pongas en GitHub.
 
-Los tests, el lint y las comprobaciones se ejecutan en un paso sin secretos: solo el paso que empaqueta el APK o el AAB los recibe, y el almacén decodificado se borra al terminar, también si falla. Eso estrecha lo que puede leer la clave, pero no lo cierra: los scripts de Gradle y sus plugins se ejecutan también al empaquetar. Las comprobaciones de `main` y de la huella paran un error honrado (una etiqueta en otra rama, otro secreto), no a quien pueda cambiar `build-apk.yml` en `main` o meter código en `main`, porque cambiaría también esas comprobaciones. Lo que protege la clave son los ajustes de GitHub de [Entorno de firma](#entorno-de-firma).
+La clave solo entra en un trabajo que no ejecuta Gradle, ni sus plugins, ni código de los crates: hasta la 2.1.3 firmaba el mismo Gradle que compilaba. Las comprobaciones de `main` y de la huella paran un error honrado (una etiqueta en otra rama, otro secreto), no a quien pueda cambiar `build-apk.yml` en `main` o meter código en `main`, porque cambiaría también esas comprobaciones. Lo que protege la clave son los ajustes de GitHub de [Entorno de firma](#entorno-de-firma).
 
-No renombres ni muevas `build-apk.yml`: su número de ejecución es el `versionCode` y volvería a empezar en 1 ([docs/PUBLICAR.md](docs/PUBLICAR.md#34-generar-y-subir-el-aab)).
+**Lo que ninguna comprobación ve.** Un complemento de Gradle o una dependencia ya fijados con su suma pueden cambiar el código del APK antes de firmarlo. Las comprobaciones de **build** corren en su misma máquina, y la compilación reproducible da lo mismo dos veces si las dos usan el mismo complemento. Lo reducen las sumas, que cada cambio en ellas se revisa como un cambio de seguridad, y que cualquiera puede recompilar y comparar.
+
+Las versiones publicadas hasta la 2.1.3 llevaban en el `versionCode` el número de ejecución de la CI. Desde la 3.0 está escrito en `app/build.gradle.kts`: mayor × 10000 + menor × 100 + parche (30000 para la 3.0.0). No renombres ni muevas `build-apk.yml`: los tests y los documentos lo citan.
 
 ### Verificación de dependencias
 
@@ -186,10 +242,10 @@ No renombres ni muevas `build-apk.yml`: su número de ejecución es el `versionC
 
 **Todo cambio de estos dos archivos se revisa como un cambio de seguridad**, igual que el código que cifra: una suma nueva o cambiada decide qué código entra en el APK, y las firmas de los artefactos no se comprueban (`verify-signatures` es `false`). El trabajo **dependency-metadata** de la CI escribe en el resumen cuántas entradas `<component` y cuántas sumas `<sha256` se añaden, cambian o quitan (una suma cambiada en un componente que ya estaba no toca su línea `<component`), y la plantilla de los pull requests lo pide revisar.
 
-Hazlo **como la CI**: con el JDK 17 y con una caché de Gradle vacía para cada proyecto. Con una caché ya llena, o con otro JDK, Gradle resuelve algunos POM y BOM por otro camino y no los apunta, y luego la CI falla con «Dependency verification failed … Checksums are missing».
+Hazlo **como la CI**: con el JDK 21 y con una caché de Gradle vacía para cada proyecto. Con una caché ya llena, o con otro JDK, Gradle resuelve algunos POM y BOM por otro camino y no los apunta, y luego la CI falla con «Dependency verification failed … Checksums are missing».
 
 ```bash
-export JAVA_HOME=/ruta/al/jdk-17
+export JAVA_HOME=/ruta/al/jdk-21
 rm -rf build app/build jvm-check/build
 GRADLE_USER_HOME=$(mktemp -d) ./gradlew --write-verification-metadata sha256 help :app:assembleRelease :app:lintRelease \
   :app:testDebugUnitTest :app:checkLicense :app:bundleRelease :app:assembleDebug :app:lintDebug -PfirmaDePrueba=true \
@@ -198,6 +254,8 @@ GRADLE_USER_HOME=$(mktemp -d) ./gradlew -p jvm-check --write-verification-metada
 ```
 
 Después, comprueba con otra caché vacía y **sin** `--write-verification-metadata` que pasan los comandos de la CI.
+
+`bash scripts/regenerar-metadatos.sh` hace lo mismo desde cero, en un clon del último commit, y falla si a los dos archivos les falta, les sobra o les cambia una suma. Tarda, así que se ejecuta a mano antes de cada versión.
 
 Revisa el diff antes de hacer commit: cada suma nueva tiene que corresponder a una dependencia que has añadido tú.
 
@@ -234,41 +292,69 @@ Las macros procedurales y lo que solo usan ellas (`thiserror-impl`, `jni-macros`
 
 ## Firma
 
-El APK de release y el AAB se firman con la clave de subida, en `keystore.properties` (en local, nunca en Git) o en variables de entorno (en la CI). Sin ella, `assembleRelease` y `bundleRelease` fallan, salvo con `-PfirmaDePrueba=true`: entonces se firman con la clave de prueba pública, que sirve para probar pero que cualquiera puede usar. No distribuyas un APK así.
+Gradle no conoce la clave de subida: `assembleRelease` deja el APK sin firmar, y lo firma después `scripts/publicar/firmar.sh`, el mismo guion de la CI. Solo usa el esquema v2, como en todo lo publicado. Las contraseñas van en el entorno, nunca en los argumentos. Para firmar en local, con tu almacén fuera del repositorio:
 
-Secretos de firma (en el entorno `firma` o, mientras no los muevas allí, en *Settings → Secrets and variables → Actions*):
+```bash
+export ANDROID_HOME=/ruta/al/android-sdk
+export CLAVE_BASE64="$(base64 -w0 /ruta/a/tu-almacen)" CLAVE_ALIAS=tu-alias
+read -rs -p 'Contraseña del almacén: ' CLAVE_ALMACEN; echo
+read -rs -p 'Contraseña de la clave: ' CLAVE_ENTRADA; echo
+export CLAVE_ALMACEN CLAVE_ENTRADA
+bash scripts/publicar/firmar.sh app/build/outputs/apk/release/app-release-unsigned.apk Clavero.apk
+python3 -I scripts/publicar/comprobar-firma.py --sin-firmar app/build/outputs/apk/release/app-release-unsigned.apk \
+  --firmado Clavero.apk --huella 45621da96189d23d3e6b25d16a24854f562ec99bd1a001255f21187cd77989d8
+unset CLAVE_BASE64 CLAVE_ALMACEN CLAVE_ALIAS CLAVE_ENTRADA
+```
+
+Secretos de firma, solo en el entorno `firma`:
 
 | Secreto | Valor |
 |---|---|
-| `SEGURIDAD_KEYSTORE_BASE64` | el almacén en base64: `base64 -w0 tu.jks` |
+| `SEGURIDAD_KEYSTORE_BASE64` | el almacén en base64: `base64 -w0 tu-almacen` |
 | `SEGURIDAD_KEYSTORE_PASSWORD` | contraseña del almacén |
 | `SEGURIDAD_KEY_ALIAS` | alias de la clave |
 | `SEGURIDAD_KEY_PASSWORD` | contraseña de la clave |
 
-La CI, solo en el paso que empaqueta, decodifica el almacén en un archivo temporal del runner (`$RUNNER_TEMP`), exporta `SEGURIDAD_KEYSTORE_FILE`, compila y lo borra; un paso final lo vuelve a borrar aunque la compilación falle o se cancele. Huella esperada del certificado y pasos de Google Play: [docs/PUBLICAR.md](docs/PUBLICAR.md).
+La CI, solo en el paso que firma, decodifica el almacén en una carpeta temporal del runner (`$RUNNER_TEMP`) que solo puede leer su usuario, y la borra al acabar; el paso siguiente la vuelve a borrar aunque la firma falle o se cancele.
+
+**Huellas SHA-256 del certificado de firma.** La clave cambió el 23-12-2026, para la 3.0:
+
+- desde la 3.0: `45:62:1D:A9:61:89:D2:3D:3E:6B:25:D1:6A:24:85:4F:56:2E:C9:9B:D1:A0:01:25:5F:21:18:7C:D7:79:89:D8`;
+- de la 1.1.1 a la 2.1.2: `74:63:98:EA:37:06:5C:F0:F3:B2:AC:A2:23:FB:8C:DB:79:16:7C:B4:C5:3B:8D:21:EF:E3:C0:71:17:93:DF:9E`. Con esa clave no se firma ninguna versión más.
+
+Descarga Clavero solo desde la página de *Releases* de este repositorio.
 
 ### Entorno de firma
 
-Los trabajos que firman (**build-firma** y **play-bundle**) declaran el entorno `firma` de GitHub. Si el entorno no existe, GitHub lo crea en la primera ejecución sin reglas ni secretos, y los trabajos siguen leyendo los secretos del repositorio: no se rompe nada. Si el mismo secreto está en el entorno y en el repositorio, vale el del entorno. Así el flujo funciona igual antes de mover los secretos (en el repositorio) y después (en el entorno), sin cambiar el YAML.
+El trabajo que firma (**firma**) declara el entorno `firma` de GitHub. Si el entorno no existe, GitHub lo crea en la primera ejecución sin reglas ni secretos, y la firma falla porque faltan. Un secreto del mismo nombre en el repositorio también le valdría, y lo leería cualquier otro trabajo: por eso no tiene que haber ninguno.
 
-**Qué protege la clave.** Quien consiga que se firme su código (meterlo en `main` y lanzar el workflow a mano, o crear una etiqueta `v*`) obtiene un APK firmado con la clave de subida, y para quien instala desde *Releases* esa es la clave de la app: Android instala ese APK encima y hereda la bóveda y la huella. Las comprobaciones de la CI (commit en `main`, huella) solo paran errores honrados. Lo que lo impide son estos ajustes de GitHub, que no se ven desde el repositorio y que hay que comprobar a mano, y sobre todo tu aprobación del paso 3: **no apruebes nunca una ejecución de build-firma o play-bundle que no hayas lanzado tú.**
+**Qué protege la clave.** Quien consiga que se firme su código (meterlo en `main` y lanzar el workflow a mano, o crear una etiqueta `v*`) obtiene un APK firmado con la clave de subida, y para quien instala desde *Releases* esa es la clave de la app: Android instala ese APK encima y hereda la bóveda y la huella. Las comprobaciones de la CI (commit en `main`, huella) solo paran errores honrados. Lo que lo impide son estos ajustes de GitHub, que no se ven desde el repositorio y que hay que comprobar a mano, y sobre todo tu aprobación del paso 3: **no apruebes nunca una ejecución de firma que no hayas lanzado tú.**
 
-**Lista de ajustes**, en este orden: justo después de fusionar la 1.3.0 en `main` y antes de crear la etiqueta `v1.3.0`. Desde el paso 3, los trabajos que firman usan los secretos del entorno; los del repositorio siguen ahí, al alcance de cualquier trabajo, hasta que los borras en el paso 5.
+**La clave es nueva desde la 3.0** (decisión del dueño, 23-12-2026). Los cuatro `SEGURIDAD_*` del repositorio, que eran los de la clave antigua, ya están borrados. Los nuevos van solo al entorno `firma`, nunca al repositorio, y justo antes de la primera firma ([docs/PUBLICAR.md](docs/PUBLICAR.md#dónde-está-la-clave), apartado 1).
+
+**Lista de ajustes**, en este orden.
 
 - [ ] 1. **Proteger `main`** (*Settings → Rules → Rulesets → New ruleset → New branch ruleset*): *Enforcement status* activo, *Target branches* `main` (*Include default branch*) y la lista de omisión (*Bypass list*) **vacía**. Reglas: *Restrict deletions*, *Block force pushes*, *Require a pull request before merging* (0 aprobaciones; en *Allowed merge methods*, solo *Merge*) y *Require status checks to pass* con `build`, `jvm-check` y `nucleo`, y en cada una la fuente *GitHub Actions* (con «cualquier fuente», un estado `build` publicado por la API con un token de tu cuenta bastaría). Sin *Require linear history* ni *Require signed commits*. Con la lista vacía nadie empuja directamente a `main`, tampoco tú ni una sesión de agente que use tu cuenta. Todo entra por un PR, pero con 0 aprobaciones una sesión con tu cuenta también puede abrirlo y fusionarlo por la API: lo que frena que ese código se firme es la aprobación del paso 3.
 - [ ] 2. **Revisar el ruleset de las etiquetas `v*`** (*Settings → Rules → Rulesets*, «Etiquetas de la Versión»): activo, para `refs/tags/v*`, con *Restrict creations*, *Restrict updates*, *Restrict deletions* y *Block force pushes*. Mira su lista de omisión: hoy tiene el rol *Admin* en *Always*, así que tú, y cualquier sesión o token que use tu cuenta, podéis crear, mover y borrar etiquetas `v*`. No la vacíes, porque entonces nadie podría crear la etiqueta de una versión, tampoco tú. Lo que frena una etiqueta que no has creado tú es la aprobación del paso 3.
 - [ ] 3. **Entorno `firma`** (*Settings → Environments*; si no existe, *New environment* con ese nombre exacto):
   - *Deployment branches and tags*: *Selected branches and tags*, con dos reglas: una de tipo *Branch* con el patrón `main` y otra de tipo *Tag* con el patrón `v*`;
-  - *Required reviewers*: tú, **sin** *Prevent self-review* (con esa casilla no podrías aprobar tus propias ejecuciones). Si aparece *Allow administrators to bypass configured protection rules*, desmárcala si está marcada. Desde entonces cada ejecución de **build-firma** y de **play-bundle** espera a que la apruebes (*Review deployments → Approve and deploy*): solo las etiquetas `v*` y las ejecuciones a mano desde `main`, nunca una fusión. Aprueba solo las que hayas lanzado tú y rechaza (*Reject*) cualquier otra. *Required reviewers* no frena a un token de tu cuenta que pueda llamar a la API que aprueba despliegues; no se ha probado si una sesión de agente puede hacerlo;
-  - *Environment secrets*: los cuatro secretos de la tabla de arriba, con los mismos nombres y valores. Necesitas el `.jks` y sus contraseñas.
-- [ ] 4. **Probar la firma desde el entorno:** lanza una ejecución desde `main` (*Actions → Build APK → Run workflow*). Pone en marcha **build-firma** y, cuando termina, **play-bundle**: son dos aprobaciones. Aprueba **build-firma** y comprueba en su resumen que la huella es la de [docs/PUBLICAR.md](docs/PUBLICAR.md) (si es otra, la CI ya falla). Después aprueba **play-bundle** y comprueba también la huella del AAB, que queda como artefacto `Clavero-google-play-aab` (no hace falta subirlo). La huella esperada ya se comparó el 31-10-2026 con la del APK de la 1.2.2 de *Releases* ([docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 1); compruébalo tú también antes de la primera etiqueta de la 1.3.0.
-- [ ] 5. **Borrar los secretos del repositorio:** los cuatro `SEGURIDAD_*` de *Settings → Secrets and variables → Actions → Repository secrets*. Si se quedan allí, cualquier trabajo sin entorno los puede leer, también el de una rama o un PR con el YAML cambiado. Si alguien que no eras tú pudo empujar una rama mientras estaban allí, cambia además la clave de subida ([docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 4).
+  - *Required reviewers*: tú, **sin** *Prevent self-review* (con esa casilla no podrías aprobar tus propias ejecuciones). Si aparece *Allow administrators to bypass configured protection rules*, desmárcala si está marcada. Desde entonces cada ejecución de **firma** espera a que la apruebes (*Review deployments → Approve and deploy*): solo las etiquetas `v*` y las ejecuciones a mano desde `main`, nunca una fusión. Aprobar **firma** firma y no publica nada. El trabajo que la pide se llama **firma**: si se llama **build-firma** o **play-bundle**, es el flujo de antes de la 3.0, que compila junto a la clave y publica sin otra pregunta: recházalo. Aprueba solo las que hayas lanzado tú y rechaza (*Reject*) cualquier otra. *Required reviewers* no frena a un token de tu cuenta que pueda llamar a la API que aprueba despliegues; no se ha probado si una sesión de agente puede hacerlo;
+  - *Environment secrets*: los cuatro secretos de la tabla de arriba, con esos nombres exactos y los valores de la clave nueva. Es lo último: se ponen justo antes de la primera firma, y solo aquí.
+- [ ] 3 bis. **Entorno `publicacion`** (*Settings → Environments → New environment*, con ese nombre exacto), antes del paso 4. Si no existe, GitHub lo crea sin protección en la primera ejecución, y **publicar** publicaría sin preguntar. Por eso **puerta** mira los dos entornos, también a mano desde `main`, y se para si falta uno, no pide revisor o no limita sus ramas y etiquetas:
+  - *Deployment branches and tags*: *Selected branches and tags*, con una sola regla, de tipo *Tag*, con el patrón `v*`;
+  - *Required reviewers*: tú, igual que en el paso 3, y sin salto de administradores;
+  - ningún secreto.
+
+  Este entorno protege de los errores del flujo, no de quien ya puede escribir en el repositorio: con su propio flujo podría crear una *release* sobre una etiqueta que ya exista, con los archivos que quisiera, y gastar ese nombre. Sin la clave, no puede firmar un APK como los de Clavero.
+
+  Con una etiqueta, la segunda aprobación es la de **publicar**, y **no tiene vuelta atrás**: la *release* es inmutable y su etiqueta queda gastada. Antes de aprobarla, mira que **comprobar-firma** está en verde. Si mientras una versión espera una aprobación sale otra más nueva, cancela la ejecución de la anterior (*Cancel workflow*): solo se publica una a la vez, y la que espera puede parar a la otra. Si la apruebas por error, **puerta** la rechaza al empezar.
+- [ ] 4. **Probar la firma desde el entorno,** solo cuando la 3.0 esté en `main`: hasta entonces, `main` firma con el flujo anterior, que compila junto a la clave. Lanza una ejecución desde `main` (*Actions → Build APK → Run workflow*). Cuando todo lo demás está en verde, **firma** pide una aprobación. Apruébala y comprueba en el resumen de **comprobar-firma** que la huella es la de [docs/PUBLICAR.md](docs/PUBLICAR.md) (si es otra, la CI ya falla). Si falta un secreto o su nombre está mal escrito, **firma** falla y dice cuál. Antes de instalarlo, calcula el SHA-256 del `Clavero.apk` descargado: tiene que ser el del resumen de **comprobar-firma**. El artefacto es `Clavero-apk`, no `Clavero-apk-prueba`.
+- [x] 5. **Borrar los secretos del repositorio:** hecho por el dueño (23-12-2026). Eran los de la clave antigua. No se vuelve a poner ninguno en *Repository secrets*: cualquier trabajo sin entorno los podría leer, también el de una rama con el YAML cambiado. El paso 7 lo comprueba.
 - [ ] 6. **Permisos de Actions** (*Settings → Actions → General*): *Workflow permissions* = *Read repository contents and packages permissions*, sin *Allow GitHub Actions to create and approve pull requests*; y, en la aprobación de los workflows de pull requests desde forks, la opción más estricta (pedir aprobación a todos los colaboradores externos).
 - [ ] 7. **Comprobar que funciona**, y después borrar la rama y la etiqueta de prueba:
-  - en una rama `claude/prueba-secretos`, un workflow con `test -n "${{ secrets.SEGURIDAD_KEY_ALIAS }}" && echo PRESENTE || echo VACIO` (no imprime el valor) debe decir `VACIO`;
-  - un `git push` directo a `main` se rechaza, y un PR con **build**, **jvm-check** o **nucleo** en rojo no se puede fusionar. Al fusionar uno en verde, la ejecución del push a `main` solo ejecuta **build** (con el aviso de la clave de prueba), **dependency-metadata**, **jvm-check** y **nucleo** (los demás salen como omitidos) y no pide ninguna aprobación;
-  - una etiqueta `vprueba` empujada desde una sesión de agente: o la rechaza el ruleset, o **build-firma** se queda esperando tu aprobación. Recházala.
-- [ ] 8. **Publicar:** crea la etiqueta `v1.3.0` sobre el commit de la fusión en `main` y aprueba **build-firma** y, cuando termine, **play-bundle**.
+  - en una rama huérfana `claude/prueba-secretos` (`git switch --orphan`), con un solo archivo, el flujo que está en [este informe](docs/superpowers/handoff/sdd-3.0/tarea-P.11-informe.md#p11), que mira los cuatro secretos y debe decir `VACIO`. Si la rama lleva lo demás, el push lanza también **Build APK**. No la lances ni la repitas con el registro de depuración activado (*Enable debug logging*): no hace falta y escribe más de lo necesario;
+  - un `git push` directo a `main` se rechaza, y un PR con **build**, **jvm-check** o **nucleo** en rojo no se puede fusionar. Al fusionar uno en verde, la ejecución del push a `main` solo ejecuta **build**, **dependency-metadata**, **ensayo-publicar**, **jvm-check** y **nucleo** (los demás salen como omitidos) y no pide ninguna aprobación;
+  - una etiqueta `vprueba` empujada desde una sesión de agente: o la rechaza el ruleset, o **puerta** falla, porque no es de la forma `vX.Y.Z`, y **firma** se salta sin pedirte nada.
 
 **Planes de GitHub.** El repositorio es público: todo lo anterior está disponible con cualquier plan. En uno privado:
 
@@ -561,7 +647,7 @@ Lo que no se puede probar en la CI (no hay móvil ni emulador con huella). Antes
 - [ ] 2.1.3, TalkBack: al abrir la bóveda, no lee «Buscar» como el campo que tiene el foco.
 - [ ] 2.1.3, buscar: tocar «Buscar» abre el teclado, escribir filtra la lista y borrar el texto la enseña entera.
 
-**Pruebas de la 3.0, parte 1.** Las dependencias al día (Kotlin, AndroidX, okhttp y Compose) cambian piezas que los tests de la JVM no ven. Con el APK de la rama de la 3.0 (*Actions → Build APK*, artefacto de la tarea `build`): va firmado con la clave de prueba pública, así que no se instala encima de la 2.1.3 publicada; se prueba en un móvil o un emulador sin la tuya, con una bóveda nueva de prueba (tampoco vale otro perfil o usuario del mismo móvil: Android guarda una sola firma por app para todos). Usa solo datos inventados. La 3.0 entra en `main` con un solo PR, cuando esté terminada: ninguna de estas pruebas bloquea la parte 1. Las que son puerta de ese PR o de la etiqueta `v3.0.0` lo dicen.
+**Pruebas de la 3.0, parte 1.** Las dependencias al día (Kotlin, AndroidX, okhttp y Compose) cambian piezas que los tests de la JVM no ven. Con el APK de la rama de la 3.0 (*Actions → Build APK*, artefacto de la tarea `build`): va firmado con la clave de prueba pública y, mientras la 3.0 no tenga su identificador nuevo, no se puede instalar en un móvil que tenga la 2.1.3 publicada; se prueba en un móvil o un emulador sin la tuya, con una bóveda nueva de prueba (tampoco vale otro perfil o usuario del mismo móvil: Android guarda una sola firma por app para todos). Usa solo datos inventados. La 3.0 entra en `main` con un solo PR, cuando esté terminada: ninguna de estas pruebas bloquea la parte 1. Las que son puerta de ese PR o de la etiqueta `v3.0.0` lo dicen.
 
 - [ ] 3.0, parte 1, Gboard (**puerta del PR de la 3.0**, con los campos de contraseña nuevos de la parte 4): en un campo de contraseña de la bóveda, la barra de sugerencias no aprende (Ajustes de Gboard → Diccionario personal no gana la palabra). Lo mismo en un campo de un diálogo (por ejemplo, el de la contraseña maestra). Si aprende en alguno, el PR no se fusiona.
 - [ ] 3.0, parte 1, copiar y cortar en campos con secretos (**puerta del PR de la 3.0**, con los campos de contraseña nuevos de la parte 4): con Gboard, en un Android de la 14 a la 16. Antes, copiar en otra app la palabra «prueba». (1) En Nueva entrada → Semilla, escribir dos palabras, mantener pulsada una y ampliar la selección: la barra flotante solo ofrece «Pegar» y «Seleccionar todo»; ni «Copiar», ni «Cortar», ni «Autocompletar», ni «Traducir» u otras apps. (2) Lo mismo en la contraseña maestra al desbloquear, con «Ver» activado, y en la contraseña del diálogo de una copia. (3) En la semilla, con el panel de edición de texto de Gboard (barra de herramientas → edición), seleccionar todo y tocar «Copiar» y después «Cortar»: la semilla sigue en el campo, al pegar en otra app sale «prueba» y la semilla no aparece en el historial del portapapeles de Gboard. (4) «Pegar» sigue funcionando en esos campos, y fuera de ellos (por ejemplo, «Buscar contacto») «Copiar» sigue saliendo. Si «Copiar» o «Cortar» salen en alguno de esos campos, o la semilla se pega en otra app, el PR no se fusiona.
@@ -569,6 +655,5 @@ Lo que no se puede probar en la CI (no hay móvil ni emulador con huella). Antes
 - [ ] 3.0, parte 1, pantalla dividida y giro: en pantalla dividida, en ventana flotante y al girar el móvil, Clavero se redibuja bien (el tamaño de la ventana lo da ahora otra pieza de AndroidX), y «Copiar contraseña» después de «Copiar usuario» se porta como en la 2.1.3: en pantalla dividida o en ventana flotante sale; a pantalla completa, salir bloquea.
 - [ ] 3.0, parte 1, «¿Filtrada?» con red (okhttp 5.5.1): en Herramientas → «¿Filtrada?», escribir `password` y pulsar «Comprobar», con Wi-Fi y después solo con datos móviles. Las dos veces sale «⚠ Aparece … veces en filtraciones…», nunca «No se pudo comprobar. Revisa la conexión.». En la bóveda, ⋮ → «🩺 Salud de la bóveda» → «Comprobar filtraciones» termina con «Comprobación terminada: …».
 - [ ] 3.0, parte 1, el resto del menú y del teclado (Compose 1.12): repetir enteras las pruebas de la 1.3.0 «menú de texto en campos con secretos» y «copiar con el teclado en campos con secretos» (más arriba), también con el teclado del fabricante y, si hay, con un teclado físico (Ctrl+C, Ctrl+Insert, Ctrl+X).
-- [ ] 3.0, parte 1, abrir la bóveda (**puerta de la etiqueta `v3.0.0`**): con el APK firmado desde `main`, después del PR de la 3.0, instalado encima de la 2.1.3, la bóveda de siempre se abre con la maestra y con la huella, y las entradas, los 2FA y los adjuntos están completos. Exporta antes una copia de tu bóveda con la 2.1.3.
-- [ ] 3.0, parte 1, la copia de antes de la 3.0: en ese primer desbloqueo, si la bóveda tiene una carpeta de copia automática, aparece en ella un archivo `seguridad-antes-de-3-0-…sgbak`, y «Comprobar una copia» lo da por bueno con la contraseña maestra. Sale una vez el aviso «Copia hecha», con el nombre de ese archivo. Sin carpeta, sale antes «Copia antes de seguir», con «Exportar una copia antes» y «Seguir sin copia».
+- [ ] 3.0, parte 1, abrir la bóveda (**puerta de la etiqueta `v3.0.0`**): con el APK firmado desde `main`, después del PR de la 3.0, instalado al lado de la 2.1.2 o la 2.1.3, importa una copia de cada una de tus bóvedas, con los pasos de [cómo pasar a la 3.0](#si-ya-usas-clavero-cómo-pasar-a-la-30). Cada una se abre con su contraseña maestra y, al activarla en la 3.0, con la huella; las entradas, los 2FA y los adjuntos están completos. La antigua sigue instalada y abre las suyas. No la desinstales hasta terminar.
 - [ ] 3.0, parte 1, cifrar un archivo grande en un móvil arm64 (**puerta de la etiqueta `v3.0.0`**, no del PR): en Herramientas → «Cifrar archivos», con un archivo de unos 100 MB que no sea tuyo (por ejemplo, un vídeo de prueba), cifrar y descifrar con AES-256, con Camellia-256 y con la Cascada, cronometrado a mano, y apuntar los segundos. Lo mismo antes, con la 2.1.3, en el mismo móvil y con el mismo archivo. Los segundos se comparan con el umbral que está en el registro de la 3.0. En un móvil de 32 bits (armeabi-v7a) no hay medida mientras no haya uno para probar.

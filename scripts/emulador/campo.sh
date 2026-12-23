@@ -16,10 +16,16 @@ export ADB_TOPE="${ADB_TOPE:-60}"
 # The text fields of the screen, from the top (PruebaCampoActivity.kt).
 declare -A SITIO=(["Propio"]=1 ["De hoy"]=2 ["Propio 2"]=3 ["Propio numérico"]=4 ["Buscar"]=5 ["De hoy sin marca"]=6)
 CUANTOS=6
+# The two of the dialog, which are the only ones on the screen then.
+SITIO["Propio del diálogo"]=1 SITIO["De Android"]=2
+EN_DIALOGO=2
+# The number that the screen gives each field of ours (its order «foco», PruebaCampoActivity.kt).
+declare -A PROPIOS=(["Propio"]=1 ["Propio 2"]=2 ["Propio numérico"]=3 ["Propio del diálogo"]=4)
+cuantos_con() { case "$1" in "Propio del diálogo" | "De Android") echo "$EN_DIALOGO" ;; *) echo "$CUANTOS" ;; esac; }
 # «Clavero-93», what row 1 writes.
 CLAVE=0043006c0061007600650072006f002d00390033
 
-n_ordenes=0 n_resumenes=0 n_pantallas=0 n_tarde=0
+n_ordenes=0 n_resumenes=0 n_pantallas=0 n_tarde=0 n_recuperados=0 n_revividos=0
 declare -A fallos=() mala=()
 orden_de_fallos=()
 # fallo <row, or the measure> <text>: said at once the first time; all of them again at the end.
@@ -30,8 +36,24 @@ fallo() {
     fallos[$que]=$((${fallos[$que]:-0} + 1))
 }
 
-# What an answer of the test app may be, so that nothing else reaches the log.
-dato() { tr -d '\r' < "$1" | sed -n 's/^Broadcast completed: result=-1, data="\([0-9a-zñóíá -]*\)"$/\1/p'; }
+# What an answer of the test app may be, so that nothing else reaches the log: these phrases, or figures, alone or after what the
+# node has or before whether the keyboard reads the text. Any other one is as if there were none.
+FRASES='hecho|rechazado|sin campo|sin respuesta|orden desconocida|hexadecimal no válido|prueba|vacío|otra cosa|no estaba|sigue|con foco|sin foco|encendida|apagada|midiendo|no se puede medir'
+CIFRAS='(0x[0-9a-f]{1,8}|[0-9]{1,9}|-)( (0x[0-9a-f]{1,8}|[0-9]{1,9}|-)){0,5}( sí| no)?'
+DEL_NODO='((clave|editable|enfocable|nombre|pegar|poner|copiar|cortar) )*([0-9]{1,5}|otro texto)'
+dato() { tr -d '\r' < "$1" | sed -nE "s/^Broadcast completed: result=-1, data=\"($FRASES|$CIFRAS|$DEL_NODO)\"\$/\\1/p"; }
+# autoprueba_de_dato: what may pass and what may not.
+autoprueba_de_dato() {
+    local uno
+    for uno in "hecho" "no se puede medir" "3 0x81 0x3000005 0" "1 -" "10 0 0 10 - sí" "2100 4800" "clave editable enfocable nombre pegar poner 10" "clave otro texto"; do
+        printf 'Broadcasting: x\nBroadcast completed: result=-1, data="%s"\n' "$uno" > "$trabajo/teclado.txt"
+        [ "$(dato "$trabajo/teclado.txt")" = "$uno" ] || falla "El filtro de las respuestas no deja pasar una de las suyas."
+    done
+    for uno in "casa secreta" "hecho casa" "clavero 93" "casa" "10 casa"; do
+        printf 'Broadcast completed: result=-1, data="%s"\n' "$uno" > "$trabajo/teclado.txt"
+        [ -z "$(dato "$trabajo/teclado.txt")" ] || falla "El filtro de las respuestas deja pasar un texto."
+    done
+}
 # ordena <order> [hex] [n] [modifiers]: to the keyboard; its answer in $dicho. Not in a $(…): it counts.
 ordena() {
     local args=(--es orden "$1")
@@ -44,6 +66,8 @@ ordena() {
     if [ -z "$dicho" ]; then dicho="nada (el teclado no está en marcha o su respuesta no se entiende)"; return 1; fi
 }
 escribe() { ordena "$@" && [ "$dicho" = hecho ]; }
+# llega ordena …: the field has answered, whether it did it or refused it.
+llega() { "$@" && [[ "$dicho" == hecho || "$dicho" == rechazado ]]; }
 # pantalla_dice <order> [hex] [n]: to the screen (PruebaCampoActivity.kt); its answer in $trabajo/resumen.txt.
 pantalla_dice() {
     local args=(--es orden "$1")
@@ -88,23 +112,29 @@ espera_editor() {
     editor && [ "$tipo" != - ]
 }
 
+# From where to where the finger goes to see what is above; in a horizontal screen there is less room.
+BAJA="1000 600 1000 1100"
 # sitio_de <field>: its centre in $xy, from the page at its top.
 sitio_de() {
     local intento
     for intento in 1 2 3 4 5 6; do
         n_pantallas=$((n_pantallas + 1))
-        if pantalla && xy="$(py campo "$trabajo/ui.xml" "$paquete" "${SITIO[$1]}" "$CUANTOS" 2> /dev/null)"; then return 0; fi
-        # The page may be scrolled down.
-        if [ "$intento" -gt 1 ]; then adb_ shell input swipe 1000 600 1000 1100 200 > /dev/null 2>&1 || true; fi
+        if pantalla && xy="$(py campo "$trabajo/ui.xml" "$paquete" "${SITIO[$1]}" "$(cuantos_con "$1")" 2> /dev/null)"; then return 0; fi
+        # The page may be scrolled down. Outside a dialog, that would close it.
+        # shellcheck disable=SC2086
+        if [ "$intento" -gt 1 ] && [ "$(cuantos_con "$1")" = "$CUANTOS" ]; then adb_ shell input swipe $BAJA 200 > /dev/null 2>&1 || true; fi
         sleep 1
     done
-    motivo="no se ve entre los $CUANTOS campos de texto ($(py cuantos "$trabajo/ui.xml" "$paquete" 2> /dev/null || echo 0) nodos de la app)"
+    motivo="no se ve entre los $(cuantos_con "$1") campos de texto ($(py cuantos "$trabajo/ui.xml" "$paquete" 2> /dev/null || echo 0) nodos de la app)"
     return 1
 }
-# toca_campo <field>: touches it in its place, and waits until the test keyboard has it.
+tocado=""
+# toca_campo <field>: touches it in its place, and waits until the test keyboard has it. $tocado, if it got to touch it.
 toca_campo() {
     local antes
+    tocado=""
     sitio_de "$1" || return 1
+    tocado=1
     editor || true
     antes="${arranques:-0}"
     # shellcheck disable=SC2086
@@ -127,31 +157,81 @@ recibe() {
     [ "$quien" = "$1 1" ] && limpia
 }
 # enfoca <field>: touched, empty and proved to be the one that gets what is typed. If touching it is not enough, another field
-# is touched before, which makes Android give it a new connection; $recuperado says that it was needed.
+# is touched before, which makes Android give it a new connection; $recuperado says that it was needed. In a field of ours that
+# is a failure: it had gone deaf, as in row 18, and that must not end in green because the script brought it back. One that could
+# not be touched, because the screen could not be read, has not gone deaf: nobody has tried it (CI #190).
+# And until it has been tried no other one is touched: that could cure it unseen.
 enfoca() {
-    local intento otro="De hoy"
-    if [ "$1" = "$otro" ]; then otro="Buscar"; fi
+    local intento otro="De hoy" probado=""
+    case "$1" in "De hoy") otro="Buscar" ;; "Propio del diálogo") otro="De Android" ;; esac
     motivo="" recuperado=""
     for intento in 1 2 3; do
-        if [ "$intento" = 2 ]; then toca_campo "$otro" || true; recuperado=1; fi
+        if [ -n "$probado" ]; then toca_campo "$otro" || true; recuperado=1; fi
         pantalla_dice vacia || true
         if toca_campo "$1"; then
             if escribe confirma 0037; then
                 hay_texto
-                if [ "$quien" = "$1 1" ] && limpia; then return 0; fi
+                if [ "$quien" = "$1 1" ] && limpia; then
+                    if [ -n "$recuperado" ]; then
+                        n_recuperados=$((n_recuperados + 1))
+                        case "$1" in Propio*) fallo "«$1»" "no recibía lo que se escribe hasta tocar otro campo" ;; esac
+                    fi
+                    return 0
+                fi
                 motivo="al escribir una letra tiene texto: $quien"
             else
                 motivo="al escribir una letra, el teclado dice: $dicho"
             fi
         fi
+        if [ -n "$tocado" ]; then probado=1; fi
         sleep 1
     done
     return 1
 }
 
+# caso_de_enfoca <deaf or nothing> <times that the screen cannot be read>: enfoca itself, with an invented screen where touching
+# another field cures ours. It must be a failure whenever it was deaf, and never if it was not (T-1 of the second review of 0b.8).
+caso_de_enfoca() (
+    sordo="$1" ilegibles="$2" en="" dicho=hecho n_recuperados=0
+    sleep() { :; }
+    pantalla_dice() { :; }
+    escribe() { :; }
+    limpia() { :; }
+    hay_texto() { quien="$en 1"; if [ "$en" = Propio ] && [ -n "$sordo" ]; then quien=nadie; fi; }
+    fallo() { echo "$1 $2"; }
+    toca_campo() {
+        tocado=""
+        if [ "$ilegibles" -gt 0 ]; then ilegibles=$((ilegibles - 1)); return 1; fi
+        tocado=1 en="$1"
+        if [ "$1" != Propio ]; then sordo=""; fi
+    }
+    enfoca Propio || echo "no se puede"
+)
+# caso_de_cierres <what the counter says, or nothing if it fails>: mira_cierres with an invented Android (T-2).
+caso_de_cierres() (
+    cuenta="$1"
+    sleep() { :; }
+    adb_() { echo 36; }
+    py() { [ -n "$cuenta" ] && echo "$cuenta"; }
+    fallo() { echo "$1"; }
+    mira_cierres 2> /dev/null
+)
+autoprueba_de_lo_comun() {
+    local ilegibles
+    for ilegibles in 0 1 2; do
+        [ -z "$(caso_de_enfoca "" "$ilegibles")" ] || falla "«enfoca» da por sordo un campo que escribe ($ilegibles lecturas de la pantalla fallidas)."
+    done
+    for ilegibles in 0 1; do
+        [ "$(caso_de_enfoca sordo "$ilegibles")" = "«Propio» no recibía lo que se escribe hasta tocar otro campo" ] || falla "«enfoca» da por bueno un campo sordo ($ilegibles lecturas de la pantalla fallidas)."
+    done
+    [ -z "$(caso_de_cierres "2 0")" ] && [ -n "$(caso_de_cierres "0 0")" ] && [ -n "$(caso_de_cierres "2 1")" ] && [ -n "$(caso_de_cierres "")" ] || falla "«mira_cierres» da por bueno lo que no se ha podido contar."
+}
+
 # comienza <apk>: the test app, just installed.
 comienza() {
     py autoprueba
+    autoprueba_de_dato
+    autoprueba_de_lo_comun
     comprobar_apk "$1" "$paquete"
     # One left by an earlier step: Android takes a moment to forget its keyboard too, and that one must not pass for the new one.
     adb_ uninstall "$paquete" > /dev/null 2>&1 || true
@@ -161,6 +241,7 @@ comienza() {
     done
     instala "$1" "$paquete"
 }
+teclas() { adb_ shell input keyevent "$@" > /dev/null 2>&1; }
 # abre_la_prueba: the test keyboard in use and the test screen open and answering.
 abre_la_prueba() {
     adb_ shell settings put secure show_ime_with_hard_keyboard 1 > /dev/null 2>&1 || falla "No se puede poner el ajuste del teclado en pantalla."
@@ -180,6 +261,157 @@ abre_la_pantalla() {
         sleep 1
     done
     pid="$(pid_de "$paquete")"
+}
+
+# --- Gboard, touching its keys ---
+
+gboard="com.google.android.inputmethod.latin"
+pon_gboard() {
+    if ! esta_en_espanol; then motivo="$(reinicia_en_espanol 2>&1)" || { motivo="${motivo##*$'\n'}"; return 1; }; fi
+    pon_teclado "$gboard" 60 || return 1
+    motivo="$(prepara_gboard 2>&1)" || return 1
+    abre_la_pantalla
+}
+# teclea <key>…: touches those keys, one after another, where they were when the field was touched.
+teclea() {
+    local una xy_ orden=""
+    for una in "$@"; do
+        if [ "$una" = espacio ]; then xy_="$(py espacio "$trabajo/gboard.xml" "$gboard" 2> /dev/null)" || xy_=""
+        else xy_="$(py tecla "$trabajo/gboard.xml" "$gboard" "$una" 2> /dev/null)" || xy_=""; fi
+        if [ -z "$xy_" ]; then motivo="no se ve la tecla «$una» ($(como_es_el_teclado))"; return 1; fi
+        orden+="input tap $xy_; sleep 0.2; "
+    done
+    adb_ shell "$orden" > /dev/null 2>&1 || { motivo="no se puede tocar el teclado"; return 1; }
+}
+# Names of keys and counts, never what is typed: enough to know which layout it is.
+como_es_el_teclado() {
+    local fila borrar
+    fila="$(py fila "$trabajo/gboard.xml" "$gboard" a 2> /dev/null)" || fila="0"
+    borrar="$(py borrar "$trabajo/gboard.xml" "$gboard" 2> /dev/null)" || borrar="ninguna"
+    echo "$(py cuantos "$trabajo/gboard.xml" "$gboard" 2> /dev/null || echo 0) nodos de Gboard; en la fila de la «a», ${fila%% *} teclas; la de borrar, $borrar"
+}
+# ve_gboard <key>: its keys as they are now, with that one among them, in $trabajo/gboard.xml.
+ve_gboard() {
+    local fin=$((SECONDS + 20))
+    while [ "$SECONDS" -lt "$fin" ]; do
+        n_pantallas=$((n_pantallas + 1))
+        if pantalla_ventanas; then
+            mv "$trabajo/ui.xml" "$trabajo/gboard.xml"
+            if py tecla "$trabajo/gboard.xml" "$gboard" "$1" > /dev/null 2>&1; then return 0; fi
+        fi
+        sleep 1
+    done
+    motivo="no se ve la tecla «$1» de Gboard ($(como_es_el_teclado))"
+    return 1
+}
+# The number row may not be there: then, through the keyboard of symbols.
+teclea_7() {
+    if teclea 7; then return 0; fi
+    teclea símbolos && ve_gboard 7 && teclea 7 letras && ve_gboard a
+}
+limpia_g() { pide vacia && pide reinicia && sleep 1; }
+enfoca_g() {
+    local intento
+    motivo=""
+    for intento in 1 2 3; do
+        pide vacia || true
+        # shellcheck disable=SC2086
+        if sitio_de "$1" && adb_ shell input tap $xy > /dev/null 2>&1 && ve_gboard a && limpia_g && teclea a; then
+            mide "$1" bien=a "una A mayúscula=A" nada=
+            if [ "$cual" = bien ] && limpia_g; then if [ "$intento" -gt 1 ]; then n_recuperados=$((n_recuperados + 1)); fi; return 0; fi
+            motivo="al tocar la «a» de Gboard: $cual"
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+# --- What is measured, and what is only written down ---
+
+cual=""
+declare -A apuntes=()
+orden_de_apuntes=()
+# apunta <measure> <answer>: written down, with no right answer. At the end, the different ones it gave, each with its times.
+apunta() {
+    if [ -z "${apuntes[$1]:-}" ]; then orden_de_apuntes+=("$1"); fi
+    apuntes[$1]+="$2"$'\n'
+}
+di_apuntes() {
+    local que
+    for que in "${orden_de_apuntes[@]}"; do
+        di "Se apunta. $que: $(printf '%s' "${apuntes[$que]}" | awk '{ if (!($0 in n)) orden[++k] = $0; n[$0]++ } END { for (i = 1; i <= k; i++) printf "%s%s (%d)", (i > 1 ? "; " : ""), orden[i], n[orden[i]] }')."
+    done
+}
+# mide <field> <name=text>…: in $cual, the name of what the field has (emulador.py cual). It looks up to three times until it
+# is the first name: a key takes a moment.
+mide() {
+    local intento primero="${2%%=*}"
+    for intento in 1 2 3; do
+        sleep 0.5
+        pantalla_dice resumen || true
+        cual="$(py cual "$trabajo/resumen.txt" "$@")" || cual="sin respuesta"
+        if [ "$cual" = "$primero" ]; then
+            if [ "$intento" -gt 1 ]; then n_tarde=$((n_tarde + 1)); fi
+            return 0
+        fi
+        sleep 1
+    done
+}
+# exige <measure> <field> bien=<text> <name=text>…: a failure if it is not the first one.
+exige() {
+    local que="$1"
+    shift
+    mide "$@"
+    [ "$cual" = bien ] || { fallo "$que" "$cual"; return 1; }
+}
+# listo <measure> <field>: empty, and the one that gets what is typed. Touched again only if it is not. One of ours that had the
+# focus and still needed that is counted apart, in $n_revividos (S-7 of the review of task 0b.8).
+listo() {
+    if limpia && escribe confirma 0037; then
+        hay_texto
+        if [ "$quien" = "$2 1" ] && limpia; then return 0; fi
+    fi
+    if [ -n "${PROPIOS[$2]:-}" ] && pide foco && [ "$dicho" = "${PROPIOS[$2]}" ]; then
+        n_revividos=$((n_revividos + 1))
+        apunta "Un campo propio con el foco que no escribía y se ha tocado otra vez" "$1"
+    fi
+    enfoca "$2" || { fallo "$1" "no se puede escribir en «$2»: $motivo"; return 1; }
+}
+opciones_del_menu=""
+# abre_menu <field>: held, and what its menu has in $opciones_del_menu. The screen that has it stays in $trabajo/ui.xml.
+abre_menu() {
+    local fin
+    motivo=""
+    sitio_de "$1" || return 1
+    # shellcheck disable=SC2086
+    adb_ shell input swipe $xy $xy 900 > /dev/null 2>&1 || { motivo="no se puede tocar la pantalla"; return 1; }
+    fin=$((SECONDS + 10))
+    while [ "$SECONDS" -lt "$fin" ]; do
+        n_pantallas=$((n_pantallas + 1))
+        if pantalla_ventanas && opciones_del_menu="$(py menu "$trabajo/ui.xml")" && [ "$opciones_del_menu" != "ninguna opción" ]; then return 0; fi
+        sleep 1
+    done
+    motivo="no sale ningún menú tras mantener pulsado «$1»"
+    return 1
+}
+sin_registro=""
+# bien_en <start of the measure>: «bien» or not. A field of ours that went deaf is nobody's «bien».
+bien_en() { local que; for que in "${orden_de_fallos[@]}"; do if [[ "$que" == "$1"* || "$que" == "«Propio"* ]]; then echo "MAL"; return; fi; done; echo "bien, 3 de 3 veces"; }
+
+# mira_cierres: whether Android has on record any crash or ANR of the test app since it was installed (ApplicationExitInfo: 4, 5
+# and 6). Its control is the close that this very function asks for, which has to be there.
+mira_cierres() {
+    local malos=0 todos=0 sdk
+    sdk="$(adb_ shell getprop ro.build.version.sdk 2> /dev/null | tr -d '\r')" || sdk=""
+    # The reduced run on Android 9 (DD-5): before Android 11 there is no such record.
+    if [ "${sdk:-36}" -lt 30 ]; then sin_registro=1; return 0; fi
+    adb_ shell am force-stop "$paquete" > /dev/null 2>&1 || true
+    sleep 2
+    adb_ shell dumpsys activity exit-info "$paquete" > "$trabajo/dumpsys.txt" 2> /dev/null || true
+    read -r todos malos < <(py cierres "$trabajo/dumpsys.txt" || echo 0 0) || true
+    rm -f "$trabajo/dumpsys.txt"
+    if [ "$todos" -eq 0 ]; then fallo "B10, cierres" "Android no apunta ni el que acaba de pedir el guion: no ver ninguno no prueba nada"
+    elif [ "$malos" -gt 0 ]; then fallo "B10, cierres" "Android apunta $malos cierres por un fallo o por no responder"; fi
 }
 
 # cuenta_fallos <text>: each failure and how many times; red if there is any.

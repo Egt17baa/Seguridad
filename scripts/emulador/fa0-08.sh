@@ -42,6 +42,15 @@ abre
 espera_texto "$no_carga" || falla "Control: sin el núcleo x86_64 no sale la pantalla de fallo del núcleo, así que no verla no probaría nada."
 if se_ve "$primera"; then falla "Control: sin el núcleo sale la primera pantalla de Clavero."; fi
 di "Control: el mismo APK sin su núcleo enseña la pantalla de fallo del núcleo."
+# Task P.2 (RB-4): the same screen with the light and the dark theme; its colours are Material's (NucleoAbiSourceTest).
+for modo in no yes; do
+    adb_ shell cmd uimode night "$modo" > /dev/null
+    [ "$(adb_ shell cmd uimode night | tr -d '\r')" = "Night mode: $modo" ] || falla "Control: Android no cambia de tema (night $modo)."
+    adb_ shell am force-stop "$paquete"
+    abre
+    espera_texto "$no_carga" || falla "Control: la pantalla de fallo del núcleo no sale con el tema night $modo."
+done
+di "Control: esa pantalla sale con el tema claro y con el oscuro."
 pid="$(pid_de "$paquete")"
 [[ "$pid" =~ ^[0-9]+$ ]] || falla "Control: Clavero sin su núcleo no tiene un proceso."
 adb_ shell 'rm -f /data/tombstones/*'

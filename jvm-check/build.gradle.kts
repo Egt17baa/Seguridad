@@ -59,13 +59,15 @@ tasks.test {
     // SourceTextsTest, PlatformSourcesTest). The same list is in app/build.gradle.kts. Plain files, resolved at
     // configuration time: configuration-cache safe.
     inputs.files(
-        "../README.md", "../NOTICE", "../SECURITY.md",
-        "../docs/privacidad.html", "../docs/ficha-google-play.md", "../docs/PUBLICAR.md",
+        "../README.md", "../NOTICE", "../SECURITY.md", "../.gitignore",
+        "../docs/privacidad.html", "../docs/ficha-google-play.md", "../docs/PUBLICAR.md", "../docs/PUBLICAR-PLAY.md",
         "../docs/superpowers/specs/2026-10-27-seguridad-1.3.0-textos.md",
         "../.github/workflows/build-apk.yml",
         "../app/build.gradle.kts", "../app/src/main/AndroidManifest.xml",
         // 3.0, task 1.7 bis (C-5): the licence texts and the core's licence and cargo-deny rules (LicenciaGplTest).
         "../LICENSE", "../LICENSES/Apache-2.0.txt", "../nucleo/Cargo.toml", "../nucleo/clippy.toml", "../nucleo/deny.toml",
+        // 3.0, task P.3: the pinned SDK (SdkFijadoTest, WorkflowHardeningTest).
+        "../sdk-versions.properties", "../gradle.properties",
     ).withPropertyName("textsReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     // 3.0, task 1.9 bis: the copy of twofish, its licences and its notices (CrateLicensesTest).
     inputs.dir("../nucleo/terceros").withPropertyName("tercerosReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)

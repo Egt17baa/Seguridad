@@ -12,6 +12,16 @@ import org.junit.Test
 import java.io.File
 
 /**
+ * Product names, found in any case as a part of a literal, so a name glued to other letters («GoogleDrive»,
+ * «misBitwarden», «MiEdge») is caught too: the formats the import screen reads, and the two products the vault form
+ * named as examples before 1.4.0 («Binance» and «Ledger»), so they cannot come back. NotasDeVersionTest uses it too.
+ */
+internal val OTHER_PRODUCT_NAMES = listOf(
+    "bitwarden", "aegis", "2fas", "firefox", "mozilla", "apple", "safari", "icloud", "chrome", "chromium", "brave", "steam",
+    "keepass", "google", "microsoft", "edge", "binance", "ledger",
+)
+
+/**
  * Rulings R2, R7, R8 and R8a: the names of other products appear only in the string literals of `imports/ImportTexts.kt`
  * (Task 9 adds the screen's texts to this test). Outside it, only the exact literals of [ALLOWED] may name one: texts
  * from before 1.4.0 and a licence attribution. No word is exempted: a new literal with «Google» anywhere else fails.
@@ -19,17 +29,7 @@ import java.io.File
  */
 class ImportTextsTest {
     /**
-     * Product names, found in any case as a part of a literal, so a name glued to other letters («GoogleDrive»,
-     * «misBitwarden», «MiEdge») is caught too: the formats the import screen reads, and the two products the vault form
-     * named as examples before 1.4.0 («Binance» and «Ledger»), so they cannot come back.
-     */
-    private val names = listOf(
-        "bitwarden", "aegis", "2fas", "firefox", "mozilla", "apple", "safari", "icloud", "chrome", "chromium", "brave", "steam",
-        "keepass", "google", "microsoft", "edge", "binance", "ledger",
-    )
-
-    /**
-     * Ordinary words that contain a name of [names] and are not that product, found as whole words and taken out before
+     * Ordinary words that contain a name of [OTHER_PRODUCT_NAMES] and are not that product, found as whole words and taken out before
      * the search. Empty: no literal of the app has one today («edge» was only inside «Ledger», now gone). A word joins
      * this list only when a real text needs it, written here in lower case.
      */
@@ -74,7 +74,7 @@ class ImportTextsTest {
     private fun namesIn(text: String, exceptions: List<String> = ordinaryWords): List<String> {
         var lower = text.lowercase()
         for (w in exceptions) lower = Regex("(?<![\\p{L}\\p{N}])${Regex.escape(w)}(?![\\p{L}\\p{N}])").replace(lower, " ")
-        return names.filter { it in lower }
+        return OTHER_PRODUCT_NAMES.filter { it in lower }
     }
 
     /** Each literal of [sources] that names another product and is neither in [TEXTS_FILE] nor in [ALLOWED]. */

@@ -87,6 +87,11 @@ class TecladoDePrueba : InputMethodService() {
         } ?: SIN_CAMPO
         // Whether Android lets it through, only the text of the fields tells.
         orden == "vieja" -> guardada?.let { if (tecla(n, m, it)) HECHO_POR_EL_TECLADO else "rechazado" } ?: SIN_CAMPO
+        // B6: what is pasted goes to the clipboard from this process, and the app has it only because the field reads it.
+        orden == "pon" -> {
+            ponEnElPortapapeles(this, u)
+            HECHO_POR_EL_TECLADO
+        }
         else -> escribe(orden, u, n, conexion(), m)
     }
 

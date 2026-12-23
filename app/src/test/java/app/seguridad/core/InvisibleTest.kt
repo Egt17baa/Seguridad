@@ -22,9 +22,10 @@ class InvisibleTest {
 
     /**
      * The format characters (Cf) that Unicode 14.0 and 15.0 added: U+0890 and U+0891 (14.0) and U+13439 to U+1343F
-     * (15.0). core/Invisible.kt is written from Unicode 15.0, but the JDK that runs these tests may be older: the CI's
-     * JDK 17 has Unicode 13.0, where they are unassigned. Without them, a test that compares with the JDK's own Cf would
-     * pass on JDK 21 and fail on JDK 17.
+     * (15.0). core/Invisible.kt is written from Unicode 15.0, but the JDK that runs these tests may be older: a JDK 17 has
+     * Unicode 13.0, where they are unassigned. Without them, a test that compares with the JDK's own Cf would pass on
+     * JDK 21 and fail on JDK 17. Since task P.4 of 3.0 every run of the CI is on JDK 21 (Unicode 15.0): none sees an older
+     * Unicode any more.
      */
     private val formatAddedAfterUnicode13 = listOf(0x0890, 0x0891) + (0x13439..0x1343F)
 

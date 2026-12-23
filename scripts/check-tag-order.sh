@@ -5,8 +5,8 @@
 #
 #   GITHUB_REF_NAME=v2.1.2 GITHUB_SHA=<commit> bash scripts/check-tag-order.sh
 #
-# Run by build-firma and play-bundle (.github/workflows/build-apk.yml), on a pushed v* tag, before anything is built or
-# signed. The tags must already be in the checkout (fetch-depth 0, then git fetch --tags --force in the workflow).
+# Run by scripts/publicar/puerta.sh (the job puerta of .github/workflows/build-apk.yml), on a pushed v* tag, before the
+# signing is approved. The tags must already be in the checkout (fetch-depth 0, then git fetch --tags --force there).
 #
 # Fails (exit 1) if:
 #   - the tag is not exactly vX.Y.Z (lower-case v, three numbers without leading zeros, round 2, m-A): vprueba,
@@ -47,7 +47,7 @@ fi
 # wrong tag that its own run refused stays in the repository; with only the newest as reference, a second wrong tag on
 # an old commit of main would pass. The tags match $re, so splitting $earlier on blanks is safe (no blank, no glob).
 for t in $earlier; do
-  if ! git merge-base --is-ancestor "$t^{commit}" "$sha"; then
+  if ! git merge-base --is-ancestor "refs/tags/$t^{commit}" "$sha"; then
     echo "::error::El commit $sha de $tag no desciende del de $t: no se firma."
     exit 1
   fi

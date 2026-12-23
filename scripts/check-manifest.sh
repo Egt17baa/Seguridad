@@ -19,9 +19,13 @@
 #   - app.seguridad.MainActivity is missing or has no empty android:taskAffinity (2.0, audit B-2, the owner's decision
 #     of 21-11-2026: in aapt2 dump xmltree, A: android:taskAffinity(0x01010012)="" inside its E: activity), so no other
 #     app's activity can join Clavero's task. It is the only difference of the manifest from Clavero 1.4.3 besides
-#     versionName and versionCode (the CI sets it, the run's number);
+#     versionName and versionCode;
 #   - the permissions (aapt2 dump permissions) are not exactly those of Seguridad 1.2.2 (EXPECTED_PERMISSIONS);
 #   - with --release, the APK is debuggable;
+#   - with --release (3.0, task P.4), its versionCode or its versionName is not that of app/build.gradle.kts, or it carries
+#     what changes with every build or with the clone, so it would not be reproducible: the block 0x504b4453 of the signing
+#     zone or BUNDLE-METADATA/…/dependencies.pb (the dependencies, encrypted for Google Play) or version-control-info.textproto
+#     (the commit);
 #   - the final manifest has any <uses-library> or <uses-native-library> (E: uses-library or E: uses-native-library in
 #     aapt2 dump xmltree), also with required="false" and also in a debug APK (3.0, part 1, task 1.1 bis, the director's
 #     ruling of 9-12-2026, and review M-5: the two of androidx.window are removed in app/src/main/AndroidManifest.xml,
@@ -36,7 +40,8 @@
 # published, are ignored: the script says so and exits 0 without its checks. With --release it fails instead: they are never
 # a release. Only those two exact packages; any other goes through every check.
 #
-# aapt2: $AAPT2, else the newest $ANDROID_HOME/build-tools/*/aapt2 (or /opt/android-sdk), else the one on PATH.
+# aapt2: $AAPT2, else the one of the build-tools pinned in sdk-versions.properties (task P.3), in $ANDROID_HOME (or
+# /opt/android-sdk). No other: another version may print the manifest in another way.
 set -euo pipefail
 
 # From `aapt2 dump permissions` on the Seguridad 1.2.2 release APK (commit 71c9964); its debug APK gives the same.
@@ -75,13 +80,12 @@ if [[ "$apk" == *.aab ]]; then file_kind="AAB"; else file_kind="APK"; fi
 
 find_aapt2() {
   if [ -n "${AAPT2:-}" ]; then echo "$AAPT2"; return; fi
-  local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}" newest
-  newest="$(ls -d "$sdk"/build-tools/*/ 2>/dev/null | sort -V | tail -n 1)"
-  if [ -n "$newest" ] && [ -x "${newest}aapt2" ]; then echo "${newest}aapt2"; return; fi
-  command -v aapt2 || true
+  local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}" pinned
+  pinned="$(sed -n 's/^buildTools=//p' "$(dirname "${BASH_SOURCE[0]}")/../sdk-versions.properties")"
+  echo "$sdk/build-tools/${pinned:?}/aapt2"
 }
 AAPT2_BIN="$(find_aapt2)"
-[ -n "$AAPT2_BIN" ] && [ -x "$AAPT2_BIN" ] || { echo "check-manifest: no se encuentra aapt2 (define AAPT2 o ANDROID_HOME)" >&2; exit 2; }
+[ -n "$AAPT2_BIN" ] && [ -x "$AAPT2_BIN" ] || { echo "check-manifest: no se encuentra ${AAPT2_BIN:-aapt2} (define AAPT2, o ANDROID_HOME con las build-tools fijadas: bash scripts/android-sdk.sh <carpeta> --solo build-tools)" >&2; exit 2; }
 
 # R-29: an AAB is checked through a proto APK with its base module's manifest and resource table.
 dumped="$apk"
@@ -225,6 +229,52 @@ fi
 
 [ "$main_activity" -eq 1 ] || fail "$MAIN_ACTIVITY aparece $main_activity veces en el manifiesto (debe estar una vez)"
 [ "$file_provider" -eq 1 ] || fail "$FILE_PROVIDER aparece $file_provider veces en el manifiesto (debe estar una vez)"
+
+# Task P.4: the version of Gradle, and nothing that would keep the APK from being reproduced from its source.
+if [ "$release" = true ]; then
+  gradle="$(dirname "${BASH_SOURCE[0]}")/../app/build.gradle.kts"
+  want_code="$(sed -n 's/^ *versionCode = \([0-9][0-9]*\)$/\1/p' "$gradle")"
+  want_name="$(sed -n 's/^ *versionName = "\([0-9.]*\)"$/\1/p' "$gradle")"
+  [[ "$want_code" =~ ^[0-9]+$ && "$want_name" =~ ^[0-9.]+$ ]] || fail "app/build.gradle.kts no tiene un versionCode y un versionName escritos"
+  code="$(printf '%s\n' "$tree" | sed -n 's/^ *A: .*:versionCode(0x0101021b)=\([0-9]*\).*/\1/p')"
+  name="$(printf '%s\n' "$tree" | sed -n 's/^ *A: .*:versionName(0x0101021c)="\([^"]*\)".*/\1/p')"
+  [ "$code" = "$want_code" ] || fail "el $file_kind lleva versionCode ${code:-ninguno}, y app/build.gradle.kts dice $want_code"
+  [ "$name" = "$want_name" ] || fail "el $file_kind lleva versionName ${name:-ninguno}, y app/build.gradle.kts dice $want_name"
+
+  # One line per thing found; it fails (and so does the check) if the file is not a zip it understands.
+  if extra="$(python3 -I - "$apk" <<'PY'
+import struct, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for n in z.namelist():
+        if n.endswith("version-control-info.textproto") or n.endswith("com.android.tools.build.libraries/dependencies.pb"):
+            print(n)
+    at = z.start_dir  # the central directory; the signing block, if any, ends just before it
+with open(sys.argv[1], "rb") as f:
+    f.seek(max(at - 24, 0))
+    end = f.read(min(at, 24))
+    if end[8:] == b"APK Sig Block 42":
+        size = struct.unpack("<Q", end[:8])[0]
+        if not 24 <= size <= at - 8:
+            sys.exit("a signing block that does not fit")
+        f.seek(at - size - 8)
+        block = f.read(size + 8)
+        if struct.unpack("<Q", block[:8])[0] != size:
+            sys.exit("a signing block with two sizes")
+        pairs, i = block[8:-24], 0
+        while i < len(pairs):
+            n, key = struct.unpack("<QI", pairs[i:i + 12])
+            if n < 4 or i + 8 + n > len(pairs):
+                sys.exit("a signing block with a pair that does not fit")
+            if key == 0x504B4453:
+                print("0x504b4453")
+            i += 8 + n
+PY
+)"; then
+    [ -z "$extra" ] || fail "el $file_kind lleva datos de la compilación que lo hacen irrepetible: $(paste -sd ' ' - <<< "$extra")"
+  else
+    fail "no se puede leer la zona de firma del $file_kind"
+  fi
+fi
 
 expected_sorted="$(printf '%s\n' "$EXPECTED_PERMISSIONS" | LC_ALL=C sort)"
 actual_sorted="$(printf '%s\n' "$perms" | sed '/^$/d' | LC_ALL=C sort)"

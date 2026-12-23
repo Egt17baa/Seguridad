@@ -214,10 +214,13 @@ class AppNameTest {
 
     @Test
     fun theReleaseApkIsNamedAfterClaveroAndTheWorkflowKeepsItsFile() {
-        // The workflow's run number is the versionCode: its file name never changes (docs/PUBLICAR.md, 3.4).
         val workflow = read(".github/workflows/build-apk.yml")
-        assertTrue("Clavero-\${{ github.ref_name }}.apk" in workflow)
-        assertTrue("Clavero-\${{ github.ref_name }}.apk.sha256" in workflow)
+        assertTrue("apk=\"Clavero-\$GITHUB_REF_NAME.apk\"" in workflow)
+        assertTrue("fuentes=\"Clavero-\${GITHUB_REF_NAME#v}-source.tar.gz\"" in workflow)
         assertFalse(workflow, oldName in workflow)
+        // 3.0, task P.8: the title of the release and what goes under its notes.
+        assertTrue("self.titulo = f\"Clavero {etiqueta[1:]}\"" in read("scripts/publicar/publicar.py"))
+        assertEquals(emptyList<String>(), oldNamesIn(read("scripts/publicar/bloque-notas.md")))
+        assertEquals(emptyList<String>(), oldNamesIn(read("docs/versiones/README.md")))
     }
 }

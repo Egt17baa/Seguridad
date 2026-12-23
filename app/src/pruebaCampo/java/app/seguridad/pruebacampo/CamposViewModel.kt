@@ -58,6 +58,8 @@ class CamposViewModel : ViewModel() {
     var ver by mutableStateOf(false)
     var dialogo by mutableStateOf(false)
     var resultado by mutableStateOf("")
+    /** Of the last «Medir», for the scripts: [enMicros], or why there is none. */
+    var medida = ""
     var soltados by mutableStateOf(false)
         private set
 
@@ -102,6 +104,9 @@ suspend fun medirEnTandas(logica: LogicaDelCampo, tandas: Int, veces: Int, desca
     }
     return tiempos
 }
+
+/** «p50 p99» in whole microseconds, rounded up. */
+fun enMicros(tiempos: LongArray): String = listOf(50, 99).joinToString(" ") { "${(percentil(tiempos, it) + 999) / 1000}" }
 
 /** The smallest time that [p] % of [tiempos] do not go over. */
 fun percentil(tiempos: LongArray, p: Int): Long = tiempos.sorted()[(tiempos.size * p + 99) / 100 - 1]

@@ -2,12 +2,13 @@
 # Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 name: Security advisories
 
-# 3.0, part 1 (RA-1 of the branch review, R14-21 of the director): the security advisories of the crates of nucleo/, once a
-# week, also when nobody touches the repository. The same tools, versions and commands as the job nucleo of build-apk.yml,
-# which runs them on every push (WorkflowHardeningTest compares both). Limits, from GitHub's documentation («Events that
-# trigger workflows», schedule): a scheduled workflow only runs on the default branch, so this one does nothing until 3.0 is
-# on main; in a public repository it is disabled after 60 days with no activity, and it has to be turned on again by hand;
-# and it can be late, or dropped, under high load, above all at the start of an hour (docs/PUBLICAR.md, 3.7).
+# 3.0, part 1 (RA-1 of the branch review, R14-21 of the director): the security advisories of the crates of nucleo/ and,
+# since task P.9, those of the Gradle modules and of the actions (job osv), once a week, also when nobody touches the
+# repository. For the crates, the same tools, versions and commands as the job nucleo of build-apk.yml, which runs them
+# on every push (WorkflowHardeningTest compares both). Limits, from GitHub's documentation («Events that trigger
+# workflows», schedule): a scheduled workflow only runs on the default branch, so this one does nothing until 3.0 is on
+# main; in a public repository it is disabled after 60 days with no activity, and it has to be turned on again by hand;
+# and it can be late, or dropped, under high load, above all at the start of an hour (docs/PUBLICAR.md, section 9).
 on:
   schedule:
     - cron: "43 4 * * 3"
@@ -47,3 +48,17 @@ jobs:
       - name: Advisories (cargo-audit)
         working-directory: nucleo
         run: cargo audit
+
+  # 3.0, task P.9: what cargo-deny and cargo-audit do not see. It asks OSV (api.osv.dev) for each module of the two
+  # verification-metadata.xml and each action, by name and version. Red with an advisory that config/avisos-aceptados.txt does
+  # not accept, or accepts for too long, or no longer exists; and red too if OSV could not be asked.
+  osv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Advisories of the Gradle modules and of the actions (OSV)
+        run: python3 -I scripts/avisos-osv.py

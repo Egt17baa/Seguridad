@@ -7,8 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * AU1-1 of the audit of part 1 of 3.0: with `pipefail`, `if tool | grep -q x` is false now and then although x is there.
@@ -38,7 +43,7 @@ class EarlyExitPipeTest {
     /** More than any pipe holds (a Linux pipe is at most 1 MiB for a normal user, and 64 KiB by default). */
     private val padding = "seq 1 400000"
 
-    private fun checkSo(needed: String, instructions: String): Pair<Int, String> {
+    private fun checkSo(needed: String, instructions: String, content: String = "not a real one", env: Map<String, String> = emptyMap()): Pair<Int, String> {
         val bin = "ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
         tool(
             "$bin/llvm-readelf",
@@ -55,8 +60,8 @@ class EarlyExitPipeTest {
             """.trimIndent(),
         )
         tool("$bin/llvm-objdump", "for i in $(seq 1 1200); do printf ' 0:\\tadd\\tx0\\n'; done\nfor i in $instructions; do printf ' 0:\\t%s\\tv0\\n' \"${'$'}i\"; done")
-        val so = tmp.root.resolve("lib.so").apply { writeText("not a real one") }
-        return bash(mapOf("ANDROID_NDK_HOME" to File(tmp.root, "ndk").path), "scripts/nucleo/comprobar-so.sh", so.path)
+        val so = tmp.root.resolve("lib.so").apply { writeText(content) }
+        return bash(env + mapOf("ANDROID_NDK_HOME" to File(tmp.root, "ndk").path), "scripts/nucleo/comprobar-so.sh", so.path)
     }
 
     @Test fun theArm64CheckOfTheSoIsNeverSkipped() {
@@ -68,19 +73,59 @@ class EarlyExitPipeTest {
         for (i in listOf("aese", "aesmc", "pmull")) assertTrue(badText, "has no $i instruction" in badText)
     }
 
+    /** 3.0, task P.6: the paths of the machine that builds, wherever they are and not only in /home, /root or /Users. */
+    @Test fun aSoWithAPathOfTheMachineIsRejected() {
+        val all = "aese aesmc pmull2"
+        for (name in listOf("HOME", "CARGO_HOME", "RUSTUP_HOME", "GITHUB_WORKSPACE", "RUNNER_TEMP")) {
+            val env = mapOf(name to "/mnt/build er")
+            val (code, text) = checkSo("libc.so", all, "x/mnt/build er/registry/src/a.rs", env)
+            assertEquals("$name: $text", 1, code)
+            assertTrue(text, "carries the path of $name" in text)
+            // Another path that only starts the same, and the ones of --remap-path-prefix.
+            checkSo("libc.so", all, "/mnt/build erased/a.rs /cargo/registry /nucleo/src", env).let { (c, t) -> assertEquals(t, 0, c) }
+        }
+        checkSo("libc.so", all, "/root/.cargo/registry").let { (c, t) -> assertEquals(1, c); assertTrue(t, "carries a path of the machine" in t) }
+        // «/» or nothing is no path to look for.
+        for (v in listOf("/", "")) checkSo("libc.so", all, "a/b", mapOf("RUNNER_TEMP" to v)).let { (c, t) -> assertEquals(t, 0, c) }
+    }
+
     @Test fun aSoThatNeedsLiblogIsAlwaysRejected() {
         val (code, text) = checkSo("liblog.so", "aese aesmc pmull")
         assertEquals(text, 1, code)
         assertTrue(text, "needs liblog.so" in text)
     }
 
-    private fun checkManifest(library: String): Pair<Int, String> {
+    /** A zip with [entry] and, before its central directory, an APK signing block with a pair for each id of [blocks]; [broken]: its two sizes differ. */
+    private fun apk(entry: String, blocks: List<Int>, broken: Boolean): ByteArray {
+        val zip = ByteArrayOutputStream().also { out -> ZipOutputStream(out).use { it.putNextEntry(ZipEntry(entry)); it.write(1) } }.toByteArray()
+        if (blocks.isEmpty()) return zip
+        val end = zip.size - 22
+        val b = ByteBuffer.wrap(zip).order(ByteOrder.LITTLE_ENDIAN)
+        val at = b.getInt(end + 16)
+        val size = blocks.size * (8L + 4 + 4) + 8 + 16
+        val sig = ByteBuffer.allocate(size.toInt() + 8).order(ByteOrder.LITTLE_ENDIAN)
+            .putLong(if (broken) size + 1 else size).apply { for (id in blocks) putLong(8).putInt(id).putInt(0) }
+            .putLong(size).put("APK Sig Block 42".toByteArray()).array()
+        b.putInt(end + 16, at + sig.size)
+        return zip.copyOfRange(0, at) + sig + zip.copyOfRange(at, zip.size)
+    }
+
+    private val gradle = File(repo, "app/build.gradle.kts").readText()
+    private val code = Regex("""versionCode = ([0-9]+)""").find(gradle)?.groupValues?.get(1).orEmpty()
+    private val name = Regex("""versionName = "([^"]*)"""").find(gradle)!!.groupValues[1]
+
+    private fun checkManifest(
+        library: String, versionCode: String = code, versionName: String = name, entry: String = "classes.dex",
+        blocks: List<Int> = emptyList(), broken: Boolean = false,
+    ): Pair<Int, String> {
         val permissions = Regex("(?s)EXPECTED_PERMISSIONS=\"(.*?)\"\n").find(File(repo, "scripts/check-manifest.sh").readText())!!.groupValues[1]
         File(tmp.root, "permissions.txt").writeText(permissions + "\n")
         val ns = "http://schemas.android.com/apk/res/android"
         File(tmp.root, "tree.txt").writeText(
             """
             |E: manifest (line=2)
+            |  A: $ns:versionCode(0x0101021b)=$versionCode
+            |  A: $ns:versionName(0x0101021c)="$versionName" (Raw: "$versionName")
             |    E: application (line=9)
             |$library
             |        E: activity (line=20)
@@ -94,7 +139,7 @@ class EarlyExitPipeTest {
             """.trimMargin() + "\n" + "        E: meta-data (line=40)\n".repeat(60_000),
         )
         val aapt2 = tool("aapt2", "case \"${'$'}2\" in xmltree) cat '${tmp.root}/tree.txt' ;; permissions) cat '${tmp.root}/permissions.txt' ;; *) exit 3 ;; esac")
-        val apk = File(tmp.root, "app.apk").apply { writeText("not a real one") }
+        val apk = File(tmp.root, "app.apk").apply { writeBytes(this@EarlyExitPipeTest.apk(entry, blocks, broken)) }
         return bash(mapOf("AAPT2" to aapt2.path), "scripts/check-manifest.sh", "--release", apk.path)
     }
 
@@ -106,6 +151,26 @@ class EarlyExitPipeTest {
             assertEquals("$tag: $text", 1, code)
             assertTrue(text, "uses-library en el manifiesto final: org.example" in text)
         }
+    }
+
+    /** 3.0, task P.4: a release has the version of Gradle and says nothing of its clone nor, for Google, of its dependencies. */
+    @Test fun aReleaseHasItsVersionAndNoMetadata() {
+        val none = "        E: meta-data (line=10)"
+        val v2 = 0x7109871a
+        val padding = 0x42726577
+        for (signature in listOf(emptyList(), listOf(v2), listOf(v2, padding))) checkManifest(none, blocks = signature).let { (c, text) -> assertEquals(text, 0, c) }
+        fun refused(why: String, result: Pair<Int, String>) {
+            assertEquals(result.second, 1, result.first)
+            assertTrue(result.second, why in result.second)
+        }
+        refused("versionCode 143", checkManifest(none, versionCode = "143"))
+        refused("versionName 2.1.2", checkManifest(none, versionName = "2.1.2"))
+        // In a real APK Google's block goes after the v2 one (review of P.4, B-2).
+        for (blocks in listOf(listOf(0x504b4453), listOf(v2, 0x504b4453), listOf(v2, padding, 0x504b4453))) refused("0x504b4453", checkManifest(none, blocks = blocks))
+        refused("no se puede leer la zona de firma del APK", checkManifest(none, blocks = listOf(v2), broken = true))
+        refused("version-control-info", checkManifest(none, entry = "META-INF/version-control-info.textproto"))
+        refused("version-control-info", checkManifest(none, entry = "base/root/META-INF/version-control-info.textproto"))
+        refused("dependencies.pb", checkManifest(none, entry = "BUNDLE-METADATA/com.android.tools.build.libraries/dependencies.pb"))
     }
 
     /** The words of the command that starts at [from], up to what ends it, without its quotes. */
