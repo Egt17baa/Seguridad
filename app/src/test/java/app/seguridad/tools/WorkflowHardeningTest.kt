@@ -1478,7 +1478,7 @@ class WorkflowHardeningTest {
         if (on.size != 3 || on[0] != "  schedule:" || on[2] != "  workflow_dispatch:") problems += "on: $on"
         // Once a week, at a minute that is not the start of an hour (GitHub's documentation: high load).
         if (!Regex("""    - cron: "([1-9]|[1-5][0-9]) ([0-9]|1[0-9]|2[0-3]) \* \* [0-6]"""").matches(on.getOrElse(1) { "" })) problems += "cron: ${on.getOrNull(1)}"
-        if (code.mapNotNull { it.first }.toSet() != setOf("avisos")) problems += "jobs"
+        if (code.mapNotNull { it.first }.toSet() != setOf("avisos", "osv")) problems += "jobs"
         // RA-7: what is around the steps, exact: a `defaults`, an `env`, a container, another runner or another commit in the
         // checkout would leave the steps below as they are and check nothing.
         val top = code.map { it.second.trimEnd() }.filterNot { it.startsWith(" ") }
@@ -1499,9 +1499,24 @@ class WorkflowHardeningTest {
             val expected = commands(yaml, "nucleo", name)
             if (expected == null || commands(y, "avisos", name) != expected) problems += name
         }
-        val steps = code.map { it.second }.filter { it.startsWith("      - ") }
+        val steps = job.filter { it.startsWith("      - ") }
         if (steps.size != 5) problems += "steps: $steps"
+        // 3.0, task P.9: what cargo-deny does not see, the Gradle modules and the actions. Its lines and no others.
+        val osv = code.filter { it.first == "osv" }.map { it.second.trimEnd() }
+        val expected = listOf("  osv:", "    runs-on: ubuntu-latest", "    timeout-minutes: 15", "    steps:", checkout, "        with:", "          persist-credentials: false") +
+            listOf("      - name: Advisories of the Gradle modules and of the actions (OSV)", "        run: python3 -I scripts/avisos-osv.py")
+        if (osv != expected) problems += "osv: $osv"
         return problems
+    }
+
+    /** Task P.9: avisos-osv.py trusts the `# vX.Y.Z` of each action; with only `# v4`, an advisory of 4.0.0 would count for 4.3.0. */
+    @Test fun eachActionSaysItsExactVersion() {
+        fun without(y: String) = y.lines().filter { Regex("""^\s*(- )?uses:""").containsMatchIn(it) && !Regex("""@[0-9a-f]{40} # v\d+\.\d+\.\d+$""").containsMatchIn(it) }
+        for ((name, y) in workflows) assertEquals(name, emptyList<String>(), without(y))
+        assertTrue(without(yaml.replaceFirst(Regex("""# v4\.3\.0"""), "# v4")).isNotEmpty())
+        // One commit is one version, in every place.
+        val versions = workflows.values.flatMap { Regex("""uses: (\S+) # (\S+)""").findAll(it).map { m -> m.groupValues[1] to m.groupValues[2] } }.toSet()
+        assertEquals(versions.map { it.first }.toSet().size, versions.size)
     }
 
     @Test fun theOtherWorkflowOnlyReadsTheAdvisoriesOnceAWeek() {
@@ -1542,6 +1557,21 @@ class WorkflowHardeningTest {
             "runs-on: ubuntu-latest" to "runs-on: self-hosted",
             "          persist-credentials: false\n" to "          persist-credentials: false\n          ref: v2.1.2\n",
         )) assertTrue("$from -> $to", advisories(altered(from, to)).isNotEmpty())
+        // Task P.9: the job osv, its own lines.
+        val osv = avisos.indexOf("\n  osv:\n")
+        for ((from, to) in listOf(
+            "run: python3 -I scripts/avisos-osv.py" to "run: python3 -I scripts/avisos-osv.py || true",
+            "run: python3 -I scripts/avisos-osv.py" to "run: python3 scripts/avisos-osv.py",
+            "run: python3 -I scripts/avisos-osv.py" to "run: python3 -I scripts/avisos-osv.py --exceptions /dev/null",
+            "run: python3 -I scripts/avisos-osv.py" to "env:\n          X: \${{ secrets.X }}\n        run: python3 -I scripts/avisos-osv.py",
+            "      - name: Advisories of" to "      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0\n\n      - name: Advisories of",
+            "persist-credentials: false" to "persist-credentials: true", "          persist-credentials: false\n" to "          persist-credentials: false\n          ref: v2.1.2\n",
+            "    steps:\n" to "    if: false\n    steps:\n", "    steps:\n" to "    needs: [avisos]\n    steps:\n", "    steps:\n" to "    continue-on-error: true\n    steps:\n",
+        )) {
+            assertTrue(from, osv > 0 && avisos.indexOf(from, osv) > 0)
+            assertTrue("$from -> $to", advisories(avisos.substring(0, osv) + avisos.substring(osv).replaceFirst(from, to)).isNotEmpty())
+        }
+        assertTrue(advisories(avisos.substring(0, osv + 1)).isNotEmpty())
         // The same after the steps, where YAML also takes it.
         assertTrue(advisories(avisos.trimEnd() + "\n    defaults:\n      run:\n        shell: \"true {0}\"\n").isNotEmpty())
     }

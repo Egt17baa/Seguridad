@@ -1,0 +1,15 @@
+# 3.0, parte P (tarea P.9): los avisos de OSV que se aceptan. scripts/avisos-osv.py los lee cada semana (avisos.yml).
+# Una línea por aviso: ID MÓDULO VERSIÓN CADUCIDAD(AAAA-MM-DD) MOTIVO
+# La caducidad es como mucho a 180 días; ese día aún vale. Una línea caducada, o que ya no corresponde a ningún aviso, da
+# error: se quita, o se vuelve a mirar el motivo y se renueva. Un aviso nuevo se estudia antes de ponerlo aquí.
+# Los de abajo son de herramientas que corren al compilar y no van en el APK (docs/superpowers/handoff/sdd-3.0/,
+# dependencias-parte-1.md, §8, y tarea-P.9-informe.md).
+GHSA-9pwp-9qqc-pr26 org.bouncycastle:bcprov-jdk18on 1.80.2 2027-06-21 Solo compilación (AGP). AGP la usa para crear almacenes de claves, no para validar cadenas de certificados. El APK lleva otra versión, ya arreglada.
+GHSA-qp49-qgx5-5m26 org.bouncycastle:bcprov-jdk18on 1.80.2 2027-06-21 Solo compilación (AGP). No lee ASN.1 de fuera. El APK lleva otra versión, ya arreglada.
+GHSA-cggx-vw4r-j93f org.bouncycastle:bcprov-jdk18on 1.80.2 2027-06-21 Solo compilación (AGP). Nada de la compilación verifica firmas RSA con ella: AGP solo la usa en KeystoreHelper y el plugin de Kotlin en tareas PGP que no se ejecutan. apksigner no la lleva. El APK lleva otra versión, ya arreglada.
+GHSA-wg6q-6289-32hp org.bouncycastle:bcpkix-jdk18on 1.80.2 2027-06-21 Solo compilación (AGP), para crear almacenes de claves. No va en el APK, y la firma de verdad la hace apksigner, sin Gradle.
+GHSA-xxph-c9ww-hj94 com.google.guava:guava 33.4.0-jre 2027-06-21 Solo compilación (AGP). No deserializa datos de fuera.
+GHSA-j288-q9x7-2f5v org.apache.commons:commons-lang3 3.16.0 2027-06-21 Solo compilación (AGP). No recibe textos de fuera: como mucho, la compilación se pararía.
+GHSA-3677-xxcr-wjqv org.bitbucket.b_c:jose4j 0.9.5 2027-06-21 Solo compilación (AGP). No se usa JWE.
+GHSA-2363-cqg2-863c org.jdom:jdom2 2.0.6 2027-06-21 Solo compilación (AGP). Lee los XML del proyecto y del SDK, no los de fuera.
+GHSA-7r82-7xv7-xcpj org.apache.httpcomponents:httpclient 4.5.6 2027-06-21 Solo compilación: la trae Android Lint (androidLintTool). No va en el APK.

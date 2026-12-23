@@ -155,7 +155,7 @@ jobs:
             echo "\`Clavero-apk-prueba\` lleva la **clave de prueba pública**: no distribuyas ese APK."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Clavero-sin-firmar
           path: |
@@ -163,7 +163,7 @@ jobs:
             Clavero-sin-firmar.apk.sha256
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Clavero-apk-prueba
           path: Clavero.apk
@@ -227,7 +227,7 @@ jobs:
           echo "sha256=$(cut -d ' ' -f 1 "$RUNNER_TEMP/fuentes/Clavero-$version-source.tar.gz.sha256")" >> "$GITHUB_OUTPUT"
 
       # Outside the checkout: an artifact must never replace a script that runs here.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-sin-firmar
           path: ${{ runner.temp }}/sin-firmar
@@ -242,14 +242,14 @@ jobs:
       - name: The same APK from the source archive, in another path
         run: bash scripts/publicar/reproducir.sh "$RUNNER_TEMP"/fuentes/Clavero-*-source.tar.gz "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" "$RUNNER_TEMP/otra-carpeta-para-compilar"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Clavero-fuentes
           path: ${{ runner.temp }}/fuentes
           if-no-files-found: error
 
       # Only when it is not the same APK (or something before failed, and then there is none).
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
           name: Clavero-recompilado
@@ -277,7 +277,7 @@ jobs:
           echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
 
       # Outside the checkout: an artifact must never replace a script that runs here.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-sin-firmar
           path: ${{ runner.temp }}/sin-firmar
@@ -351,7 +351,7 @@ jobs:
           echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
 
       # Outside the checkout: an artifact must never replace a script that runs here.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-sin-firmar
           path: ${{ runner.temp }}/sin-firmar
@@ -377,7 +377,7 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP"/clavero-firma.*
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Clavero-apk
           path: ${{ runner.temp }}/Clavero.apk
@@ -406,7 +406,7 @@ jobs:
           echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
 
       # Outside the checkout: an artifact must never replace a script that runs here.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-sin-firmar
           path: ${{ runner.temp }}/sin-firmar
@@ -418,7 +418,7 @@ jobs:
           [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
           echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-apk
           path: ${{ runner.temp }}/firmado
@@ -462,12 +462,12 @@ jobs:
           persist-credentials: false
 
       # Outside the checkout: an artifact must never replace a script that runs here.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-apk
           path: ${{ runner.temp }}/firmado
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-fuentes
           path: ${{ runner.temp }}/fuentes
@@ -518,7 +518,7 @@ jobs:
           echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
 
       # Outside the checkout: an artifact must never replace a script that runs here.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-sin-firmar
           path: ${{ runner.temp }}/sin-firmar
@@ -1112,7 +1112,7 @@ jobs:
             echo "\`Clavero-prueba-abort.apk\`: solo para la prueba del dueño (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). **No se publica.**"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Clavero-prueba-abort
           path: Clavero-prueba-abort.apk
@@ -1137,11 +1137,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-apk-prueba
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-prueba-abort
 
@@ -1184,7 +1184,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-apk-prueba
 
@@ -1214,7 +1214,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-apk-prueba
 
@@ -1250,11 +1250,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-apk-prueba
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-prueba-campo
 
@@ -1374,7 +1374,7 @@ jobs:
             echo "\`Clavero-prueba-campo.apk\`: solo para las pruebas en el emulador (docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md). **No se publica.**"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Clavero-prueba-campo
           path: Clavero-prueba-campo.apk
