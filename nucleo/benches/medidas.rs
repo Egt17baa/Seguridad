@@ -33,6 +33,8 @@ mod asignador;
 mod error;
 #[path = "../src/formato/mod.rs"]
 mod formato;
+#[path = "../src/pk/mod.rs"]
+mod pk;
 #[path = "../src/prim/mod.rs"]
 mod prim;
 

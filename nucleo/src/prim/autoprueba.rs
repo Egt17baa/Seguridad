@@ -15,10 +15,12 @@
 //!   caso de [`LARGO`] bytes (R8-14): esos *backends* cifran varios bloques a la vez con funciones distintas de las de un
 //!   bloque, y son las que cifran casi todos los bytes de un archivo. Los otros cuatro cifrados corren con la misma
 //!   entrada en los tests de `prim::aead` (también en *release*, por software y en ARM bajo qemu, en la CI).
+//! - Los tres de la clave pública (parte 2) están en [`crate::pk::autoprueba`].
 //! - Los vectores son públicos o inventados: ningún secreto.
 //! - Cualquier fallo, también uno de una primitiva, es [`Codigo::Interno`].
 
 use crate::error::Codigo;
+use crate::pk;
 use crate::prim::aead::{Alg, abrir, sellar};
 use crate::prim::contrasena::{Uso, codificar};
 use crate::prim::kdf::{Coste, argon2id_crudo, pbkdf2, scrypt};
@@ -37,7 +39,7 @@ struct Caso {
 }
 
 /// Cuántos casos tiene la autoprueba (`AutopruebaTest` de Kotlin repite el número).
-pub(crate) const CASOS: usize = 21;
+pub(crate) const CASOS: usize = 24;
 
 /// `desde`, `desde + 1`, …: las claves y los *nonces* de los vectores que son una secuencia.
 const fn secuencia<const N: usize>(desde: u8) -> [u8; N] {
@@ -89,7 +91,7 @@ pub(crate) fn largo(alg: Alg) -> Result<Vec<u8>, Codigo> {
 }
 
 /// Hex a bytes, sin *panic*: un carácter que no es hex es [`Codigo::Interno`] (los vectores son constantes).
-fn hex(texto: &str) -> Result<Vec<u8>, Codigo> {
+pub(crate) fn hex(texto: &str) -> Result<Vec<u8>, Codigo> {
     fn nibble(c: u8) -> Result<u8, Codigo> {
         match c {
             b'0'..=b'9' => Ok(c - b'0'),
@@ -106,6 +108,16 @@ fn hex(texto: &str) -> Result<Vec<u8>, Codigo> {
         .iter()
         .map(|[alto, bajo]| Ok((nibble(*alto)? << 4) | nibble(*bajo)?))
         .collect()
+}
+
+/// [`hex`], si mide justo `N` bytes.
+pub(crate) fn hex_de<const N: usize>(texto: &str) -> Result<[u8; N], Codigo> {
+    hex(texto)?.try_into().map_err(|_| Codigo::Interno)
+}
+
+/// [`Codigo::Interno`] si no es verdad.
+pub(crate) fn cierto(que: bool) -> Result<(), Codigo> {
+    if que { Ok(()) } else { Err(Codigo::Interno) }
 }
 
 /// Sella `datos` con `alg`, abre lo sellado (debe dar `datos`) y comprueba que lo sellado con el último bit cambiado
@@ -349,6 +361,30 @@ static TABLA: [Caso; CASOS] = [
         calcular: || largo(Alg::ChaCha20Poly1305),
         esperado: "4547db6a1c8f09432e9e4e12fe3f181c77b3d23da4e5d4934bb9ae3d5ec18f6af86328ada4743b802db24b67ad1904aa",
     },
+    Caso {
+        nombre: "Ed25519 y Ed25519ph (RFC 8032, TEST 3 y TEST abc)",
+        calcular: pk::autoprueba::ed25519,
+        esperado: "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac\
+                   18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a\
+                   98a70222f0b8121aa9d30f813d683f809e462b469c7ff87639499bb94e6dae41\
+                   31f85042463c2a355a2003d062adf5aaa10b8c61e636062aaad11c2a26083406",
+    },
+    Caso {
+        nombre: "HPKE con X-Wing (draft-ietf-hpke-pq-05, A.5)",
+        calcular: pk::autoprueba::hpke,
+        esperado: "1797094252fe99a0326cf71b3a61448803efc34eef46ebec36d8ceeeb386c614\
+                   17c35fe4c5c802e43349d7bc95c8b40c001449d3251c1d92ff6d5c3b08c4b27c\
+                   a4ab74475a498ed725f685421f67c09a4783fe76f67bd251e1e73db8eb1452dfad4df3c645\
+                   3f7edecc7bb055dde561e2efd54d73a3d4f1f2f02eac90ba1e9b84ded66d43aee6393524db\
+                   14b64c194571a8e6fc16cb4d22754c79391081174b6001cd8050142f928defbb",
+    },
+    // «seguridad-text-sig-v1», un 0 y el texto; el NFC, calculado aparte con `unicodedata` de Python.
+    Caso {
+        nombre: "NFC de un texto firmado",
+        calcular: pk::autoprueba::nfc,
+        esperado: "7365677572696461642d746578742d7369672d763100\
+                   c3a920c38520ed959c2071cca3cc8720e0a495e0a4bc20f09d8597f09d85a5",
+    },
 ];
 
 /// La autoprueba: todos los casos, en orden. El primero que no da lo esperado, o cuya primitiva falla, es
@@ -415,7 +451,7 @@ mod tests {
     }
 
     /// Un caso por primitiva: los nombres no se repiten y cubren las seis variantes de AEAD, los seis resúmenes, los
-    /// dos HMAC, HKDF, las tres derivaciones y la codificación de las contraseñas; y los dos largos.
+    /// dos HMAC, HKDF, las tres derivaciones y la codificación de las contraseñas; los dos largos, y los tres de la clave pública.
     #[test]
     fn un_caso_por_primitiva() {
         let nombres: Vec<&str> = TABLA.iter().map(|c| c.nombre).collect();
@@ -441,6 +477,9 @@ mod tests {
             "PBKDF2-HMAC-SHA256",
             "Largo: AES-256-GCM",
             "Largo: ChaCha20-Poly1305",
+            "Ed25519 y Ed25519ph",
+            "HPKE con X-Wing",
+            "NFC",
         ] {
             assert_eq!(
                 nombres.iter().filter(|n| n.starts_with(parte)).count(),

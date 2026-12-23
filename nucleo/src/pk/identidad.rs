@@ -34,13 +34,17 @@ impl Identidad {
         Ok(Self { firma, kem })
     }
 
-    /// Una identidad con la clave de Ed25519 de un vector oficial, que no sale de ninguna semilla de Clavero.
+    /// Una identidad con las claves de un vector, que no salen de ninguna semilla de Clavero: solo para la autoprueba y los tests.
+    pub(super) fn con_claves(ed: &[u8; 32], kem: &[u8; 32]) -> Result<Self, Codigo> {
+        Ok(Self {
+            firma: SigningKey::from_bytes(ed),
+            kem: Privada::de(kem)?,
+        })
+    }
+
     #[cfg(test)]
     pub(super) fn con_clave_de_prueba(secreta: &[u8; 32]) -> Self {
-        Self {
-            firma: SigningKey::from_bytes(secreta),
-            kem: Privada::de(secreta).expect("32 bytes"),
-        }
+        Self::con_claves(secreta, secreta).expect("32 bytes")
     }
 
     /// La clave pública de Ed25519.

@@ -7,6 +7,7 @@ use crate::error::Codigo;
 
 pub(crate) mod archivo;
 pub(crate) mod archivo_firmado;
+pub(crate) mod autoprueba;
 pub(crate) mod firma;
 mod hpke;
 pub(crate) mod identidad;
