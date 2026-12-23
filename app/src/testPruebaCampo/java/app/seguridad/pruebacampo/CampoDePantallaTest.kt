@@ -119,8 +119,10 @@ class CampoDePantallaTest {
         val rastro = codigo(variante("Rastro.kt"))
         for (malo in listOf("campo.", "logica", "CharArray", "conTexto", "message", "clearFocus", "requestFocus")) assertFalse(malo, malo in rastro.substringAfter("package app.seguridad.pruebacampo\n"))
         // Taken where the focus is lost, before anybody else runs.
-        assertTrue("private fun cuentaLaPerdida() {\n        rastro.apunta()\n" in vista)
+        assertTrue("private fun trasPerderElFoco() {\n        rastro.apunta()\n" in vista)
         assertTrue("if (!deHoyEnfocado) rastro.apunta()\n" in pantalla)
+        // B11: it hides the keyboard, and that is all: only a tap gives the focus back.
+        assertFalse("requestFocus" in vista.substringAfter("private fun trasPerderElFoco() {").substringBefore("\n    }\n"))
     }
 
     /** R37-4: the screen only looks at the taps and at its height, and is as Android gives it until a script asks for the edges. */

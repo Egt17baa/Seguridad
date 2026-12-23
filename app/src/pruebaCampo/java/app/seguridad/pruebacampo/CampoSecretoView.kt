@@ -283,7 +283,7 @@ class CampoSecretoView(context: Context) : View(context) {
         // If no other view took the focus, Android still serves this one and does not ask for another connection.
         if (gainFocus && turno.seQuedoSin) contadores.suma(Contador.REINICIOS)
         if (gainFocus && turno.seQuedoSin) teclado.restartInput(this)
-        if (gainFocus) contadores.suma(Contador.GANANCIAS) else cuentaLaPerdida()
+        if (gainFocus) contadores.suma(Contador.GANANCIAS) else trasPerderElFoco()
         if (!gainFocus) {
             menu?.finish()
             turno.retiraTodos()
@@ -295,15 +295,19 @@ class CampoSecretoView(context: Context) : View(context) {
 
     /**
      * R37-2: why the focus was lost. Android tells the one that loses it before another one has it, so who has it is looked at
-     * once it has finished; if this same view has it again by then, it is counted as nobody's. It only looks.
+     * once it has finished; if this same view has it again by then, it is counted as nobody's.
+     *
+     * B11 (R39-3): if nobody has it and the window does, the keyboard goes. Android would leave it there, still serving this view, and
+     * what is typed would be lost in silence. The field never takes the focus back by itself: that is for a tap.
      */
-    private fun cuentaLaPerdida() {
+    private fun trasPerderElFoco() {
         rastro.apunta()
         if (!hasWindowFocus()) return contadores.suma(Contador.PIERDE_SIN_VENTANA)
         val raiz = rootView
         Handler(Looper.getMainLooper()).post {
             val quien = raiz.findFocus()
             contadores.suma(if (quien == null || quien === this) Contador.PIERDE_POR_NADIE else Contador.PIERDE_POR_OTRA)
+            if (quien == null && hasWindowFocus()) teclado.hideSoftInputFromWindow(windowToken, 0)
         }
     }
 
