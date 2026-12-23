@@ -11,6 +11,7 @@ import app.seguridad.nucleo.Codigo
 import app.seguridad.nucleo.Nucleo
 import app.seguridad.nucleo.NucleoBoveda
 import app.seguridad.nucleo.NucleoException
+import app.seguridad.nucleo.NucleoFormatos
 import app.seguridad.nucleo.NucleoNativo
 import app.seguridad.vault.VaultCrypto
 import app.seguridad.vault.VaultFile
@@ -220,6 +221,15 @@ class SobreDiferencialTest {
             null to listOf({ abrirClave(c, envuelta) }, { envolver(c, maestra = "\uD800a", uso = 1) }, { abrirDatos(c, sellado) }),
         )
         for ((espera, lista) in casos) for ((i, f) in lista.withIndex()) assertEquals("$espera, $i", espera, codigo(f))
+    }
+
+    /** CR-5: la bóveda y los textos tienen el mismo tope de memoria (el coste, como mucho tres cuartos del montón), también en su borde. */
+    @Test fun elMismoTopeQueLosTextos() {
+        val c = Campos(memoria = 65_537)
+        for ((monton, espera) in listOf(-1L to Codigo.KDF_NO_CABE, 1024L to Codigo.KDF_NO_CABE, 87_382L to Codigo.KDF_NO_CABE, 87_383L to null)) {
+            assertEquals("la bóveda con $monton KiB", espera, codigo { envolver(c, monton = monton) })
+            assertEquals("un texto con $monton KiB", espera, codigo { NucleoFormatos.textoCifrar(ByteArray(1), 0, maestra.toCharArray(), null, 1, 65_537, 1, 1, monton, sal, nonce) })
+        }
     }
 
     /** Un error no deja la versión, y nada cambia los arrays de quien llama. */

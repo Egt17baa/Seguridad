@@ -55,13 +55,13 @@ enum class Codigo(val valor: Int) {
     /** It was encrypted with a key and a password was given. */
     PIDE_CLAVE(17),
 
-    /** The data passes its format's limit (a file with too many records). */
+    /** The data passes its format's limit (a file with too many records, or a signed text that is too long). */
     DEMASIADO_GRANDE(18),
 
     /** The message or the file is for another identity. */
     NO_ES_PARA_TI(19),
 
-    /** A message with flags this version does not know. */
+    /** A message with flags this version does not know, or Base64url whose spare bits are not zero. */
     MARCAS_DESCONOCIDAS(20),
 
     /** A text that passes its format's limit. */
@@ -73,7 +73,7 @@ enum class Codigo(val valor: Int) {
     /** A signature that does not match that key and that content. */
     FIRMA_NO_VALIDA(23),
 
-    /** A name that is not accepted (empty or too long). */
+    /** A name that is not UTF-8 or not in NFC (a long one is [DEMASIADO_LARGO]; an empty one is accepted). */
     NOMBRE_NO_VALIDO(24),
 
     /** A name with characters that are not accepted. */

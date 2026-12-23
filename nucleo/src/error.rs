@@ -63,7 +63,7 @@ pub enum Codigo {
     TextoNoValido = 22,
     /// La firma no corresponde a esa clave y ese contenido.
     FirmaNoValida = 23,
-    /// El nombre no se admite (vacío o demasiado largo).
+    /// El nombre no es UTF-8 o no está en NFC (el largo es [`Codigo::DemasiadoLargo`]; vacío se admite).
     NombreNoValido = 24,
     /// El nombre tiene caracteres que no se admiten.
     NombreCaracteres = 25,

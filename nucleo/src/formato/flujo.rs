@@ -329,7 +329,7 @@ fn contador_siguiente(contador: u32) -> Result<u32, Codigo> {
     }
 }
 
-/// El *nonce* de un registro (`streamNonce`).
+/// El *nonce* de un registro: prefijo, contador y si es el último.
 fn nonce(prefijo: [u8; PREFIJO], contador: u32, ultimo: bool) -> [u8; 12] {
     let mut n = [0; 12];
     let (a, resto) = n.split_at_mut(PREFIJO);

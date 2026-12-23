@@ -180,7 +180,6 @@ class AppNameTest {
         assertEquals("seguridad-antes-de-3-0-", CORE_COPY_PREFIX)
         assertEquals("seguridad-boveda-20261026.sgbak", backupFileName(java.time.LocalDate.of(2026, 10, 26)))
         assertEquals("SG1:", TEXT_PREFIX)
-        assertEquals("seguridad", Dialect.SEGURIDAD.labelPrefix)
         assertEquals(listOf(Dialect.SEGURIDAD), Dialect.entries) // CriptoPanel's is not read since 1.3.1.
         assertEquals(".sgenc", ENCRYPTED_EXTENSION)
         assertEquals(".sgsig", SIGNATURE_EXTENSION)

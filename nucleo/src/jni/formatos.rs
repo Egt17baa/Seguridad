@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 
 use super::{
     anadir_tramo, copiar_bytes, copiar_bytes_con_sitio, copiar_contrasena, copiar_fijo,
-    copiar_utf16, entrada, escribir_tramo,
+    copiar_utf16, entrada, escribir_tramo, monton,
 };
 use crate::error::Codigo;
 use crate::formato::cabecera::{
@@ -59,11 +59,6 @@ impl Copia {
             Self::Clave(clave) => Secreta::Clave(clave),
         }
     }
-}
-
-/// La memoria de la app que dice Kotlin; una negativa es ninguna.
-fn monton(kib: jlong) -> u64 {
-    u64::try_from(kib).unwrap_or(0)
 }
 
 /// `NucleoFormatos.textoCifrar(claro, tipo, contrasena, clave, alg, memoriaKiB, iteraciones, paralelismo, montonKiB, sal,

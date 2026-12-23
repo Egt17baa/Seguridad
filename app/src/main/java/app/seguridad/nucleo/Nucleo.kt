@@ -94,10 +94,6 @@ object Nucleo {
     /** The SHA-1 of the password [chars] as uppercase hex in ASCII; the caller wipes the result (and its own [chars]). */
     internal fun sha1HexContrasena(chars: CharArray): ByteArray = llamar(Contexto.OTRA) { NucleoNativo.sha1HexContrasena(chars) }
 
-    /** HKDF-SHA256 of [largo] bytes; a null [sal] is «no salt». The caller wipes the result, which is a key. */
-    internal fun hkdfSha256(ikm: ByteArray, sal: ByteArray?, info: ByteArray, largo: Int): ByteArray =
-        llamar(Contexto.OTRA) { NucleoNativo.hkdfSha256(ikm, sal, info, largo) }
-
     /**
      * The AEAD [alg] (the `id` of `Aead`) over [datos]: ciphertext ‖ tag when [cifrar], the plaintext otherwise. A tag
      * that does not authenticate, a truncated ciphertext and a key or nonce of the wrong length are `CryptoFailure()`;
@@ -195,7 +191,7 @@ object Nucleo {
 
     /**
      * Loads the core if it is not loaded yet, runs the native call [f] and translates its [NucleoException]
-     * ([traducir]). Without the core it is a [NucleoException] of [Codigo.INTERNO]: the app shows [textoSinNucleo]
+     * ([traducir]); an [OutOfMemoryError] of the JVM is SIN_MEMORIA. Without the core it is a [NucleoException] of [Codigo.INTERNO]: the app shows [textoSinNucleo]
      * before any screen can get here.
      */
     internal inline fun <T> llamar(contexto: Contexto, f: () -> T): T {
@@ -204,6 +200,9 @@ object Nucleo {
             f()
         } catch (e: NucleoException) {
             throw traducir(e, contexto)
+        } catch (_: OutOfMemoryError) {
+            // Z2-1: with no room even for our exception, the JVM's own arrives instead. It is the same failure.
+            throw traducir(NucleoException(Codigo.SIN_MEMORIA), contexto)
         }
     }
 

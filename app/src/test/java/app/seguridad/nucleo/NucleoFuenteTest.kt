@@ -219,6 +219,32 @@ class NucleoFuenteTest {
         return t.length
     }
 
+    /** CR-2: a `CharArray` made inside the call to the core cannot be wiped by who made it. An `SG1:` is ciphertext: nothing to wipe. */
+    @Test
+    fun ningunTextoSeCopiaSinBorrarse() {
+        val sueltos = repoFile("app/src/main/java").walk().filter { it.isFile && it.extension == "kt" }.flatMap { f ->
+            Regex("""\bNucleo\w*\.\w+\([^\n]*?(\w+)\.toCharArray\(\)""").findAll(f.readText()).filterNot { "conSecreto(" in it.value }.map { "${f.name}: ${it.groupValues[1]}" }
+        }.toList()
+        assertEquals(listOf("Crypto.kt: token"), sueltos)
+    }
+
+    /**
+     * Z2-2: JNI does not allow creating an object with an exception pending. HotSpot lets it pass, so no test on the JVM sees it;
+     * ART with CheckJNI closes the process.
+     */
+    @Test
+    fun laExcepcionPendienteSeQuitaAntesDeCrearLaNuestra() {
+        fun mal(jni: String): Boolean {
+            val lanzar = jni.substringAfter("\nfn lanzar(", "").substringBefore("\n}\n")
+            val pasos = listOf("= env.exception_occurred() {", "        env.exception_clear();", "env.new_object(", "env.throw(").map { lanzar.indexOf(it) }
+            return -1 in pasos || pasos != pasos.sorted()
+        }
+        val jni = repoFile("nucleo/src/jni/mod.rs").readText()
+        assertFalse(mal(jni))
+        assertTrue(mal(jni.replace("        env.exception_clear();\n", "")))
+        assertTrue(mal(jni.replace("        env.exception_clear();\n", "        // env.exception_clear();\n")))
+    }
+
     /** The native methods of the lanes that take a password (a `CharArray` that is not a token or a text), as `Class.method`. */
     private fun conContrasena(lanes: Collection<String>): Set<String> = lanes.flatMap { lane ->
         val clase = Regex("""internal object (\w+)""").find(lane)?.groupValues?.get(1)

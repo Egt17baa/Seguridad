@@ -126,6 +126,27 @@ class NucleoPuenteTest {
         assertEquals("SIN_MEMORIA, 2.a vez 8388624", out.trim().lines().last())
     }
 
+    /**
+     * Z2-1 of the audit of part 2: the heap full to its last bytes, with the default collector. `jni` looks for the class of
+     * OutOfMemoryError to know what failed; if that was its first time, it called itself until the stack ran out and the process
+     * fell (SIGSEGV, 139). JNI_OnLoad looks for it now. Each room left in its own process: only the first time counts.
+     */
+    @Test
+    fun conElMontonLlenoNoSeCae() {
+        for (kib in listOf(0, 4, 64, 128)) {
+            val p = ProcessBuilder(
+                File(System.getProperty("java.home"), "bin/java").path, "-Xmx64m",
+                "-cp", System.getProperty("java.class.path"),
+                "-Djava.library.path=" + System.getProperty("java.library.path"),
+                MontonLlenoEnOtroProceso::class.java.name, "$kib",
+            ).redirectErrorStream(true).start()
+            val out = p.inputStream.readBytes().decodeToString()
+            assertTrue(p.waitFor(60, TimeUnit.SECONDS))
+            assertEquals("$kib KiB: ${out.takeLast(2000)}", 0, p.exitValue())
+            assertTrue("$kib KiB: $out", out.trim().lines().last() in listOf("SIN_MEMORIA, 2.a vez 1048592", "OutOfMemoryError, 2.a vez 1048592"))
+        }
+    }
+
     /** The codes are the same on both sides, 1 to 27, each with its name; they never change (28 is kept for part 3). */
     @Test
     fun losCodigosSonLosDeRust() {
@@ -250,5 +271,52 @@ object SinSitioEnOtroProceso {
         }
         lleno.fill(null)
         println("$codigo, 2.a vez ${NucleoNativo.aead(alg, true, clave, nonce, aad, datos).size}")
+    }
+}
+
+/** Called once with each end before the heap is full: the first time, the JVM has to resolve the classes of each `catch`. */
+private fun comoAcaba(f: () -> Unit): String = try {
+    f()
+    "sin fallo"
+} catch (e: NucleoException) {
+    e.codigo.name
+} catch (_: OutOfMemoryError) {
+    "OutOfMemoryError"
+}
+
+/** How [f] ends with the heap full to blocks of a few bytes, but for [libre] bytes. Nothing it kept outlives it. */
+private fun conElMontonLleno(libre: Int, f: () -> Unit): String {
+    var sitio: ByteArray? = ByteArray(libre)
+    // A chain of arrays, each one with the one before inside, so nothing else is needed to keep them.
+    var cadena: Array<Any?>? = null
+    var n = 1 shl 18
+    while (n > 0) {
+        try {
+            while (true) cadena = arrayOfNulls<Any?>(n).also { it[0] = cadena }
+        } catch (_: OutOfMemoryError) {
+            n = n shr 1
+        }
+    }
+    check(sitio != null)
+    sitio = null
+    val como = comoAcaba(f)
+    return if (cadena != null) como else "no estaba lleno"
+}
+
+/** Run by [NucleoPuenteTest.conElMontonLlenoNoSeCae] in a child JVM, with the KiB to let go before the call. */
+object MontonLlenoEnOtroProceso {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        check(Nucleo.cargar())
+        val datos = ByteArray(1 shl 20)
+        val clave = ByteArray(32)
+        val nonce = ByteArray(12)
+        val aad = ByteArray(0)
+        // The classes of both paths, loaded before: probarError does not fail inside `jni`, so its class stays not looked for.
+        check(NucleoNativo.aead(1, true, clave, nonce, aad, ByteArray(1)).size == 17)
+        check(comoAcaba { NucleoNativo.probarError(2) } == "SIN_MEMORIA")
+        check(comoAcaba { throw OutOfMemoryError() } == "OutOfMemoryError")
+        val como = conElMontonLleno(args[0].toInt() * 1024) { NucleoNativo.aead(1, true, clave, nonce, aad, datos) }
+        println("$como, 2.a vez ${NucleoNativo.aead(1, true, clave, nonce, aad, datos).size}")
     }
 }

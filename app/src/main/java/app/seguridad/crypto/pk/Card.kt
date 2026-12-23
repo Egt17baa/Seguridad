@@ -41,7 +41,7 @@ const val MAX_CARD_BYTES = 4096
 /** Lo máximo que mide el nombre, ya en UTF-8 y normalizado. */
 const val MAX_NAME_BYTES = 64
 
-private const val ED_AT = 5 // tras la cabecera (`pkHeader` mide 5 bytes)
+private const val ED_AT = 5 // tras la cabecera (mide 5 bytes)
 private const val KEM_AT = ED_AT + ED_PUBLIC_BYTES
 private const val NAME_LENGTH_AT = KEM_AT + KEM_PUBLIC_BYTES
 private const val NAME_AT = NAME_LENGTH_AT + 1
@@ -210,7 +210,8 @@ private fun readCardText(text: String): Pair<Card, ByteArray> {
  * ([cardBytes]) y al leer ([parseCard]): lo hace el núcleo, con una copia de esta lista (`prohibido` en
  * `nucleo/src/pk/tarjeta.rs`; `TarjetaDiferencialTest` las compara enteras). Esta es la de los nombres que se
  * enseñan. **A partir de la 1.2.0, cualquier endurecimiento posterior se hará solo al mostrar el nombre, nunca al leerlo**: la
- * 1.2.x tiene que seguir leyendo toda tarjeta que la 1.2.0 aceptaba.
+ * 1.2.x tiene que seguir leyendo toda tarjeta que la 1.2.0 aceptaba. La única excepción es el NFC, que desde la 3.0 es el del
+ * núcleo y no el del móvil: un nombre con marcas que el Android de quien hizo la tarjeta no conocía puede no leerse (R25).
  *
  * Los nombres de archivo que se enseñan o se guardan (`safeFileName` y `sanitizeReceivedName`) quitan esta lista y algo
  * más (`isHiddenInName`, en `crypto/FileCrypto.kt`; CIFRADO-2): eso no cambia lo que se lee aquí.

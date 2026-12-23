@@ -11,7 +11,9 @@ use jni::sys::{jint, jlong};
 use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 use zeroize::Zeroizing;
 
-use super::{copiar_bytes, copiar_bytes_con_sitio, copiar_contrasena, copiar_fijo, entrada};
+use super::{
+    copiar_bytes, copiar_bytes_con_sitio, copiar_contrasena, copiar_fijo, entrada, monton,
+};
 use crate::error::Codigo;
 use crate::formato::sobre::{self, Campos};
 use crate::prim::contrasena::Uso;
@@ -65,11 +67,6 @@ fn copiar_dek(env: &Env<'_>, dek: &JByteArray<'_>) -> Result<Zeroizing<[u8; 32]>
         Codigo::ArgumentoInvalido => Codigo::Autenticacion,
         otro => otro,
     })
-}
-
-/// La memoria de la app que dice Kotlin; una negativa es ninguna.
-fn monton(kib: jlong) -> u64 {
-    u64::try_from(kib).unwrap_or(0)
 }
 
 /// `NucleoBoveda.bovedaAbrirClave(maestra, sal, montonKiB, campos, formato, salTexto, envuelta)`: la clave de los datos

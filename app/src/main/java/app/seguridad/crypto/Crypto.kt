@@ -10,13 +10,13 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
- * What the header of the texts and files this app writes and reads says of their format: the header magic and the HKDF
- * label prefix. Only [SEGURIDAD], the names of when the app was called «Seguridad»: since 1.3.1 no other is read
+ * What the header of the texts and files this app writes and reads says of their format: the header magic (the labels
+ * of HKDF are the core's). Only [SEGURIDAD], the names of when the app was called «Seguridad»: since 1.3.1 no other is read
  * (owner's decision, 1-11-2026), so any other magic is [NOT_COMPATIBLE]. The text prefix is [TEXT_PREFIX] and the file
  * extension [ENCRYPTED_EXTENSION], each defined once (F8).
  */
-enum class Dialect(val magic: ByteArray, val labelPrefix: String) {
-    SEGURIDAD(byteArrayOf('S'.code.toByte(), 'G'.code.toByte()), "seguridad"),
+enum class Dialect(val magic: ByteArray) {
+    SEGURIDAD(byteArrayOf('S'.code.toByte(), 'G'.code.toByte())),
     ;
 
     companion object {

@@ -26,9 +26,6 @@ internal object NucleoNativo {
      */
     @JvmStatic external fun sha1HexContrasena(chars: CharArray): ByteArray
 
-    /** HKDF-SHA256 (RFC 5869) of [largo] bytes, 0 to 8160; a null [sal] is «no salt», like `HKDFParameters(key, null, …)`. */
-    @JvmStatic external fun hkdfSha256(ikm: ByteArray, sal: ByteArray?, info: ByteArray, largo: Int): ByteArray
-
     /**
      * The AEAD [alg] (task 1.4 of part 1; the `id` of `Aead` in `crypto/Crypto.kt`: 1 AES-256-GCM, 2 ChaCha20-Poly1305,
      * 3 Twofish-256-GCM, 4 Serpent-256-GCM, 5 Camellia-256-GCM, 6 the cascade) over [datos]: ciphertext ‖ tag when
@@ -161,7 +158,10 @@ internal object NucleoNativo {
      */
     @JvmStatic external fun autoprueba()
 
-    /** The self-test with case [romper] (0 to 20; -1 none) expected one bit off: 0 if it passes, else INTERNO's value. */
+    /** HKDF-SHA256 (RFC 5869) of [largo] bytes, 0 to 8160; a null [sal] is «no salt». In the app no key of HKDF leaves the core: test-rng only. */
+    @JvmStatic external fun probarHkdfSha256(ikm: ByteArray, sal: ByteArray?, info: ByteArray, largo: Int): ByteArray
+
+    /** The self-test with case [romper] (0 to 23; -1 none) expected one bit off: 0 if it passes, else INTERNO's value. */
     @JvmStatic external fun probarAutoprueba(romper: Int): Int
 
     /** Makes the next [autoprueba] calls of this process expect case [i] one bit off (-1 undoes it): test-rng only. */

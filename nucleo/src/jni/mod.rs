@@ -11,7 +11,7 @@
 //! - Un secreto entra con `Get*ArrayRegion` (una copia a memoria de Rust) y
 //!   sale con `Set*ArrayRegion`; nunca con `Get*ArrayElements` ni un `jstring`.
 //!   El array de Kotlin lo pone a cero quien lo creó, en su `finally`
-//!   (`Nucleo.conSecreto` hace lo mismo y solo lo usan los tests).
+//!   (`Nucleo.conSecreto` hace justo eso).
 //! - Las entradas de los formatos van en un archivo por carril de la parte 2, cada uno con su clase de Kotlin:
 //!   `formatos.rs`, `boveda.rs` y `pk.rs`. Aquí se quedan las de las primitivas (`NucleoNativo`) y lo común.
 
@@ -21,8 +21,9 @@ use core::ops::RangeInclusive;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
+use jni::exceptions::JOutOfMemoryError;
 use jni::objects::{JByteArray, JCharArray, JClass, JString, JThrowable};
-use jni::refs::{Global, Reference};
+use jni::refs::{Global, LoaderContext, Reference};
 use jni::sys::{JNI_ERR, JNI_VERSION_1_6, jboolean, jint, jlong, jsize};
 use jni::{Env, EnvUnowned, JValue, JavaVM, NativeMethod, Outcome, jni_sig, jni_str};
 use zeroize::Zeroizing;
@@ -35,7 +36,7 @@ use crate::prim::kdf::{
     scrypt,
 };
 use crate::prim::reservar;
-use crate::prim::resumen::{Resumen, hkdf_sha256, resumir, sha1_hex_contrasena};
+use crate::prim::resumen::{Resumen, resumir, sha1_hex_contrasena};
 use crate::secreto::Secreto;
 
 mod boveda;
@@ -239,33 +240,10 @@ extern "system" fn sha1_hex_contrasena_entrada<'local>(
     })
 }
 
-/// `NucleoNativo.hkdfSha256(ikm, sal, info, largo)`: HKDF-SHA256 de `largo` bytes. Una `sal` nula es «sin sal».
-extern "system" fn hkdf_sha256_entrada<'local>(
-    mut env: EnvUnowned<'local>,
-    _: JClass<'local>,
-    ikm: JByteArray<'local>,
-    sal: JByteArray<'local>,
-    info: JByteArray<'local>,
-    largo: jint,
-) -> JByteArray<'local> {
-    entrada(&mut env, |env| {
-        let largo = usize::try_from(largo).map_err(|_| Codigo::ArgumentoInvalido)?;
-        if largo > 255 * 32 {
-            return Err(Codigo::ArgumentoInvalido);
-        }
-        let ikm = copiar_bytes(env, &ikm)?;
-        let sal = if sal.is_null() {
-            None
-        } else {
-            Some(copiar_bytes(env, &sal)?)
-        };
-        let info = copiar_bytes(env, &info)?;
-        let mut salida = Zeroizing::new(Vec::new());
-        reservar(&mut salida, largo)?;
-        salida.resize(largo, 0);
-        hkdf_sha256(&ikm, sal.as_ref().map(|s| s.as_slice()), &info, &mut salida)?;
-        Ok(env.byte_array_from_slice(&salida)?)
-    })
+/// La memoria de la app que dice Kotlin; una negativa es ninguna. Una sola para todas las entradas: de ella
+/// sale el tope de Argon2id.
+fn monton(kib: jlong) -> u64 {
+    u64::try_from(kib).unwrap_or(0)
 }
 
 /// Copia un `byte[]` de Kotlin de exactamente `N` bytes a un array fijo que se pone a cero al soltarse (una clave o un
@@ -505,6 +483,35 @@ fn metodos_kdf() -> [NativeMethod<'static>; 4] {
     ]
 }
 
+/// Lanza el error `codigo`, o deja antes una excepción de Java pendiente (5 y 6). Solo en la `.so` de los tests de la JVM y en la de
+/// la variante pruebaAbort, que lo prueba en ART con `CheckJNI` (Z2-2).
+#[cfg(any(feature = "test-rng", feature = "prueba-abort"))]
+extern "system" fn probar_error<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    codigo: jint,
+) {
+    entrada(&mut env, |env| match codigo {
+        0 => Ok(()),
+        2 => Err(Codigo::SinMemoria),
+        3 => Err(Codigo::Bloqueada),
+        4 => Err(Codigo::ArgumentoInvalido),
+        // Una llamada JNI que falla con una excepción de Java pendiente.
+        5 => {
+            env.throw_new(jni_str!("java/lang/OutOfMemoryError"), jni_str!("prueba"))?;
+            Err(Codigo::Interno)
+        }
+        6 => {
+            env.throw_new(
+                jni_str!("java/lang/IllegalStateException"),
+                jni_str!("prueba"),
+            )?;
+            Err(Codigo::Interno)
+        }
+        _ => Err(Codigo::Interno),
+    });
+}
+
 #[cfg(feature = "test-rng")]
 mod prueba {
     //! Entradas que solo existen con `test-rng`: las usan los tests de Kotlin
@@ -515,10 +522,14 @@ mod prueba {
 
     use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 
-    use super::entrada;
+    use zeroize::Zeroizing;
+
+    use super::{copiar_bytes, entrada, monton};
     use crate::error::Codigo;
     use crate::prim::contrasena::{Uso, codificar};
     use crate::prim::kdf::{Coste, comprobar};
+    use crate::prim::reservar;
+    use crate::prim::resumen::hkdf_sha256;
     use crate::secreto::{BufferUtf16, Secreto};
 
     #[allow(clippy::panic)]
@@ -555,32 +566,6 @@ mod prueba {
             }
             jint::try_from(copia.exponer().len()).map_err(|_| Codigo::ArgumentoInvalido)
         })
-    }
-
-    pub(super) extern "system" fn probar_error<'local>(
-        mut env: EnvUnowned<'local>,
-        _: JClass<'local>,
-        codigo: jint,
-    ) {
-        entrada(&mut env, |env| match codigo {
-            0 => Ok(()),
-            2 => Err(Codigo::SinMemoria),
-            3 => Err(Codigo::Bloqueada),
-            4 => Err(Codigo::ArgumentoInvalido),
-            // Una llamada JNI que falla con una excepción de Java pendiente.
-            5 => {
-                env.throw_new(jni_str!("java/lang/OutOfMemoryError"), jni_str!("prueba"))?;
-                Err(Codigo::Interno)
-            }
-            6 => {
-                env.throw_new(
-                    jni_str!("java/lang/IllegalStateException"),
-                    jni_str!("prueba"),
-                )?;
-                Err(Codigo::Interno)
-            }
-            _ => Err(Codigo::Interno),
-        });
     }
 
     pub(super) extern "system" fn probar_copia_utf16<'local>(
@@ -628,6 +613,36 @@ mod prueba {
         })
     }
 
+    /// Tarea 1.3: HKDF-SHA256 de `largo` bytes, para el test diferencial con el oráculo (`ResumenDiferencialTest`); una `sal`
+    /// nula es «sin sal». En el APK ninguna clave derivada con HKDF sale de Rust.
+    pub(super) extern "system" fn probar_hkdf_sha256<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+        ikm: JByteArray<'local>,
+        sal: JByteArray<'local>,
+        info: JByteArray<'local>,
+        largo: jint,
+    ) -> JByteArray<'local> {
+        entrada(&mut env, |env| {
+            let largo = usize::try_from(largo).map_err(|_| Codigo::ArgumentoInvalido)?;
+            if largo > 255 * 32 {
+                return Err(Codigo::ArgumentoInvalido);
+            }
+            let ikm = copiar_bytes(env, &ikm)?;
+            let sal = if sal.is_null() {
+                None
+            } else {
+                Some(copiar_bytes(env, &sal)?)
+            };
+            let info = copiar_bytes(env, &info)?;
+            let mut salida = Zeroizing::new(Vec::new());
+            reservar(&mut salida, largo)?;
+            salida.resize(largo, 0);
+            hkdf_sha256(&ikm, sal.as_ref().map(|s| s.as_slice()), &info, &mut salida)?;
+            Ok(env.byte_array_from_slice(&salida)?)
+        })
+    }
+
     /// Tarea 1.2: la contraseña de `chars` en UTF-8 para `uso` (0, nueva; 1, existente; 2, reemplazando), para
     /// el test diferencial con el oráculo (`ContrasenaDiferencialTest`). En el APK la codificación nunca sale de
     /// Rust: solo esta entrada de prueba la devuelve.
@@ -669,7 +684,7 @@ mod prueba {
         monton_kib: jlong,
     ) -> jint {
         entrada(&mut env, |_: &mut Env<'local>| {
-            let monton_kib = u64::try_from(monton_kib).unwrap_or(0);
+            let monton_kib = monton(monton_kib);
             let r = Coste::del_puente(memoria_kib, iteraciones, paralelismo)
                 .and_then(|c| comprobar(&c, monton_kib));
             Ok(r.err().map_or(0, Codigo::valor))
@@ -705,6 +720,14 @@ mod prueba {
     /// Las entradas de prueba, que `registrar` añade solo con `test-rng`.
     pub(super) fn metodos() -> [NativeMethod<'static>; 10] {
         [
+            // SAFETY: (EnvUnowned, JClass, JByteArray, JByteArray, JByteArray, jint) -> JByteArray, estático `([B[B[BI)[B`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarHkdfSha256"),
+                    jni_str!("([B[B[BI)[B"),
+                    probar_hkdf_sha256 as *mut c_void,
+                )
+            },
             // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
             unsafe {
                 NativeMethod::from_raw_parts(
@@ -719,14 +742,6 @@ mod prueba {
                     jni_str!("probarSecreto"),
                     jni_str!("([B)I"),
                     probar_secreto as *mut c_void,
-                )
-            },
-            // SAFETY: (EnvUnowned, JClass, jint) -> (), estático `(I)V`.
-            unsafe {
-                NativeMethod::from_raw_parts(
-                    jni_str!("probarError"),
-                    jni_str!("(I)V"),
-                    probar_error as *mut c_void,
                 )
             },
             // SAFETY: (EnvUnowned, JClass, JCharArray) -> jint, estático `([C)I`.
@@ -790,6 +805,10 @@ mod prueba {
 }
 
 fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
+    // Z2-1: con el montón de Java lleno, `jni` 0.22.4 busca esta clase para saber qué ha fallado; si la busca entonces por
+    // primera vez, tampoco cabe, y se llama a sí mismo hasta agotar la pila. Buscada aquí se queda para todo el proceso, en
+    // un `OnceLock` estático con una referencia global (`jni-macros`, `bind_java_type.rs`), y no solo para este hilo.
+    <JOutOfMemoryError as Reference>::lookup_class(env, &LoaderContext::None)?;
     let clase = env.find_class(jni_str!("app/seguridad/nucleo/NucleoNativo"))?;
     let excepcion = env.find_class(jni_str!("app/seguridad/nucleo/NucleoException"))?;
     let excepcion = env.new_global_ref(excepcion)?;
@@ -831,14 +850,6 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
                 aead as *mut c_void,
             )
         },
-        // SAFETY: (EnvUnowned, JClass, JByteArray, JByteArray, JByteArray, jint) -> JByteArray, estático `([B[B[BI)[B`.
-        unsafe {
-            NativeMethod::from_raw_parts(
-                jni_str!("hkdfSha256"),
-                jni_str!("([B[B[BI)[B"),
-                hkdf_sha256_entrada as *mut c_void,
-            )
-        },
         // SAFETY: `autoprueba_entrada` es (EnvUnowned, JClass) -> (), estático `()V`.
         unsafe {
             NativeMethod::from_raw_parts(
@@ -851,6 +862,17 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     metodos.extend(metodos_kdf());
     #[cfg(feature = "test-rng")]
     metodos.extend(prueba::metodos());
+    #[cfg(any(feature = "test-rng", feature = "prueba-abort"))]
+    metodos.push(
+        // SAFETY: `probar_error` es (EnvUnowned, JClass, jint) -> (), estático `(I)V`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("probarError"),
+                jni_str!("(I)V"),
+                probar_error as *mut c_void,
+            )
+        },
+    );
     // Tarea 1.6 (FA0-10): solo en la `.so` de la variante pruebaAbort.
     #[cfg(feature = "prueba-abort")]
     metodos.push(
