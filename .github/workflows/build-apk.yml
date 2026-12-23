@@ -1323,6 +1323,11 @@ jobs:
     timeout-minutes: 230
     permissions:
       contents: read
+    # R39-6: the whole pass on the oldest Android and on the newest one.
+    strategy:
+      fail-fast: false
+      matrix:
+        imagen: [google33, google]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1337,7 +1342,9 @@ jobs:
           name: Clavero-prueba-campo
 
       - name: Probe (KVM and the emulator with Google's image)
-        run: bash scripts/emulador/arrancar.sh google
+        env:
+          IMAGEN: ${{ matrix.imagen }}
+        run: bash scripts/emulador/arrancar.sh "$IMAGEN"
 
       - name: Probe (the start and adb root)
         id: listo
@@ -1382,7 +1389,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        imagen: [google33]
+        imagen: [google33, google]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

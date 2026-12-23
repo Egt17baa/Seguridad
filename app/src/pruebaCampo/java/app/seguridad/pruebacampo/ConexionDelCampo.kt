@@ -50,9 +50,15 @@ internal class ConexionDelCampo(
 
     override fun getEditable(): Editable? = null
 
-    override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence = ""
+    /**
+     * Nothing, never the text; and null if this one can no longer write (R37-2). Android answers a keyboard that it has written, done or
+     * not, so this is the only way for it to know that what it writes gets nowhere.
+     */
+    private fun nada(): CharSequence? = if (turno.vale(pase)) "" else null
 
-    override fun getTextAfterCursor(n: Int, flags: Int): CharSequence = ""
+    override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? = nada()
+
+    override fun getTextAfterCursor(n: Int, flags: Int): CharSequence? = nada()
 
     override fun getSelectedText(flags: Int): CharSequence? = null
 

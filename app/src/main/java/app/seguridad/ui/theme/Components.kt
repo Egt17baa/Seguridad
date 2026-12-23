@@ -385,8 +385,10 @@ internal fun isCopyOrCutKey(keyCode: Int, ctrl: Boolean, shift: Boolean): Boolea
  *   panel's copy and cut arrive as key events.
  *
  * Not covered, and no parent can cover them: an accessibility service's «Copiar» action (TalkBack's editing actions)
- * on any field that is not a hidden password (a [PasswordField] after «Ver» included), since Compose gives every such
- * field copyText and cutText semantics (F4 re-review N3); and
+ * on a field that Compose does not mark as a password, since it gives every such field copyText and cutText semantics
+ * (F4 re-review N3). A [PasswordField] is marked, and in 1.12.1 it still is after «Ver», so neither is offered there:
+ * `CoreTextFieldSemanticsModifierNode.updateNodeSemantics` does not store the new `isPassword`. That is a slip of
+ * Compose and not a rule to rely on: read it again with each new version; and
  * a keyboard that reads the field itself through its InputConnection (it already sees what is typed) and copies it
  * on its own. [modifier] goes on the box, which passes its minimum size on to [content]: put a single layout in.
  */

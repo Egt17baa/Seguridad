@@ -103,8 +103,7 @@ class CampoSecretoView(context: Context) : View(context) {
         campo = nuevo
         nuevo.alCambiar = alCambiar
         if (isFocused) {
-            contadores.suma(Contador.REINICIOS)
-            teclado.restartInput(this)
+            pideOtraConexion()
         }
         invalidate()
     }
@@ -194,8 +193,7 @@ class CampoSecretoView(context: Context) : View(context) {
     private fun vaciar() {
         campo?.logica?.let { vaciaSinTeclado(turno, it) }
         // The keyboard did not ask for this: it starts again, with nothing of what it was composing.
-        contadores.suma(Contador.REINICIOS)
-        teclado.restartInput(this)
+        pideOtraConexion()
     }
 
     // The keys: of a physical keyboard, of adb and of the keyboards that send them.
@@ -265,8 +263,15 @@ class CampoSecretoView(context: Context) : View(context) {
     override fun performClick(): Boolean {
         super.performClick()
         requestFocus()
+        // It had the focus already, and Android had closed its connection: onFocusChanged does not run, and nobody would ask for another.
+        if (isFocused && turno.seQuedoSin) pideOtraConexion()
         teclado.showSoftInput(this, 0)
         return true
+    }
+
+    private fun pideOtraConexion() {
+        contadores.suma(Contador.REINICIOS)
+        teclado.restartInput(this)
     }
 
     override fun performLongClick(): Boolean {
@@ -281,9 +286,8 @@ class CampoSecretoView(context: Context) : View(context) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         acento = 0
         // If no other view took the focus, Android still serves this one and does not ask for another connection.
-        if (gainFocus && turno.seQuedoSin) contadores.suma(Contador.REINICIOS)
-        if (gainFocus && turno.seQuedoSin) teclado.restartInput(this)
-        if (gainFocus) contadores.suma(Contador.GANANCIAS) else cuentaLaPerdida()
+        if (gainFocus && turno.seQuedoSin) pideOtraConexion()
+        if (gainFocus) contadores.suma(Contador.GANANCIAS) else trasPerderElFoco()
         if (!gainFocus) {
             menu?.finish()
             turno.retiraTodos()
@@ -295,15 +299,23 @@ class CampoSecretoView(context: Context) : View(context) {
 
     /**
      * R37-2: why the focus was lost. Android tells the one that loses it before another one has it, so who has it is looked at
-     * once it has finished; if this same view has it again by then, it is counted as nobody's. It only looks.
+     * once it has finished; if this same view has it again by then, it is counted as nobody's.
+     *
+     * B11 (R39-3): if nobody has it and the window does, the keyboard goes. Android would leave it there, still serving this view, and
+     * what is typed would be lost in silence. The field never takes the focus back by itself: that is for a tap.
+     *
+     * Two losses are left out, and nothing is said of them here: with the window without the focus, where Android asks for a new
+     * connection when it comes back (read in its code, not measured), and when a view that is not an editor takes the focus, as
+     * Compose's own: it counts as another view and the keyboard stays, writing to nobody.
      */
-    private fun cuentaLaPerdida() {
+    private fun trasPerderElFoco() {
         rastro.apunta()
         if (!hasWindowFocus()) return contadores.suma(Contador.PIERDE_SIN_VENTANA)
         val raiz = rootView
         Handler(Looper.getMainLooper()).post {
             val quien = raiz.findFocus()
             contadores.suma(if (quien == null || quien === this) Contador.PIERDE_POR_NADIE else Contador.PIERDE_POR_OTRA)
+            if (quien == null && hasWindowFocus()) teclado.hideSoftInputFromWindow(windowToken, 0)
         }
     }
 
