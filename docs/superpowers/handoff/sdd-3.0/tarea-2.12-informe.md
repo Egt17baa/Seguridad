@@ -34,16 +34,28 @@
 - **Mutaciones en Rust** (`archivo.rs`, `flujo.rs`, `hpke.rs` y `jni/pk.rs`): 27. Caen 26 con los tests de Rust o con los de la JVM. La que vivía, el tope del principio en `contactoNuevoAbrir`, tiene ahora su caso en `losArgumentosDelPuente`.
 - **Borrados quitados uno a uno**, con los de la ronda de la 2.9 y la 2.10: 10 en Kotlin y 4 en Rust. Caen los 14. También caen quitar el `flush`, no mirar que la identidad esté abierta antes de escribir y las dos de I-3 (escribir la clave antes de comprobar).
 
-## La suite entera de la 2.11 y la 2.12
+## Las suites
 
-En la cola al escribir esto. Hecho hasta ahora: 508 tests dirigidos de `:app` (los de `crypto.pk`, contactos, caracterización, efectos, datos fijos, inventarios, fuentes y textos), 0 fallos.
+- **La suite entera de `:app` y `jvm-check` no han corrido en local** sobre la 2.11 y la 2.12: las pasa la CI al unir los carriles.
+- **Dirigidos con Gradle,** sobre la unión con la bóveda (`e84057e0`): 192 tests, 0 fallos. Antes, 508 (los de `crypto.pk`, contactos, caracterización, efectos, datos fijos, inventarios, fuentes y textos), 0 fallos.
+- **ARM y 32 bits** (`pk::`, con `840f2e6b`): 38 tests en aarch64, 38 en armv7, los dos con qemu, y 38 con el código `serial`; 0 fallos.
+- **Las tres `.so` de *release*:** `comprobar-so.sh` las acepta.
+- **Miri de `pk::archivo` y `pk::mensaje`:** no terminado, y no hace falta (I-1).
+
+## La ronda de la revisión (los cuatro Info)
+
+- **I-1:** `pk::archivo` no va a Miri en la CI.
+- **I-2:** los tres tests, cada uno visto en rojo al quitar su comprobación: la cabeza de 1 133 bytes en `losArgumentosDelPuente`, `elNombreTieneTope` y `soloLoQueNoEsParaTiPruebaOtraUnion` (de fuente).
+- **I-3:** se queda, apuntada en lo que se repasa al subir `hpke`.
+- **I-4:** el plan de la 2.12, al día. `variosFallos` y `unoDosYTresFallos` comparan también los bytes leídos. Ejecutados con JUnit, sin Gradle: 38 tests con los de `NucleoFuenteTest`, 0 fallos.
 
 ## Desvíos y límites con nombre
 
 - **`contactoNombre`** es una función más que las cuatro del plan. Sin ella no sale el orden de errores de la 2.1.2 entre una encapsulación mala y un archivo cortado.
 - **Cerrar la identidad mientras se cifra un archivo firmado** da `IllegalStateException` y el archivo queda sin final; la 2.1.2 lo terminaba. La app no llega: cada operación abre su identidad y la cierra al acabar.
 - `streamNonce` ya solo lo usan los tests. Se queda, porque es de `FileCrypto.kt`, del carril A.
-- El paso de Miri de la CI no lleva `pk::archivo`: `build-apk.yml` lo está tocando otro carril. Apuntado para cuando se unan.
+- `pk::archivo` no va a Miri en la CI (I-1 de `tarea-2.11-2.12-revision.md`): pasa de 26 minutos y no tiene `unsafe`; lo cubre `--lib flujo`.
+- La comprobación de que la semilla efímera se ha gastado (`hpke.rs`, `enviar`) no tiene un test que falle si se quita: con el crate fijado no se alcanza (I-3). Está en la lista de lo que se repasa al subir `hpke`, en la parte 7 del plan general.
 
 ## Los tres puntos de B-1 (`tarea-2.5-R23-repaso.md`)
 

@@ -82,6 +82,9 @@ class Entrada(private val bytes: ByteArray, private val fallaEn: Int = Int.MAX_V
         return n
     }
 
+    /** Cuántos bytes ha dado. */
+    val leidos get() = en
+
     override fun close() { cerrada++ }
 }
 

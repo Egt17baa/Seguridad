@@ -38,6 +38,7 @@ import app.seguridad.oraculo.crypto.pk.Card as TarjetaLa212
 import app.seguridad.oraculo.crypto.pk.Identity as IdentidadLa212
 import app.seguridad.oraculo.crypto.pk.decryptFileFor as abreLa212
 import app.seguridad.oraculo.crypto.pk.encryptFileFor as cifraLa212
+import app.seguridad.oraculo.crypto.pk.encryptFileForNameBytes as cifraConNombreLa212
 import app.seguridad.oraculo.crypto.pk.hpkeSuite as hpkeLa212
 
 /**
@@ -197,7 +198,7 @@ class ArchivoContactoDiferencialTest {
         app.seguridad.oraculo.crypto.aead(app.seguridad.oraculo.crypto.Aead.CHACHA20_POLY1305, true, clave, nonce, aad, claro)
 
     /**
-     * Uno, dos y tres fallos a la vez (la entrada, la salida y los datos): el mismo error y lo mismo escrito que la v2.1.2, y el error de un
+     * Uno, dos y tres fallos a la vez (la entrada, la salida y los datos): el mismo error y lo mismo leído y escrito que la v2.1.2, y el error de un
      * flujo es el suyo, sin envolver.
      */
     @Test fun variosFallos() {
@@ -210,17 +211,18 @@ class ArchivoContactoDiferencialTest {
             val alEscribir = listOf(null, 0, 7, REGISTRO, REGISTRO + 7, 2 * REGISTRO + 49)
             for (entra in alAbrir) for (sale in alEscribir) for (datos in alAbrir) {
                 val malo = if (datos == null || datos == f.size) f else f.con(datos to f[datos] + 1)
-                fun lado(abrir: (Entrada, Salida) -> Final): Triple<Final, List<Int>, Pair<Int, Int>> {
+                fun lado(abrir: (Entrada, Salida) -> Final): Triple<Final, List<Int>, List<Int>> {
                     val e = Entrada(malo, entra ?: Int.MAX_VALUE, IOException("la entrada"))
                     val s = Salida(sale ?: Int.MAX_VALUE, IOException("la salida"))
-                    return Triple(abrir(e, s), s.vaciada.toList(), e.cerrada to s.cerrada)
+                    return Triple(abrir(e, s), s.vaciada.toList(), listOf(e.leidos, e.cerrada, s.cerrada))
                 }
                 assertEquals("abrir: $entra, $sale, $datos", lado { e, s -> abre(e, ids.oraculoDe(para), s) }, lado { e, s -> abre(e, para, s) })
             }
             for (entra in listOf(null, 0, 7, REGISTRO, REGISTRO + 7, claro.size)) for (sale in listOf(null, 0, 1131, 1132, 1133, 1134, cero, cero + 7, cero + SELLADO, f.size - 90, f.size - 1)) {
-                fun lado(cifrar: (InputStream, OutputStream) -> Unit): Pair<Final, List<Int>> {
+                fun lado(cifrar: (InputStream, OutputStream) -> Unit): Triple<Final, List<Int>, Int> {
+                    val e = Entrada(claro, entra ?: Int.MAX_VALUE, IOException("la entrada"))
                     val s = Salida(sale ?: Int.MAX_VALUE, IOException("la salida"))
-                    return final(s) { cifrar(Entrada(claro, entra ?: Int.MAX_VALUE, IOException("la entrada")), it) } to s.vaciada.toList()
+                    return Triple(final(s) { cifrar(e, it) }, s.vaciada.toList(), e.leidos)
                 }
                 assertEquals(
                     "cifrar: $entra, $sale",
@@ -233,7 +235,7 @@ class ArchivoContactoDiferencialTest {
 
     /**
      * R23-1, como `FlujoDiferencialTest.unoDosYTresFallos` y con más de un registro: la entrada, la salida, vaciarla, un bit y el largo, de
-     * uno a tres a la vez, con y sin firma. El mismo error (y la misma excepción, no una copia), la misma salida a medias, y no se cierra nada.
+     * uno a tres a la vez, con y sin firma. El mismo error (y la misma excepción, no una copia), la misma salida a medias, lo mismo leído, y no se cierra nada.
      */
     @Test fun unoDosYTresFallos() {
         val azar = Random(2_123)
@@ -263,7 +265,7 @@ class ArchivoContactoDiferencialTest {
             }
             val trozo = listOf(1000, 40_000, Int.MAX_VALUE)[azar.nextInt(3)]
             val puestas = listOfNotNull(entradaFalla?.second, salidaFalla?.second, alVaciar)
-            fun lado(hacer: (InputStream, OutputStream) -> Any?): Triple<Final, List<Int>, Int> {
+            fun lado(hacer: (InputStream, OutputStream) -> Any?): Triple<Final, List<Int>, Pair<Int, Int>> {
                 val salida = object : Salida(salidaFalla?.first ?: Int.MAX_VALUE, salidaFalla?.second) {
                     override fun flush() { super.flush(); alVaciar?.let { throw it } }
                 }
@@ -271,7 +273,7 @@ class ArchivoContactoDiferencialTest {
                 var cual = -1
                 val fin = final(salida) { try { hacer(entrada, it) } catch (e: Throwable) { cual = puestas.indexOfFirst { p -> p === e }; throw e } }
                 assertEquals("no se cierra nada", 0 to 0, entrada.cerrada to salida.cerrada)
-                return Triple(fin, salida.vaciada.toList(), cual)
+                return Triple(fin, salida.vaciada.toList(), cual to entrada.leidos)
             }
             val vieja = lado { e, s ->
                 if (abre) abreLa212(e, s, ids.oraculoDe(para)).run { "$name ${senderEd?.toHexString()}" }
@@ -287,6 +289,16 @@ class ArchivoContactoDiferencialTest {
         }
         assertEquals("frente a la 2.1.2", emptyMap<String, Int>(), distintos)
         assertTrue("fallan de verdad: $conFallo", conFallo.size == 12 && conFallo.values.all { it > 30 })
+    }
+
+    /** Un nombre que no cabe en el registro 0 no llega al núcleo: el error de la 2.1.2, y no se escribe nada. */
+    @Test fun elNombreTieneTope() {
+        val para = ids.de(semilla(2))
+        for (n in listOf(1024, 1025, 70_000)) {
+            val la212 = final { cifraConNombreLa212(Entrada(ByteArray(9)), it, ByteArray(n) { 97 }, para.tarjeta().deLa212(), null, ikm, prefijo) }
+            assertEquals("$n", la212, final { encryptFileForNameBytes(Entrada(ByteArray(9)), it, ByteArray(n) { 97 }, para.tarjeta(), null, ikm, prefijo) })
+            assertEquals("$n", n > 1024, la212.como is Desenlace.Mal)
+        }
     }
 
     /** Cerrada antes, no se escribe nada, como en la v2.1.2. Cerrada a mitad, el núcleo ya no la tiene y no puede firmar: no hay archivo. */

@@ -475,6 +475,14 @@ class NucleoFuenteTest {
         for (f in raiz.listFiles().orEmpty()) assertEquals(f.name, null, guarda.find(f.readText())?.value)
     }
 
+    /** RBB-3: only NO_ES_PARA_TI tries another join of the pieces; any other failure of the core is itself, never «No es para ti». */
+    @Test
+    fun soloLoQueNoEsParaTiPruebaOtraUnion() {
+        val mensaje = repoFile("app/src/main/java/app/seguridad/crypto/pk/Message.kt").readText()
+        val captura = mensaje.substringAfter("NucleoPk.mensajeAbrir(id, raw, signer) }", "").substringAfter("catch (e: NucleoException) {", "").substringBefore("}")
+        assertEquals("if (e.codigo == Codigo.NO_ES_PARA_TI) continue else throw e", captura.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("//") }.joinToString(" "))
+    }
+
     /** DD-1 (R17-4): only pk/firma.rs checks a signature, with the strict functions of the crate. */
     @Test
     fun soloUnArchivoVerificaFirmas() {
