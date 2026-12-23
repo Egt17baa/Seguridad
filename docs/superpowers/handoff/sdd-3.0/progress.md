@@ -517,3 +517,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - B-2, frases viejas: `EfectosDeFlujoTest.kt:19-20` y el plan de la parte 2 (líneas 13 y 471, y «sin tocarlos» de la §2).
 - Pendiente de la ronda: V1 a V4 con un registro, `medidas-parte-2.md` al día, la suite entera y Miri en la CI.
 - O-3 del Abogado: el dueño ha enseñado que hoy no hay ningún colaborador en el repositorio. Falta que confirme que nunca lo hubo; con eso se puede poner O-1.
+- Owner (23-12-2026): «Nunca» ha añadido a otra persona como colaborador. La condición de O-3 del Abogado se cumple: O-1 (por qué cambia la clave) se puede poner en el README, y en las notas de `v3.0.0` cuando existan.

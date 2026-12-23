@@ -6,7 +6,7 @@ La firma con los secretos entró con el propio flujo (`8432f2d1`, 23-10-2026), y
 
 **Lo que no dice esto:** no demuestra que nadie copiara la clave, solo que en las ejecuciones conservadas no hay ninguna de otra cuenta. Una ejecución borrada a mano dejaría un hueco en la numeración, y no hay ninguno en `build-apk.yml`; en las otras no se ha mirado.
 
-**Quién puede escribir:** el 23-12-2026 los ajustes dicen «0 collaborators have access to this repository. Only you can contribute to this repository.» Es el estado de ese día: falta que el dueño confirme que nunca hubo nadie. Aparte de las personas, la aplicación de GitHub con la que trabaja Claude escribe en el repositorio en nombre de su cuenta; no se han mirado otras aplicaciones ni las *deploy keys*.
+**Quién puede escribir:** el 23-12-2026 los ajustes dicen «0 collaborators have access to this repository. Only you can contribute to this repository.» El dueño confirma, el mismo día, que nunca ha añadido a nadie. Aparte de las personas, la aplicación de GitHub con la que trabaja Claude escribe en el repositorio en nombre de su cuenta; no se han mirado otras aplicaciones ni las *deploy keys*.
 
 | Ejecución | Causa | Rama o etiqueta | Commit | Fecha |
 |---|---|---|---|---|
