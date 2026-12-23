@@ -88,6 +88,22 @@ class CampoDePantallaTest {
         assertTrue(teclas.indexOf("isCopyOrCutKey(") in 0..<teclas.indexOf("KEYCODE_"))
     }
 
+    /** R37-2: the counters are figures, and each one is next to what it counts, which stays as it was. */
+    @Test
+    fun losContadoresSoloCuentan() {
+        val cuentas = codigo(variante("Contadores.kt"))
+        assertEquals("figures only", listOf("IntArray(Contador.entries.size)"), Regex("= (\\w*Array\\(.*\\))").findAll(cuentas).map { it.groupValues[1] }.toList())
+        for (malo in listOf("campo", "logica", "CharArray", "conTexto", "requestFocus", "restartInput")) assertFalse(malo, malo in cuentas.substringAfter("package app.seguridad.pruebacampo\n"))
+        assertTrue("\"contadores\" -> contadores.leer()\n" in pantalla)
+        assertTrue("contadores.suma(Contador.ACTIVIDADES)" in pantalla.substringAfter("override fun onCreate(").substringBefore("setContent"))
+        assertEquals(Regex("teclado\\.restartInput\\(this\\)").findAll(vista).count(), Regex("contadores\\.suma\\(Contador\\.REINICIOS\\)").findAll(vista).count())
+        assertTrue("contadores.suma(Contador.QUITADAS)" in vista.substringAfter("fun quitar() {").substringBefore("\n    }\n"))
+        assertTrue("contadores.suma(Contador.VISTAS)" in vista.substringAfter("\n    init {").substringBefore("\n    }\n"))
+        // The scripts read their names from here, one in each line, in this order.
+        assertEquals(Contador.entries.map { it.name }, Regex("(?m)^    ([A-Z_]+)\\(\"[a-zñáéíóú ,]+\"\\),$").findAll(cuentas).map { it.groupValues[1] }.toList())
+        assertEquals(listOf(Contador.PIERDE_SIN_VENTANA, Contador.PIERDE_POR_OTRA, Contador.PIERDE_POR_NADIE), Contador.entries.take(3))
+    }
+
     /** The control is worth something only if it is the field of the app. */
     @Test
     fun losControlesSonLosDeLaApp() {

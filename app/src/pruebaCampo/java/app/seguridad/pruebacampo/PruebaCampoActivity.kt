@@ -92,6 +92,8 @@ class PruebaCampoActivity : ComponentActivity() {
             campos.ver = orden == "ver"
             HECHO
         }
+        // What is counted of the focus and of the keyboard's connections since the process began (R37-2).
+        "contadores" -> contadores.leer()
         "cuentas" -> propios[0].logica.cuentas().joinToString(" ")
         // As Android itself does it: the focused field gets a new connection while the keyboard is writing.
         "reinicia" -> currentFocus?.let {
@@ -190,6 +192,7 @@ class PruebaCampoActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        contadores.suma(Contador.ACTIVIDADES)
         ContextCompat.registerReceiver(this, ordenes, IntentFilter(ORDEN_A_LA_PANTALLA), PERMISO_DE_ADB, null, ContextCompat.RECEIVER_EXPORTED)
         // As every screen of Clavero: no screenshots, no recording, no taps through an overlay, no autofill.
         secureWindow()

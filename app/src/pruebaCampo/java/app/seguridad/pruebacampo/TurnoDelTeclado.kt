@@ -12,11 +12,18 @@ package app.seguridad.pruebacampo
  * not measured: row 18 of campo-contrato.sh is the one that sees it.
  *
  * The batch that the one before left open in [lote] goes with it, however it goes (S-3 of the review of task 0b.8), and
- * [alRelevar] ends what it was composing. Only for the main thread.
+ * [alRelevar] ends what it was composing. Only for the main thread. [cuentas] only counts: nothing here looks at it (R37-2).
  */
-internal class TurnoDelTeclado(private val lote: LoteDeCambios, private val alRelevar: () -> Unit) {
+internal class TurnoDelTeclado(
+    private val lote: LoteDeCambios,
+    private val cuentas: Contadores = contadores,
+    private val alRelevar: () -> Unit,
+) {
     class Pase internal constructor(internal val tanda: Int) {
         internal var retirado = false
+
+        /** Only for the count: why it was withdrawn. */
+        internal var cerrado = false
     }
 
     /** All the ones asked for before the last [retiraTodos] are of an earlier batch, and write no more. */
@@ -33,12 +40,16 @@ internal class TurnoDelTeclado(private val lote: LoteDeCambios, private val alRe
     fun pide(): Pase {
         seQuedoSin = false
         vivos++
+        cuentas.suma(Contador.CONEXIONES)
         return Pase(tanda)
     }
 
     /** An order comes through [pase]: whether it may be done. If it was not in charge, it is now. */
     fun usa(pase: Pase): Boolean {
-        if (!vale(pase)) return false
+        if (!vale(pase)) {
+            cuentas.suma(if (pase.cerrado) Contador.CERRADAS else if (pase.retirado) Contador.RELEVADAS else Contador.RETIRADAS)
+            return false
+        }
         if (alMando !== pase) {
             alMando?.let(::retira)
             alMando = pase
@@ -58,6 +69,7 @@ internal class TurnoDelTeclado(private val lote: LoteDeCambios, private val alRe
             lote.olvida()
             alRelevar()
         }
+        if (vale(pase)) pase.cerrado = true
         retira(pase)
     }
 

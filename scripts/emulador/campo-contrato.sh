@@ -3,7 +3,8 @@
 # Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 3.0, part 0 bis (task 0b.6): the contract of the password field with a keyboard (B1, B2 and B3), on arrancar.sh google.
 #
-#   bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk
+#   bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk        # the contract, three times
+#   bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk 30     # only row 18 in «Propio», that many times (R37-3)
 #
 # The keyboard is the test's own (TecladoDePrueba.kt): a real one for Android, which writes what `am broadcast` orders.
 #
@@ -12,6 +13,9 @@
 # 2. Three times, in our field and in today's: the 16 sequences (their results are written by hand in emulador.py), what the
 #    review of tasks 0b.4 and 0b.5 adds (rows 17 to 22), the five reads and what each field asks the keyboard for.
 #
+# Before and after each step it reads the counters of the test app (R37-2, Contadores.kt): on a failure it says what changed in
+# each one, and at the end, any loss of the focus that it had not asked for. They judge nothing.
+#
 # A failure does not stop it: it goes on with the next row, and at the end it says each one with its row, its step and how many
 # of the three times. Out go lengths, fixed words and counts; never what is typed (which is invented) nor a screen.
 set -euo pipefail
@@ -19,7 +23,9 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
 # shellcheck source=scripts/emulador/campo.sh
 source "$(dirname "${BASH_SOURCE[0]}")/campo.sh"
-apk="${1:?uso: campo-contrato.sh <apk de prueba-campo>}"
+apk="${1:?uso: campo-contrato.sh <apk de prueba-campo> [veces, solo la fila 18]}"
+veces="${2:-}"
+if [ "$#" -gt 1 ] && ! [[ "$veces" =~ ^[1-9][0-9]{0,2}$ && "$veces" -le 300 ]]; then falla "Las veces tienen que ser un número del 1 al 300."; fi
 titulo "El contrato del campo con el teclado (B1, B2 y B3)"
 comienza "$apk"
 py secuencias > "$trabajo/secuencias.txt"
@@ -35,7 +41,7 @@ cambia_de_teclado() {
     [ "$(teclado_en_uso)" = "$otro" ] || { dicho="Android no pone el otro teclado"; return 1; }
     pon_teclado "$paquete" 20 > /dev/null || { dicho="no se puede volver al teclado de prueba: $motivo"; return 1; }
     sleep 1
-    espera_editor ninguno || { dicho="el teclado, al volver, no tiene campo"; return 1; }
+    espera_editor ninguno "$campo" "cambiar de teclado" || { dicho="el teclado, al volver, no tiene campo"; return 1; }
     dicho=hecho
 }
 
@@ -47,7 +53,7 @@ paso() {
             editor || return 1
             antes="$arranques"
             pantalla_dice reinicia || { dicho="la pantalla no responde"; return 1; }
-            espera_editor "$antes" || { dicho="el teclado no tiene campo tras reiniciar la conexión"; return 1; }
+            espera_editor "$antes" "$campo" "reiniciar la conexión" || { dicho="el teclado no tiene campo tras reiniciar la conexión"; return 1; }
             if [ "$arranques" = "$antes" ]; then dicho="la conexión no se ha reiniciado"; return 1; fi
             ;;
         cambia) cambia_de_teclado ;;
@@ -72,18 +78,47 @@ retoma() {
     if enfoca "$1"; then echo "«$1» $(como_vuelve)."; else echo "«$1» no vuelve: $motivo."; fi
 }
 
+traza=()
+# al_fallar <row and field> <what>: where the focus is, before anything is touched, and what each step changed.
+al_fallar() {
+    local foco una
+    pide foco || true
+    foco="$dicho"
+    pide ventana || true
+    apunta "$1, al fallar" "foco, $foco; ventana, $dicho"
+    echo "$1, vez $vez, $2. Foco: $foco. Ventana: $dicho."
+    for una in "${traza[@]}"; do echo "    $una"; done
+}
+
 # una_fila <field> <row>: its steps, one by one, with the field looked at after each one. 1 if the field cannot be used at all.
 una_fila() {
-    local campo="$1" fila="$2" n_paso de orden hex n nombre
+    local campo="$1" fila="$2" n_paso de orden hex n nombre antes bien cual_paso
     nombre="Fila $fila en «$campo»"
     # Each row begins with a field that writes, whatever the one before did to it.
     if ! recibe "$campo"; then
         if ! enfoca "$campo"; then fallo "«$campo»" "se deja en la fila $fila, que no puede empezar: $motivo"; return 1; fi
         fallo "«$campo»" "al empezar la fila $fila no recibía lo que se escribe; $(como_vuelve)"
     fi
+    traza=() cuentas=""
     while read -r n_paso de orden hex n <&3; do
-        if ! paso "$orden" "$hex" "$n"; then
+        cual_paso="paso $n_paso de $de ($orden)"
+        antes="$cuentas"
+        lee_cuentas
+        if [ "$n_paso" != 1 ]; then
+            compara "$antes" "$cuentas"
+            if [ "$cambia" != nada ]; then traza+=("antes del $cual_paso: $cambia"); fi
+            no_pedido "$nombre, antes del $cual_paso"
+        fi
+        antes="$cuentas" bien=1
+        paso "$orden" "$hex" "$n" || bien=""
+        lee_cuentas
+        compara "$antes" "$cuentas"
+        traza+=("$cual_paso: $cambia")
+        no_pedido "$nombre, $cual_paso"
+        if [ "$fila" = 18 ] && [ "$campo" = Propio ]; then apunta "$nombre, $cual_paso, contadores" "$cambia"; fi
+        if [ -z "$bien" ]; then
             fallo "$nombre" "paso $n_paso de $de ($orden): $dicho"
+            al_fallar "$nombre" "en el $cual_paso"
             retoma "$campo"
             return 0
         fi
@@ -97,6 +132,7 @@ una_fila() {
                 ;;
             *)
                 fallo "$nombre" "paso $n_paso de $de ($orden): ${juicio#distinto: }"
+                al_fallar "$nombre" "en el $cual_paso"
                 retoma "$campo"
                 return 0
                 ;;
@@ -143,7 +179,39 @@ editor && marca "$opciones" || falla "Control: «De hoy» no pide no aprender ($
 enfoca "De hoy sin marca" || falla "Control: no se puede escribir en «De hoy sin marca»: $motivo."
 editor && [ "$tipo" != - ] || falla "Control: «De hoy sin marca» no da su editor ($dicho)."
 if marca "$opciones"; then falla "Control: «De hoy sin marca» también pide no aprender ($opciones): verlo en el propio no prueba nada."; fi
+if ! control_de_cuentas; then
+    [ -z "$veces" ] || falla "Control: los contadores no ven lo que tenían que ver (${motivo:-sin motivo})."
+    di "Control de los contadores: no vale (${motivo:-sin motivo}). Lo que digan no prueba nada."
+fi
 echo "Controles: bien."
+
+# solo_la_18: row 18 in «Propio», $veces times, whatever fails (R37-3). It ends the script.
+solo_la_18() {
+    local antes hechas=0 malas=0 seguidas=0
+    de_veces="$veces"
+    # The control of the counters has just taken the focus away.
+    enfoca "Propio" || falla "No se puede escribir en «Propio»: $motivo."
+    for vez in $(seq 1 "$veces"); do
+        antes="$n_fallos"
+        if una_fila "Propio" 18; then seguidas=0; else seguidas=$((seguidas + 1)); fi
+        hechas="$vez"
+        if [ "$n_fallos" != "$antes" ]; then malas=$((malas + 1)); fi
+        if [ $((vez % 10)) = 0 ]; then echo "Vez $vez de $veces: hecho, a los $SECONDS s. Con algún fallo, $malas."; fi
+        if [ "$seguidas" = 5 ]; then fallo "La fila 18" "se deja: 5 veces seguidas sin poder empezar"; break; fi
+    done
+    [ "$(pid_de "$paquete")" = "$pid" ] || fallo "La app de prueba" "se ha cerrado durante la tanda"
+    mira_cierres
+    adb_ shell "ime reset" > /dev/null 2>&1 || true
+    adb_ uninstall "$paquete" > /dev/null 2>&1 || true
+    rm -f "$trabajo/ui.xml" "$trabajo/resumen.txt" "$trabajo/teclado.txt"
+    di "Solo la fila 18 en «Propio»: $hechas veces de $veces, y $malas con algún fallo, en $SECONDS s."
+    di_no_pedidas
+    di_apuntes
+    cuenta_fallos "La fila 18 no se cumple"
+    echo "La fila 18 se cumple."
+    exit 0
+}
+if [ -n "$veces" ]; then solo_la_18; fi
 
 leido="" editor_dice="" editor_propio="" editor_numerico=""
 for vez in 1 2 3; do
@@ -188,5 +256,7 @@ done
 di "Se apunta. Avisos al teclado tras elegir un sitio que no es el final: «De hoy», ${avisos_al_elegir["De hoy"]:-sin medir}; «Propio», ${avisos_al_elegir["Propio"]:-sin medir}."
 di "B10, ningún cierre: $(bien_en B10 | cut -d , -f 1)."
 di "Lecturas: $n_ordenes órdenes al teclado, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas (sin poder leerlas, $n_ilegibles), en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados; con el foco y tocados otra vez: $n_revividos."
+di_no_pedidas
+di_apuntes
 cuenta_fallos "El contrato no se cumple"
 echo "El contrato se cumple."
