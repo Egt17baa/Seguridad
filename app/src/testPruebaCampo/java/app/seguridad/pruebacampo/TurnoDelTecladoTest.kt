@@ -14,7 +14,7 @@ import org.junit.Test
  */
 class TurnoDelTecladoTest {
     private val logica = LogicaDelCampo(BuferNativo()) { }
-    private val turno = TurnoDelTeclado { logica.terminar() }
+    private val turno = TurnoDelTeclado(LoteDeCambios { }) { logica.terminar() }
 
     @After
     fun suelta() = logica.soltar()
@@ -85,6 +85,49 @@ class TurnoDelTecladoTest {
         assertFalse(confirma(sinUsar, "x"))
         assertTrue(confirma(turno.pide(), "b"))
         assertEquals("ab", texto())
+    }
+
+    /** R-1 of the review of tasks 0b.6 and 0b.7: an order that was on its way does not bring back what «Vaciar» has just deleted. */
+    @Test
+    fun trasVaciarLoQueVeniaDeCaminoNoVuelve() {
+        for (nuevaAntes in listOf(false, true)) {
+            val vieja = turno.pide()
+            compone(vieja, "clave")
+            vaciaSinTeclado(turno, logica)
+            assertFalse(compone(vieja, "clavero"))
+            assertEquals("", texto())
+            assertTrue("the view has to ask for another", turno.seQuedoSin)
+            val nueva = turno.pide()
+            if (nuevaAntes) assertTrue(confirma(nueva, "n"))
+            assertFalse(compone(vieja, "clavero"))
+            turno.cierra(vieja)
+            if (!nuevaAntes) assertTrue(confirma(nueva, "n"))
+            assertTrue(confirma(nueva, "o"))
+            assertEquals("the new one writes first: $nuevaAntes", "no", texto())
+            assertFalse(turno.seQuedoSin)
+            vaciaSinTeclado(turno, logica)
+        }
+    }
+
+    /**
+     * S-3 of the review of task 0b.8: a batch that the keyboard left open goes with its connections. If not, the new keyboard would
+     * not hear what is put in the field without it, and would take it for empty.
+     */
+    @Test
+    fun retirarlasTodasCierraTambienElLote() {
+        val avisos = mutableListOf<Int>()
+        val lote = LoteDeCambios { avisos += it.despues }
+        val turno = TurnoDelTeclado(lote) { }
+        val logica = LogicaDelCampo(BuferNativo()) { lote.cambia(it) }
+        val vieja = turno.pide()
+        assertTrue(turno.usa(vieja))
+        lote.abre()
+        logica.confirmar("ab".toCharArray())
+        assertEquals("still in its batch", emptyList<Int>(), avisos)
+        vaciaSinTeclado(turno, logica)
+        logica.confirmar("clave!".toCharArray())
+        assertEquals("the emptying and the new text", listOf(0, 6), avisos)
+        logica.soltar()
     }
 
     /** One that never wrote and is closed does not end what another one is composing. */

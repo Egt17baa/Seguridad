@@ -772,7 +772,7 @@ class WorkflowHardeningTest {
         ) + emulatorJob(y, "emulador-16k", "[build]", listOf("Clavero-apk-prueba"), listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk")) +
             emulatorJob(
                 y, "emulador-campo", "[build, prueba-campo]", listOf("Clavero-apk-prueba", "Clavero-prueba-campo"),
-                listOf("arrancar.sh google", "esperar.sh", "campo-contrato.sh Clavero-prueba-campo.apk", "campo-gboard.sh Clavero-prueba-campo.apk", "sonda-google.sh Clavero.apk"),
+                listOf("arrancar.sh google", "esperar.sh", "campo-contrato.sh Clavero-prueba-campo.apk", "campo-pantalla.sh Clavero-prueba-campo.apk", "campo-gboard.sh Clavero-prueba-campo.apk", "campo-memoria.sh Clavero-prueba-campo.apk", "sonda-google.sh Clavero.apk"),
             ) +
             // Task P.1 (R6-8): the update from the published 2.1.2, checked and signed again before the emulator starts.
             emulatorJob(
@@ -785,12 +785,12 @@ class WorkflowHardeningTest {
 
     /**
      * Task 0b.7: in emulador-campo a red step does not hide what the next ones say, as one run costs an hour; the job is still
-     * red. Only those two steps, only once the emulator is ready, and no other condition.
+     * red. Only those four steps, only once the emulator is ready, and no other condition.
      */
     private fun stepsThatGoOn(y: String): List<String> {
         val code = lines(y).filter { it.first == "emulador-campo" }.map { it.second.trimEnd() }
         val found = code.withIndex().filter { it.value.startsWith("        if:") }.map { (i, line) -> line.trim() to code.drop(i).firstOrNull { "run:" in it }?.trim() }
-        val expected = listOf("campo-gboard.sh Clavero-prueba-campo.apk", "sonda-google.sh Clavero.apk")
+        val expected = listOf("campo-pantalla.sh Clavero-prueba-campo.apk", "campo-gboard.sh Clavero-prueba-campo.apk", "campo-memoria.sh Clavero-prueba-campo.apk", "sonda-google.sh Clavero.apk")
             .map { "if: ${'$'}{{ !cancelled() && steps.listo.outcome == 'success' }}" to "run: bash scripts/emulador/$it" }
         return if (found == expected) emptyList() else listOf("emulador-campo, conditions: $found")
     }
@@ -1128,7 +1128,7 @@ class WorkflowHardeningTest {
             "[ -z \"\$control_roto\" ] || falla", "[ -z \"\$faltan\" ] || falla",
         )
         // The plain ways of printing what the screen or a dumpsys says. It is no proof that nothing leaks: the review reads the rest.
-        for (name in listOf("sonda-google.sh", "campo.sh", "campo-contrato.sh", "campo-gboard.sh")) {
+        for (name in listOf("sonda-google.sh", "campo.sh", "campo-contrato.sh", "campo-gboard.sh", "campo-memoria.sh", "campo-pantalla.sh")) {
             for (bad in listOf("cat \"\$trabajo", "di \"\$(cat", "pull ")) if (bad in code.getValue(name)) problems += "$name uses $bad"
         }
         // Task 0b.6: its controls before any sequence, the 16 of them three times in the two fields, and any failure ends it in red.
@@ -1139,7 +1139,7 @@ class WorkflowHardeningTest {
         needs(
             "campo.sh", "comprobar_apk \"\$1\"", "py autoprueba", "[ \"\${#orden_de_fallos[@]}\" -gt 0 ] || return 0", "\n    falla \"\$1: fallos distintos",
             // Only what the test app may answer reaches the log.
-            "sed -n 's/^Broadcast completed: result=-1, data=\"\\([0-9a-zñóíá -]*\\)\"$/\\1/p'",
+            "\n    autoprueba_de_dato\n", "\n    autoprueba_de_lo_comun\n", "[ -z \"\$(dato \"\$trabajo/teclado.txt\")\" ] || falla", "no recibía lo que se escribe hasta tocar otro campo",
         )
         val contrato = code.getValue("campo-contrato.sh")
         if (contrato.indexOf("Controles: bien.") !in 0 until contrato.indexOf("for vez in 1 2 3; do")) problems += "campo-contrato.sh runs without its controls first"
@@ -1158,6 +1158,34 @@ class WorkflowHardeningTest {
         val gboard = code.getValue("campo-gboard.sh")
         if (Regex("for vez in 1 2 3; do").findAll(gboard).count() != 2) problems += "campo-gboard.sh does not repeat the keys and Gboard three times"
         if (gboard.indexOf("\n    control_b4\n") !in 0 until gboard.indexOf("for vez in 1 2 3; do")) problems += "campo-gboard.sh runs without its control first"
+        // Task 0b.8: accessibility, focus, rotation and work, three times; what sees nothing says so by its control; and no crash on
+        // Android's own record, in the three scripts of the field.
+        needs(
+            "campo-pantalla.sh", "\ncomienza \"\$apk\"\n", "for vez in 1 2 3; do\n    b8_nodo\n    b9_dialogo_y_b8_eventos\n    vuelve\n    vacia_componiendo\n    giro\n",
+            "\ncon_talkback\n", "fallo \"B8, el control de los eventos\"", "[ \"\$malos\" -eq 0 ] || fallo", "[ \"\${BASH_REMATCH[2]}\" -le 16000 ] || fallo",
+            "espera_que accesibilidad apagada", "pm grant", "\ncuenta_fallos \"El campo no convive como se espera\"\n",
+        )
+        needs("campo.sh", "if [ \"\$todos\" -eq 0 ]; then fallo ", "elif [ \"\$malos\" -gt 0 ]; then fallo ", "py cierres ")
+        // CI #190: the one that listens to the events is ended by the name it gives itself, or no screen can be read for a minute.
+        needs("comun.sh", "'pkill -f \"^uiautomator\"'")
+        for ((name, s) in code) if (name != "comun.sh" && "pkill" in s) problems += "$name ends what it left running by itself"
+        // The review of task 0b.8: one field at a time (S-1), orders that arrive (S-2) and one that was on its way (S-4).
+        needs(
+            "campo-pantalla.sh", "\n    if oye \"Propio del diálogo\" borra; then\n", "\n        if oye \"De Android\"; then\n",
+            "llega ordena \$n || { fallo", "exige \"\$que, lo que viene de camino\" \"Propio\" bien= ",
+        )
+        // Task 0b.9 (B6): each measure in a new process, its two controls, and no dump kept nor printed.
+        needs(
+            "campo-memoria.sh", "\ncomienza \"\$apk\"\n", "for vez in 1 2 3; do\n    mide_memoria \"De hoy\" \"letra a letra\"\n    mide_memoria \"Propio\" \"letra a letra\"\n",
+            "\n    estrena\n", "|| falla \"La app de prueba no se cierra", "[ \"\$trozo\" -lt 8 ] || fallo", "[ \"\$veces\" -ge 1 ] || fallo \"B6, el control: ",
+            "else pide basura && ", "**El control de la basura no sale siempre", "\n    rm -f \"\$volcado\"\n    adb_ shell rm -f \"\$en_el_emulador\"", "\ncuenta_fallos \"B6 no se cumple\"\n",
+        )
+        val memoria = code.getValue("campo-memoria.sh")
+        for (bad in listOf("pantalla_dice", "hay_texto", "mira ", "exige ", "listo ")) {
+            if (bad in memoria) problems += "campo-memoria.sh asks for the text of the fields: $bad"
+        }
+        needs("emulador.py", "LETRAS[(i * 7 + 3) % len(LETRAS)]", "return pos == len(d) and etiqueta == 0x2C and objetos")
+        for (name in listOf("campo-contrato.sh", "campo-gboard.sh", "campo-memoria.sh", "campo-pantalla.sh")) needs(name, "\nmira_cierres\n")
         needs("alineacion.sh", "\"\$zipalign\" -c -P 16 4 \"\$apk\"", "falla \"Control: zipalign acepta", "py elf")
         val control = code.getValue("fa0-08.sh")
         if (control.indexOf("instala \"\$sin\"") !in 0 until control.indexOf("instala \"\$apk\"")) problems += "fa0-08.sh runs without its control first"
@@ -1322,6 +1350,8 @@ class WorkflowHardeningTest {
             "sonda-google.sh Clavero.apk" to "sonda-google.sh Clavero.apk || true",
             "campo-contrato.sh Clavero-prueba-campo.apk" to "campo-contrato.sh Clavero-prueba-campo.apk || true",
             "campo-gboard.sh Clavero-prueba-campo.apk" to "campo-gboard.sh teclas Clavero-prueba-campo.apk",
+            "campo-pantalla.sh Clavero-prueba-campo.apk" to "campo-pantalla.sh Clavero-prueba-campo.apk || true",
+            "campo-memoria.sh Clavero-prueba-campo.apk" to "campo-memoria.sh Clavero-prueba-campo.apk || true",
             "        if: ${'$'}{{ !cancelled() && " to "        if: ${'$'}{{ failure() && ",
             "      - name: The password field with a keyboard" to "      - name: The password field with a keyboard\n        if: false #",
             "needs: [build, prueba-campo]" to "needs: [build]",
@@ -1348,7 +1378,7 @@ class WorkflowHardeningTest {
 
         val dir = File(repo, "scripts/emulador")
         val scripts = dir.listFiles { f -> f.isFile }!!.associate { it.name to it.readText() }
-        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "campo-contrato.sh", "campo-gboard.sh", "campo.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
+        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "campo-contrato.sh", "campo-gboard.sh", "campo-memoria.sh", "campo-pantalla.sh", "campo.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
         assertEquals(emptyList<String>(), emulatorScripts(scripts))
         fun without(name: String, from: String, to: String) =
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
@@ -1429,6 +1459,8 @@ class WorkflowHardeningTest {
         )) assertTrue(from, emulatorScripts(without("campo-contrato.sh", from, to)).isNotEmpty())
         for ((from, to) in listOf(
             "py autoprueba" to "cat \"\$trabajo/resumen.txt\"",
+            "\n    autoprueba_de_dato\n" to "\n",
+            "\n    autoprueba_de_lo_comun\n" to "\n",
             "pon_teclado \"\$paquete\" \"\$ESPERA_TECLADO\"" to "adb_ shell ime enable \"\$teclado\"",
             "    falla \"\$1: fallos distintos" to "    di \"\$1: fallos distintos",
         )) assertTrue(from, emulatorScripts(without("campo.sh", from, to)).isNotEmpty())
@@ -1439,6 +1471,24 @@ class WorkflowHardeningTest {
             "**VUELVE AL DIRECTOR (R16-15):**" to "Nota:",
             "\ncuenta_fallos " to "\ntrue ",
         )) assertTrue(from, emulatorScripts(without("campo-gboard.sh", from, to)).isNotEmpty())
+        for ((from, to) in listOf(
+            "for vez in 1 2 3; do\n    b8_nodo" to "for vez in 1; do\n    b8_nodo",
+            "[ \"\$malos\" -eq 0 ] || fallo" to "true || fallo",
+            "-le 16000 ] || fallo" to "-le 16000 ] || di",
+            "llega ordena \$n || { fallo" to "ordena \$n || { true",
+            "\n        if oye \"De Android\"; then\n" to "\n        if true; then\n",
+            "\ncon_talkback\n" to "\n",
+            "\nmira_cierres\n" to "\n",
+            "\ncuenta_fallos " to "\ntrue ",
+        )) assertTrue(from, emulatorScripts(without("campo-pantalla.sh", from, to)).isNotEmpty())
+        for ((from, to) in listOf(
+            "for vez in 1 2 3; do\n    mide_memoria" to "for vez in 1; do\n    mide_memoria",
+            "\n    estrena\n" to "\n",
+            "[ \"\$trozo\" -lt 8 ] || fallo" to "[ \"\$trozo\" -lt 25 ] || fallo",
+            "[ \"\$veces\" -ge 1 ] || fallo" to "true || fallo",
+            "else pide basura && " to "else true && ",
+            "\ncuenta_fallos " to "\ntrue ",
+        )) assertTrue(from, emulatorScripts(without("campo-memoria.sh", from, to)).isNotEmpty())
         // The counter's patterns are the ones the harness writes (InformeDeCierreTest fixes the same bytes).
         val python = scripts.getValue("emulador.py")
         for (sitio in 1..2) {

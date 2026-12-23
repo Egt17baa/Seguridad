@@ -122,10 +122,7 @@ class CampoSecretoView(context: Context) : View(context) {
     }
 
     /** A connection that begins to write does it without the composition or the batch that the one before left open (H-1). */
-    private val turno = TurnoDelTeclado {
-        lote.olvida()
-        campo?.logica?.terminar()
-    }
+    private val turno = TurnoDelTeclado(lote) { campo?.logica?.terminar() }
 
     private fun cambiado(c: Cambio) {
         invalidate()
@@ -188,7 +185,7 @@ class CampoSecretoView(context: Context) : View(context) {
         insertar(context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text)
 
     private fun vaciar() {
-        campo?.logica?.vaciar()
+        campo?.logica?.let { vaciaSinTeclado(turno, it) }
         // The keyboard did not ask for this: it starts again, with nothing of what it was composing.
         teclado.restartInput(this)
     }

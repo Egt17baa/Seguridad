@@ -98,6 +98,10 @@ class CampoDePantallaTest {
         assertTrue("import app.seguridad.ui.theme.PasswordField" in pantalla)
         assertFalse("fun PasswordField" in pantalla)
         assertFalse("today's field as it is, with nothing of its own for Enter", "onPreviewKeyEvent" in pantalla)
+        // The control of the events is a field of Android that is no password, and it learns nothing either.
+        val deAndroid = pantalla.substringAfter("EditText(it).apply {", "").substringBefore("\n    }\n")
+        for (pide in listOf("isSaveEnabled = false", "IME_FLAG_NO_PERSONALIZED_LEARNING")) assertTrue(pide, pide in deAndroid)
+        assertFalse("PASSWORD" in deAndroid)
         // The control of B2 is the only field outside of NoLearningInput.
         val dentro = pantalla.substringAfter("\n            NoLearningInput {\n").substringBefore("\n            }\n")
         assertTrue("PROPIO_DEL_DIALOGO" in dentro && "Text(BUSCAR)" in dentro && "label = DE_HOY)" in dentro)
@@ -107,12 +111,25 @@ class CampoDePantallaTest {
         assertTrue("the dialog's window too", "FilterObscuredTouches()" in pantalla.substringAfter("Dialog("))
     }
 
+    /** R-1 of the review of tasks 0b.6 and 0b.7: the view empties the field in that way, and only then asks for another connection. */
+    @Test
+    fun vaciarRetiraAntesAlTeclado() {
+        val vaciar = variante("CampoSecretoView.kt").substringAfter("private fun vaciar() {").substringBefore("\n    }\n")
+        assertTrue(vaciar.indexOf("vaciaSinTeclado(turno, it)") in 0 until vaciar.indexOf("teclado.restartInput(this)"))
+    }
+
+    /** B10: the script reads whole microseconds, rounded up: p50 and p99. */
+    @Test
+    fun laMedidaVaEnMicrosegundos() {
+        assertEquals("2 100", enMicros(LongArray(100) { if (it < 50) 1_001 else 99_999 }))
+    }
+
     /** The review of tasks 0b.4 and 0b.5, and R19-1. What each one gives in a real Android, the emulator says. */
     @Test
     fun loQueArregloLaRevision() {
         val crea = vista.substringAfter("override fun onCreateInputConnection(").substringBefore("\n    }\n")
         for (cambia in listOf("terminar", "olvida", "retira", "cierra", "turno.")) assertFalse("asking for a connection changes nothing: $cambia", cambia in crea.replace("lote, turno, ", ""))
-        assertTrue("H-1", "TurnoDelTeclado {\n        lote.olvida()\n        campo?.logica?.terminar()\n    }" in vista)
+        assertTrue("H-1", "TurnoDelTeclado(lote) { campo?.logica?.terminar() }" in vista)
         val foco = vista.substringAfter("override fun onFocusChanged(").substringBefore("\n    }\n")
         assertTrue("H-2", "if (gainFocus && turno.seQuedoSin) teclado.restartInput(this)" in foco)
         assertTrue("H-3", "KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> return true" in vista.replace(Regex("\\s+"), " "))

@@ -4,29 +4,39 @@ Los criterios B1 a B10 están fijados antes de medir en la §2 del plan (`docs/s
 
 | Criterio | Resultado | Ejecución |
 |---|---|---|
-| B1, el contrato (16 secuencias, 3 de 3) | **16 de 16, 3 de 3 veces**, antes del arreglo de la fila 18 (se repite con él) | #184, 2.º intento |
-| B2, lo que pide al teclado | El numérico, bien: `0x12`, `0x3000006`, sin texto inicial. «Propio», sin medir: lo arrastró la fila 18 | #184 |
-| B3, el teclado no puede releerlo | «Propio», sin medir en el resumen: lo arrastró la fila 18. El control, bien: el campo de hoy deja leer 10 de 10 | #184 |
-| B4, copiar y cortar no sacan nada | Ninguna de las 12 órdenes copia ni corta, 3 de 3. El menú salió repetido por cómo lo vuelca `uiautomator`: el guion, arreglado; se repite | #185 |
-| B5, Gboard en español | **Bien, 3 de 3 veces** | #185 |
-| B7, las teclas de adb | «Propio», **bien, 3 de 3 veces**. «De hoy», con Intro, se queda en el campo: ahora es lo que espera su control | #185 |
-| R-24, lo que el campo pide a Gboard | **Bien**: `0x81`, `0x3000005` | #185 |
-| H-8, una tecla por una conexión vieja (por el teclado y en la app) | **Bien, 3 de 3 veces** | #185 |
-| B6, B8, B9 y B10 | Tareas 0b.8 y 0b.9 | |
+| B1, el contrato (16 secuencias, 3 de 3) | **16 de 16, 3 de 3 veces**, ya con el arreglo de la fila 18. Las 6 de más de «Propio» (17 a 22), también | #188 |
+| B2, lo que pide al teclado | **Bien**: «Propio», `0x81` y `0x3000005`; el numérico, `0x12` y `0x3000006`. Los dos, sin texto inicial | #188 |
+| B3, el teclado no puede releerlo | **Bien**: el propio deja leer 0 unidades; el campo de hoy, 10 de 10 | #188 |
+| B4, copiar y cortar no sacan nada | **Bien, 3 de 3 veces**: ninguna de las 12 órdenes copia ni corta, y el menú es el esperado | #188 |
+| B5, Gboard en español | **Bien, 3 de 3 veces** | #185, #188 |
+| B7, las teclas de adb | **Bien, 3 de 3 veces** | #188 |
+| R-24, lo que el campo pide a Gboard | **Bien**: `0x81`, `0x3000005` | #185, #188 |
+| H-8, una tecla por una conexión vieja (por el teclado y en la app) | **Bien, 3 de 3 veces** | #185, #188 |
+| B8, lo que se da a la accesibilidad (el nodo, los eventos y escribir con TalkBack encendido) | **Sin cerrar.** En la #190, el nodo y los eventos no dieron ningún fallo, pero los eventos se miden ahora campo a campo (S-1) y hay que repetirlos; con TalkBack, rojo por un error del guion (`tarea-0b.8-informe.md`) | #190 |
+| B9, el diálogo, el foco, «Vaciar» con una composición abierta, el giro, «Siguiente» y el teclado que no tapa | **Sin cerrar.** En la #190, rojo en dos medidas por errores del guion; las demás, sin fallos. Hay que repetirlo | #190 |
+| B10, «Medir» (p99 ≤ 16 ms), las órdenes tardías y ningún cierre | **Sin cerrar.** En la #190, p99 de 156, 168 y 330 µs y ningún cierre; el guion no comprobaba que las órdenes tardías llegaran (S-2). Hay que repetirlo | #190 |
+| B6, lo escrito letra a letra no queda en la memoria de la JVM | **Sin medir.** El guion está hecho (`tarea-0b.9-informe.md`); la tabla la da la CI | |
 
 ## Se apunta, sin ser puerta
 
 | Qué | «Propio» | «De hoy» | Ejecución |
 |---|---|---|---|
 | Fila 14, el salto de línea | (es puerta) | 6 unidades, con el salto | #184 |
-| Filas 17 a 21: composición abierta y reinicio, otro teclado, lote, pegar y tecla | (son puerta) 17, bien; **18, fallo del campo, ya arreglado**; 19 a 21, arrastradas, sin medir | 17: 3 unidades en vez de 5; 18 a 21, como lo previsto | #184 |
-| Fila 22, elegir un sitio que no es el final, borrar y confirmar vacío | Sin medir (el 0 que dio es del campo sin teclado) | 3 unidades, otra cosa que `abc` | #184 |
-| Avisos al teclado tras elegir ese sitio | Sin medir (el 0 no vale por lo mismo; por código tiene que ser 0) | 1 | #184 |
+| Filas 17 a 21: composición abierta y reinicio, otro teclado, lote, pegar y tecla | (son puerta) **Bien** (la 18 falló en la #184 y se arregló) | 17: 3 unidades en vez de 5; 18 a 21, como lo previsto | #188 |
+| Fila 22, elegir un sitio que no es el final, borrar y confirmar vacío | `abc`, lo previsto | 3 unidades, otra cosa que `abc` | #188 |
+| Avisos al teclado tras elegir ese sitio | 0 | 1 | #188 |
 | Órdenes de copiar que no copian ni en «Buscar» (fuera de B4) | (control) | Mayús+Supr, por adb y por el teclado | #185 |
-| Flechas, Inicio y Fin (en «Propio», desde ahora, las seis son puerta) | Arriba, al final; **abajo salía a «De hoy»**: arreglado, se repite | Izquierda, antes de la última; Inicio y arriba, al principio; derecha, Fin y abajo, al final | #185 |
+| Flechas, Inicio y Fin (en «Propio», desde ahora, las seis son puerta) | **Bien, las seis** (abajo salía a «De hoy» en la #185) | Izquierda, antes de la última; Inicio y arriba, al principio; derecha, Fin y abajo, al final | #188 |
 | «´» y vocal, «´» dos veces, «´» con «b» | `á`; nada; `b` | Lo mismo | #185 |
 | Un retroceso de Gboard sobre «x😀» | (es puerta: `x`) Bien | `x` | #185 |
-| Deslizar sobre borrar, y la letra siguiente | **No cambia nada**; al final | **Lo borra todo**; sola | #185 |
-| Deslizar sobre el espacio, y la letra siguiente | No cambia nada; al final | No cambia nada; al principio | #185 |
+| Deslizar sobre borrar, y la letra siguiente | **No cambia nada**; al final. Gboard pide 1 sitio, para elegir hasta el final, se le rechaza, y no manda ningún texto vacío. Queda como diferencia con nombre (R22-1) | **Lo borra todo**; sola | #188 |
+| Mantener pulsada 3 s la tecla de borrar de Gboard, con 60 letras: cuántas quedan (R22-1) | **9**, las tres veces | 10, 10 y 9 | #190 |
+| Deslizar sobre el espacio, y la letra siguiente | No cambia nada; al final. Gboard pide 6 sitios y se rechazan | No cambia nada; al principio | #188 |
 | R16-15: borrados y retrocesos de Gboard con una composición abierta (si hay alguno, vuelve al director) | **0**: Gboard no compone aquí. Pide 21 sitios que se rechazan | (no se cuenta) | #185 |
 | Palabras en la tira de Gboard con «cas» escrito («Buscar», de comparación) | 0 | 0 (también 0 en «Buscar»: la comparación no prueba nada) | #185 |
+| Volver a «Propio» sin tocarlo: si escribe | Tras un diálogo, la persiana u otra app, **sí, 3 de 3**; tras quitarle el foco, sin medir (error del guion) | | #190 |
+| Tabuladores de «De hoy» a «Propio 2» | | Sin medir (0b.8) | |
+| Pintar 60 cambios con 4 095 unidades, oculto y con «Ver» (`gfxinfo`; el emulador pinta sin tarjeta gráfica) | Mediana de 46 a 48 ms y p99 de 65 a 89 ms | Mediana de 101 a 105 ms y p99 de 150 ms | #190 |
+| Eventos de accesibilidad de texto y de selección al escribir 10 letras (y en el propio, borrar una) | 11 y 0 | (un campo de Android) 10 y 10 | #190 |
+| Líneas de `dumpsys autofill` que nombran la app, con un servicio puesto | 20: el guion no dice qué campo nombran | | #190 |
+| Si quien usa TalkBack echa en falta el evento de selección | Solo se sabe escuchándolo en un móvil | | |

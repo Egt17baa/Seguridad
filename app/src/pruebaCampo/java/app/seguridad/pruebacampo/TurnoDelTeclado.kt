@@ -7,15 +7,23 @@ package app.seguridad.pruebacampo
  * so each time a keyboard is bound (`InputMethodManager.startInputInner`, BOUND_TO_IMMS). So asking for one changes nothing;
  * the first order that comes through it is what puts it in charge, and only then the one before writes no more.
  *
- * [alRelevar] ends what the one before left open. Only for the main thread.
+ * It has a price (R-4 of the review of tasks 0b.6 and 0b.7): if an order did come through one that was thrown away, the good one
+ * would write no more. Android 16 leaves that one before the keyboard can have it; other versions, and a maker's Android, are
+ * not measured: row 18 of campo-contrato.sh is the one that sees it.
+ *
+ * The batch that the one before left open in [lote] goes with it, however it goes (S-3 of the review of task 0b.8), and
+ * [alRelevar] ends what it was composing. Only for the main thread.
  */
-internal class TurnoDelTeclado(private val alRelevar: () -> Unit) {
-    class Pase internal constructor() {
+internal class TurnoDelTeclado(private val lote: LoteDeCambios, private val alRelevar: () -> Unit) {
+    class Pase internal constructor(internal val tanda: Int) {
         internal var retirado = false
     }
 
-    /** The ones that Android has asked for since the field got the focus; it does not say which ones it threw away. */
-    private val pedidos = ArrayList<Pase>()
+    /** All the ones asked for before the last [retiraTodos] are of an earlier batch, and write no more. */
+    private var tanda = 0
+
+    /** Of this batch, how many could still write. Only the count: Android does not say which ones it threw away, and never closes them. */
+    private var vivos = 0
     private var alMando: Pase? = null
 
     /** It had one and has none: Android does not know, and has to be asked to begin again (H-2 of the review of task 0b.5). */
@@ -24,15 +32,17 @@ internal class TurnoDelTeclado(private val alRelevar: () -> Unit) {
 
     fun pide(): Pase {
         seQuedoSin = false
-        return Pase().also { pedidos += it }
+        vivos++
+        return Pase(tanda)
     }
 
     /** An order comes through [pase]: whether it may be done. If it was not in charge, it is now. */
     fun usa(pase: Pase): Boolean {
-        if (pase.retirado) return false
+        if (!vale(pase)) return false
         if (alMando !== pase) {
             alMando?.let(::retira)
             alMando = pase
+            lote.olvida()
             alRelevar()
         }
         return true
@@ -45,6 +55,7 @@ internal class TurnoDelTeclado(private val alRelevar: () -> Unit) {
     fun cierra(pase: Pase) {
         if (alMando === pase) {
             alMando = null
+            lote.olvida()
             alRelevar()
         }
         retira(pase)
@@ -52,14 +63,27 @@ internal class TurnoDelTeclado(private val alRelevar: () -> Unit) {
 
     /** Without the focus, or without the view, none of them writes, not even one that has not been used yet. */
     fun retiraTodos() {
-        if (pedidos.isNotEmpty()) seQuedoSin = true
-        pedidos.forEach { it.retirado = true }
-        pedidos.clear()
+        if (vivos > 0) seQuedoSin = true
+        vivos = 0
+        tanda++
         alMando = null
+        lote.olvida()
     }
 
     private fun retira(pase: Pase) {
+        if (!vale(pase)) return
         pase.retirado = true
-        if (pedidos.remove(pase) && pedidos.isEmpty()) seQuedoSin = true
+        if (--vivos == 0) seQuedoSin = true
     }
+
+    private fun vale(pase: Pase): Boolean = !pase.retirado && pase.tanda == tanda
+}
+
+/**
+ * Empties the field when the keyboard has not asked for it. First none of its connections writes any more: an order that was on its
+ * way would bring back what has just been deleted (R-1 of the review of tasks 0b.6 and 0b.7). Then the view has to ask for another.
+ */
+internal fun vaciaSinTeclado(turno: TurnoDelTeclado, logica: LogicaDelCampo) {
+    turno.retiraTodos()
+    logica.vaciar()
 }
