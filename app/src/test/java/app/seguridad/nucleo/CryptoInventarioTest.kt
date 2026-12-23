@@ -7,7 +7,6 @@ import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.NONCE_BYTES
 import app.seguridad.crypto.STREAM_PREFIX_BYTES
 import app.seguridad.crypto.aead
-import app.seguridad.crypto.streamNonce
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -234,9 +233,7 @@ class CryptoInventarioTest {
         // Where the nonces come from: 12 bytes each.
         assertEquals(12, NONCE_BYTES)
         assertEquals(7, STREAM_PREFIX_BYTES)
-        val fileCrypto = File(main, "crypto/FileCrypto.kt").readText()
-        assertTrue("streamNonce allocates NONCE_BYTES", "ByteBuffer.allocate(NONCE_BYTES).put(prefix).putInt(counter).put(if (last) 1 else 0)" in fileCrypto)
-        for (c in listOf(0, 1, Int.MAX_VALUE)) for (last in listOf(false, true)) assertEquals(12, streamNonce(ByteArray(STREAM_PREFIX_BYTES), c, last).size)
+        // The one of each record of a file is the core's: `[u8; 12]` in nucleo/src/formato/flujo.rs, with its own tests.
         val crypto = File(main, "crypto/Crypto.kt").readText()
         assertTrue("a text's nonce is NONCE_BYTES", "fun nonceSize(kind: Byte) = if (kind == KIND_FILE) STREAM_PREFIX_BYTES else NONCE_BYTES" in crypto)
         assertTrue("and is drawn at that size", "nonce = randomBytes(Header.nonceSize(kind), random)" in crypto)
@@ -650,8 +647,8 @@ class CryptoInventarioTest {
 
         /** Task 2.9: the signed texts and files. Their `CharArray` is a text to sign or to check, not a password. */
         val DE_LAS_FIRMAS = listOf(
-            "text(me.conSuNumero(SIGNING_TEXT) { id -> NucleoPk.textoFirmar(id, text.toCharArray()) })",
-            "val signed = Nucleo.llamar(CHECKING_TEXT) { NucleoPk.textoVerificar(block.toCharArray(), signerEd) }",
+            "text(Nucleo.conSecreto(text.toCharArray()) { chars -> me.conSuNumero(SIGNING_TEXT) { id -> NucleoPk.textoFirmar(id, chars) } })",
+            "val signed = Nucleo.conSecreto(block.toCharArray()) { chars -> Nucleo.llamar(CHECKING_TEXT) { NucleoPk.textoVerificar(chars, signerEd) } }",
             "crear = { Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.firmaArchivoNueva() } },",
             "me.conSuNumero(Nucleo.Contexto.OTRA) { yo -> NucleoPk.firmaArchivoFirmar(id, yo) }",
             "crear = { Nucleo.llamar(CHECKING_FILE) { NucleoPk.firmaArchivoNuevaVerificar(sig) } },",

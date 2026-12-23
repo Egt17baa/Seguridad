@@ -10,7 +10,9 @@ package app.seguridad.nucleo
  * `Identity` closes.
  */
 internal object NucleoPk {
-    // The arrays are the caller's: never changed (but `ed` and `kem` of [identidadNueva]), and it wipes its own.
+    // The arrays are the caller's: never changed, but those where the core writes a result: `ed` and `kem` of
+    // [identidadNueva] and [tarjetaLeer], `ed` of [textoVerificar], `firmante` of [mensajeAbrir] and `cabeza` of
+    // [contactoNuevoCifrar]. The caller wipes its own.
 
     /**
      * Opens the identity of [semilla] (32 bytes) and gives its number, for [identidadFirmar] and [identidadSoltar]. Its public

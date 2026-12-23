@@ -6,7 +6,7 @@
 
 - **`nucleo/fuzz/`:** ocho objetivos con `libfuzzer-sys` 0.4.13, con su `Cargo.lock`. Compila los módulos de `nucleo/src` con `#[path]`, una sola vez para todos.
 - **`scripts/nucleo/fuzz.sh <objetivo|todos> <segundos>`:** antes de empezar comprueba que las dependencias, sus *features* y sus versiones son las del núcleo.
-- **`nucleo/tests/semillas.rs`:** pasa las 36 semillas por los mismos objetivos en cada `cargo test`. Las que se llaman `vale-…` se tienen que aceptar y las `mal-…`, rechazar: si un formato cambia y las semillas dejan de llegar al fondo, falla.
+- **`nucleo/tests/semillas.rs`:** pasa las 38 semillas por los mismos objetivos en cada `cargo test`. Las que se llaman `vale-…` se tienen que aceptar y las `mal-…`, rechazar: si un formato cambia y las semillas dejan de llegar al fondo, falla.
 - **Los corpus y los fallos** quedan en `nucleo/fuzz/target`, fuera de git (O-8).
 
 ## Qué se comprueba

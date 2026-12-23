@@ -195,7 +195,7 @@ object AutopruebaRotaEnOtroProceso {
         }
         val aead = codigo { Nucleo.aead(1, true, ByteArray(32), ByteArray(12), ByteArray(0), ByteArray(1)) }
         val resumen = codigo { Nucleo.resumen(2, ByteArray(1)) }
-        val hkdf = codigo { Nucleo.hkdfSha256(ByteArray(32), null, ByteArray(0), 32) }
+        val hkdf = codigo { hkdfSha256(ByteArray(32), null, ByteArray(0), 32) }
         val texto = textoSinNucleo(Nucleo.estado(), listOf("arm64-v8a")) == NUCLEO_AUTOPRUEBA
         println("$primera $segunda ${Nucleo.intentosDeCarga} $aead $resumen $hkdf ${Nucleo.estado()} $texto")
     }

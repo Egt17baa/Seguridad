@@ -14,7 +14,9 @@
 # 2. The guard, three times per mode (abort, a write to null, the compiler's trap): the close has the guard's mark and none
 #    of the detectors sees anything (sin_informe in comun.sh). The app must say the same.
 # 3. ART, with the app compiled ahead of time: null accesses, stack overflows and collections still work under the guard.
-# 4. For information only: whether the report comes back with debug.ignoreappsignalhandler, for who debugs.
+# 4. The bridge on ART (Z2-1 and Z2-2 of the audit of part 2), without and with CheckJNI: the heap full, and an exception
+#    pending when the core throws its own.
+# 5. For information only: whether the report comes back with debug.ignoreappsignalhandler, for who debugs.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
@@ -159,6 +161,23 @@ espera_texto "$bien" || falla "ART: no sale el resultado bueno ($(py empieza "$t
 [ "$(pid_de "$paquete")" = "$pid" ] || falla "ART: la app de prueba se ha cerrado."
 di "$bien"
 adb_ shell am force-stop "$paquete"
+
+puente="$(texto_de COMPROBAR_PUENTE "$fuente")"
+bien="$(texto_de PUENTE_BIEN "$fuente")"
+for checkjni in 0 1; do
+    que="El puente, con CheckJNI a $checkjni"
+    adb_ shell setprop debug.checkjni "$checkjni"
+    [ "$(adb_ shell getprop debug.checkjni | tr -d '\r')" = "$checkjni" ] || falla "$que: no se ha podido poner."
+    abre
+    espera_texto "$puente" || falla "$que: no sale el botón «$puente»."
+    pid="$(pid_de "$paquete")"
+    toca "$puente"
+    espera_texto "$bien" || falla "$que: no sale el resultado bueno ($(py empieza "$trabajo/ui.xml" "$paquete" "El puente falla" 2> /dev/null || echo "sin resultado"); $(marca_de "$(ultimo_cierre "$paquete")"))."
+    [ "$(pid_de "$paquete")" = "$pid" ] || falla "$que: la app de prueba se ha cerrado."
+    di "$que. $bien"
+    adb_ shell am force-stop "$paquete"
+done
+adb_ shell setprop debug.checkjni 0
 
 # For information only, in a subshell: nothing here fails the run.
 adb_ shell setprop debug.ignoreappsignalhandler 1 || true

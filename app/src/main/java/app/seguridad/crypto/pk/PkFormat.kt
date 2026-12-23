@@ -39,11 +39,8 @@ private const val MARK_S: Byte = 0x53 // 'S'
 private const val MARK_G: Byte = 0x47 // 'G'
 private const val HEADER_BYTES = 5
 
-/** `"SG" | 0x02 | tipo | 0x01`: los 5 bytes con los que empieza todo dato de clave pública. */
-fun pkHeader(kind: PkKind): ByteArray = byteArrayOf(MARK_S, MARK_G, PK_VERSION, kind.id, SUITE_1)
-
 /**
- * Comprueba los 5 primeros bytes de [bytes] (lo que venga después no se mira aquí).
+ * Comprueba los 5 primeros bytes de [bytes], `"SG" | 0x02 | tipo | 0x01` (lo que venga después no se mira aquí).
  * Una marca, versión o suite que no son las de esta versión, un tipo que no existe o menos de 5 bytes dan «No es un
  * dato compatible»; un tipo que existe pero no es [expected], «Es de otro tipo».
  */

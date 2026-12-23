@@ -80,7 +80,7 @@ class SeedCryptoTest {
         val nonce = ByteArray(12)
         val ct = aead(Aead.CASCADE, true, key, nonce, ByteArray(0), "x".toByteArray())
         assertEquals(1 + 3 * TAG_BYTES, ct.size)
-        val keys = CASCADE_ORDER.map { cascadeKey(key, it.name, Dialect.SEGURIDAD) }
+        val keys = CASCADE_ORDER.map { cascadeKey(key, it.name) }
         for (i in keys.indices) for (j in 0 until i) assertFalse(keys[i].contentEquals(keys[j]))
     }
 
@@ -95,10 +95,10 @@ class SeedCryptoTest {
         val aad = "cabecera".toByteArray()
         for (n in listOf(0, 1, 16, 41, 5000)) {
             val plain = ByteArray(n) { (it % 251).toByte() }
-            val sealed = CASCADE_ORDER.fold(plain) { data, layer -> aead(layer, true, cascadeKey(key, layer.name, Dialect.SEGURIDAD), nonce, aad, data) }
+            val sealed = CASCADE_ORDER.fold(plain) { data, layer -> aead(layer, true, cascadeKey(key, layer.name), nonce, aad, data) }
             assertArrayEquals("$n bytes, sealed", sealed, aead(Aead.CASCADE, true, key, nonce, aad, plain))
             val opened = CASCADE_ORDER.reversed().fold(aead(Aead.CASCADE, true, key, nonce, aad, plain)) { data, layer ->
-                aead(layer, false, cascadeKey(key, layer.name, Dialect.SEGURIDAD), nonce, aad, data)
+                aead(layer, false, cascadeKey(key, layer.name), nonce, aad, data)
             }
             assertArrayEquals("$n bytes, opened by hand", plain, opened)
         }

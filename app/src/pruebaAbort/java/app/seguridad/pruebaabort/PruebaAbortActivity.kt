@@ -37,7 +37,7 @@ import java.time.format.DateTimeFormatter
  * 3.0, part 1, task 1.6 (the FA0-10 gate): the only screen of the test variant pruebaAbort, which is never published
  * (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). One button per mode of [NucleoNativo.probarAbort], which writes
  * invented patterns and closes the process: without the core's guard (the control) or with it. «Comprobar ART» checks that
- * ART still handles its own signals. «Leer el informe» says what Android kept of this app's last close (ApplicationExitInfo,
+ * ART still handles its own signals, and «Comprobar el puente» what the bridge does on ART with no memory left. «Leer el informe» says what Android kept of this app's last close (ApplicationExitInfo,
  * Android 12+): how many copies of the patterns its crash report holds, or that the guard closed it with no report. Nothing
  * real goes in it.
  */
@@ -61,6 +61,7 @@ class PruebaAbortActivity : ComponentActivity() {
                             Button(onClick = { provocar(modo) }, modifier = Modifier.fillMaxWidth()) { Text(modo.boton) }
                         }
                         Button(onClick = ::art, modifier = Modifier.fillMaxWidth()) { Text(COMPROBAR_ART) }
+                        Button(onClick = ::puente, modifier = Modifier.fillMaxWidth()) { Text(COMPROBAR_PUENTE) }
                         Button(onClick = ::leer, modifier = Modifier.fillMaxWidth()) { Text(LEER) }
                         Text(resultado, style = MaterialTheme.typography.bodyLarge)
                     }
@@ -89,6 +90,24 @@ class PruebaAbortActivity : ComponentActivity() {
         resultado = COMPROBANDO
         Thread {
             val texto = comprobarArt()
+            runOnUiThread { resultado = texto }
+        }.start()
+    }
+
+    private fun puente() {
+        if (!(application as SeguridadApp).nucleoListo) {
+            resultado = SIN_NUCLEO
+            return
+        }
+        resultado = COMPROBANDO_PUENTE
+        Thread {
+            // The screen has to be still before the heap is full: anything it asks for then would close the app.
+            Thread.sleep(2000)
+            val texto = try {
+                comprobarPuente()
+            } catch (_: UnsatisfiedLinkError) {
+                SIN_FUNCION
+            }
             runOnUiThread { resultado = texto }
         }.start()
     }

@@ -14,9 +14,10 @@ use crate::prim::reservar;
 /// Con lo que empieza todo texto cifrado (`TEXT_PREFIX`).
 const PREFIJO: &[u8] = b"SG1:";
 
-/// Si Kotlin quitaría `unidad` como espacio (`Char.isWhitespace`): los que meten los chats y los correos al partir un
-/// texto. La lista es fija, y es la de la JVM y la de Android; `TextoDiferencialTest.espaciosDeKotlin` la compara con
-/// Kotlin en las 65 536 unidades, y la variante `pruebaAbort` hace lo mismo en Android.
+/// Si Kotlin quitaría `unidad` como espacio (`Char.isWhitespace`) **en Android**: los que meten los chats y los correos al
+/// partir un texto. La lista es fija. Es la de la JVM más U+180E, que en Android también es un espacio y en la JVM no
+/// (R35-1: manda Android). La variante `pruebaAbort` la compara con Android en las 65 536 unidades, y
+/// `TextoDiferencialTest.espaciosDeKotlin`, con la JVM.
 pub(crate) const fn es_espacio(unidad: u16) -> bool {
     matches!(
         unidad,
@@ -24,6 +25,7 @@ pub(crate) const fn es_espacio(unidad: u16) -> bool {
             | 0x1C..=0x20
             | 0xA0
             | 0x1680
+            | 0x180E
             | 0x2000..=0x200A
             | 0x2028
             | 0x2029
@@ -177,7 +179,20 @@ mod tests {
                 "{malo}"
             );
         }
-        assert_eq!((0..=u16::MAX).filter(|&u| es_espacio(u)).count(), 28);
+    }
+
+    /// R35-1: las 29, una a una. Otra más o una menos cambia qué textos se abren y qué se firma.
+    #[test]
+    fn texto_espacios_de_android() {
+        let lista: Vec<u16> = (0..=u16::MAX).filter(|&u| es_espacio(u)).collect();
+        assert_eq!(
+            lista,
+            [
+                0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0xA0, 0x1680, 0x180E,
+                0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009,
+                0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000
+            ]
+        );
     }
 
     /// Dos fallos a la vez: sale el del primero que se mira.

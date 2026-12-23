@@ -188,14 +188,23 @@ class InformeDeCierreTest {
         assertEquals(SENALES.values.toSet(), Regex("""libc::(SIG\w+)""").findAll(senales).map { it.groupValues[1] }.toSet())
     }
 
-    /** On the JVM the checks pass too, so a failure on Android is Android's. */
+    /** R35-2: what ART has to answer is what this JVM answers, which is what the diferenciales compare the core with. */
+    @Test
+    fun laPlataformaDeLaJvm() {
+        assertEquals(RESPUESTAS_DE_LA_JVM, respuestasDeLaPlataforma())
+        assertNull(plataformaDistinta())
+    }
+
+    /** On the JVM the checks pass too, so a failure on Android is Android's. The white space is Android's: the JVM differs in one (R35-1). */
     @Test
     fun lasComprobacionesDeArt() {
         assertTrue("nulo", nuloDaExcepcion())
         assertTrue("pila", pilaDaExcepcion())
         assertTrue("recolector", recolectaConHilosLeyendo())
-        assertEquals(ART_BIEN, comprobarArt())
-        assertEquals("solo Android: U+180E; solo el núcleo: ninguno", espaciosDistintos { it.isWhitespace() || it == '\u180E' })
-        assertEquals("solo Android: ninguno; solo el núcleo: U+00A0", espaciosDistintos { it.isWhitespace() && it != '\u00A0' })
+        assertEquals(ART_MAL + "espacios (solo Android: ninguno; solo el núcleo: U+180E).", comprobarArt())
+        val android = { c: Char -> c.isWhitespace() || c == '\u180E' }
+        assertNull(espaciosDistintos(android))
+        assertEquals("solo Android: ninguno; solo el núcleo: U+00A0", espaciosDistintos { android(it) && it != '\u00A0' })
+        assertEquals("solo Android: U+200B; solo el núcleo: ninguno", espaciosDistintos { android(it) || it == '\u200B' })
     }
 }

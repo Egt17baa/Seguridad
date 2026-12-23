@@ -150,7 +150,7 @@ sealed interface Sender {
  * (tiene prioridad sobre un contacto con mis mismas claves); si coincide con uno o más contactos, [Sender.Contact] con
  * cuántos son ([sameKeyCount]). A16a: entre varios con la misma Ed25519 gana el verificado y, entre iguales, el de
  * `updatedAt` mayor (el más reciente); con todo igual, el primero de la lista. Si no, [Sender.UnknownKey]. Un contacto
- * cuya tarjeta no se lee, o una identidad rota, se saltan: nunca lanza. Las claves son públicas, así que se comparan con
+ * cuya tarjeta no se lee, o una identidad rota, se saltan: nunca lanza por los datos. Las claves son públicas, así que se comparan con
  * `contentEquals`, sin tiempo constante (como en [checkIncomingCard]).
  */
 fun senderOf(senderEd: ByteArray?, entries: List<VaultEntry>): Sender {
@@ -202,6 +202,13 @@ sealed interface CardCheck {
      * nombre de su tarjeta, como en el paso 5), o `null`; su huella guardada se enseña para comparar ([savedFingerprint]).
      */
     data class NameIsMine(val entry: VaultEntry, val card: Card, val alsoContact: VaultEntry? = null) : CardCheck
+
+    /**
+     * 3.0 (CR-1, R35-3): la tarjeta lleva el nombre de [entry], un contacto cuya tarjeta guardada no se lee, así que no hay
+     * claves ni huella con que compararla: puede ser la suya, vuelta a enviar, o la de otra persona. Solo se guarda como
+     * contacto nuevo.
+     */
+    data class UnreadableNamesake(val entry: VaultEntry, val card: Card) : CardCheck
 }
 
 /**
@@ -214,15 +221,18 @@ sealed interface CardCheck {
  *     contacto va en [CardCheck.NameIsMine.alsoContact] (revisión final, B2-2);
  *  5. [CardCheck.KeysChanged]: el nombre, con la misma clave, es el de un contacto (su título o el nombre de su tarjeta)
  *     con otras claves;
- *  6. [CardCheck.New].
- * Un nombre vacío no coincide con nada. Los pasos 4 y 5 usan la misma clave: sin invisibles (ZWJ, ZWNJ…), en NFKC (las
+ *  6. [CardCheck.UnreadableNamesake] (3.0, R35-3): el nombre, con la misma clave, es el título de un contacto cuya tarjeta no
+ *     se lee (por ejemplo, porque su nombre no está en el NFC del núcleo, R25);
+ *  7. [CardCheck.New].
+ * Un nombre vacío no coincide con nada. Los pasos 4 a 6 usan la misma clave: sin invisibles (ZWJ, ZWNJ…), en NFKC (las
  * letras de ancho completo son las normales), con cada tramo de espacios (también el de no separación) como uno solo y
  * sin distinguir mayúsculas. Un nombre de persona no se trata como un dominio: «bea.ruiz» no es «Bea» (ronda de la tarea
  * 11, M-2). **Límite con nombre:** las letras parecidas de otra escritura (la «е» cirílica en «Bеa») y también las de
  * la latina (revisión final de la 2.1.2, B2-3: la «ı» sin punto, las versalitas como «ʀ» o «ᴀ», una «I» mayúscula por
  * una «l», «rn» por «m») siguen pasando como un nombre distinto (y entonces dan [CardCheck.New]); lo dice [SIMILAR_NAME_WARNING], en el aviso de las claves cambiadas
  * y en la ficha de cada contacto, y la defensa es la huella y la marca «sin verificar».
- * En cada paso gana la primera entrada de la lista. Los contactos cuya tarjeta no se lee y una identidad rota se saltan.
+ * En cada paso gana la primera entrada de la lista. Una identidad rota se salta. **Límite con
+ * nombre:** de un contacto cuya tarjeta no se lee solo se compara el título, nunca las claves: los pasos 1 a 3 no lo ven.
  * Toda la comparación de claves es con `contentEquals`: son públicas.
  */
 fun checkIncomingCard(card: Card, entries: List<VaultEntry>): CardCheck {
@@ -244,6 +254,8 @@ fun checkIncomingCard(card: Card, entries: List<VaultEntry>): CardCheck {
         // B2-2: a contact with that name too (a namesake who changed phone) gives its saved fingerprint to compare.
         if (own != null && contactNameKey(own.entry.username) == name) return CardCheck.NameIsMine(own.entry, card, namesake?.entry)
         namesake?.let { return CardCheck.KeysChanged(it.entry, card) }
+        entries.firstOrNull { e -> e.type == EntryType.CONTACT && contactNameKey(e.title) == name && known.none { it.entry === e } }
+            ?.let { return CardCheck.UnreadableNamesake(it, card) }
     }
     return CardCheck.New(card)
 }

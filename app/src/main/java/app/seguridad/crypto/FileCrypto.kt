@@ -33,10 +33,6 @@ const val ENCRYPTED_EXTENSION = ".sgenc"
 /** The most the sealed file name may measure, in UTF-8 bytes ([safeFileName] keeps it far below: [MAX_SAVED_NAME_BYTES]). Shared with the public-key files (`pk/FileMessage.kt`). */
 internal const val MAX_FILE_NAME_BYTES = 1024
 
-/** STREAM nonce: prefix (7) ‖ counter (4, big-endian) ‖ last-record flag (1). */
-internal fun streamNonce(prefix: ByteArray, counter: Int, last: Boolean): ByteArray =
-    ByteBuffer.allocate(NONCE_BYTES).put(prefix).putInt(counter).put(if (last) 1 else 0).array()
-
 /** Reads until [len] bytes are in [buf] (from [off]) or the stream ends; returns how many arrived. */
 internal fun InputStream.readFully(buf: ByteArray, len: Int = buf.size, off: Int = 0): Int {
     var n = 0

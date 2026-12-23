@@ -134,7 +134,7 @@ class ResumenDiferencialTest {
             assertArrayEquals(
                 "case $caso: rawKeyHkdf",
                 rawKeyHkdf(clave, sal, Dialect.SEGURIDAD),
-                Nucleo.hkdfSha256(clave, sal, "seguridad-raw-key".toByteArray(), 32),
+                hkdfSha256(clave, sal, "seguridad-raw-key".toByteArray(), 32),
             )
             // The labels as literals (m-3 of the review), copied from v2.1.2 (crypto/Crypto.kt:332-336): a typo shared
             // with how the oracle builds them would not show otherwise.
@@ -146,22 +146,22 @@ class ResumenDiferencialTest {
                 assertArrayEquals(
                     "case $caso: cascadeKey ${capa.name}",
                     cascadeKey(clave, capa.name, Dialect.SEGURIDAD),
-                    Nucleo.hkdfSha256(clave, null, etiqueta.toByteArray(), 32),
+                    hkdfSha256(clave, null, etiqueta.toByteArray(), 32),
                 )
             }
             // An empty salt that is not null is «no salt» too, in Bouncy Castle and in Rust; and other lengths.
             val info = r.nextBytes(r.nextInt(0, 40))
             val largo = r.nextInt(0, 200)
-            assertArrayEquals("case $caso: empty salt", hkdfBc(clave, ByteArray(0), info, largo), Nucleo.hkdfSha256(clave, ByteArray(0), info, largo))
-            assertArrayEquals("case $caso: no salt", hkdfBc(clave, null, info, largo), Nucleo.hkdfSha256(clave, null, info, largo))
+            assertArrayEquals("case $caso: empty salt", hkdfBc(clave, ByteArray(0), info, largo), hkdfSha256(clave, ByteArray(0), info, largo))
+            assertArrayEquals("case $caso: no salt", hkdfBc(clave, null, info, largo), hkdfSha256(clave, null, info, largo))
         }
         // The oracle's dialect still builds those four labels (crypto/Crypto.kt:332-336, :467-471).
         assertEquals("seguridad", prefijo)
         // The longest output (255 × 32) as Bouncy Castle; one more, or a negative length, is ARGUMENTO_INVALIDO.
-        assertArrayEquals(hkdfBc(byteArrayOf(1), null, byteArrayOf(), 8160), Nucleo.hkdfSha256(byteArrayOf(1), null, byteArrayOf(), 8160))
+        assertArrayEquals(hkdfBc(byteArrayOf(1), null, byteArrayOf(), 8160), hkdfSha256(byteArrayOf(1), null, byteArrayOf(), 8160))
         for (largo in listOf(8161, -1, Int.MIN_VALUE)) {
             try {
-                Nucleo.hkdfSha256(byteArrayOf(1), null, byteArrayOf(), largo)
+                hkdfSha256(byteArrayOf(1), null, byteArrayOf(), largo)
                 fail("largo $largo must throw")
             } catch (e: NucleoException) {
                 assertEquals(Codigo.ARGUMENTO_INVALIDO, e.codigo)
@@ -183,7 +183,7 @@ class ResumenDiferencialTest {
         val llamadas = listOf<Pair<String, () -> Any>>(
             "resumen" to { Nucleo.resumen(2, ByteArray(10)) },
             "sha1HexContrasena" to { Nucleo.sha1HexContrasena("abc".toCharArray()) },
-            "hkdfSha256" to { Nucleo.hkdfSha256(ByteArray(32), ByteArray(16), byteArrayOf(1), 32) },
+            "hkdfSha256" to { hkdfSha256(ByteArray(32), ByteArray(16), byteArrayOf(1), 32) },
         )
         for ((nombre, llamada) in llamadas) {
             // The first allocation (the copy of the input) fails.
@@ -210,9 +210,9 @@ class ResumenDiferencialTest {
             Triple("resumen, output", 2) { Nucleo.resumen(2, ByteArray(10)) },
             Triple("sha1HexContrasena, UTF-8", 2) { Nucleo.sha1HexContrasena("abc".toCharArray()) },
             Triple("sha1HexContrasena, hex", 3) { Nucleo.sha1HexContrasena("abc".toCharArray()) },
-            Triple("hkdfSha256, salt", 2) { Nucleo.hkdfSha256(ByteArray(32), ByteArray(16), byteArrayOf(1), 32) },
-            Triple("hkdfSha256, output", 4) { Nucleo.hkdfSha256(ByteArray(32), ByteArray(16), byteArrayOf(1), 32) },
-            Triple("hkdfSha256 without salt, output", 3) { Nucleo.hkdfSha256(ByteArray(32), null, byteArrayOf(1), 32) },
+            Triple("hkdfSha256, salt", 2) { hkdfSha256(ByteArray(32), ByteArray(16), byteArrayOf(1), 32) },
+            Triple("hkdfSha256, output", 4) { hkdfSha256(ByteArray(32), ByteArray(16), byteArrayOf(1), 32) },
+            Triple("hkdfSha256 without salt, output", 3) { hkdfSha256(ByteArray(32), null, byteArrayOf(1), 32) },
         )
         for ((nombre, n, llamada) in porReserva) {
             try {
@@ -223,6 +223,6 @@ class ResumenDiferencialTest {
         }
         // One past the last allocation: nothing fails (the count is turned off afterwards by conLaReservaQueFalla).
         assertEquals(32, conLaReservaQueFalla(3) { Nucleo.resumen(2, ByteArray(10)) }.size)
-        assertEquals(32, conLaReservaQueFalla(5) { Nucleo.hkdfSha256(ByteArray(32), ByteArray(16), byteArrayOf(1), 32) }.size)
+        assertEquals(32, conLaReservaQueFalla(5) { hkdfSha256(ByteArray(32), ByteArray(16), byteArrayOf(1), 32) }.size)
     }
 }

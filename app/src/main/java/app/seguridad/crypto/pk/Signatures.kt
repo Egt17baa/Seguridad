@@ -96,7 +96,7 @@ private val CHECKING_FILE = Nucleo.Contexto.Formato({ null }) {
  * que se lee al verificar).
  */
 fun signText(text: String, me: Identity): String =
-    text(me.conSuNumero(SIGNING_TEXT) { id -> NucleoPk.textoFirmar(id, text.toCharArray()) })
+    text(Nucleo.conSecreto(text.toCharArray()) { chars -> me.conSuNumero(SIGNING_TEXT) { id -> NucleoPk.textoFirmar(id, chars) } })
 
 /** El texto de [utf8], que después se pone a cero. */
 private fun text(utf8: ByteArray): String = try {
@@ -135,7 +135,7 @@ fun verifySignedText(block: String): SignedText {
     // También lo mira el núcleo: aquí, para no copiar un texto enorme.
     if (block.length > MAX_TEXT_FILE_BYTES) throw CryptoFailure(TOO_BIG_TEXT)
     val signerEd = ByteArray(ED_PUBLIC_BYTES)
-    val signed = Nucleo.llamar(CHECKING_TEXT) { NucleoPk.textoVerificar(block.toCharArray(), signerEd) }
+    val signed = Nucleo.conSecreto(block.toCharArray()) { chars -> Nucleo.llamar(CHECKING_TEXT) { NucleoPk.textoVerificar(chars, signerEd) } }
     return SignedText(text(signed), signerEd)
 }
 

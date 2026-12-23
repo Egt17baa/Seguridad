@@ -113,6 +113,11 @@ class NucleoCargaTest {
         for (c in listOf(Nucleo.Contexto.AEAD, Nucleo.Contexto.OTRA)) {
             assertTrue(Nucleo.traducir(excepcion(Codigo.SIN_MEMORIA), c) is OutOfMemoryError)
         }
+        // Z2-1: the JVM's own error is the same failure, in a derivation and outside one.
+        fun sinSitio(c: Nucleo.Contexto) = runCatching { Nucleo.llamar(c) { throw OutOfMemoryError("prueba") } }.exceptionOrNull()!!
+        assertEquals(KDF_NO_MEMORY_NOW, mensaje(sinSitio(Nucleo.Contexto.Derivacion(estandar))))
+        assertEquals(KDF_OUT_OF_MEMORY, mensaje(sinSitio(Nucleo.Contexto.Derivacion(alto))))
+        for (c in listOf(Nucleo.Contexto.AEAD, Nucleo.Contexto.OTRA, Nucleo.Contexto.Formato({ alto }) { null })) assertTrue(sinSitio(c) is OutOfMemoryError)
         // ARGUMENTO_INVALIDO: CryptoFailure() in aead (a key of the wrong length), the NucleoException elsewhere.
         assertEquals(porDefecto, mensaje(Nucleo.traducir(excepcion(Codigo.ARGUMENTO_INVALIDO), Nucleo.Contexto.AEAD)))
         for (c in listOf(Nucleo.Contexto.OTRA, Nucleo.Contexto.Derivacion(estandar))) {
