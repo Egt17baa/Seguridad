@@ -700,3 +700,5 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - Z2-1: siete tamaños, G1 y Serial, en el hilo principal y en otro: no se cae. Sin el arreglo, sí. En ART, sin medir.
 - Info: `Nucleo.kt:151` aún nombra HKDF.
 - Ruling: RZ2-1 se arregla ahora, con el NFC del núcleo antes de comparar los nombres. Un aviso que no sale en el caso que lo motivó no cierra CR-1. Coste si me equivoco: una entrada más en el puente.
+- **Director (23-12-2026):** Robolectric entra como dependencia solo de test, para los tests de vistas del campo propio (R37-1). Versión fija, verificación de dependencias completa, sin descargas al ejecutar, Bouncy Castle del oráculo sin cambiar, y nota del Abogado sobre sus licencias.
+- **Corrección del director a R33:** con «Ver», el campo de hoy entrega el texto a los servicios de accesibilidad, pero conserva la marca de contraseña (defecto de Compose, también en la 2.1.2). No se ha oído qué dice TalkBack. DO-2 no cambia. En la parte 4, el campo propio quita la marca con «Ver» puesto. El KDoc de `NoCopy` se corrige.
