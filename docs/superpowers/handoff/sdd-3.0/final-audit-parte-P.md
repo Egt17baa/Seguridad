@@ -56,7 +56,7 @@ CI #194 (`d4591231`), última consulta:
 - **Opcional:** que `prueba-abort` y `prueba-campo` no corran en `main`, como los emuladores.
 
 ### AP-3 (Bajo). El paso de la etiqueta no sirve para quien publica desde el móvil
-- **Evidencia (leída):** el paso 4 dice «desde tu ordenador» y empieza con `git fetch origin`, que supone un clon. No hay camino desde el móvil. El dueño creó la clave con Termux (`director-clave-nueva.md`).
+- **Evidencia (leída):** el paso 4 dice «desde tu ordenador» y empieza con `git fetch origin`, que supone un clon. No hay camino desde el móvil.
 - **Escenario:** sin ordenador, lo que queda a mano es la web, y GitHub crea ahí la etiqueta al publicar una *release*. Es lo que pasó con la `v2.1.3`: `v3.0.0` quedaría vacía, inmutable y gastada. `puerta` lo ve tarde.
 - **Atenuante:** el apartado 3 ya avisa de no usar la web.
 - **Arreglo:** escribir el camino de Termux (instalar `git`, clonar, etiquetar y empujar), o decir «si no tienes ordenador ni Termux, no sigas: la web no sirve para este paso». Si hace falta un testigo de GitHub, que sea solo de este repositorio, con caducidad corta, y se borre después.

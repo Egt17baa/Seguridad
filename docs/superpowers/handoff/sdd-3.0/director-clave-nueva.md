@@ -8,7 +8,7 @@ Solo lectura: no he ejecutado nada ni he visto los ajustes de GitHub. Las órden
 
 - **Tipo:** RSA de 4096 bits, almacén PKCS12 (una sola contraseña), alias `clavero`, 10 000 días, `-dname "CN=Egt17baa"` y nada más. La orden está en «Para el dueño»; las contraseñas las pide `keytool` por teclado.
 - **Para que no se repita:** la contraseña se apunta **antes** de crear la clave, en dos sitios (su gestor y papel), y se teclea leyéndola del apunte. Así queda probado el apunte, no la memoria.
-- **Copias:** dos del `.p12`, una en la carpeta privada de Termux y otra fuera del móvil. Cada una se comprueba con `sha256sum` y abriéndola con `keytool -list` con la contraseña leída del apunte.
+- **Copias:** dos del `.p12`, en dos sitios distintos, uno de ellos fuera del móvil. Cada una se comprueba con `sha256sum` y abriéndola con `keytool -list` con la contraseña leída del apunte.
 - **Repetición:** `docs/PUBLICAR.md` §5 gana un paso antes de cada versión: «abre tu copia del almacén y mira la huella».
 - **Porqué:** RSA 4096 es lo que ya dice PUBLICAR §4 y deja abierto Play. Lo que falló fue el apunte de la contraseña, no el archivo.
 - **Coste si es un error:** otra clave nueva y otra mudanza de todos los usuarios.
@@ -109,7 +109,7 @@ La cambia el implementador de la parte P, en una tarea propia y revisada, cuando
 ## Para el dueño
 
 1. Inventa una contraseña larga. Apúntala **antes** en tu gestor y en papel.
-2. En Termux, en su carpeta privada:
+2. En una terminal, en una carpeta privada:
    ```
    cd ~
    keytool -genkeypair -v -storetype PKCS12 -keystore clavero-firma.p12 -alias clavero -keyalg RSA -keysize 4096 -sigalg SHA256withRSA -validity 10000 -dname "CN=Egt17baa"
