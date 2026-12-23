@@ -164,6 +164,7 @@ class ContactsViewTest {
             for (check in listOf(
                 CardCheck.New(card), CardCheck.Same(saved), CardCheck.Same(person().entry),
                 CardCheck.SharedKem(saved, impostor), CardCheck.KeysChanged(saved, card), CardCheck.NameIsMine(person("Ana").entry, card),
+                CardCheck.UnreadableNamesake(saved.copy(card = "AAAA"), card),
             )) {
                 val n = incomingCardNotice(check, viaQr)
                 texts += listOf(n.title, n.body, n.footer, n.saveLabel.orEmpty())
@@ -276,6 +277,32 @@ class ContactsViewTest {
         val me = person(long).entry
         assertEquals("", suggestedContactName(CardCheck.NameIsMine(me, cardOf(person(), long))))
         assertEquals("Bea (nuevo)", suggestedContactName(CardCheck.NameIsMine(person("Bea").entry, cardOf(person(), "Bea"))))
+    }
+
+    /** 3.0, R35-3: el texto del Abogado (O-1 y R-1 de `abogado-parte-2-aviso.md`), con el botón y el pie de siempre y sin huella guardada. */
+    @Test fun unContactoQueNoSeLeeTieneSuAviso() {
+        val card = cardOf(person(), "Bea")
+        val check = CardCheck.UnreadableNamesake(contactOf(person(), "Bea").copy(title = "Be\u202Ea", card = "AAAA"), card)
+        for (viaQr in listOf(true, false)) {
+            val notice = incomingCardNotice(check, viaQr)
+            assertEquals("Ya tienes un contacto con este nombre", notice.title)
+            assertEquals(
+                "Clavero no puede leer la tarjeta guardada de tu contacto «Bea», así que no puede compararla con esta. Esta puede ser " +
+                    "de la misma persona, de otra que se llama igual o de alguien que intenta hacerse pasar por ella. Si la guardas, " +
+                    "queda como un contacto nuevo. Compara su huella con esa persona. Si es la misma persona, después puedes borrar " +
+                    "el contacto antiguo.",
+                notice.body,
+            )
+            assertEquals(NoticeLevel.WARNING, notice.level)
+            assertEquals("Guardar como contacto nuevo", notice.saveLabel)
+            assertEquals(incomingCardNotice(CardCheck.KeysChanged(contactOf(person(), "Bea"), card), viaQr).footer, notice.footer)
+        }
+        assertNull(savedFingerprint(check))
+        assertEquals("Bea (nuevo)", suggestedContactName(check))
+        val fake = cardOf(person(), "Bea ✓ Verificado")
+        val imitates = CardCheck.UnreadableNamesake(check.entry, fake)
+        assertEquals(imitatedCardNameText(CardCheck.New(fake)), imitatedCardNameText(imitates))
+        assertEquals(suggestedContactName(CardCheck.KeysChanged(check.entry, fake)), suggestedContactName(imitates))
     }
 
     /**

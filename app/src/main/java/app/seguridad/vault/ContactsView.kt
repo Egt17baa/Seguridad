@@ -146,6 +146,8 @@ data class CardNotice(
  *   no es un contacto que haya cambiado de móvil (O-5 del Abogado). Si además hay un contacto que se llama así y la
  *   pantalla enseña su huella ([otherFingerprintShown], la de [savedFingerprint]), el cuerpo lo dice al final (R-2 del
  *   Abogado final).
+ * - [CardCheck.UnreadableNamesake] (3.0, R35-3): el mismo botón y el mismo pie, con el texto del Abogado y sin huella guardada
+ *   que enseñar.
  *
  * Los nombres que salen de aquí son los **guardados** por el usuario (`VaultEntry.title`); el que trae la tarjeta no se usa.
  */
@@ -205,6 +207,16 @@ fun incomingCardNotice(check: CardCheck, viaQr: Boolean, otherFingerprintShown: 
         SAVE_AS_NEW_CONTACT,
         footer = savedAsNewFooter(viaQr),
     )
+    is CardCheck.UnreadableNamesake -> CardNotice(
+        NoticeLevel.WARNING,
+        "Ya tienes un contacto con este nombre",
+        "Clavero no puede leer la tarjeta guardada de tu contacto «${plainReportText(check.entry.title)}», así que no puede compararla " +
+            "con esta. Esta puede ser de la misma persona, de otra que se llama igual o de alguien que intenta hacerse pasar por " +
+            "ella. Si la guardas, queda como un contacto nuevo. Compara su huella con esa persona. Si es la misma persona, " +
+            "después puedes borrar el contacto antiguo.",
+        SAVE_AS_NEW_CONTACT,
+        footer = savedAsNewFooter(viaQr),
+    )
 }
 
 private const val SAVE_AS_NEW_CONTACT = "Guardar como contacto nuevo"
@@ -212,7 +224,7 @@ private const val SAVE_AS_NEW_CONTACT = "Guardar como contacto nuevo"
 /** R-2 of the Abogado's final ruling: why «Huella del contacto que ya tienes» shows with a card that has my name. */
 private const val NAMESAKE_FINGERPRINT_SHOWN = "También tienes un contacto que se llama así: abajo ves su huella."
 
-/** The footer of a card that can only be saved as a new contact ([CardCheck.KeysChanged], [CardCheck.NameIsMine]). */
+/** The footer of a card that can only be saved as a new contact ([CardCheck.KeysChanged], [CardCheck.NameIsMine], [CardCheck.UnreadableNamesake]). */
 private fun savedAsNewFooter(viaQr: Boolean): String = (if (viaQr) {
     "Al haberla escaneado se guardará como verificado: solo vale si la has escaneado delante de tu contacto. "
 } else {
@@ -234,15 +246,15 @@ fun savedFingerprint(check: CardCheck): String? = try {
             if (check.entry.type == EntryType.IDENTITY) check.entry.openIdentity().use { fingerprint(it.edPublic, it.kemPublic) }
             else cardFingerprint(check.entry.contactCard())
         is CardCheck.NameIsMine -> check.alsoContact?.let { cardFingerprint(it.contactCard()) }
-        is CardCheck.New, is CardCheck.Same -> null
+        is CardCheck.New, is CardCheck.Same, is CardCheck.UnreadableNamesake -> null
     }
 } catch (e: CryptoFailure) {
     null
 }
 
 /**
- * El nombre con el que se rellena el campo al guardar [check]: el de la tarjeta si es nueva; con las claves cambiadas o
- * con mi nombre ([CardCheck.NameIsMine]), el de la tarjeta más « (nuevo)» (para no tener dos con el mismo nombre). Si no
+ * El nombre con el que se rellena el campo al guardar [check]: el de la tarjeta si es nueva; con las claves cambiadas,
+ * con mi nombre ([CardCheck.NameIsMine]) o con el de un contacto que no se lee ([CardCheck.UnreadableNamesake]), el de la tarjeta más « (nuevo)» (para no tener dos con el mismo nombre). Si no
  * cabe en el límite, vacío (2.1.2, R-25): el nombre tal cual es el del contacto o el mío, y no se propone. Con cualquier
  * otro resultado (que no se guarda), vacío. También vacío si el nombre de la tarjeta imita la marca de verificación
  * ([imitatesTrustMark], CADENAS-4): la tarjeta se sigue leyendo, pero ese nombre no se propone.
@@ -252,6 +264,7 @@ fun suggestedContactName(check: CardCheck): String = when (check) {
     is CardCheck.New -> if (imitatesTrustMark(check.card.name)) "" else check.card.name
     is CardCheck.KeysChanged -> suggestedNewName(check.card)
     is CardCheck.NameIsMine -> suggestedNewName(check.card)
+    is CardCheck.UnreadableNamesake -> suggestedNewName(check.card)
     is CardCheck.Same, is CardCheck.SharedKem -> ""
 }
 
@@ -266,7 +279,7 @@ private fun suggestedNewName(card: Card): String {
 
 /**
  * CADENAS-4: lo que se dice, encima del campo del nombre, de una tarjeta que se puede guardar ([CardCheck.New],
- * [CardCheck.KeysChanged] o [CardCheck.NameIsMine]) cuyo nombre imita la marca ([imitatesTrustMark]): el nombre va entero entre «», aparte, y el
+ * [CardCheck.KeysChanged], [CardCheck.NameIsMine] o [CardCheck.UnreadableNamesake]) cuyo nombre imita la marca ([imitatesTrustMark]): el nombre va entero entre «», aparte, y el
  * campo queda vacío ([suggestedContactName]). `null` con cualquier otro nombre o resultado.
  */
 fun imitatedCardNameText(check: CardCheck): String? {
@@ -274,6 +287,7 @@ fun imitatedCardNameText(check: CardCheck): String? {
         is CardCheck.New -> check.card
         is CardCheck.KeysChanged -> check.card
         is CardCheck.NameIsMine -> check.card
+        is CardCheck.UnreadableNamesake -> check.card
         is CardCheck.Same, is CardCheck.SharedKem -> return null
     }
     return if (imitatesTrustMark(card.name)) cardNameImitatesText(card.name) else null

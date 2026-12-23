@@ -446,6 +446,39 @@ class ContactsTest {
     }
 
     /**
+     * 3.0, R35-3 (CR-1): un contacto cuya tarjeta no se lee entra por su título. Gana todo lo demás: mi identidad, un homónimo que
+     * se lee y las claves de otro contacto. **Límite con nombre:** sus claves no se comparan, así que con otro nombre es nueva.
+     */
+    @Test fun unContactoQueNoSeLeeSeComparaPorSuTitulo() {
+        val bea = person()
+        val roto = contactOf(bea, "Bea Ruiz").copy(card = "AAAA")
+        val card = person().card("Bea Ruiz")
+        val entries = listOf(contactOf(person(), "Luis"), roto)
+        assertEquals(CardCheck.UnreadableNamesake(roto, card), checkIncomingCard(card, entries))
+        for (name in listOf("bea ruiz", "Bea\u00A0Ruiz", "Be\u200Da Ruiz")) {
+            val c = person().card(name)
+            assertEquals(name, CardCheck.UnreadableNamesake(roto, c), checkIncomingCard(c, entries))
+        }
+        // También su propia tarjeta, vuelta a enviar: no se puede saber que es la misma.
+        assertEquals(CardCheck.UnreadableNamesake(roto, bea.card("Bea Ruiz")), checkIncomingCard(bea.card("Bea Ruiz"), entries))
+        // Un homónimo que se lee gana, esté antes o después, y también si solo lo es por el nombre de su tarjeta.
+        val legible = contactOf(person(), "Bea Ruiz")
+        for (l in listOf(listOf(roto, legible), listOf(legible, roto))) assertEquals(CardCheck.KeysChanged(legible, card), checkIncomingCard(card, l))
+        val renombrado = legible.copy(title = "Bea del trabajo")
+        assertEquals(CardCheck.KeysChanged(renombrado, card), checkIncomingCard(card, listOf(roto, renombrado)))
+        // Mi identidad va antes, y el que no se lee no da huella que comparar.
+        val me = Person(newIdentityEntry(now).copy(username = "Bea Ruiz"))
+        assertEquals(CardCheck.NameIsMine(me.entry, card), checkIncomingCard(card, listOf(roto, me.entry)))
+        // Un nombre vacío no coincide con nada, y otra cosa que se llama igual no es un contacto.
+        val blank = person().card("")
+        assertEquals(CardCheck.New(blank), checkIncomingCard(blank, listOf(roto.copy(title = ""), roto.copy(title = "\u200D"))))
+        assertEquals(CardCheck.New(card), checkIncomingCard(card, listOf(legible.copy(type = EntryType.NOTE))))
+        // El límite: las mismas claves con otro nombre.
+        val otra = bea.card("Beatriz")
+        assertEquals(CardCheck.New(otra), checkIncomingCard(otra, listOf(roto)))
+    }
+
+    /**
      * Ronda de arreglos de la tarea 11, I-1: el nombre se compara como se ve (`compareKey` en minúsculas): un invisible
      * (ZWJ, ZWNJ), letras de ancho completo, espacios dobles o un espacio de no separación no lo esquivan, ni contra mi
      * identidad (NameIsMine) ni contra un contacto (KeysChanged).
@@ -479,12 +512,13 @@ class ContactsTest {
         assertEquals(CardCheck.New(short), checkIncomingCard(short, listOf(dotted)))
     }
 
-    @Test fun checkIncomingCardSaltaLosContactosIlegiblesYNoLanza() {
+    @Test fun checkIncomingCardConContactosIlegiblesNoLanza() {
         val card = person().card("Ana")
-        // Sin tarjeta que leer no hay claves que comparar: ni su título «Ana» cuenta.
+        // Sin tarjeta que leer no hay claves que comparar, pero su título «Ana» sí cuenta (3.0, R35-3). La identidad rota se salta.
         val broken = contactOf(person(), "Ana").copy(card = "AAAA", id = "roto")
         val brokenIdentity = newIdentityEntry(now).copy(identitySeed = "AAAA")
-        assertEquals(CardCheck.New(card), checkIncomingCard(card, listOf(broken, brokenIdentity)))
+        assertEquals(CardCheck.UnreadableNamesake(broken, card), checkIncomingCard(card, listOf(broken, brokenIdentity)))
+        assertEquals(CardCheck.New(card), checkIncomingCard(card, listOf(broken.copy(title = "Luis"), brokenIdentity)))
     }
 
     // ---- Salud y búsqueda ----
