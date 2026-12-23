@@ -144,8 +144,12 @@ Que en la CI pasara lo mismo es una deducción: allí no se guardó el registro.
 
 ## El repaso de la zona 1
 
-- **R1-1.** Reproducido: 13 y 15 procesos de 16 por defecto, y 0 de 16 con `-XX:UseAVX=2`, que es lo elegido (`gradle/nucleo.gradle.kts`). **El fallo no está en Bouncy Castle:** es el código que el segundo compilador de la JVM genera para `verifySignedText`, Kotlin del oráculo. Excluir solo `rfc8032` **no** lo arregla (14 de 16). La tabla, en `tarea-2.14-informe.md`.
+- **R1-1.** Reproducido: 13 y 15 procesos de 16 por defecto, y 0 de 16 con `-XX:UseAVX=2`, que es lo elegido (`gradle/nucleo.gradle.kts`). No es un error de Bouncy Castle: es el código que C2 genera para `verifySignedText` cuando mete dentro el de Bouncy Castle, que es el segundo compilador de la JVM. Excluir solo `rfc8032` **no** lo arregla (14 de 16). La tabla, en `tarea-2.14-informe.md`.
 - **R1-2.** `BorradosTest` guarda el bloque de cada borrado, no cuenta lo que está en un comentario y marca lo que va detrás de un `throw`, un `return` o un `if` sin llaves. Las cinco alteraciones del repaso, y quitar el borrado, salen en rojo.
+- **Los tres Info del repaso final** (`final-audit-parte-2-repaso-final-zona-1.md`):
+  - **I-1:** corregido lo que se decía de Bouncy Castle, aquí y en `tarea-2.14-informe.md`.
+  - **I-2:** un `break` o un `continue` justo delante de un borrado también se ven. Un `if` o un `throw` de varias líneas, no: es un límite escrito en `BorradosTest`.
+  - **I-3:** `marcos_del_nucleo` empieza de nuevo cuando el número de marco no crece, así que no suma pilas si el registro pierde su primera línea. Seis pilas de 4 marcos daban 24 y ahora dan 4 (`WorkflowHardeningTest.theFramesOfTwoStacksAreNeverAdded`). Probado con registros simulados, también con one-true-awk, el programa del que sale el `awk` de Android; sin repetirlo en un emulador.
 - **R1-3.** Dentro del arreglo de arriba, sin un `sleep`.
 - **R1-4.** El UTF-8 no estricto está en el inventario, y también lo que la CI #201 midió bien en ART: los espacios con la lista corregida y las funciones de la plataforma.
 

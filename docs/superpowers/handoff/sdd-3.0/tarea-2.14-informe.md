@@ -58,7 +58,7 @@ En la CI #198, `medidas-arm64` acabó en rojo con «La firma del mensaje no es v
 - **Lo que se sabe:** la etiqueta de HPKE casó, así que el mensaje llegó bien. Falló la verificación de Ed25519 del oráculo, o los bytes que se le dieron.
 - **Descartado leyendo el código:** hay un solo hilo, la identidad del oráculo guarda y da copias, y nadie la cierra ni borra sus datos.
 - **Se reproduce también en x86_64, sin el núcleo** (R1-1 del repaso de la zona 1, que corrige lo que decía aquí). Firmar y comprobar textos solo con el oráculo falla **una vez por proceso**, hacia la vuelta 5 000, si se meten espacios en la firma; un bucle simple no lo enseña. Con la misma JVM para arm64 bajo qemu no salió.
-- **Dónde está en x86_64:** en el código que el segundo compilador de la JVM (C2) genera para `verifySignedText`, que es Kotlin del oráculo. **No es Bouncy Castle.** La JVM es la 21.0.13.1, con AVX-512:
+- **Dónde está en x86_64:** en el segundo compilador de la JVM (C2). No es un error de Bouncy Castle: es el código que C2 genera para `verifySignedText` cuando mete dentro el de Bouncy Castle (sin eso, 0 de 12 procesos fallan; repaso final de la zona 1, I-1). Otra función del oráculo podría sufrir lo mismo, y por eso la opción vale para todo el proceso. La JVM es la 21.0.13.1, con AVX-512:
 
 | Opciones | Procesos que fallan |
 |---|---|

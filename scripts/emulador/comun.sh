@@ -113,8 +113,9 @@ senales_fatales() { cuenta "las líneas del registro" "logcat -d -b main,crash >
 
 # marcos_del_nucleo <pid>: of PuenteSolo, the test program of FA0-10, never of Clavero: how many frames of the core there were in the
 # stack of each OutOfMemoryError, which ART writes in the log, the fewest and the most. Nothing goes to a file, and what is not two
-# numbers fails and is not printed. The .so is loaded from inside the APK, so its frames name base.apk.
-marcos_del_nucleo() { local m; m="$(adb_ shell "logcat -d -v threadtime --pid=$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } /native: #00 / { c(\$4) } /native: #[0-9]+ .*\/base\.apk/ { n[\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'" | tr -d '\r')" || m=""; [[ "$m" =~ ^[0-9]+\ [0-9]+$ ]] || falla "El recuento de marcos no son dos cifras."; echo "$m"; }
+# numbers fails and is not printed. A stack ends where the number of the frame does not grow, so it does not need its first line, which
+# the log may lose. The .so is loaded from inside the APK, so its frames name base.apk.
+marcos_del_nucleo() { local m; m="$(adb_ shell "logcat -d -v threadtime --pid=$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } match(\$0, /native: #[0-9]+/) { k = substr(\$0, RSTART + 9, RLENGTH - 9) + 0; if (k <= p[\$4]) c(\$4); p[\$4] = k; if (\$0 ~ /\/base\.apk/) n[\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'" | tr -d '\r')" || m=""; [[ "$m" =~ ^[0-9]+\ [0-9]+$ ]] || falla "El recuento de marcos no son dos cifras."; echo "$m"; }
 
 # detectores_ven <what> <package> <pid> <entries in DropBox before>: the control of the three: that process was closed by a
 # signal without the core's guard, and each of them must see it, or seeing nothing afterwards would prove nothing.
