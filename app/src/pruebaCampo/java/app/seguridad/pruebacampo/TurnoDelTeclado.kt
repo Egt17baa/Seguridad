@@ -88,7 +88,8 @@ internal class TurnoDelTeclado(
         if (--vivos == 0) seQuedoSin = true
     }
 
-    private fun vale(pase: Pase): Boolean = !pase.retirado && pase.tanda == tanda
+    /** Whether [pase] can still write; it changes nothing. */
+    fun vale(pase: Pase): Boolean = !pase.retirado && pase.tanda == tanda
 }
 
 /**

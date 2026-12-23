@@ -5,9 +5,13 @@ package app.seguridad.pruebacampo
 import android.app.Activity
 import android.app.Application
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,7 +23,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** What our field does when it loses the focus (R39-3), with the real views of Android and the real core. */
+/** As Android hands [ic] to the keyboard: a write is always answered with true, done or not, and only a read tells. */
+private class ComoLaDaAndroid(ic: InputConnection) : InputConnectionWrapper(ic, false) {
+    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+        super.commitText(text, newCursorPosition)
+        return true
+    }
+}
+
+/** What our field does when it loses the focus or its connection (R39-3), with the real views of Android and the real core. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 abstract class CampoConFocoTest {
@@ -46,6 +58,12 @@ abstract class CampoConFocoTest {
     }
 
     private fun seVe() = shadowOf(teclado).isSoftInputVisible
+
+    private fun conexion() = checkNotNull(vista.onCreateInputConnection(EditorInfo()))
+
+    private fun texto() = campo.logica.conTexto { String(it) }
+
+    private fun lee(ic: InputConnection) = listOf(ic.getTextBeforeCursor(5, 0), ic.getTextAfterCursor(5, 0))
 
     // B11.
 
@@ -79,6 +97,32 @@ abstract class CampoConFocoTest {
         vista.clearFocus()
         espera()
         assertTrue(seVe())
+    }
+
+    // R37-2, and R39-3, 2.
+
+    @Test
+    fun unaConexionRetiradaNoContesta() {
+        val ic = conexion()
+        assertEquals("the one in use reads nothing, and says so", listOf("", ""), lee(ic))
+        assertEquals("hecho", escribe("confirma", "ab", 1, ComoLaDaAndroid(ic)))
+        vista.clearFocus()
+        assertEquals(listOf(null, null), lee(ic))
+        assertEquals("sin respuesta", escribe("confirma", "c", 1, ComoLaDaAndroid(ic)))
+        assertEquals("ab", texto())
+    }
+
+    @Test
+    fun niUnaCerradaNiUnaRelevada() {
+        val primera = conexion()
+        val segunda = conexion()
+        primera.commitText("a", 1)
+        assertEquals("not used yet, but good", listOf("", ""), lee(segunda))
+        segunda.commitText("b", 1)
+        assertEquals("the other one writes now", listOf(null, null), lee(primera))
+        segunda.closeConnection()
+        assertEquals(listOf(null, null), lee(segunda))
+        assertEquals("ab", texto())
     }
 }
 

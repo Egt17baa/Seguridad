@@ -49,8 +49,9 @@ class CampoDePantallaTest {
     @Test
     fun lasCincoLecturasNoDanNada() {
         for (lectura in listOf(
-            "override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence = \"\"\n",
-            "override fun getTextAfterCursor(n: Int, flags: Int): CharSequence = \"\"\n",
+            "private fun nada(): CharSequence? = if (turno.vale(pase)) \"\" else null\n",
+            "override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? = nada()\n",
+            "override fun getTextAfterCursor(n: Int, flags: Int): CharSequence? = nada()\n",
             "override fun getSelectedText(flags: Int): CharSequence? = null\n",
             "override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? = null\n",
             "override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? = null\n",
