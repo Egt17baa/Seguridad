@@ -869,8 +869,9 @@ class WorkflowHardeningTest {
     }
 
     /**
-     * O-2 of the Abogado (Robolectric): its images of Android are not given to anybody. An artifact takes one of these files, by name, or
-     * the archive of the sources; never a directory of a build nor a pattern. A new one is added here once it is known what it carries.
+     * O-2 of the Abogado (Robolectric): its images of Android are not given to anybody. An artifact takes one of these files, or
+     * the archive of the sources; never a directory of a build nor a pattern. It looks at them by name: what a step puts inside one of these
+     * files is not seen here. A new one is added here once it is known what it carries.
      */
     @Test fun theArtifactsAreTheseFilesAndNoOther() {
         val expected = listOf(
@@ -1293,11 +1294,21 @@ class WorkflowHardeningTest {
             "campo-contrato.sh", "\n        if pierde_alguno; then di_perdida \"\$nombre, \$cual_paso\"; fi\n",
             "\n        33) con_antigua=3 con_dialogo=6 ;;\n        36) con_antigua=\"\" con_dialogo=3 de_veces=\$(((veces + 1) / 2)) ;;\n        *) falla ",
             "if [ \$((vez / con_antigua % 2)) = 1 ]; then casos=(antigua borde); else casos=(borde antigua); fi\n", "if [ \$((vez % con_dialogo)) = 0 ]; then casos+=(dialogo); fi\n",
-            "then juzga \"\$nombre\" \"se pierde lo escrito y el teclado dice que está hecho\"", "juzga \"\$nombre\" \"pierde el foco y nada lo dice: el teclado sigue ahí\"",
+            "if [ -n \"\$callada\" ]; then juzga \"\$nombre\" \"se pierde lo escrito y el teclado dice que está hecho\"; fi\n",
+            "if [ -n \"\$sigue_ahi\" ]; then juzga \"\$nombre\" \"pierde el foco y nada lo dice: el teclado sigue ahí\"\n",
+            "    elif [ -n \"\$la_fila_falla\" ]; then juzga \"\$nombre\" \"la fila falla sin perder el foco\"; fi\n",
+            "[[ \"\$juicio\" == distinto:* ]] && [ -n \"\${PROPIOS[\$campo]:-}\" ]; then callada=1; fi\n",
+            // The keyboard has to be in sight before the row, and out of it twice after a loss.
+            "\n    asoma_el_teclado \"\$campo\" || return 1\n    lee_cuentas\n", "    until pide asoma - \"\${PROPIOS[\$1]}\" && [ \"\$dicho\" = 1 ]; do\n",
+            "if pide asoma - \"\${PROPIOS[\$1]}\" && [ \"\$dicho\" = 0 ]; then sin_verlo=\$((sin_verlo + 1)); else sin_verlo=0; fi\n        if [ \"\$sin_verlo\" -ge 2 ]; then break; fi\n",
+            "then sigue_ahi=1; break; fi\n        sleep 0.5\n",
+            // Where a failure is judged: from edge to edge all of them, and in every window the end and the first tap.
+            "\n    if [ \"\$caso\" = borde ]; then se_apunta=\"\"; fi\n", "\n    se_apunta=\"\" variante=\"\"\n    casos=(antigua borde dialogo)\n",
+            "\"llegan a la vista\"* | \"tiene el foco\"*) juzga ", "\n        if primer_toque \"\$campo\"; then\n",
             "sordos[\$caso]=\$((sordos[\$caso] + 1)); juzga \"\$nombre\" \"tras perder el foco no vuelve con un toque\"",
             "\njuzga() { local se_apunta=\"\"; fallo \"\$@\"; }\n",
             "\ntras_los_controles() { [ \$(((vez - 1) / 2 % 2)) = 0 ]; }\n", "minimo=\$(((toca[antigua] + 9) / 10))\n",
-            "[ \"\${con_perdida[antigua]}\" -ge \"\$minimo\" ] || fallo \"El control\"", "[ \"\${hechas[\$caso]}\" = \"\${toca[\$caso]}\" ] || fallo \"La pasada\"",
+            "if [ \"\$la_pantalla\" != 0 ]; then por_la_causa[\$caso]=", "[ \"\${por_la_causa[antigua]}\" -ge \"\$minimo\" ] || fallo \"El control\"", "[ \"\${hechas[\$caso]}\" = \"\${toca[\$caso]}\" ] || fallo \"La pasada\"",
             "    di_estado \"\$1\"\n    pantalla_dice vacia || true\n    for cura in \"un toque y nada más\" \"otro proceso del teclado de prueba\" \"abrir otra vez la pantalla\"; do\n",
             "[ \"\$SECONDS\" -lt \"\$TOPE_DE_LA_TANDA\" ] || ",
         )
@@ -1650,6 +1661,16 @@ class WorkflowHardeningTest {
             "juzga() { local se_apunta=\"\"; " to "juzga() { ",
             "juzga \"\$nombre\" \"tras perder el foco no vuelve" to "apunta \"\$nombre\" \"tras perder el foco no vuelve",
             "    di_estado \"\$1\"\n    pantalla_dice vacia" to "    pantalla_dice vacia",
+            "if [ \"\$caso\" = borde ]; then se_apunta=\"\"; fi" to "true",
+            "then callada=1; fi" to "then callada=\"\"; fi",
+            "    se_apunta=\"\" variante=\"\"\n" to "    variante=\"\"\n",
+            "&& [ \"\$dicho\" = 0 ]; then sin_verlo" to "; then sin_verlo",
+            "&& [ \"\$dicho\" = 1 ]; do" to "; do",
+            "\"\$sin_verlo\" -ge 2" to "\"\$sin_verlo\" -ge 1",
+            "then sigue_ahi=1; break; fi" to "then break; fi",
+            "    asoma_el_teclado \"\$campo\" || return 1\n" to "",
+            "\"tiene el foco\"*) juzga " to "\"tiene el foco\"*) apunta ",
+            "[ \"\${por_la_causa[antigua]}\" -ge" to "[ \"\${con_perdida[antigua]}\" -ge",
             "echo \"Controles: bien.\"" to "true",
             "\ncomienza \"\$apk\"\n" to "\ncat \"\$trabajo/resumen.txt\"\n",
         )) assertTrue(from, emulatorScripts(without("campo-contrato.sh", from, to)).isNotEmpty())

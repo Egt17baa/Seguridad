@@ -10,9 +10,11 @@
 # the window of before; on Android 16, half of them, as there every window of an activity is from edge to edge. «Propio del diálogo»,
 # one of each six, and one of each three. Each one on a screen just opened, and about half of them just after the control that moves the
 # focus. The window of before is the control, which has to fail: one of each ten times at least, or the run is not good. From edge to edge
-# nothing may be lost. In the others a loss is only counted, but it has to be told (B11): the keyboard goes, or it is not told that what it
-# writes is done. After each loss, without opening the screen again: how the field is, and then what cures it, one thing after another
-# with one tap each (R39-4). If the first tap does not, the run is red.
+# nothing may be lost. In the others a loss of the focus is only counted, but it has to be told (B11): the keyboard goes, and an order
+# without an answer is not enough. It has to have been in sight just before the row, or it proves nothing. Any other failure of the row
+# is red in every window, as nothing excuses it. After each loss, without opening the screen again: how the field is, and then what cures
+# it, one thing after another with one tap each (R39-4). If the first tap does not, the run is red; and also if the first one of all, on
+# the screen just opened, gets to the field and it does not write.
 #
 # The keyboard is the test's own (TecladoDePrueba.kt): a real one for Android, which writes what `am broadcast` orders.
 #
@@ -98,17 +100,28 @@ retoma() {
 
 # What the screen has of its own in this row, for its name.
 variante=""
-# Whether a field of ours has lost the focus in this row, and what tells it: the keyboard goes, or an order gets no answer. The other way
-# round, whether something was lost and the keyboard was told that it was done.
-perdido="" escondido="" sin_contestar="" callada=""
-# mira_si_se_esconde <field>: just after a loss, whether the keyboard goes, in three seconds at most (B11).
-mira_si_se_esconde() {
-    local dijo="$dicho" fin=$((SECONDS + 3))
-    until pide asoma - "${PROPIOS[$1]}" && [ "$dicho" = 0 ]; do
-        if [ "$SECONDS" -ge "$fin" ]; then dicho="$dijo"; return 0; fi
+# Whether a field of ours has lost the focus in this row, whether after any of its losses the keyboard was still there, and whether an
+# order got no answer. And whether something was lost and the keyboard was told that it was done.
+perdido="" sigue_ahi="" sin_contestar="" callada=""
+# asoma_el_teclado <field>: whether its window sees the keyboard, in three seconds at most. Without it, not seeing it later proves nothing.
+asoma_el_teclado() {
+    local fin=$((SECONDS + 3))
+    until pide asoma - "${PROPIOS[$1]}" && [ "$dicho" = 1 ]; do
+        if [ "$SECONDS" -ge "$fin" ]; then motivo="antes de la fila no se ve el teclado: $dicho"; return 1; fi
         sleep 0.5
     done
-    escondido=1 dicho="$dijo"
+}
+# mira_si_se_esconde <field>: just after a loss, whether the keyboard goes (B11): not in sight twice in a row, half a second apart, as a
+# change of keyboard hides it for a moment. In three seconds at most, and one look more if the last one did not see it.
+mira_si_se_esconde() {
+    local dijo="$dicho" fin=$((SECONDS + 3)) sin_verlo=0
+    while true; do
+        if pide asoma - "${PROPIOS[$1]}" && [ "$dicho" = 0 ]; then sin_verlo=$((sin_verlo + 1)); else sin_verlo=0; fi
+        if [ "$sin_verlo" -ge 2 ]; then break; fi
+        if [ "$sin_verlo" = 0 ] && [ "$SECONDS" -ge "$fin" ]; then sigue_ahi=1; break; fi
+        sleep 0.5
+    done
+    dicho="$dijo"
 }
 traza=()
 # al_fallar <row and field> <what>: where the focus is, before anything is touched, and what each step changed.
@@ -131,7 +144,7 @@ una_fila() {
         if ! enfoca "$campo"; then fallo "«$campo»$variante" "se deja en la fila $fila, que no puede empezar: $motivo"; return 1; fi
         fallo "«$campo»$variante" "al empezar la fila $fila no recibía lo que se escribe; $(como_vuelve)"
     fi
-    traza=() cuentas="" perdido="" escondido="" sin_contestar="" callada=""
+    traza=() cuentas="" perdido="" sigue_ahi="" sin_contestar="" callada=""
     while read -r n_paso de orden hex n <&3; do
         cual_paso="paso $n_paso de $de ($orden)"
         antes="$cuentas"
@@ -167,7 +180,8 @@ una_fila() {
                 apuntado[$nombre]="$juicio"
                 ;;
             *)
-                if [ -n "$perdido" ] && [[ "$orden" != cambia && "$orden" != reinicia ]]; then callada=1; fi
+                # With or without the focus: every order said that it was done, and the text is not what they wrote.
+                if [[ "$juicio" == distinto:* ]] && [ -n "${PROPIOS[$campo]:-}" ]; then callada=1; fi
                 fallo "$nombre" "paso $n_paso de $de ($orden): ${juicio#distinto: }"
                 al_fallar "$nombre" "en el $cual_paso"
                 retoma "$campo"
@@ -229,7 +243,7 @@ TOPE_DE_LA_TANDA="${EMULADOR_TOPE:-11400}"
 declare -A CAMPO_DE=([antigua]="Propio" [borde]="Propio" [dialogo]="Propio del diálogo")
 declare -A VARIANTE_DE=([antigua]=" en la ventana antigua" [borde]=" de borde a borde" [dialogo]="")
 declare -A toca=([antigua]=0 [borde]=0 [dialogo]=0) hechas=([antigua]=0 [borde]=0 [dialogo]=0) sin_alto=([antigua]=0 [borde]=0 [dialogo]=0)
-declare -A avisadas=([antigua]=0 [borde]=0 [dialogo]=0)
+declare -A avisadas=([antigua]=0 [borde]=0 [dialogo]=0) por_la_causa=([antigua]=0 [borde]=0 [dialogo]=0)
 declare -A con_perdida=([antigua]=0 [borde]=0 [dialogo]=0) con_fallo=([antigua]=0 [borde]=0 [dialogo]=0) sordos=([antigua]=0 [borde]=0 [dialogo]=0)
 # Two pairs just after that control and two without it, so that each order of the pair has both.
 tras_los_controles() { [ $(((vez - 1) / 2 % 2)) = 0 ]; }
@@ -257,6 +271,20 @@ reabre() {
 como_es() {
     if [ "$1" = dialogo ]; then pide dialogo || true; sleep 1; fi
 }
+# primer_toque <field>: one tap, which has to be enough. What it needs after that is only to go on: if the tap gets to the field and it
+# does not write, it is the field's (the table of R39-4), and no cure takes that away.
+primer_toque() {
+    local destino="" sigue="" cuentas_del_toque=""
+    motivo="" recuperado=""
+    pantalla_dice vacia || true
+    if un_toque "$1" "tocarlo sin haberlo perdido"; then return 0; fi
+    echo "    «$1»$variante, un toque sin haber perdido el foco: $sigue. Contadores del toque: $cambia. Lo recibe: $destino."
+    case "$sigue" in
+        "llegan a la vista"* | "tiene el foco"*) juzga "«$1»$variante" "sin haber perdido el foco, no le basta un toque" ;;
+        *) apunta "«$1»$variante, un toque sin haber perdido el foco" "$sigue" ;;
+    esac
+    enfoca "$1"
+}
 # prepara <case>: its field ready on a screen just opened. If touching it is not enough, with a new process for the keyboard, and then
 # for the test app: a field that has gone deaf must not leave the next ones without a measure.
 prepara() {
@@ -267,7 +295,7 @@ prepara() {
             "otro proceso de la app") proceso_nuevo || continue; como_es "$1" ;;
             *) reabre "$1" ;;
         esac
-        if enfoca "$campo"; then
+        if primer_toque "$campo"; then
             if [ -n "$con" ]; then apunta "Con la pantalla recién abierta no recibía nada, y sí con" "$con"; fi
             return 0
         fi
@@ -292,7 +320,7 @@ di_estado() {
     echo "    La vista de «$1»: $ancho de ancho y $alto de alto, $a_la_vista a la vista; por colocar, $pendientes; foco, $con_foco. El teclado sirve a (y después): $sirve. Altos: $dicho. Ventana del teclado: $(ventana_del_teclado)"
 }
 
-# un_toque <field>: one tap in its place and what comes of it, in $cambia and $destino; 1 if it does not write. Without another tap
+# un_toque <field> [after what]: one tap in its place and what comes of it, in $cambia and $destino; 1 if it does not write. Without another tap
 # anywhere: that could cure it unseen.
 un_toque() {
     local antes
@@ -307,7 +335,7 @@ un_toque() {
     cuentas_del_toque="$cuentas"
     # shellcheck disable=SC2086
     adb_ shell input tap $xy > /dev/null 2>&1 || { sigue="no se puede tocar la pantalla"; return 1; }
-    espera_editor "$antes" "$1" "tocarlo después de perder el foco" || true
+    espera_editor "$antes" "$1" "${2:-tocarlo después de perder el foco}" || true
     lee_cuentas
     compara "$cuentas_del_toque" "$cuentas"
     escribe confirma 0037 || true
@@ -358,25 +386,27 @@ tras_perder() {
 
 # un_caso <case>: row 18 in its field, what the counters say of it, and what comes after a loss. 1 if it cannot be measured.
 un_caso() {
-    local caso="$1" campo="${CAMPO_DE[$1]}" antes apuntados nombre fallos_antes malo=""
+    local caso="$1" campo="${CAMPO_DE[$1]}" antes apuntados nombre fallos_antes malo="" la_pantalla la_fila_falla=""
     variante="${VARIANTE_DE[$caso]}"
     nombre="«$campo»$variante"
-    # The edges are what is judged; in the others a loss is only counted, if it is told (R39-2, R39-5).
+    # The edges are what is judged; in the others a loss of the focus is only counted, if it is told (R39-2, R39-5).
     se_apunta=1 antigua=""
     if [ "$caso" = borde ]; then se_apunta=""; fi
     if [ "$caso" = antigua ]; then antigua=1; fi
     if ! prepara "$caso"; then motivo="no se puede escribir en él: $motivo"; return 1; fi
-    if [ "$campo" = Propio ] && tras_los_controles && ! { control_de_cuentas && enfoca Propio; }; then motivo="tras los controles, $motivo"; return 1; fi
+    if [ "$campo" = Propio ] && tras_los_controles && ! { control_de_cuentas && primer_toque Propio; }; then motivo="tras los controles, $motivo"; return 1; fi
+    asoma_el_teclado "$campo" || return 1
     lee_cuentas
     antes="$cuentas" apuntados="$n_apuntados" fallos_antes="$n_fallos"
     una_fila "$campo" 18 || { motivo="la fila no puede empezar"; return 1; }
-    if [ "$n_apuntados" != "$apuntados" ] || [ "$n_fallos" != "$fallos_antes" ]; then con_fallo[$caso]=$((con_fallo[$caso] + 1)) malo=1; fi
+    if [ "$n_apuntados" != "$apuntados" ] || [ "$n_fallos" != "$fallos_antes" ]; then con_fallo[$caso]=$((con_fallo[$caso] + 1)) malo=1 la_fila_falla=1; fi
     lee_cuentas
     compara "$antes" "$cuentas"
     if [[ "$cambia" == "sin medir"* ]]; then motivo="los contadores: $cambia"; return 1; fi
     hechas[$caso]=$((hechas[$caso] + 1))
     # The control is the screen of the window of before, and nothing else counts for it.
-    if [ "$(subio "veces que la pantalla se queda sin alto")" != 0 ] ||
+    la_pantalla="$(subio "veces que la pantalla se queda sin alto")"
+    if [ "$la_pantalla" != 0 ] ||
         { [ "$caso" != antigua ] && [ "$(subio "veces que el diálogo se queda sin alto")$(subio "veces que la vista se queda sin tamaño")" != 00 ]; }; then
         sin_alto[$caso]=$((sin_alto[$caso] + 1))
         apunta "$nombre, sin alto o sin tamaño" "$cambia"
@@ -386,12 +416,13 @@ un_caso() {
         # After the last step: nobody has looked yet.
         if [ -z "$perdido" ]; then perdido=1; mira_si_se_esconde "$campo"; fi
         con_perdida[$caso]=$((con_perdida[$caso] + 1))
+        if [ "$la_pantalla" != 0 ]; then por_la_causa[$caso]=$((por_la_causa[$caso] + 1)); fi
         fallo "$nombre" "pierde el foco en la fila 18 sin que el guion lo pida"
-        if [ -n "$callada" ]; then juzga "$nombre" "se pierde lo escrito y el teclado dice que está hecho"
-        elif [ -z "$escondido$sin_contestar" ]; then juzga "$nombre" "pierde el foco y nada lo dice: el teclado sigue ahí"
-        else avisadas[$caso]=$((avisadas[$caso] + 1)); fi
-        apunta "$nombre, tras perder el foco" "el teclado $([ -n "$escondido" ] && echo "se esconde" || echo "sigue ahí")${sin_contestar:+; la orden, sin respuesta}${callada:+; la orden, hecha}"
-    fi
+        if [ -n "$sigue_ahi" ]; then juzga "$nombre" "pierde el foco y nada lo dice: el teclado sigue ahí"
+        elif [ -z "$callada" ]; then avisadas[$caso]=$((avisadas[$caso] + 1)); fi
+        apunta "$nombre, tras perder el foco" "el teclado ${sigue_ahi:+sigue ahí}$([ -n "$sigue_ahi" ] || echo "se esconde")${sin_contestar:+; la orden, sin respuesta}${callada:+; la orden, hecha}"
+    elif [ -n "$la_fila_falla" ]; then juzga "$nombre" "la fila falla sin perder el foco"; fi
+    if [ -n "$callada" ]; then juzga "$nombre" "se pierde lo escrito y el teclado dice que está hecho"; fi
     echo "Vez $vez, $nombre: ${malo:+con fallo; }$cambia."
     if [ -n "$perdido$malo" ] && ! tras_perder "$campo" "$caso"; then
         # CI #202, not seen again in the first run: nobody knows whose it is, so if it comes back it has to be looked at.
@@ -428,12 +459,12 @@ solo_la_18() {
     if [ -z "$con_antigua" ]; then casos=(borde dialogo); fi
     for caso in "${casos[@]}"; do
         [ "${hechas[$caso]}" = "${toca[$caso]}" ] || fallo "La pasada" "«${CAMPO_DE[$caso]}»${VARIANTE_DE[$caso]}, medido ${hechas[$caso]} veces de ${toca[$caso]}${sin_tiempo:+ (se acabó el tiempo)}"
-        di "«${CAMPO_DE[$caso]}»${VARIANTE_DE[$caso]}: ${hechas[$caso]} veces de ${toca[$caso]}; sin alto, ${sin_alto[$caso]}; pierde el foco, ${con_perdida[$caso]} (y lo avisa, ${avisadas[$caso]}); la fila 18 falla, ${con_fallo[$caso]}; tras una pérdida o un fallo no vuelve con un toque, ${sordos[$caso]}."
+        di "«${CAMPO_DE[$caso]}»${VARIANTE_DE[$caso]}: ${hechas[$caso]} veces de ${toca[$caso]}; sin alto, ${sin_alto[$caso]}; pierde el foco, ${con_perdida[$caso]} (por quedarse sin alto, ${por_la_causa[$caso]}; lo avisa, ${avisadas[$caso]}); la fila 18 falla, ${con_fallo[$caso]}; tras una pérdida o un fallo no vuelve con un toque, ${sordos[$caso]}."
     done
     if [ -n "$con_antigua" ]; then
         minimo=$(((toca[antigua] + 9) / 10))
         if [ "$minimo" = 0 ]; then minimo=1; fi
-        [ "${con_perdida[antigua]}" -ge "$minimo" ] || fallo "El control" "en la ventana antigua se pierde el foco ${con_perdida[antigua]} veces y tenían que ser $minimo o más: la pasada no vale"
+        [ "${por_la_causa[antigua]}" -ge "$minimo" ] || fallo "El control" "en la ventana antigua se pierde el foco por quedarse sin alto ${por_la_causa[antigua]} veces y tenían que ser $minimo o más: la pasada no vale"
     fi
     [ "$(pid_de "$paquete")" = "$pid" ] || fallo "La app de prueba" "se ha cerrado durante la tanda"
     mira_cierres
