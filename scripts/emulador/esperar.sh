@@ -31,11 +31,6 @@ done
 [ "$uid" = 0 ] || falla "«adb root» no funciona en esta imagen (uid ${uid:-desconocido})."
 di "«adb root» funciona (uid 0)."
 pagina="$(adb_ shell getconf PAGE_SIZE 2> /dev/null | tr -d '\r')" || pagina=""
-# Android 9 has no getconf: there, what the kernel says of the shell's own memory.
-if [ -z "$pagina" ]; then
-    kb="$(adb_ shell cat /proc/self/smaps 2> /dev/null | tr -d '\r' | awk '/^KernelPageSize:/ && !n++ { print $2 }')" || kb=""
-    if [[ "$kb" =~ ^[0-9]+$ ]]; then pagina=$((kb * 1024)); fi
-fi
 [ "$pagina" = "$(cat "$trabajo/pagina")" ] || falla "La página de memoria del emulador es de $pagina bytes y tenía que ser de $(cat "$trabajo/pagina")."
 di "Páginas de memoria de $pagina bytes."
 

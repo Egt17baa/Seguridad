@@ -85,7 +85,7 @@ Con Gradle, `:app:testPruebaCampoUnitTest`: el paquete `pruebacampo`, `WorkflowH
 
 **Las guardas de esta ronda están en `WorkflowHardeningTest`.** Hay también una regla para todos los trabajos: cada `steps.X.` tiene que tener su paso con `id: X`, y antes si es una condición. Sin `id: listo` sale en rojo.
 
-**La pasada de Android 9 (0b.10, paso 1)** está preparada: `arrancar.sh google28` y el cambio de `build-apk.yml`, sin aplicar. Al prepararla salió que **Android 9 no trae `getconf`** en la lista de sus órdenes, y `esperar.sh` habría gastado ahí el único intento. Ahora, si `getconf` no responde, lee el tamaño de página en `/proc/self/smaps` y lo exige igual (probado con un `adb` falso, en rojo antes).
+**La pasada reducida (0b.10, paso 1)** está preparada para Android 13, el mínimo de la 3.0 (R34-3): `arrancar.sh google33` y el cambio de `build-apk.yml`, sin aplicar. La de Android 9 (#197) no llegó a medir y ya no aplica. Con ella se han quitado el modo `google28` y lo que solo servía allí: leer el tamaño de página sin `getconf` (`esperar.sh`) y no mirar los cierres por debajo de Android 11 (`campo.sh`).
 
 ## Un volcado fallido no es una pantalla sin la app (R33-3)
 
@@ -96,7 +96,7 @@ La #197 decía «0 nodos de la app» sin distinguir los dos casos. `uiautomator 
 
 **Pruebas:** siete respuestas inventadas de `uiautomator`. Antes, un volcado cortado pasaba por leído y los otros cuatro fallos no decían nada; ahora los cinco dan su motivo.
 
-**La causa de la #197 no se ha buscado:** el dueño ha pedido subir el Android mínimo, y Android 9 queda fuera.
+**La causa de la #197 no se ha buscado:** el mínimo de la 3.0 es Android 13, y Android 9 queda fuera.
 
 ## Lo que esta medida no dice
 

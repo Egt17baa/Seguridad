@@ -430,17 +430,13 @@ abre_menu() {
     if [ "$leidas" = 0 ]; then motivo="la pantalla no se ha podido leer ($sin_pantalla)"; else motivo="no sale ningún menú tras mantener pulsado «$1»"; fi
     return 1
 }
-sin_registro=""
 # bien_en <start of the measure>: «bien» or not. A field of ours that went deaf is nobody's «bien».
 bien_en() { local que; for que in "${orden_de_fallos[@]}"; do if [[ "$que" == "$1"* || "$que" == "«Propio"* ]]; then echo "MAL"; return; fi; done; echo "bien, 3 de 3 veces"; }
 
 # mira_cierres: whether Android has on record any crash or ANR of the test app since it was installed (ApplicationExitInfo: 4, 5
 # and 6). Its control is the close that this very function asks for, which has to be there.
 mira_cierres() {
-    local malos=0 todos=0 sdk
-    sdk="$(adb_ shell getprop ro.build.version.sdk 2> /dev/null | tr -d '\r')" || sdk=""
-    # The reduced run on Android 9 (DD-5): before Android 11 there is no such record.
-    if [ "${sdk:-36}" -lt 30 ]; then sin_registro=1; return 0; fi
+    local malos=0 todos=0
     adb_ shell am force-stop "$paquete" > /dev/null 2>&1 || true
     sleep 2
     adb_ shell dumpsys activity exit-info "$paquete" > "$trabajo/dumpsys.txt" 2> /dev/null || true

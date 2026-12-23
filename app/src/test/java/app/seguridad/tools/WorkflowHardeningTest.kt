@@ -1155,7 +1155,8 @@ class WorkflowHardeningTest {
         )
         needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
             "adb_ shell 'rm -f /data/tombstones/*'\ndropbox=\"\$(en_dropbox)\"\nadb_ shell kill -ABRT \"\$pid\"\nsin_informe ")
-        needs("arrancar.sh", "google) IMAGEN=\"system-images;android-36;google_apis;x86_64\"; pagina=4096")
+        // R34-3: the lowest Android of 3.0 too.
+        needs("arrancar.sh", "google) IMAGEN=\"system-images;android-36;google_apis;x86_64\"; pagina=4096", "google33) IMAGEN=\"system-images;android-33;google_apis;x86_64\"; pagina=4096")
         needs("comun.sh", "com.google.android.documentsui")
         // Task S: the probe ends with a failure if a control sees what must not be there yet or if any of the seven has no answer.
         needs(

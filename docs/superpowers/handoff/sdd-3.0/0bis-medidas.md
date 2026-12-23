@@ -4,7 +4,7 @@ Los criterios B1 a B10 están fijados antes de medir en la §2 del plan (`docs/s
 
 **Las cifras son de la CI #196** (`51327485358`, `a2ae8904`, 23-12-2026), que midió los diez criterios en una sola pasada. Donde sale otra, se dice. El director dio con ellas el **veredicto A, con condiciones** (`director-0b.10-veredicto.md`, R33-1). Falta la pasada de cierre sobre el último commit (R33-4), que además llenará la columna «Por azar» de B6.
 
-**Dónde valen:** un emulador x86_64 con Android 16, Gboard 15.1 y TalkBack 16. Ni arm64, ni un móvil, ni el teclado de un fabricante, ni Android 8 a 15, ni el APK reducido con R8.
+**Dónde valen:** un emulador x86_64 con Android 16, Gboard 15.1 y TalkBack 16. Ni arm64, ni un móvil, ni el teclado de un fabricante, ni Android 13 a 15, ni el APK reducido con R8.
 
 | Criterio | Resultado |
 |---|---|
@@ -20,7 +20,7 @@ Los criterios B1 a B10 están fijados antes de medir en la §2 del plan (`docs/s
 | B10, «Medir» (p99 ≤ 16 ms), las órdenes tardías y ningún cierre | **Bien, 3 de 3 veces**: p99 de 99, 98 y 143 µs. Ningún cierre |
 | H-8, una tecla por una conexión vieja (por el teclado y en la app) | **Bien, 3 de 3 veces** |
 | R-24, lo que el campo pide a Gboard | **Bien**: `0x81`, `0x3000005` |
-| Android 9 (B1 a B3 y B7) | **Sin medir; el dueño ha pedido subir el Android mínimo.** Véase «Android 9» |
+| Android 13, el mínimo de la 3.0 (B1 a B3 y B7) | **Sin medir todavía.** Véase abajo |
 
 Campos que hubo que recuperar: 0 en los cuatro pasos.
 
@@ -78,11 +78,11 @@ Ningún texto público dice «no deja la contraseña en la memoria» (R-8 del Ab
 
 La #194 dio la misma tabla con la puerta en 3 en vez de 4. Tenía tres huecos que la #196 ya no tiene: pedía «Basura» después de escribir (U-1), no contaba las letras sueltas (U-2) y no comprobaba qué se había escrito (U-5).
 
-## Android 9
+## Android 13, el mínimo de la 3.0
 
-**Sin medir; el dueño ha pedido subir el Android mínimo.** La #197 no dice nada del campo ni a favor ni en contra: los controles tampoco se pudieron medir.
+**Sin medir todavía.** Una pasada reducida, B1 a B3 y B7, con un solo intento, y no bloquea nada (R34-3). Si no mide, lo hace la parte 4, que de todos modos mide el campo en Android 13 y en el más alto.
 
-- **La #197** (`51332705223`, API 28, x86_64): la imagen arranca en 64 s, pero el guion no encuentra los campos en la pantalla. B1 a B3 se cortan en el control. En B7, el control falla 2 de 3 veces y «Propio», 1 de 3, siempre por lo mismo.
+**Android 9: un intento que no midió, y ya no aplica.** En la #197 (`51332705223`, API 28, x86_64) el guion no encontró los campos en la pantalla, tampoco los de los controles. No dice nada del campo, ni a favor ni en contra. La causa no se ha buscado, porque el dueño eligió Android 13 como mínimo.
 
 ## Pasadas anteriores
 

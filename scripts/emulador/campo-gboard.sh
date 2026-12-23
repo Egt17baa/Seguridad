@@ -5,7 +5,7 @@
 # R-24 that is the app's), on arrancar.sh google.
 #
 #   bash scripts/emulador/campo-gboard.sh Clavero-prueba-campo.apk
-#   bash scripts/emulador/campo-gboard.sh teclas Clavero-prueba-campo.apk    only the keys (B7), without Gboard: Android 9
+#   bash scripts/emulador/campo-gboard.sh teclas Clavero-prueba-campo.apk    only the keys (B7), without Gboard: the reduced run on Android 13
 #
 # 1. With the test keyboard: B4, whose control is that the same orders do copy in «Buscar» (one that does not copy there proves
 #    nothing and is left out, and it says so); B7; the arrows, the dead keys and a key that arrives late (H-8).
@@ -381,7 +381,7 @@ if [ "$modo" = todo ]; then
     else di "Las cuentas de Gboard, sin medir."; fi
     di "H-8, una tecla por una conexión vieja: $(bien_en H-8)."
 fi
-if [ -n "$sin_registro" ]; then di "B10, ningún cierre: sin medir (este Android no lo apunta)."; else di "B10, ningún cierre: $(bien_en B10 | cut -d , -f 1)."; fi
+di "B10, ningún cierre: $(bien_en B10 | cut -d , -f 1)."
 di_apuntes
 di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas (sin poder leerlas, $n_ilegibles), en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados; con el foco y tocados otra vez: $n_revividos."
 cuenta_fallos "El campo no se porta como se espera"
