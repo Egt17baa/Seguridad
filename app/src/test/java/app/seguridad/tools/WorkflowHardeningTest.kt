@@ -312,7 +312,7 @@ class WorkflowHardeningTest {
             run: |
             set -o pipefail
             export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
+            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib flujo" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
             cargo +nightly-2026-11-15 miri test --locked @tests | tee "@RUNNER_TEMP/miri.txt"
             if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "@RUNNER_TEMP/miri.txt"; then
             echo "::error::Miri ran no test with «@tests»"
@@ -339,6 +339,7 @@ class WorkflowHardeningTest {
             "            exit 1\n          fi\n          grep -F 'must be built" to "          fi\n          grep -F 'must be built",
             " \"--lib borra\" " to " ",
             " \"--lib manejador\" " to " ",
+            " \"--lib flujo\" " to " ",
             " \"--lib prim::contrasena\" " to " ",
             " \"--lib prim::resumen\" " to " ",
             " \"--features prueba-campo --lib campo\" " to " ",

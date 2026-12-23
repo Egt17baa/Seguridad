@@ -22,10 +22,11 @@ import java.security.SecureRandom
 const val STREAM_PREFIX_BYTES = 7
 const val CHUNK_BYTES = 64 * 1024
 /**
- * How many records of [CHUNK_BYTES] go to the core in one call (task 2.5 of 3.0, R14-8). The records are the same ones, one by
- * one, whatever this is; at most 16.
+ * How many records of [CHUNK_BYTES] go to the core in one call; at most 16. One, as 2.1.2: more are not faster, and what is
+ * written before a failure, and which one comes out of two, are then not those of 2.1.2. Raising it needs a ruling of the
+ * director (R23-1); `FlujoDiferencialTest.unoDosYTresFallos` fails if it is raised.
  */
-internal const val REGISTROS_POR_LLAMADA = 4
+internal const val REGISTROS_POR_LLAMADA = 1
 private const val PLAIN_BATCH = REGISTROS_POR_LLAMADA * CHUNK_BYTES
 /** Extension of the files this app writes and reads ([Dialect.SEGURIDAD]). */
 const val ENCRYPTED_EXTENSION = ".sgenc"
@@ -59,7 +60,7 @@ internal fun InputStream.readFully(buf: ByteArray, len: Int = buf.size, off: Int
  * wait. Off the main thread, and never with [KdfLock] already held: it is not reentrant.
  *
  * If anything fails (a stream, or a cancellation it throws), its own exception comes out, and [output] has the whole batches
- * before it: the caller deletes it, as it always did (R18-2).
+ * before it, as in 2.1.2: the caller deletes it, as it always did (R18-2).
  */
 fun encryptStream(
     input: InputStream,
@@ -107,7 +108,7 @@ fun encryptStream(
             var n = input.readFully(current, PLAIN_BATCH)
             while (true) {
                 // The first record of the next batch, before this one is written: it says whether this is the last, and a
-                // failure to read it leaves no more written than when the records went one by one (R18-2).
+                // failure to read it leaves written what 2.1.2 left (R23-1).
                 val ahead = if (n == PLAIN_BATCH) input.readFully(next, CHUNK_BYTES) else 0
                 val last = ahead == 0
                 val sealed = Nucleo.llamar(context) { NucleoFormatos.flujoLote(id, current, n, last, current) }
