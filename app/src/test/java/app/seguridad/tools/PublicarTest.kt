@@ -285,7 +285,9 @@ class PublicarTest {
         says(
             "section 3", section(3),
             "Si una ejecución desde `main` no arranca y dice `ambiguous object name: 'refs/remotes/origin/main'`, hay una etiqueta con ese nombre, " +
-                "que no debería existir. Bórrala con `git push origin --delete refs/tags/refs/remotes/origin/main` y vuelve a lanzarla.",
+                "que no debería existir. Si no la has creado tú, mira antes quién puede escribir en el repositorio (apartado 5) y no " +
+                "apruebes ninguna firma hasta saberlo. Después, bórrala con `git push origin --delete refs/tags/refs/remotes/origin/main` " +
+                "y vuelve a lanzarla.",
         )
         val jobs = Regex("(?ms)^  ([a-z0-9-]+):\n(.*?)(?=^  [a-z0-9-]+:\n|\\z)").findAll(read(".github/workflows/build-apk.yml").substringAfter("\njobs:\n"))
             .associate { it.groupValues[1] to it.groupValues[2] }

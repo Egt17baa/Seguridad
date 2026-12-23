@@ -97,7 +97,7 @@ Aprueba solo lo que hayas lanzado tú. Si el trabajo que pide la aprobación se 
 
 Si mientras una versión espera una aprobación sale otra más nueva, cancela la ejecución de la anterior.
 
-Si una ejecución desde `main` no arranca y dice `ambiguous object name: 'refs/remotes/origin/main'`, hay una etiqueta con ese nombre, que no debería existir. Bórrala con `git push origin --delete refs/tags/refs/remotes/origin/main` y vuelve a lanzarla.
+Si una ejecución desde `main` no arranca y dice `ambiguous object name: 'refs/remotes/origin/main'`, hay una etiqueta con ese nombre, que no debería existir. Si no la has creado tú, mira antes quién puede escribir en el repositorio (apartado 5) y no apruebes ninguna firma hasta saberlo. Después, bórrala con `git push origin --delete refs/tags/refs/remotes/origin/main` y vuelve a lanzarla.
 
 > **Países.** GitHub no permite limitar las descargas por país. Las exclusiones de Francia (con ultramar), Rusia y Bielorrusia son solo para Google Play, si algún día se publica allí. En Francia, la norma exime a quien importa un medio de cifrado para su propio uso (decreto 2007-663, anexo 1, categoría 12.a); no hemos encontrado una exención igual para quien lo publica. Es un riesgo conocido, aceptado por el dueño, y no se presenta como resuelto.
 
