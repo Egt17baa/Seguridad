@@ -24,4 +24,28 @@ internal object NucleoFormatos {
      * caller wipes. The secret, as in [textoCifrar]; [montonKiB] bounds the cost the token asks for.
      */
     @JvmStatic external fun textoAbrir(token: CharArray, tipo: Int, contrasena: CharArray?, clave: ByteArray?, montonKiB: Long): ByteArray
+
+    /**
+     * `.sgenc` (task 2.5): a file to encrypt, after its header [cabecera] (35 bytes, already with its salt and its nonce prefix).
+     * The secret, as in [textoCifrar]; a password derives here and nowhere else, so only this call holds `KdfLock`. The handle
+     * keeps the expanded keys until [flujoSoltar]. It goes forward only: [flujoNombre], then each [flujoLote]; after its last
+     * batch, or any failure, it does nothing more (ARGUMENTO_INVALIDO).
+     */
+    @JvmStatic external fun flujoNuevoCifrar(cabecera: ByteArray, tipo: Int, contrasena: CharArray?, clave: ByteArray?, montonKiB: Long): Long
+
+    /** The same to decrypt the file that starts with [cabecera], whose cost is checked against [montonKiB]. */
+    @JvmStatic external fun flujoNuevoAbrir(cabecera: ByteArray, tipo: Int, contrasena: CharArray?, clave: ByteArray?, montonKiB: Long): Long
+
+    /** Record 0, the name of the file: seals or opens [nombre], as the handle goes. The bytes that come out need not be UTF-8. */
+    @JvmStatic external fun flujoNombre(id: Long, nombre: ByteArray): ByteArray
+
+    /**
+     * Seals or opens the first [largo] bytes of [entrada] as the next records, leaves what comes out at the start of [salida]
+     * (which may be [entrada] itself) and gives how many bytes. Whole records, 16 at most; only with [ultimo], which flags the
+     * last record of the file, may the last one be short. If any record fails, [salida] is not touched.
+     */
+    @JvmStatic external fun flujoLote(id: Long, entrada: ByteArray, largo: Int, ultimo: Boolean, salida: ByteArray): Int
+
+    /** Releases a handle and wipes its keys; one that does not exist does nothing. */
+    @JvmStatic external fun flujoSoltar(id: Long)
 }

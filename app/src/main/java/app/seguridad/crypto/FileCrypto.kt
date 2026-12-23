@@ -9,6 +9,9 @@ import app.seguridad.core.canJoin
 import app.seguridad.core.drawsNothing
 import app.seguridad.core.emojiSelectorShows
 import app.seguridad.crypto.pk.isForbiddenNameCodePoint
+import app.seguridad.nucleo.Codigo
+import app.seguridad.nucleo.Nucleo
+import app.seguridad.nucleo.NucleoFormatos
 import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
@@ -18,6 +21,12 @@ import java.security.SecureRandom
 
 const val STREAM_PREFIX_BYTES = 7
 const val CHUNK_BYTES = 64 * 1024
+/**
+ * How many records of [CHUNK_BYTES] go to the core in one call (task 2.5 of 3.0, R14-8). The records are the same ones, one by
+ * one, whatever this is; at most 16.
+ */
+internal const val REGISTROS_POR_LLAMADA = 4
+private const val PLAIN_BATCH = REGISTROS_POR_LLAMADA * CHUNK_BYTES
 /** Extension of the files this app writes and reads ([Dialect.SEGURIDAD]). */
 const val ENCRYPTED_EXTENSION = ".sgenc"
 /** The most the sealed file name may measure, in UTF-8 bytes ([safeFileName] keeps it far below: [MAX_SAVED_NAME_BYTES]). Shared with the public-key files (`pk/FileMessage.kt`). */
@@ -26,16 +35,6 @@ internal const val MAX_FILE_NAME_BYTES = 1024
 /** STREAM nonce: prefix (7) ‖ counter (4, big-endian) ‖ last-record flag (1). */
 internal fun streamNonce(prefix: ByteArray, counter: Int, last: Boolean): ByteArray =
     ByteBuffer.allocate(NONCE_BYTES).put(prefix).putInt(counter).put(if (last) 1 else 0).array()
-
-/**
- * The key of a file ([keyForHeader]). With a password it is an Argon2id, so it takes [KdfLock] (ruling R40): one large
- * derivation at a time in the app, also against an unlock of the vault or a check of a copy. Only the derivation holds
- * the lock, never the encryption of the stream, so an unlock never waits for a whole file. A raw key goes through HKDF
- * (no memory) and does not wait. The caller is off the main thread ([encryptStream] and [decryptStream] read and write
- * streams); it must not hold [KdfLock] already, which is not reentrant.
- */
-private fun fileKey(secret: Secret, header: Header, use: PasswordUse): ByteArray =
-    if (secret is Secret.Password) KdfLock.deriveBlocking { keyForHeader(secret, header, use) } else keyForHeader(secret, header, use)
 
 /** Reads until [len] bytes are in [buf] (from [off]) or the stream ends; returns how many arrived. */
 internal fun InputStream.readFully(buf: ByteArray, len: Int = buf.size, off: Int = 0): Int {
@@ -52,6 +51,15 @@ internal fun InputStream.readFully(buf: ByteArray, len: Int = buf.size, off: Int
  * Encrypts [input] to [output] in 64 KiB records (STREAM construction, as in age or Tink):
  * header, then the original file [name] as record 0, then the data; the last record is flagged, so truncation,
  * reordering and any changed bit are all detected. Memory use stays constant whatever the file size.
+ *
+ * 3.0, task 2.5: the Rust core does it (`nucleo/src/formato/flujo.rs`), with the key expanded once and [REGISTROS_POR_LLAMADA]
+ * records per call: the same bytes. A password derives with an Argon2id, so it takes [KdfLock] (ruling R40): one large
+ * derivation at a time in the app, also against an unlock of the vault or a check of a copy. Only the derivation holds the
+ * lock, never the encryption of the stream, so an unlock never waits for a whole file; a raw key (HKDF, no memory) does not
+ * wait. Off the main thread, and never with [KdfLock] already held: it is not reentrant.
+ *
+ * If anything fails (a stream, or a cancellation it throws), its own exception comes out, and [output] has the whole batches
+ * before it: the caller deletes it, as it always did (R18-2).
  */
 fun encryptStream(
     input: InputStream,
@@ -74,43 +82,53 @@ fun encryptStream(
 ) {
     val header = newHeader(Header.KIND_FILE, alg, secret, kdf, random)
     val aad = header.bytes()
-    val key = fileKey(secret, header, PasswordUse.NEW)
-    // The two records of plain text held: wiped whatever ends the work (CS-4).
-    val held = arrayOfNulls<ByteArray>(2)
-    try {
+    val context = Nucleo.Contexto.Formato({ kdf }, ::fileFailure)
+    Nucleo.conManejador(
+        crear = {
+            if (secret is Secret.Password)
+                KdfLock.deriveBlocking { Nucleo.llamar(context) { NucleoFormatos.flujoNuevoCifrar(aad, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) } }
+            else
+                Nucleo.llamar(context) { NucleoFormatos.flujoNuevoCifrar(aad, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) }
+        },
+        soltar = { NucleoFormatos.flujoSoltar(it) },
+    ) { id ->
         output.write(aad)
         // safeFileName keeps it within MAX_SAVED_NAME_BYTES (255); a longer one would be a bug, never cut (it could split a
         // UTF-8 character).
         val nameBytes = safeFileName(name).toByteArray(Charsets.UTF_8)
         if (nameBytes.size > MAX_FILE_NAME_BYTES) throw CryptoFailure("No se ha podido cifrar el archivo")
-        val sealedName = aead(alg, true, key, streamNonce(header.nonce, 0, false), aad, nameBytes, header.dialect)
+        val sealedName = Nucleo.llamar(context) { NucleoFormatos.flujoNombre(id, nameBytes) }
         output.write(ByteBuffer.allocate(2).putShort(sealedName.size.toShort()).array())
         output.write(sealedName)
-        var counter = 1
-        var current = ByteArray(CHUNK_BYTES).also { held[0] = it }
-        var currentLen = input.readFully(current)
-        while (true) {
-            val next = ByteArray(CHUNK_BYTES).also { held[1] = it }
-            val nextLen = if (currentLen == CHUNK_BYTES) input.readFully(next) else 0
-            val last = nextLen == 0
-            val plain = current.copyOf(currentLen)
-            try {
-                output.write(aead(alg, true, key, streamNonce(header.nonce, counter, last), aad, plain, header.dialect))
-            } finally {
-                plain.fill(0)
+        // Two batches, sealed where they were read, and reused: wiped whatever ends the work (CS-4).
+        var current = ByteArray(REGISTROS_POR_LLAMADA * (CHUNK_BYTES + alg.overhead))
+        var next = ByteArray(current.size)
+        try {
+            var n = input.readFully(current, PLAIN_BATCH)
+            while (true) {
+                // The first record of the next batch, before this one is written: it says whether this is the last, and a
+                // failure to read it leaves no more written than when the records went one by one (R18-2).
+                val ahead = if (n == PLAIN_BATCH) input.readFully(next, CHUNK_BYTES) else 0
+                val last = ahead == 0
+                val sealed = Nucleo.llamar(context) { NucleoFormatos.flujoLote(id, current, n, last, current) }
+                output.write(current, 0, sealed)
+                if (last) break
+                current = next.also { next = current }
+                n = if (ahead == CHUNK_BYTES) CHUNK_BYTES + input.readFully(current, PLAIN_BATCH - CHUNK_BYTES, off = CHUNK_BYTES) else ahead
             }
+            output.flush()
+        } finally {
             current.fill(0)
-            if (last) break
-            if (++counter == -1) throw CryptoFailure("Archivo demasiado grande") // Never reuse a nonce.
-            current = next
-            held[0] = next
-            currentLen = nextLen
+            next.fill(0)
         }
-        output.flush()
-    } finally {
-        held.forEach { it?.fill(0) }
-        key.fill(0)
     }
+}
+
+/** What each code of a file that is not encrypted or does not open says; null for those that say the same everywhere ([Nucleo.traducir]). */
+private fun fileFailure(code: Codigo): String? = when (code) {
+    Codigo.FORMATO_OTRO_TIPO -> IS_A_TEXT // Any other kind.
+    Codigo.DEMASIADO_GRANDE -> "Archivo demasiado grande" // The counter ran out: a nonce is never reused.
+    else -> headerFailure(code)
 }
 
 /**
@@ -118,6 +136,9 @@ fun encryptStream(
  *
  * 2.1.2 (design §6, discarded): no cap on the size of what is written. A cap would refuse large files that are fine
  * today; the output goes to a file the user chose or to a temporary copy, and a full disk is already said as such.
+ *
+ * 3.0, task 2.5: in the core and in batches, as [encryptStream]: nothing of a batch is written until all its records
+ * authenticate, and the caller deletes what the ones before left if a later one fails.
  */
 fun decryptStream(input: InputStream, output: OutputStream, password: CharArray): String =
     decryptStream(input, output, Secret.Password(password))
@@ -126,42 +147,46 @@ fun decryptStream(input: InputStream, output: OutputStream, secret: Secret): Str
     val pin = PushbackInputStream(input, 1)
     val fixed = ByteArray(Header.SIZE_BEFORE_NONCE + STREAM_PREFIX_BYTES)
     if (pin.readFully(fixed) != fixed.size) throw CryptoFailure("No es un archivo cifrado compatible")
-    val header = Header.parse(ByteBuffer.wrap(fixed), Header.KIND_FILE)
-    val aad = fixed
-    val key = fileKey(secret, header, PasswordUse.EXISTING)
-    try {
-        val lenBytes = ByteArray(2)
-        if (pin.readFully(lenBytes) != 2) throw CryptoFailure()
-        val nameLen = ByteBuffer.wrap(lenBytes).short.toInt() and 0xFFFF
-        val overhead = header.alg.overhead
-        if (nameLen < overhead || nameLen > MAX_FILE_NAME_BYTES + overhead) throw CryptoFailure()
-        val sealedName = ByteArray(nameLen)
-        if (pin.readFully(sealedName) != nameLen) throw CryptoFailure()
-        val name = aead(header.alg, false, key, streamNonce(header.nonce, 0, false), aad, sealedName, header.dialect).toString(Charsets.UTF_8)
-        var counter = 1
-        val record = ByteArray(CHUNK_BYTES + overhead)
-        while (true) {
-            val n = pin.readFully(record)
-            if (n < overhead) throw CryptoFailure() // Missing final record: truncated.
-            val peek = pin.read()
-            val last = peek < 0
-            if (!last) pin.unread(peek)
-            if (!last && n != record.size) throw CryptoFailure()
-            val plain = aead(header.alg, false, key, streamNonce(header.nonce, counter, last), aad, record.copyOf(n), header.dialect)
-            try {
-                output.write(plain)
-            } finally {
-                plain.fill(0) // Also if the write fails (CS-4).
+    val context = Nucleo.Contexto.Formato({ costInHeader(fixed) }, ::fileFailure)
+    return Nucleo.conManejador(
+        crear = {
+            if (secret is Secret.Password)
+                KdfLock.deriveBlocking { Nucleo.llamar(context) { NucleoFormatos.flujoNuevoAbrir(fixed, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) } }
+            else
+                Nucleo.llamar(context) { NucleoFormatos.flujoNuevoAbrir(fixed, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) }
+        },
+        soltar = { NucleoFormatos.flujoSoltar(it) },
+    ) { id ->
+        val overhead = Aead.of(fixed[4]).overhead // The core has read the header.
+        // Opened where it was read, and wiped after each write, also if it fails (CS-4).
+        val batch = ByteArray(REGISTROS_POR_LLAMADA * (CHUNK_BYTES + overhead))
+        try {
+            val lenBytes = ByteArray(2)
+            if (pin.readFully(lenBytes) != 2) throw CryptoFailure()
+            val nameLen = ByteBuffer.wrap(lenBytes).short.toInt() and 0xFFFF
+            if (nameLen < overhead || nameLen > MAX_FILE_NAME_BYTES + overhead) throw CryptoFailure()
+            val sealedName = ByteArray(nameLen)
+            if (pin.readFully(sealedName) != nameLen) throw CryptoFailure()
+            val name = Nucleo.llamar(context) { NucleoFormatos.flujoNombre(id, sealedName) }.toString(Charsets.UTF_8)
+            while (true) {
+                val n = pin.readFully(batch)
+                if (n < overhead) throw CryptoFailure() // Missing final record: truncated.
+                val peek = pin.read()
+                val last = peek < 0
+                if (!last) pin.unread(peek)
+                if (!last && n != batch.size) throw CryptoFailure()
+                val plain = Nucleo.llamar(context) { NucleoFormatos.flujoLote(id, batch, n, last, batch) }
+                output.write(batch, 0, plain)
+                batch.fill(0)
+                if (last) break
             }
-            if (last) break
-            if (++counter == -1) throw CryptoFailure("Archivo demasiado grande") // Never reuse a nonce.
+            output.flush()
+            name
+        } catch (e: EOFException) {
+            throw CryptoFailure()
+        } finally {
+            batch.fill(0)
         }
-        output.flush()
-        return name
-    } catch (e: EOFException) {
-        throw CryptoFailure()
-    } finally {
-        key.fill(0)
     }
 }
 

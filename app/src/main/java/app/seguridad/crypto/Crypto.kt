@@ -310,26 +310,6 @@ fun parseRawKey(text: String): ByteArray? {
     return ByteArray(KEY_BYTES) { clean.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 }
 
-/**
- * The encryption key for [secret]; for a raw key, a copy (the caller wipes it). A password is encoded for [use]: [PasswordUse.NEW]
- * when encrypting, [PasswordUse.EXISTING] when decrypting (review F5, M1); no default, as in [argon2id].
- */
-internal fun keyForHeader(secret: Secret, header: Header, use: PasswordUse): ByteArray = when (secret) {
-    is Secret.Password -> {
-        if (header.kdfId != Header.KDF_ARGON2ID) throw CryptoFailure(NEEDS_KEY)
-        argon2id(secret.chars, header.salt, header.kdf, use = use)
-    }
-    is Secret.RawKey -> when (header.kdfId) {
-        // A fresh key per message from the random salt, so one raw key can protect any number of texts and files.
-        Header.KDF_RAW_KEY_HKDF -> rawKeyHkdf(secret.bytes, header.salt, header.dialect)
-        else -> throw CryptoFailure(NEEDS_PASSWORD)
-    }
-}
-
-/** The key of one text or file under a raw key: HKDF-SHA256 with the header's [salt] and «<labelPrefix>-raw-key» (the core's, task 1.8). */
-internal fun rawKeyHkdf(key: ByteArray, salt: ByteArray, dialect: Dialect): ByteArray =
-    Nucleo.hkdfSha256(key, salt, "${dialect.labelPrefix}-raw-key".toByteArray(), KEY_BYTES)
-
 /** Whether [kdfId] means a raw key rather than a password. */
 internal fun isRawKdf(kdfId: Byte) = kdfId == Header.KDF_RAW_KEY_HKDF
 
@@ -399,7 +379,7 @@ private const val OTHER_VERSION = "Versión de formato no compatible"
 private const val UNKNOWN_CIPHER = "Algoritmo desconocido"
 private const val UNKNOWN_KDF = "Derivación de clave desconocida"
 private const val IS_A_FILE = "Esto es un archivo cifrado"
-private const val IS_A_TEXT = "Esto es un texto cifrado"
+internal const val IS_A_TEXT = "Esto es un texto cifrado"
 private const val NEEDS_PASSWORD = "Esto se cifró con una contraseña, no con una clave"
 private const val NEEDS_KEY = "Esto se cifró con una clave, no con una contraseña"
 
@@ -471,13 +451,13 @@ fun encryptText(plain: String, secret: Secret, alg: Aead = Aead.AES_256_GCM, kdf
 }
 
 /** How a [Secret] crosses the bridge of the formats: 0 a password, 1 a raw key, and its array, which the core never changes. */
-private val Secret.tipo: Int
+internal val Secret.tipo: Int
     get() = when (this) {
         is Secret.Password -> 0
         is Secret.RawKey -> 1
     }
-private val Secret.contrasena: CharArray? get() = (this as? Secret.Password)?.chars
-private val Secret.clave: ByteArray? get() = (this as? Secret.RawKey)?.bytes
+internal val Secret.contrasena: CharArray? get() = (this as? Secret.Password)?.chars
+internal val Secret.clave: ByteArray? get() = (this as? Secret.RawKey)?.bytes
 
 /** Decrypts a "SG1:" text; spaces and line breaks added by chat apps are ignored. */
 fun decryptText(token: String, password: CharArray): String = decryptText(token, Secret.Password(password))
@@ -519,7 +499,7 @@ private fun textFailure(code: Codigo, token: String): String? = when (code) {
 }
 
 /** What each code of the header of a text or a file, and of its kind of secret, says; null for any other. */
-private fun headerFailure(code: Codigo): String? = when (code) {
+internal fun headerFailure(code: Codigo): String? = when (code) {
     Codigo.FORMATO_NO_COMPATIBLE -> NOT_COMPATIBLE
     Codigo.FORMATO_VERSION -> OTHER_VERSION
     Codigo.ALGORITMO_DESCONOCIDO -> UNKNOWN_CIPHER
@@ -540,4 +520,8 @@ private fun headerInToken(token: String): ByteArray? {
 
 /** The Argon2id cost that [token] asks for, for [kdfOutOfMemoryText]. */
 private fun costInToken(token: String): KdfParams? =
-    headerInToken(token)?.let { ByteBuffer.wrap(it, 6, 6) }?.let { KdfParams(it.int, it.get().toInt() and 0xFF, it.get().toInt() and 0xFF) }
+    headerInToken(token)?.let(::costInHeader)
+
+/** The Argon2id cost in the first 12 bytes of a [header]. */
+internal fun costInHeader(header: ByteArray): KdfParams =
+    ByteBuffer.wrap(header, 6, 6).let { KdfParams(it.int, it.get().toInt() and 0xFF, it.get().toInt() and 0xFF) }
