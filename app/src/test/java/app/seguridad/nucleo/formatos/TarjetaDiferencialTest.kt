@@ -10,6 +10,7 @@ import app.seguridad.crypto.pk.cardBytes
 import app.seguridad.crypto.pk.cardNameOrNull
 import app.seguridad.crypto.pk.isForbiddenNameCodePoint
 import app.seguridad.crypto.pk.parseCard
+import app.seguridad.imports.compareKey
 import app.seguridad.nucleo.Codigo
 import app.seguridad.nucleo.Nucleo
 import app.seguridad.nucleo.NucleoException
@@ -20,6 +21,7 @@ import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultState
 import app.seguridad.vault.VaultStore
 import app.seguridad.vault.checkIncomingCard
+import app.seguridad.vault.contactNameKey
 import app.seguridad.vault.contactCard
 import app.seguridad.vault.newContactEntry
 import kotlinx.coroutines.Dispatchers
@@ -37,11 +39,26 @@ import java.math.BigInteger
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Base64
+import java.util.Locale
 import app.seguridad.oraculo.crypto.pk.Identity as IdentidadLa212
 import app.seguridad.oraculo.crypto.pk.cardBytes as tarjetaLa212
 import app.seguridad.oraculo.crypto.pk.hpkeSuite as hpkeLa212
 import app.seguridad.oraculo.crypto.pk.isForbiddenNameCodePoint as prohibidoLa212
 import app.seguridad.oraculo.crypto.pk.parseCard as leeLa212
+
+/** Doce bytes, que al ponerlos en NFKC pasan de 64, con las marcas del primero de [MARCAS]. */
+private const val CRECE = "\uFDFA\uFDFA\u0628\u0897\u0650"
+
+/**
+ * Nombres con marcas que el Unicode del móvil puede no conocer: como los deja su NFC, como los deja el del núcleo, y los primeros
+ * con un U+200D entre las marcas, que no deja ordenarlas.
+ */
+private val MARCAS = listOf(
+    Triple("\u0628\u0897\u0650", "\u0628\u0650\u0897", "\u0628\u0897\u200D\u0650"),
+    Triple("Bea\u0897\u0323", "Be\u1EA1\u0897", "Bea\u0897\u200D\u0323"),
+    Triple("a\u1AE0\u0323", "\u1EA1\u1AE0", "a\u1AE0\u200D\u0323"),
+    Triple("Bea\uD818\uDD2F\u0301", "Be\u00E1\uD818\uDD2F", "Bea\uD818\uDD2F\u200D\u0301"),
+)
 
 /**
  * 3.0, parte 2, tarea 2.10: la tarjeta en el núcleo contra la v2.1.2. Lo que se escribe es igual byte a byte, y se lee y se
@@ -135,12 +152,7 @@ class TarjetaDiferencialTest {
 
     /** RZ2-1: el aviso sale también cuando el contacto dejó de leerse por marcas que el Unicode de la plataforma no conoce. */
     @Test fun elAvisoDelContactoQueNoSeLeePorSuNfc() {
-        for ((guardado, nuevo) in listOf(
-            "\u0628\u0897\u0650" to "\u0628\u0650\u0897",
-            "Bea\u0897\u0323" to "Be\u1EA1\u0897",
-            "a\u1AE0\u0323" to "\u1EA1\u1AE0",
-            "Bea\uD818\uDD2F\u0301" to "Be\u00E1\uD818\uDD2F",
-        )) {
+        for ((guardado, nuevo) in MARCAS) {
             val contacto = guardadoPorLa212(guardado)
             // De otra persona, y la de la misma, vuelta a enviar; escrito de las dos maneras.
             for (quien in listOf(8, 9)) for (escrito in listOf(guardado, nuevo)) {
@@ -154,6 +166,54 @@ class TarjetaDiferencialTest {
             assertEquals(CardCheck.KeysChanged(legible, llega), checkIncomingCard(llega, listOf(contacto, legible)))
             val otra = tarjetaDe(8, "Luis")
             assertEquals(CardCheck.New(otra), checkIncomingCard(otra, listOf(contacto)))
+        }
+    }
+
+    private fun contactoQueSeLee(nombre: String, titulo: String): VaultEntry =
+        VaultEntry("l", EntryType.CONTACT, titulo, card = Base64.getEncoder().encodeToString(ids.de(ByteArray(32) { 7 }).cardBytes(nombre)), createdAt = 1, updatedAt = 1)
+
+    /** Repaso de RZ2-1: mi nombre, escrito con las marcas en otro orden que el del núcleo. */
+    @Test fun elAvisoDeMiNombrePorSuNfc() {
+        for ((mio, nuevo) in MARCAS) {
+            val yo = VaultEntry("yo", EntryType.IDENTITY, "Mi identidad", username = mio, identitySeed = Base64.getEncoder().encodeToString(ByteArray(32) { 6 }), createdAt = 1, updatedAt = 1)
+            for (escrito in listOf(mio, nuevo)) {
+                val llega = tarjetaDe(8, escrito)
+                assertEquals(mio, CardCheck.NameIsMine(yo, llega), checkIncomingCard(llega, listOf(yo)))
+            }
+        }
+    }
+
+    /** Repaso de RZ2-1: un contacto que se lee y cuyo título, cambiado a mano, es lo único que coincide. */
+    @Test fun elAvisoDelTituloCambiadoPorSuNfc() {
+        for ((titulo, nuevo) in MARCAS) {
+            val contacto = contactoQueSeLee("Luis", titulo)
+            for (escrito in listOf(titulo, nuevo)) {
+                val llega = tarjetaDe(8, escrito)
+                assertEquals(titulo, CardCheck.KeysChanged(contacto, llega), checkIncomingCard(llega, listOf(contacto)))
+            }
+        }
+    }
+
+    /** Repaso de RZ2-1: un U+200D entre las marcas impide que el NFC de la tarjeta las ordene, y sin él se ve igual que un contacto que se lee. */
+    @Test fun elAvisoConUnInvisibleEntreLasMarcas() {
+        for ((_, nuevo, partido) in MARCAS) {
+            val contacto = contactoQueSeLee(nuevo, nuevo)
+            val llega = tarjetaDe(8, partido)
+            assertEquals(partido, llega.name)
+            assertEquals(nuevo, CardCheck.KeysChanged(contacto, llega), checkIncomingCard(llega, listOf(contacto)))
+        }
+    }
+
+    /** La clave de los nombres solo cambia donde el NFC del núcleo ordena más que el de la plataforma. */
+    @Test fun laClaveDeUnNombreCorrienteNoCambia() {
+        fun deAntes(n: String) = compareKey(n).lowercase(Locale.ROOT)
+        for (n in listOf("Bea Ruiz", "  Bea\u00A0 RUIZ ", "Jose\u0301", "\uFF22\uFF25\uFF21", "\u0130pek", "\u0412\u0435\u0440\u0430", "\u674E\u5C0F\u9F99", "\uFDFA", "Bea\uD800", "")) {
+            assertEquals(n, deAntes(n), contactNameKey(n))
+        }
+        // Los que el núcleo no admite como nombre: pasan de 64 bytes, también al ponerlos en NFKC.
+        for (n in listOf("Bea" + "a".repeat(62), "a".repeat(5000), "\uFDFA".repeat(2))) {
+            assertEquals(null, cardNameOrNull(compareKey(n)))
+            assertEquals(n.take(9), deAntes(n), contactNameKey(n))
         }
     }
 
@@ -171,6 +231,34 @@ class TarjetaDiferencialTest {
         assertEquals(CardCheck.UnreadableNamesake(contacto, partida), checkIncomingCard(partida, listOf(contacto)))
         assertEquals("Be\u1EA1\u0897", cardNameOrNull("Bea\u0897\u0323"))
         assertEquals("", cardNameOrNull(""))
+    }
+
+    /**
+     * Un nombre que cabe en una tarjeta, pero que al ponerlo en NFKC pasa de 64 bytes (U+FDFA son 18 caracteres), y con marcas que el
+     * móvil no ordena: el núcleo no admite esa clave y se queda sin ordenar. El de un contacto que no se lee avisa igual, porque su
+     * título se compara también en el NFC del núcleo antes de crecer.
+     */
+    @Test fun unNombreQueCreceDemasiadoAvisaSiElContactoNoSeLee() {
+        val contacto = guardadoPorLa212(CRECE)
+        val llega = tarjetaDe(8, CRECE)
+        assertEquals(null, cardNameOrNull(compareKey(CRECE)))
+        assertEquals(CardCheck.UnreadableNamesake(contacto, llega), checkIncomingCard(llega, listOf(contacto)))
+        val corriente = tarjetaDe(8, "\uFDFA\uFDFA")
+        assertEquals(CardCheck.UnreadableNamesake(contacto.copy(title = "\uFDFA\uFDFA"), corriente), checkIncomingCard(corriente, listOf(contacto.copy(title = "\uFDFA\uFDFA"))))
+    }
+
+    /** Límite con nombre (repaso de RZ2-1): con ese mismo nombre, el mío y el título de un contacto que se lee no avisan. */
+    @Test fun unNombreQueCreceDemasiadoNoAvisaEnLosDemas() {
+        val llega = tarjetaDe(8, CRECE)
+        val yo = VaultEntry("yo", EntryType.IDENTITY, "Mi identidad", username = CRECE, identitySeed = Base64.getEncoder().encodeToString(ByteArray(32) { 6 }), createdAt = 1, updatedAt = 1)
+        val renombrado = contactoQueSeLee("Luis", CRECE)
+        // Una plataforma que ya conozca la marca la ordena ella, y avisa.
+        val sinOrdenar = Normalizer.isNormalized(CRECE, Normalizer.Form.NFC)
+        assertEquals(if (sinOrdenar) CardCheck.New(llega) else CardCheck.NameIsMine(yo, llega), checkIncomingCard(llega, listOf(yo)))
+        assertEquals(if (sinOrdenar) CardCheck.New(llega) else CardCheck.KeysChanged(renombrado, llega), checkIncomingCard(llega, listOf(renombrado)))
+        // Sin esas marcas, el largo no quita el aviso.
+        val corriente = tarjetaDe(8, "\uFDFA\uFDFA")
+        assertEquals(CardCheck.NameIsMine(yo.copy(username = corriente.name), corriente), checkIncomingCard(corriente, listOf(yo.copy(username = corriente.name))))
     }
 
     /** Los errores de `tarjetaNombre`, en su orden, con el tope antes de mirar nada. */

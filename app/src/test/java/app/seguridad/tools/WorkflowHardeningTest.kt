@@ -1198,7 +1198,7 @@ class WorkflowHardeningTest {
         "en_dropbox() { cuenta \"las entradas de DropBox\" 'f=\"\$(ls /data/system/dropbox/)\" && echo \"\$f\" | grep -c SYSTEM_TOMBSTONE'; }",
         "senales_fatales() { cuenta \"las líneas del registro\" \"logcat -d -b main,crash > /data/local/tmp/registro && [ -s /data/local/tmp/registro ] && " +
             "grep -a -c 'Fatal signal .* pid \$1 ' /data/local/tmp/registro; rm -f /data/local/tmp/registro\"; }",
-        "marcos_del_nucleo() { local m; m=\"\$(adb_ shell \"logcat -d -v threadtime --pid=\$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } /native: #00 / { c(\\\$4) } /native: #[0-9]+ .*\\/base\\.apk/ { n[\\\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'\" | tr -d '\\r')\" || m=\"\"; [[ \"\$m\" =~ ^[0-9]+\\ [0-9]+\$ ]] || falla \"El recuento de marcos no son dos cifras.\"; echo \"\$m\"; }",
+        "marcos_del_nucleo() { local m; m=\"\$(adb_ shell \"logcat -d -v threadtime --pid=\$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } match(\\\$0, /native: #[0-9]+/) { k = substr(\\\$0, RSTART + 9, RLENGTH - 9) + 0; if (k <= p[\\\$4]) c(\\\$4); p[\\\$4] = k; if (\\\$0 ~ /\\/base\\.apk/) n[\\\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'\" | tr -d '\\r')\" || m=\"\"; [[ \"\$m\" =~ ^[0-9]+\\ [0-9]+\$ ]] || falla \"El recuento de marcos no son dos cifras.\"; echo \"\$m\"; }",
     )
 
     /**
@@ -1214,6 +1214,32 @@ class WorkflowHardeningTest {
             espera_texto "@no_carga" || falla "Control: la pantalla de fallo del núcleo no sale con el tema night @modo."
         done
     """.trimIndent().replace("@", "${'$'}")
+
+    /** What `marcos_del_nucleo` says of [log], with a false adb that reads it from its input. */
+    private fun framesOf(log: String): String {
+        val line = File(repo, "scripts/emulador/comun.sh").readLines().single { it.startsWith("marcos_del_nucleo() {") }
+        val script = "falla() { exit 1; }\nadb_() { sh -c \"\${2/logcat -d -v threadtime --pid=7/cat}\"; }\n$line\nmarcos_del_nucleo 7\n"
+        val p = ProcessBuilder("bash", "-c", script).redirectErrorStream(true).start()
+        p.outputStream.use { it.write(log.toByteArray()) }
+        return p.inputStream.bufferedReader().readText().trim().also { assertEquals(it, 0, p.waitFor()) }
+    }
+
+    /** I-3 of the last review of zone 1: with their first lines lost in the log, six stacks of 4 frames are not one of 24. */
+    @Test
+    fun theFramesOfTwoStacksAreNeverAdded() {
+        fun stack(core: Int, thread: Int = 9, first: Int = 0) = (first..core + 5).joinToString("") { n ->
+            val so = if (n in 4 until 4 + core) "/data/app/x/base.apk (offset 1000)" else "/apex/com.android.art/lib64/libart.so"
+            "12-23 19:23:44.088     7  %4d W app_process64:   native: #%02d pc 00107f54  %s\n".format(thread, n, so)
+        }
+        assertEquals("4 4", framesOf(stack(4).repeat(6)))
+        assertEquals("4 4", framesOf(stack(4, first = 1).repeat(6)))
+        assertEquals("4 4", framesOf((1..6).joinToString("") { stack(4, thread = it, first = 1) }))
+        // Two threads at the same time, line by line.
+        assertEquals("4 9", framesOf(stack(4, 1).lines().zip(stack(9, 2).lines()).joinToString("\n") { (a, b) -> "$a\n$b" } + "\n" + stack(9, 2)))
+        assertEquals("4 24", framesOf(stack(4) + stack(9) + stack(24)))
+        assertEquals("4 114", framesOf(stack(4) + stack(114)))
+        assertEquals("0 0", framesOf(""))
+    }
 
     /**
      * What the emulator scripts must keep: no screenshots, the public key only, the controls first and the «after» as strict

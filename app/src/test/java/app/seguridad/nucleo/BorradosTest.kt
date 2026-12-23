@@ -12,14 +12,17 @@ import java.io.File
  * in what they use. A wipe that goes missing changes no result, so no other test sees it: that happened twice in the vault. Here the
  * list is closed, in the order of each file: which function wipes, inside which block (nothing if it is the function's own), and what.
  * A new wipe needs its row, and a row only goes when what it wiped is gone too. What is in a comment does not count, and a wipe right
- * after a `throw`, a `return` or an `if` with no braces says so in its row, because it may never run.
+ * after a `throw`, a `return`, a `break`, a `continue` or an `if` with no braces says so in its row, because it may never run.
+ *
+ * Named limit (I-2 of the last review of zone 1): it reads line by line, so it does not see an `if` whose condition takes several
+ * lines, nor a `throw` of several lines, right before the wipe.
  */
 class BorradosTest {
     private val raiz = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/app/seguridad") }.first { it.isDirectory }
 
     private val borrado = Regex("""\.fill\((0|'\\u0000')\)|\bconSecreto\(|\.wipe\(\)""")
     private val funcion = Regex("""\bfun (?:<[^>]+> )?(?:\w+\.)?(\w+)\(""")
-    private val salto = Regex("""^(throw|return)\b""")
+    private val salto = Regex("""^(throw|return|break|continue)\b""")
     private val conCondicion = Regex("""^(\} )?(else )?(if|while|for) \(""")
 
     private fun String.margen() = length - trimStart().length
@@ -111,6 +114,8 @@ class BorradosTest {
         for (cuerpo in listOf(
             "    throw e\n    k.fill(0)",
             "    return\n\n    // nota\n    k.fill(0)",
+            "    break\n    k.fill(0)",
+            "    continue\n    k.fill(0)",
             "    if (false)\n    k.fill(0)",
             "    if (false)\n        k.fill(0)",
             "    if (false) {\n        k.fill(0)\n    }",

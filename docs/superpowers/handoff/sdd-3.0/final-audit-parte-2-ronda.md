@@ -97,11 +97,17 @@ El aviso no salía cuando el contacto deja de leerse por marcas que el Unicode d
 
 **Ejecutado:** app, dirigidos, 533; `jvm-check`, dirigidos, 55; `cargo test --locked`, 173; `clippy` con todas las *features*. 0 fallos. En ART, sin medir.
 
-**Queda, para decidir.** Con las mismas marcas, otros dos avisos tampoco salen (visto con los cuatro nombres), y no los he tocado porque el encargo era solo este:
-- el de una tarjeta con **mi nombre** y otras claves (`NameIsMine`), si lo escribí con las marcas en otro orden;
-- el de un contacto **que sí se lee**, si su título se cambió a mano y es lo único que coincide.
+### El repaso de RZ2-1: los tres casos que quedaban
 
-Se arreglan con la misma comparación en los pasos 4 y 5 de `checkIncomingCard`.
+Con las mismas marcas, tampoco avisaban una tarjeta con mi nombre (`NameIsMine`), un contacto legible con el título cambiado a mano ni un U+200D entre las marcas contra un contacto legible. Corregidos con el arreglo del repaso (`final-audit-parte-2-repaso-rz2-1.md`, apartado 3).
+
+- **Qué cambió:** `contactNameKey` pasa por el NFC del núcleo después de `compareKey`, y `titleIs` conserva sus dos comparaciones. Lo que dice arriba «Qué cambió» de `contactNameKey` ya no vale.
+- **Usos de `contactNameKey`:** solo `checkIncomingCard`, siempre en los dos lados de la comparación. No está en listas, búsqueda ni orden, y nadie la guarda. Su único uso en la app corre en `Dispatchers.Default` (`ContactAddScreen.kt`, `IncomingCardSection`).
+- **Tests,** en `TarjetaDiferencialTest`, con tarjetas firmadas y los cuatro nombres: `elAvisoDeMiNombrePorSuNfc`, `elAvisoDelTituloCambiadoPorSuNfc` y `elAvisoConUnInvisibleEntreLasMarcas`, los tres en rojo antes. `laClaveDeUnNombreCorrienteNoCambia` compara con la fórmula de antes, también en nombres que el núcleo rechaza.
+- **Por qué `titleIs` conserva las dos:** con la simple se perdía un aviso que `0c36231b` daba, el de un contacto que no se lee cuyo nombre cabe en 64 bytes, los pasa al ponerlo en NFKC (por ejemplo, con U+FDFA) y lleva esas marcas desordenadas. Lo fija `unNombreQueCreceDemasiadoAvisaSiElContactoNoSeLee`, en rojo con la simple.
+- **Límite con nombre:** con un nombre así, el mío (paso 4) y el de un contacto que se lee (paso 5) siguen sin avisar, como con `0c36231b`. Está en el KDoc de `checkIncomingCard` y en `unNombreQueCreceDemasiadoNoAvisaEnLosDemas`.
+
+**Ejecutado:** `jvm-check`, dirigidos: `TarjetaDiferencialTest`, `ContactsTest`, `ContactsViewTest`, `CryptoInventarioTest` y `NucleoFuenteTest`; 143 tests, 0 fallos. Con la segunda comparación de vuelta, los tres de tarjetas y contactos: 102, 0 fallos. En ART, sin medir.
 
 ## La CI #201: el puente «sin resultado» en ART
 
@@ -139,8 +145,12 @@ Que en la CI pasara lo mismo es una deducción: allí no se guardó el registro.
 
 ## El repaso de la zona 1
 
-- **R1-1.** Reproducido: 13 y 15 procesos de 16 por defecto, y 0 de 16 con `-XX:UseAVX=2`, que es lo elegido (`gradle/nucleo.gradle.kts`). **El fallo no está en Bouncy Castle:** es el código que el segundo compilador de la JVM genera para `verifySignedText`, Kotlin del oráculo. Excluir solo `rfc8032` **no** lo arregla (14 de 16). La tabla, en `tarea-2.14-informe.md`.
+- **R1-1.** Reproducido: 13 y 15 procesos de 16 por defecto, y 0 de 16 con `-XX:UseAVX=2`, que es lo elegido (`gradle/nucleo.gradle.kts`). No es un error de Bouncy Castle: es el código que C2 genera para `verifySignedText` cuando mete dentro el de Bouncy Castle, que es el segundo compilador de la JVM. Excluir solo `rfc8032` **no** lo arregla (14 de 16). La tabla, en `tarea-2.14-informe.md`.
 - **R1-2.** `BorradosTest` guarda el bloque de cada borrado, no cuenta lo que está en un comentario y marca lo que va detrás de un `throw`, un `return` o un `if` sin llaves. Las cinco alteraciones del repaso, y quitar el borrado, salen en rojo.
+- **Los tres Info del repaso final** (`final-audit-parte-2-repaso-final-zona-1.md`):
+  - **I-1:** corregido lo que se decía de Bouncy Castle, aquí y en `tarea-2.14-informe.md`.
+  - **I-2:** un `break` o un `continue` justo delante de un borrado también se ven. Un `if` o un `throw` de varias líneas, no: es un límite escrito en `BorradosTest`.
+  - **I-3:** `marcos_del_nucleo` empieza de nuevo cuando el número de marco no crece, así que no suma pilas si el registro pierde su primera línea. Seis pilas de 4 marcos daban 24 y ahora dan 4 (`WorkflowHardeningTest.theFramesOfTwoStacksAreNeverAdded`). Probado con registros simulados, también con one-true-awk, el programa del que sale el `awk` de Android; sin repetirlo en un emulador.
 - **R1-3.** Dentro del arreglo de arriba, sin un `sleep`.
 - **R1-4.** El UTF-8 no estricto está en el inventario, y también lo que la CI #201 midió bien en ART: los espacios con la lista corregida y las funciones de la plataforma.
 
