@@ -1,0 +1,104 @@
+# Tarea 0b.8: accesibilidad, diálogo, foco, giro y «Medir» (B8, B9 y B10)
+
+Hecho el guion `scripts/emulador/campo-pantalla.sh` y lo que necesita de la app de prueba. **Ninguna medida está hecha todavía**: aquí no hay emulador. Las da la CI a mano, y se apuntan en `0bis-medidas.md`.
+
+## Qué mide
+
+| Criterio | Tres veces cada uno | Su control |
+|---|---|---|
+| B8, el nodo | Oculto y con «Ver»: contraseña, enfocable, con su nombre, 10 puntos con `Clavero-93` y 2 con «x😀» (R19-1). La vista dice además sus acciones: pegar y poner, nunca copiar ni cortar | «Buscar» lleva el texto |
+| B8, los eventos | En el diálogo, con `uiautomator events` escuchando: llega alguno, ninguno lleva algo que no sean puntos, y el último dice 9 tras borrar uno | «De Android», un `EditText` al lado, sí manda el texto |
+| B8, TalkBack | Una sola sesión con TalkBack encendido. Llegar con Tabulador, escribir, borrar tres; sigue conectado y con el mismo proceso | Android dice que está conectado, antes y después |
+| B9 | Escribir en el diálogo; volver al campo tras perder el foco de cuatro maneras (H-2); girar con «cd» en composición y seguir (H-1); «Siguiente» y Tabulador entre campos; el teclado no tapa ningún campo propio | Cada interrupción se comprueba antes de medir (la ventana con el foco, la orientación) |
+| B10 | «Medir» con la accesibilidad apagada, p99 ≤ 16 ms; siete órdenes y teclas con los campos soltados; cerrar la pantalla y abrirla; ningún cierre ni ANR | Android tiene que tener apuntado el cierre que pide el propio guion |
+
+Se apuntan, sin ser puerta: si se escribe al volver sin tocar el campo; cuántos tabuladores hacen falta; los fotogramas de 60 cambios con 4 095 unidades, oculto, con «Ver» y en «De hoy»; los eventos de texto y de selección; y las líneas de `dumpsys autofill`.
+
+`campo-contrato.sh` y `campo-gboard.sh` miran también, al acabar, que Android no tenga apuntado ningún cierre.
+
+## Pruebas
+
+Sobre la ronda, con todo dentro:
+
+| Qué | Tests | Fallos |
+|---|---|---|
+| App (`testDebugUnitTest`) | 3 146 | 0 |
+| `pruebaAbort` | 15 | 0 |
+| `pruebaCampo` | 59 | 0 |
+| `jvm-check` | pendiente | |
+
+También bien: `assembleDebug`, `assemblePruebaCampo`, los dos `lint`, las comprobaciones de licencias y *assets*, `check-cabeceras.sh` y la autoprueba de `emulador.py`.
+
+**Rojo antes:** la autoprueba de `emulador.py` (sin `describe`), los tests `elVaivenEscribeYBorra`, `laMedidaVaEnMicrosegundos` y `losControlesSonLosDeLaApp`, y en la ronda `trasVaciarLoQueVeniaDeCaminoNoVuelve`. Los de `WorkflowHardeningTest` llevan sus copias alteradas, que tienen que fallar, pero no se vieron en rojo antes de escribir el guion.
+
+**El guion, con el `adb` falso** (no es Android: solo dice que el guion juzga bien): sin fallos, salida 0 con las tres vueltas. Con cada uno de estos doce fallos, salida 1 y el nombre de su medida: una letra en un evento; ningún evento; el control de los eventos mudo; copiar entre las acciones; una letra en el nodo; el campo sordo tras la persiana; la composición perdida al girar; p99 de 20 ms; un cierre apuntado; ningún registro de cierres; el teclado encima; TalkBack que no se conecta. Los doce se pasaron con una vuelta en vez de tres. Los guiones del contrato y de Gboard, tras mover funciones a `campo.sh` y `comun.sh`, también salen bien.
+
+**La app publicada no cambia:** `git diff --stat 2ad224a0 -- app/src/main nucleo gradle app/build.gradle.kts` sale vacío. Todo el código nuevo está en `app/src/pruebaCampo`, que `comprobar-dex.sh` busca en el APK.
+
+## Lo que solo puede decir la CI
+
+- Todo B8, B9 y B10, y cuánto borra Gboard al mantener pulsada la tecla.
+- Que la ronda no rompe nada de lo medido en la #188: cambia `TurnoDelTeclado` y los guiones de B1 y B4.
+- Si `uiautomator events` recibe eventos de una ventana marcada como sensible. Si no llegan, el control lo dice y la medida no vale.
+- Si con el permiso concedido antes, TalkBack ya no saca su pantalla encima.
+- Cuánto tarda. El paso tiene 50 minutos y el trabajo sube de 120 a 180; no está medido.
+
+## La medida de R22-1
+
+`campo-gboard.sh` mantiene pulsada 3 s la tecla de borrar de Gboard con 60 letras, en «De hoy» y en «Propio», y apunta cuántas quedan. No pone el trabajo en rojo. Los pendientes de la parte 4 están en el plan general.
+
+## La ronda de la revisión de la 0b.6 y la 0b.7 (en su commit)
+
+| Hallazgo | Qué se ha hecho |
+|---|---|
+| R-1 | «Vaciar» retira todas las conexiones, borra y después pide otra (`vaciaSinTeclado`, `TurnoDelTeclado.kt`). Vale también para el texto que pone la accesibilidad. Rojo antes, con la orden tardía y con la conexión nueva escribiendo antes de cerrarse la vieja |
+| R-2 | Los guiones cuentan los campos recuperados en «Lecturas:». Si «Propio» solo vuelve al tocar otro campo, es un fallo, y ningún criterio dice «bien». La segunda mirada de B7 cuenta como lectura tardía |
+| R-3 | En B4, la orden tiene que llegar («hecho» o «rechazado»), «Ver» tiene que quedar puesto, y al final una letra por la misma vía tiene que entrar |
+| R-4 | El KDoc dice el precio de la regla. Ya no se guarda una lista de conexiones, solo cuántas quedan, así que no crece. La regla no cambia. La fila 18 cuenta en la pasada de Android 9 |
+| R-5 | `0bis-medidas.md`, pasado a la #188 (va en el commit de la 0b.8) |
+| R-7 | Las respuestas de la app pasan por una lista cerrada de frases y cifras, y el guion la prueba antes de empezar: «casa secreta» no pasa |
+| R-8 | Los fallos de Gboard se llaman «B5, …», y B5 se resume siempre |
+| Lista para la 0b.8 | «Vaciar» del menú con «cd» en composición y escribir después: solo queda lo nuevo |
+| Plan, parte 4 | R-1 y R-4 como puertas, I-1 y la fila 18 en un móvil |
+
+En la pasada de Android 9, «ningún cierre» saldrá como sin medir: Android lo apunta desde la versión 11.
+
+Con el `adb` falso, y una vuelta en vez de tres: los tres guiones salen bien; un campo sordo en la fila 18 sale ahora como fallo de «Propio»; si lo que se componía vuelve tras «Vaciar», falla B9; si «Propio» copia, falla B4.
+
+## Desvíos del plan
+
+1. **El control de los eventos es «De Android», no «Buscar».** Los campos de Compose no mandan eventos si solo escucha `uiautomator`. Está en el diálogo, no guarda su texto y pide al teclado que no aprenda. El plan queda corregido.
+2. **`dumpsys autofill` se apunta y no es puerta.** El plan pedía que no nombrara ningún campo. Si no hay ningún servicio puesto, no nombrarlos no prueba nada; el guion dice si lo hay.
+3. **La pintura se mide con 4 095 unidades y no con 4 096**, para que quepa la letra que se escribe y se borra.
+4. «Medir» se juzga en microsegundos redondeados hacia arriba, con la misma función que el botón.
+5. El orden del trabajo es contrato, pantalla, Gboard y sonda. La sonda enciende después TalkBack con el permiso ya concedido, así que su respuesta puede cambiar respecto a la #185.
+
+## Dudas
+
+- **El evento de selección.** El campo no manda `TYPE_VIEW_TEXT_SELECTION_CHANGED`. El guion cuenta los eventos, pero no oye lo que dice TalkBack: si se echa en falta, solo lo sabe quien lo escuche en un móvil.
+- **«No frena».** Los fotogramas son de un emulador sin tarjeta gráfica: valen para comparar un campo con otro, no como cifras de un móvil.
+
+## Revisión experto-seguridad-cripto
+
+- El guion nunca imprime un texto de la pantalla: `emulador.py` solo da cuentas y palabras fijas (`emulador.py:217` y `:226`), y lo que responde la app pasa por el filtro de `campo.sh`.
+- El archivo de los eventos lleva el texto inventado de «De Android». Se queda en la carpeta de trabajo, se borra al contar y también del emulador (`campo-pantalla.sh:90` y siguientes).
+- La orden `nodo` devuelve atributos y un número; un texto con algo que no sean puntos sale como «otro texto» (`PruebaCampoActivity.kt:148`).
+- R-1 era lo único con efecto sobre un secreto: cerrado en el prototipo (`TurnoDelTeclado.kt`, `vaciaSinTeclado`) y puerta en la parte 4.
+- No cambia ningún formato, permiso, clave ni primitiva. `FLAG_SECURE` sigue puesto.
+
+## Revisión Ingeniero Móvil Senior
+
+- «Medir» corre en `lifecycleScope` y no en el ámbito de la pantalla de Compose, para que el botón y el guion usen lo mismo; si la actividad se destruye, se cancela (`PruebaCampoActivity.kt:171`).
+- `acaba` cierra la actividad de verdad y deja el proceso: comprueba que cerrar y abrir da campos nuevos.
+- Con TalkBack encendido no se usa `uiautomator`, que lo apagaría (`campo-pantalla.sh:303`). Al acabar se apaga siempre, aunque la medida falle.
+- Riesgo que queda: tras girar, la página se desliza con coordenadas fijas para la pantalla de este emulador (`campo.sh`, `BAJA`).
+
+## Revisión Doctor Rust PhD
+
+- Esta tarea no toca `nucleo/`. No hay `unsafe`, función del puente ni dependencia nueva.
+- «Medir» mide el puente entero, con el campo lleno; la pintura se mide aparte.
+
+## Textos para el Abogado Digital (revisión final)
+
+- Ninguno se publica con la app. `README.md:161` describe el trabajo de la CI, sin nombrar ninguna otra app.
+- «De Android» es el nombre de un campo de la app de prueba, que no se publica.
