@@ -161,8 +161,11 @@ abre_menu() {
 
 # --- B7: the keys of adb, which are Maestro's too ---
 
+# Judges our field. Today's is the control, with what it does today: Enter leaves the focus where it is, because PasswordField asks
+# for no action.
 b7() {
     local campo="$1" con_foco="$2" que="B7 en «$1»"
+    if [ "$campo" != Propio ]; then que="Control de B7 en «$1»"; fi
     listo "$que" "$campo" || return 0
     adb_ shell input text Clavero-93 > /dev/null 2>&1 || true
     exige "$que, escribir" "$campo" bien=Clavero-93 vacío= || return 0
@@ -187,7 +190,7 @@ flechas() {
         listo "$que" "$campo" && escribe confirma 0061006200630064 || continue
         teclas "$codigo" || true
         teclas "$TECLA_X" || true
-        if [ "$campo" = Propio ] && [ "$codigo" -ne 19 ] && [ "$codigo" -ne 20 ]; then
+        if [ "$campo" = Propio ]; then
             exige "$que" "$campo" bien=abcdx "la letra va antes de la última=abcxd" "la letra va al principio=xabcd" "la letra no llega=abcd" || true
         else
             mide "$campo" "la letra va al final=abcdx" "la letra va antes de la última=abcxd" "la letra va al principio=xabcd" "la letra no llega=abcd"
@@ -359,7 +362,7 @@ desliza() {
 }
 # After a slide, a letter and a deletion: where they go says if the focus has moved and if Gboard believes something else (H-3, H-4).
 deslizamientos() {
-    local campo="$1" gesto nombre que queda
+    local campo="$1" gesto nombre que queda antes r h v
     for gesto in borrar espacio; do
         nombre="la tecla de borrar"
         if [ "$gesto" = espacio ]; then nombre="la barra espaciadora"; fi
@@ -367,10 +370,17 @@ deslizamientos() {
         if ! { limpia_g && teclea c a s a; }; then fallo "$que" "no se puede preparar: ${motivo:-$dicho}"; continue; fi
         mide "$campo" bien=casa
         [ "$cual" = bien ] || { fallo "$que" "no se puede preparar: $cual"; continue; }
+        if [ "$campo" = Propio ]; then suma_cuentas; fi
+        antes="$rechaza $hasta $vacios"
         desliza "$gesto" || { fallo "$que" "$motivo"; continue; }
         mide "$campo" "no cambia nada=casa" "lo borra todo=" "borra una letra=cas" "borra dos=ca" "borra tres=c" "escribe un espacio=casa "
         apunta "$que" "$cual"
         queda="$cual"
+        if [ "$campo" = Propio ]; then
+            suma_cuentas
+            read -r r h v <<< "$antes"
+            apunta "Lo que pide Gboard al deslizar sobre $nombre en «Propio»" "$((rechaza - r)) sitios que se rechazan, de ellos $((hasta - h)) para elegir hasta el final, y $((vacios - v)) textos vacíos"
+        fi
         teclea ñ || { fallo "$que" "$motivo"; continue; }
         mide "$campo" "al final=casañ" "sola, tras borrarlo todo=ñ" "al final, tras borrar una=casñ" "al principio=ñcasa" "dentro, tras la primera=cñasa" "dentro, tras la segunda=cañsa" "dentro, tras la tercera=casña" "al final, tras un espacio=casa ñ" "no llega=casa"
         apunta "$que, la letra siguiente" "$cual"
@@ -411,7 +421,7 @@ for vez in 1 2 3; do
     if [ "$modo" = todo ]; then b4 oculta; b4 ver; fi
     enfoca "Propio" || true
     b7 "Propio" "Propio 9, De hoy 1"
-    b7 "De hoy" "Propio 2 1, De hoy 9"
+    b7 "De hoy" "De hoy 10"
     if [ "$modo" = todo ]; then
         for campo in "Propio" "De hoy"; do
             flechas "$campo"
@@ -424,14 +434,14 @@ for vez in 1 2 3; do
 done
 [ "$(pid_de "$paquete")" = "$pid" ] || fallo "La app de prueba" "se ha cerrado durante las teclas"
 
-compone=0 borra=0 retrocede=0 rechaza=0 cuentas_leidas=""
+compone=0 borra=0 retrocede=0 rechaza=0 hasta=0 vacios=0 cuentas_leidas=""
 # suma_cuentas: what Gboard has asked our field for since the last time (LogicaDelCampo.cuentas).
 suma_cuentas() {
-    local a b c d
+    local a b c d e f
     pide cuentas || true
-    if [[ "$dicho" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ ]]; then
-        read -r a b c d <<< "$dicho"
-        compone=$((compone + a)) borra=$((borra + b)) retrocede=$((retrocede + c)) rechaza=$((rechaza + d))
+    if [[ "$dicho" =~ ^[0-9]+(\ [0-9]+){5}$ ]]; then
+        read -r a b c d e f <<< "$dicho"
+        compone=$((compone + a)) borra=$((borra + b)) retrocede=$((retrocede + c)) rechaza=$((rechaza + d)) hasta=$((hasta + e)) vacios=$((vacios + f))
         cuentas_leidas=1
     else fallo "Las cuentas de Gboard" "$dicho"; fi
 }

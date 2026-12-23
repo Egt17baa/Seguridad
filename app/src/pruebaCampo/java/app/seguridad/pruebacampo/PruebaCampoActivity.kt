@@ -17,7 +17,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,11 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -149,7 +144,7 @@ class PruebaCampoActivity : ComponentActivity() {
             NoLearningInput {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CampoPropio(campos, propios[0], PROPIO, ver = campos.ver)
-                    ConIntro { PasswordField(campos.deHoy, { campos.deHoy = it }, label = DE_HOY) }
+                    PasswordField(campos.deHoy, { campos.deHoy = it }, label = DE_HOY)
                     CampoPropio(campos, propios[1], PROPIO_2)
                     CampoPropio(campos, propios[2], PROPIO_NUMERICO, numerico = true, siguiente = false)
                     // The options of the search of the vault, letter by letter (VaultList.kt).
@@ -201,19 +196,6 @@ class PruebaCampoActivity : ComponentActivity() {
     /** The control of B2: today's field where nobody asks the keyboard not to learn. */
     @Composable
     private fun FueraDeLaMarca(campos: CamposViewModel) = PasswordField(campos.deHoySinMarca, { campos.deHoySinMarca = it }, label = DE_HOY_SIN_MARCA)
-
-    /** Enter goes to the next field, as in ours. The app's [PasswordField] has no way to ask for it. */
-    @Composable
-    private fun ConIntro(contenido: @Composable () -> Unit) {
-        val foco = LocalFocusManager.current
-        Box(
-            Modifier.onPreviewKeyEvent {
-                if (it.key != Key.Enter && it.key != Key.NumPadEnter) return@onPreviewKeyEvent false
-                if (it.type == KeyEventType.KeyDown) foco.moveFocus(FocusDirection.Next)
-                true
-            },
-        ) { contenido() }
-    }
 
     @Composable
     private fun CampoPropio(

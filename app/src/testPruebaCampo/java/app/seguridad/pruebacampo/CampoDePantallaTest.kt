@@ -97,6 +97,7 @@ class CampoDePantallaTest {
         assertEquals(deLaApp, opciones.find(pantalla.substringAfter("Text(BUSCAR)"))?.groupValues?.get(1))
         assertTrue("import app.seguridad.ui.theme.PasswordField" in pantalla)
         assertFalse("fun PasswordField" in pantalla)
+        assertFalse("today's field as it is, with nothing of its own for Enter", "onPreviewKeyEvent" in pantalla)
         // The control of B2 is the only field outside of NoLearningInput.
         val dentro = pantalla.substringAfter("\n            NoLearningInput {\n").substringBefore("\n            }\n")
         assertTrue("PROPIO_DEL_DIALOGO" in dentro && "Text(BUSCAR)" in dentro && "label = DE_HOY)" in dentro)
@@ -114,7 +115,7 @@ class CampoDePantallaTest {
         assertTrue("H-1", "TurnoDelTeclado {\n        lote.olvida()\n        campo?.logica?.terminar()\n    }" in vista)
         val foco = vista.substringAfter("override fun onFocusChanged(").substringBefore("\n    }\n")
         assertTrue("H-2", "if (gainFocus && turno.seQuedoSin) teclado.restartInput(this)" in foco)
-        assertTrue("H-3", "KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> return true" in vista.replace(Regex("\\s+"), " "))
+        assertTrue("H-3", "KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> return true" in vista.replace(Regex("\\s+"), " "))
         assertTrue("H-4", "override fun beginBatchEdit(): Boolean" in conexion && "override fun endBatchEdit(): Boolean" in conexion)
         assertTrue("H-8", "override fun sendKeyEvent(event: KeyEvent?): Boolean = turno.usa(pase) && super.sendKeyEvent(event)\n" in conexion)
         // H-5: Android copies whole the array it is given to measure or paint, so it only ever gets one grapheme.

@@ -351,11 +351,11 @@ class LogicaDelCampoTest {
     /** R16-15 and H-4: what a real keyboard does with the field is known by counting its orders, never by its text. */
     @Test
     fun cuentaLoQueHaceElTeclado() {
-        assertEquals("0 0 0 0", logica.cuentas().joinToString(" "))
+        assertEquals("0 0 0 0 0 0", logica.cuentas().joinToString(" "))
         logica.confirmar(a("ab"))
         logica.borrarAlrededor(1, 0, enPuntos = false)
         logica.retroceso()
-        assertEquals("nothing of this is in a composition", "0 0 0 0", logica.cuentas().joinToString(" "))
+        assertEquals("nothing of this is in a composition", "0 0 0 0 0 0", logica.cuentas().joinToString(" "))
         logica.componer(a("c"))
         logica.componer(a("cd"))
         logica.borrarAlrededor(1, 0, enPuntos = false)
@@ -364,8 +364,17 @@ class LogicaDelCampoTest {
         logica.seleccionar(0, 0)
         logica.seleccionar(1, 1)
         logica.componer(a(""))
-        assertEquals("two compositions written, one deletion, one Backspace, one selection refused", "2 1 1 1", logica.cuentas().joinToString(" "))
-        assertEquals("each reading starts again", "0 0 0 0", logica.cuentas().joinToString(" "))
+        assertEquals("two compositions written, one deletion, one Backspace, one selection refused", "2 1 1 1 0 0", logica.cuentas().joinToString(" "))
+        // What a slide over the delete key may ask for: choose up to the end, and write nothing over it.
+        logica.vaciar()
+        logica.confirmar(a("casa"))
+        assertFalse(logica.seleccionar(1, 4))
+        assertFalse("a cursor in the middle, as over the space bar", logica.seleccionar(2, 2))
+        logica.confirmar(a(""))
+        logica.componer(a(""))
+        assertEquals("casa", texto())
+        assertEquals("two refused, one of them up to the end, and two empty texts", "0 0 0 2 1 2", logica.cuentas().joinToString(" "))
+        assertEquals("each reading starts again", "0 0 0 0 0 0", logica.cuentas().joinToString(" "))
     }
 
     @Test

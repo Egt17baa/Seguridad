@@ -219,8 +219,20 @@ def cual_es(respuesta, campo, nombres):
 MENU = ("Pegar", "Vaciar", "Copiar", "Cortar", "Seleccionar todo", "Compartir", "Autocompletar", "Paste", "Copy", "Cut", "Select all", "Share", "Autofill")
 
 
+def ventanas(nodo, vistas):
+    """The nodes of each window once, by its id: two menus at the same time are still two."""
+    for n in nodo:
+        if n.tag == "window" and n.get("id"):
+            if n.get("id") in vistas:
+                continue
+            vistas.add(n.get("id"))
+        if n.tag == "node":
+            yield n
+        yield from ventanas(n, vistas)
+
+
 def lee_menu(raiz):
-    suyos = [n for n in raiz.iter("node") if (n.get("resource-id") or "").endswith(":id/floating_toolbar_menu_item_text") and n.get("text")]
+    suyos = [n for n in ventanas(raiz, set()) if (n.get("resource-id") or "").endswith(":id/floating_toolbar_menu_item_text") and n.get("text")]
     return [n.get("text") if n.get("text") in MENU else "otra opción" for n in suyos]
 
 
@@ -245,6 +257,9 @@ PAGINA_ARRIBA = """<hierarchy><node text="App de prueba de un campo de contrase�
 <node class="android.widget.EditText" package="app.prueba" bounds="[0,300][400,400]" /><node class="android.widget.EditText" package="app.prueba" bounds="[0,500][400,600]" /></hierarchy>"""
 MENU_FLOTANTE = """<hierarchy><node text="Pegar" resource-id="android:id/floating_toolbar_menu_item_text" bounds="[0,0][9,9]" />
 <node text="Secreto" resource-id="android:id/floating_toolbar_menu_item_text" bounds="[0,0][9,9]" /><node text="Vaciar todo" bounds="[0,0][9,9]" /></hierarchy>"""
+# uiautomator dump --windows writes a popup twice: inside its parent's window and on its own (AccessibilityNodeInfoDumper).
+MENU_REPETIDO = """<displays><display id="0"><window id="7">%s<hierarchy /></window>%s</display></displays>"""
+VENTANA_DEL_MENU = '<window id="%d">' + MENU_FLOTANTE + "</window>"
 FILA_DE_ABAJO = """<hierarchy><node content-desc="Eliminar" clickable="true" package="app.teclas" bounds="[900,1700][1000,1800]" />
 <node text="Casa" package="app.teclas" bounds="[0,1500][90,1590]" /><node text="c" package="app.teclas" bounds="[100,1500][190,1590]" />
 <node content-desc="?" clickable="true" package="app.teclas" bounds="[200,1850][800,1950]" /><node content-desc="%s" clickable="true" package="app.teclas" bounds="[850,1850][950,1950]" /></hierarchy>"""
@@ -285,6 +300,8 @@ def autoprueba_del_contrato():
         ("cual, medio par", con_escapes("x\\ud83d"), "x\ud83d"),
         ("cual, sin respuesta", cual_es("nada", "Propio", []), "la pantalla no da el resumen de sus siete campos"),
         ("menú", lee_menu(ET.fromstring(MENU_FLOTANTE)), ["Pegar", "otra opción"]),
+        ("menú, escrito dos veces", lee_menu(ET.fromstring(MENU_REPETIDO % ((VENTANA_DEL_MENU % 9,) * 2))), ["Pegar", "otra opción"]),
+        ("menú, dos de verdad", lee_menu(ET.fromstring(MENU_REPETIDO % (VENTANA_DEL_MENU % 9, VENTANA_DEL_MENU % 10))), ["Pegar", "otra opción"] * 2),
         ("menú, si no hay", lee_menu(ET.fromstring(PAGINA_ARRIBA)), []),
         ("espacio, por su ancho", busca_espacio(ET.fromstring(FILA_DE_ABAJO % "raro"), "app.teclas"), (500, 1900)),
         ("espacio, por su nombre", busca_espacio(ET.fromstring(FILA_DE_ABAJO % "Espacio"), "app.teclas"), (900, 1900)),

@@ -1034,7 +1034,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     needs: [build, prueba-campo]
     runs-on: ubuntu-latest
-    timeout-minutes: 190
+    timeout-minutes: 120
     permissions:
       contents: read
     steps:
@@ -1059,13 +1059,13 @@ jobs:
         run: bash scripts/emulador/esperar.sh
 
       - name: The password field with a keyboard (B1, B2 and B3)
-        timeout-minutes: 60
+        timeout-minutes: 30
         run: bash scripts/emulador/campo-contrato.sh Clavero-prueba-campo.apk
 
-      # These two also run after a red step: one run of the emulator costs an hour. The job is red all the same.
+      # These two also run after a red step: one run of the emulator costs half an hour. The job is red all the same.
       - name: The password field with keys and with Gboard (B4, B5, B7 and R-24)
         if: ${{ !cancelled() && steps.listo.outcome == 'success' }}
-        timeout-minutes: 75
+        timeout-minutes: 40
         run: bash scripts/emulador/campo-gboard.sh Clavero-prueba-campo.apk
 
       - name: Probe (Gboard, TalkBack and the file picker, seven answers)

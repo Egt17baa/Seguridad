@@ -100,7 +100,7 @@ Una vez, sobre el código de `23cfe607`: app 3 146, pruebaAbort 15, pruebaCampo 
 - Ninguna pantalla, volcado ni texto sale al registro: solo longitudes, cuentas y nombres fijos. Un texto que no está en la lista es «otra cosa (N unidades)» (`emulador.py:208`), y una opción de menú desconocida, «otra opción» (`emulador.py:219`).
 - La respuesta de la app se filtra antes de imprimirse (`campo.sh:34`). La de `ime` solo lleva identificadores de teclados y se corta a 200 caracteres.
 - B4 no vale sin su control: si ninguna orden copia en «Buscar», el guion para (`campo-gboard.sh:105`).
-- Las cuentas son cuatro números, sin contenido, y se ponen a cero al leerlas (`LogicaDelCampo.kt:51`).
+- Las cuentas son seis números (cuatro hasta la CI #185), sin contenido, y se ponen a cero al leerlas (`LogicaDelCampo.kt:51`).
 - Los textos de prueba son inventados. `FLAG_SECURE` no se toca. La imagen de Google no se guarda.
 
 ## Revisión Ingeniero Móvil Senior
@@ -119,3 +119,32 @@ Una vez, sobre el código de `23cfe607`: app 3 146, pruebaAbort 15, pruebaCampo 
 
 - Ninguno se publica con la app. `README.md:161` describe el trabajo de la CI y dice «el teclado de la imagen», sin nombrar ninguna app.
 - En ningún texto se escribe que Gboard respete la marca de no aprender: solo lo que el campo pide.
+
+## Después de la CI #185: la ronda
+
+Gboard (B5), H-8 y lo que el campo le pide (R-24): bien, 3 de 3. No escribe en composición en «Propio», así que R16-15 no vuelve al director. Lo medido está en `0bis-medidas.md`.
+
+1. **B4, el menú repetido: era del guion.** `uiautomator dump --windows` escribe cada ventana flotante dos veces, una dentro de la ventana de la app y otra suelta (`AccessibilityNodeInfoDumper.dumpWindowRec`, leído en AOSP). El guion cuenta ahora cada ventana una sola vez, por su `id`: dos menús de verdad seguirían saliendo repetidos y serían un fallo.
+2. **B7, Intro en «De hoy».** Se quita `ConIntro`, el añadido de la 0b.5: no pasaba de campo (no he averiguado por qué) y hacía que «De hoy» no fuera el campo de hoy. El guion espera que Intro lo deje donde está y lo llama «Control de B7». B7 juzga solo «Propio».
+3. **H-3.** «Propio» se queda también con arriba y abajo, con el cursor al final, y el guion lo exige. No es igual que «De hoy», donde arriba lleva el cursor al principio: aquí el cursor solo puede estar al final.
+4. **Los límites:** el trabajo, 120 minutos; el contrato, 30; Gboard, 40. La #185 tardó 34 en total, con 14 y 16 en esos dos pasos.
+5. «VUELVE AL DIRECTOR (R16-15)» sale también como aviso de Actions, sin poner el trabajo en rojo.
+
+**Rojo antes:** la autoprueba de `emulador.py`, `loQueArregloLaRevision`, `losControlesSonLosDeLaApp` y `cuentaLoQueHaceElTeclado`. Con el `adb` falso, que ahora repite el menú como Android: sin fallos, salida 0; con dos menús de verdad, falla B4; si la flecha abajo sale del campo, falla esa tecla.
+
+## Para el director: deslizar sobre la tecla de borrar
+
+**Lo que pasa hoy.** En «De hoy», el gesto lo borra todo. En «Propio» no borra nada, y la letra siguiente va bien. Quien use el gesto lo notará.
+
+**Lo que se ha visto de Gboard.** Pide otro sitio del cursor 21 veces en las tres vueltas, y todas se rechazan. Ese número suma los gestos sobre borrar y sobre el espacio, así que no dice cuántas son de cada uno. Como después no falta ni una letra, tras el rechazo no llega ningún borrado normal. Encaja con «elige hasta el final y escribe un texto vacío encima», que es lo que probó la revisión (H-4), pero **eso es una deducción**. La próxima CI lo dirá: el guion apunta, para cada gesto, cuántos sitios pide Gboard, cuántos eligen hasta el final y cuántos textos vacíos manda. Solo son cuentas; el campo se porta igual.
+
+**¿Se puede admitir sin abrir una lectura?** Sí, si las cuentas confirman esa secuencia. Bastaría esto:
+
+- aceptar solo una selección que **acabe en el final** y guardar cuántas unidades abarca; las que acaban antes se siguen rechazando;
+- lo siguiente que escriba el teclado, aunque sea vacío, sustituye esas unidades; Retroceso las borra;
+- cualquier otra orden, un cambio de foco, de conexión o de texto, o pedir el sitio del final, la anula sin borrar nada;
+- nunca se parte un par, y las seis lecturas siguen dando nada. Al teclado solo se le devuelven los sitios que él mismo pidió, y la longitud ya la conoce.
+
+**Los riesgos.** El peor es borrar de más: una selección olvidada haría que la letra siguiente sustituyera la contraseña. Por eso tiene que verse en pantalla y anularse con cualquier otra cosa. Además hay que cambiar el contrato (el cursor deja de estar siempre al final), avisar a la accesibilidad de lo elegido y añadir filas a B1. Copiar y cortar seguirían cerrados.
+
+**Mi recomendación:** esperar a las cuentas de la próxima CI. Si confirman la secuencia, hacerlo en la parte 4, con sus tests, y no en el prototipo: hay otras maneras de borrar («Vaciar» y mantener pulsado borrar, esta última sin medir). Si Gboard no elige hasta el final en «Propio», porque no puede leer el texto, esto no serviría y se queda como una diferencia conocida.

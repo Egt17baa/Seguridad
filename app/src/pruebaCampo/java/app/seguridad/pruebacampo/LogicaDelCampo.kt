@@ -46,11 +46,12 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
 
     /**
      * For the measures of task 0b.7: what the keyboard has asked for since this was last read. «Compositions written, deletions
-     * with a composition open, Backspace keys with a composition open, selections refused». Counts, never the text.
+     * with a composition open, Backspace keys with a composition open, selections refused, those of them that reach the end from before it, empty texts with nothing to
+     * take the place of». Counts, never the text.
      */
     fun cuentas(): IntArray = cuentas.copyOf().also { cuentas.fill(0) }
 
-    private val cuentas = IntArray(4)
+    private val cuentas = IntArray(6)
 
     /** Writes [unidades] in place of the composition, which ends. Always leaves the array at zero. */
     fun confirmar(unidades: CharArray): Boolean = escribir(unidades, sigue = false)
@@ -73,6 +74,7 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
 
     private fun escribir(unidades: CharArray, sigue: Boolean): Boolean {
         val n = unidades.size
+        if (n == 0 && composicion == 0) cuentas[5]++
         val puntos = Character.codePointCount(unidades, 0, n)
         try {
             return orden {
@@ -110,12 +112,15 @@ class LogicaDelCampo(private val bufer: BuferDelCampo, private val avisa: (Cambi
     /** The selection of a keyboard: only the end is accepted, where the cursor already is. */
     fun seleccionar(desde: Int, hasta: Int): Boolean {
         var esElFinal = false
+        var llegaAlFinal = false
         val abierto = orden {
             val largo = bufer.largo(enPuntos = false)
             esElFinal = desde == largo && hasta == largo
+            llegaAlFinal = maxOf(desde, hasta) == largo
             null
         }
         if (abierto && !esElFinal) cuentas[3]++
+        if (abierto && !esElFinal && llegaAlFinal) cuentas[4]++
         return abierto && esElFinal
     }
 

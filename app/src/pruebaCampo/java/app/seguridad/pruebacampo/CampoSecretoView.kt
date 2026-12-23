@@ -213,7 +213,8 @@ class CampoSecretoView(context: Context) : View(context) {
             // Nothing is after the cursor, which can only be at the end. An arrow that is not taken moves the focus, and what is
             // typed next would go to another field, perhaps in sight (H-3 of the review of task 0b.5).
             KeyEvent.KEYCODE_FORWARD_DEL -> return true
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> return true
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> return true
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (logica.lineaNueva()) accionar(if (siguiente) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE)
                 return true
