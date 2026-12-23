@@ -4,6 +4,7 @@ package app.seguridad.tools
 
 import app.seguridad.vault.newMasterProblem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -790,7 +791,7 @@ class WorkflowHardeningTest {
         ) + emulatorJob(y, "emulador-16k", "[build]", listOf("Clavero-apk-prueba"), listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk")) +
             emulatorJob(
                 y, "emulador-campo", "[build, prueba-campo]", listOf("Clavero-apk-prueba", "Clavero-prueba-campo"),
-                listOf("arrancar.sh google", "esperar.sh", "campo-contrato.sh Clavero-prueba-campo.apk", "campo-pantalla.sh Clavero-prueba-campo.apk", "campo-gboard.sh Clavero-prueba-campo.apk", "campo-memoria.sh Clavero-prueba-campo.apk", "sonda-google.sh Clavero.apk"),
+                listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "campo-contrato.sh Clavero-prueba-campo.apk", "campo-pantalla.sh Clavero-prueba-campo.apk", "campo-gboard.sh Clavero-prueba-campo.apk", "campo-memoria.sh Clavero-prueba-campo.apk", "sonda-google.sh Clavero.apk"),
             ) +
             // Task P.1 (R6-8): the update from the published 2.1.2, checked and signed again before the emulator starts.
             emulatorJob(
@@ -820,7 +821,10 @@ class WorkflowHardeningTest {
             listOf("emulador-fila-18" to "if: $offMain && inputs.fila_18 != ''", "emulador-fila-18" to "VECES: ${'$'}{{ inputs.fila_18 }}")
         if (used != expected.toSet()) problems += "the input is used in: ${used - expected.toSet()}, and not in ${expected.toSet() - used}"
         val row = lines(y).filter { it.first == "emulador-fila-18" }.map { it.second.trim() }
-        for (needed in listOf("fail-fast: false", "imagen: [google33]", "IMAGEN: ${'$'}{{ matrix.imagen }}")) if (needed !in row) problems += "emulador-fila-18 without: $needed"
+        // R39-6: Android 13, where the cause was, and Android 16, both to the end; and the whole pass in the two as well.
+        for (job in listOf("emulador-fila-18", "emulador-campo")) for (needed in listOf("fail-fast: false", "imagen: [google33, google]", "IMAGEN: ${'$'}{{ matrix.imagen }}")) {
+            if (lines(y).none { it.first == job && it.second.trim() == needed }) problems += "$job without: $needed"
+        }
         if (row.any { it.startsWith("- if:") } || lines(y).any { it.first == "emulador-fila-18" && it.second.startsWith("        if:") }) problems += "emulador-fila-18, a step with if:"
         return problems
     }
@@ -837,7 +841,7 @@ class WorkflowHardeningTest {
             campo to campo.replace(" && inputs.fila_18 == ''", ""),
             "    needs: [prueba-campo]\n" to "    needs: [build, prueba-campo]\n",
             "      fail-fast: false\n" to "",
-            "imagen: [google33]" to "imagen: [google]",
+            "imagen: [google33, google]" to "imagen: [google]",
             "    if: $offMain && inputs.fila_18 != ''\n" to "    if: inputs.fila_18 != ''\n",
             "\n  jvm-check:\n" to "\n  jvm-check:\n    if: inputs.fila_18 == ''\n",
             "\n  nucleo:\n" to "\n  nucleo:\n    if: inputs.fila_18 == ''\n",
@@ -851,6 +855,38 @@ class WorkflowHardeningTest {
                 .also { it.environment()["RUNNER_TEMP"] = File(System.getProperty("java.io.tmpdir")).path; it.environment()["ANDROID_HOME"] = "/no-existe" }.start()
             val said = p.inputStream.bufferedReader().readText()
             assertTrue("$bad: $said", p.waitFor() == 1 && "del 1 al 300" in said)
+        }
+    }
+
+    /** What each step that uploads takes, whole: its `path:` and the lines of its block. */
+    private fun uploads(y: String): List<List<String>> {
+        val code = lines(y).map { it.second.trimEnd() }
+        return code.indices.filter { "actions/upload-artifact@" in code[it] }.map { i ->
+            val step = code.drop(i + 1).takeWhile { it.startsWith("        ") }
+            val at = step.indexOfFirst { it.trim().startsWith("path:") }
+            if (at < 0) emptyList() else listOf(step[at].trim()) + step.drop(at + 1).takeWhile { it.startsWith("            ") }.map { it.trim() }
+        }
+    }
+
+    /**
+     * O-2 of the Abogado (Robolectric): its images of Android are not given to anybody. An artifact takes one of these files, or
+     * the archive of the sources; never a directory of a build nor a pattern. It looks at them by name: what a step puts inside one of these
+     * files is not seen here. A new one is added here once it is known what it carries.
+     */
+    @Test fun theArtifactsAreTheseFilesAndNoOther() {
+        val expected = listOf(
+            listOf("path: |", "Clavero-sin-firmar.apk", "Clavero-sin-firmar.apk.sha256"), listOf("path: Clavero.apk"),
+            listOf("path: ${'$'}{{ runner.temp }}/fuentes"), listOf("path: ${'$'}{{ runner.temp }}/otra-carpeta-para-compilar/Clavero-recompilado.apk"),
+            listOf("path: ${'$'}{{ runner.temp }}/Clavero.apk"), listOf("path: Clavero-prueba-abort.apk"), listOf("path: Clavero-prueba-campo.apk"),
+        )
+        assertEquals(expected, uploads(yaml))
+        for ((from, to) in listOf(
+            "          path: Clavero-prueba-campo.apk" to "          path: app/build",
+            "          path: Clavero-prueba-campo.apk" to "          path: |\n            Clavero-prueba-campo.apk\n            app/build/robolectricSinRed",
+            "            Clavero-sin-firmar.apk.sha256\n" to "            Clavero-sin-firmar.apk.sha256\n            ~/.gradle/caches\n",
+        )) {
+            assertTrue(from, from in yaml)
+            assertNotEquals(to, expected, uploads(yaml.replace(from, to)))
         }
     }
 
@@ -1254,15 +1290,29 @@ class WorkflowHardeningTest {
         )
         needs("campo.sh", "DE_CONTADORES=\"[0-9]{1,9}( [0-9]{1,9}){\$((\${#CONTADORES[@]} - 1))}\"", "    espera_campo \"\$1\" || bien=1\n", "    return \"\$bien\"\n")
         // R37-4: who took the focus away and how tall things are, before anything is touched; only figures of the keyboard's window;
-        // R39-4 and R39-6: the two windows by turns and each one first half of the times; the control that has to fail; the edges judged by the
-        // counters of the cause; the state said before any cure, and the cures in their order; and no end by a deaf field nor by the time.
+        // R39-4 and R39-6: the two windows, the one of before first half of its times; the control that has to fail; the edges judged by the
+        // counters of the cause; in every window, a loss that is told (B11); the state said before any cure, and the cures in their order; and no end by a deaf field nor by the time.
         needs(
             "campo-contrato.sh", "\n        if pierde_alguno; then di_perdida \"\$nombre, \$cual_paso\"; fi\n",
-            "if [ \$((vez % 2)) = 1 ]; then casos=(antigua borde); else casos=(borde antigua); fi\n", "if [ \$((vez % 3)) = 0 ]; then casos+=(dialogo); fi\n",
-            "\ntras_los_controles() { [ \$(((vez - 1) / 2 % 2)) = 0 ]; }\n", "    minimo=\$(((veces + 9) / 10))\n",
-            "[ \"\${sin_alto[antigua]}\" -ge \"\$minimo\" ] || fallo \"El control\"", "[ \"\${hechas[\$caso]}\" = \"\${toca[\$caso]}\" ] || fallo \"La pasada\"",
+            "\n        33) con_antigua=3 con_dialogo=6 ;;\n        36) con_antigua=\"\" con_dialogo=3 de_veces=\$(((veces + 1) / 2)) ;;\n        *) falla ",
+            "if [ \$((vez / con_antigua % 2)) = 1 ]; then casos=(antigua borde); else casos=(borde antigua); fi\n", "if [ \$((vez % con_dialogo)) = 0 ]; then casos+=(dialogo); fi\n",
+            "if [ -n \"\$callada\" ]; then juzga \"\$nombre\" \"se pierde lo escrito y el teclado dice que está hecho\"; fi\n",
+            "if [ -n \"\$sigue_ahi\" ]; then juzga \"\$nombre\" \"pierde el foco y nada lo dice: el teclado sigue ahí\"\n",
+            "    elif [ -n \"\$la_fila_falla\" ]; then juzga \"\$nombre\" \"la fila falla sin perder el foco\"; fi\n",
+            "[[ \"\$juicio\" == distinto:* ]] && [ -n \"\${PROPIOS[\$campo]:-}\" ]; then callada=1; fi\n",
+            // The keyboard has to be in sight before the row, and out of it twice after a loss.
+            "\n    asoma_el_teclado \"\$campo\" || return 1\n    lee_cuentas\n", "    until pide asoma - \"\${PROPIOS[\$1]}\" && [ \"\$dicho\" = 1 ]; do\n",
+            "if pide asoma - \"\${PROPIOS[\$1]}\" && [ \"\$dicho\" = 0 ]; then sin_verlo=\$((sin_verlo + 1)); else sin_verlo=0; fi\n        if [ \"\$sin_verlo\" -ge 2 ]; then break; fi\n",
+            "then sigue_ahi=1; break; fi\n        sleep 0.5\n",
+            // Where a failure is judged: from edge to edge all of them, and in every window the end and the first tap.
+            "\n    if [ \"\$caso\" = borde ]; then se_apunta=\"\"; fi\n", "\n    se_apunta=\"\" variante=\"\"\n    casos=(antigua borde dialogo)\n",
+            "\"llegan a la vista\"* | \"tiene el foco\"*) juzga ", "\n        if primer_toque \"\$campo\"; then\n",
+            "sordos[\$caso]=\$((sordos[\$caso] + 1)); juzga \"\$nombre\" \"tras perder el foco no vuelve con un toque\"",
+            "\njuzga() { local se_apunta=\"\"; fallo \"\$@\"; }\n",
+            "\ntras_los_controles() { [ \$(((vez - 1) / 2 % 2)) = 0 ]; }\n", "minimo=\$(((toca[antigua] + 9) / 10))\n",
+            "if [ \"\$la_pantalla\" != 0 ]; then por_la_causa[\$caso]=", "[ \"\${por_la_causa[antigua]}\" -ge \"\$minimo\" ] || fallo \"El control\"", "[ \"\${hechas[\$caso]}\" = \"\${toca[\$caso]}\" ] || fallo \"La pasada\"",
             "    di_estado \"\$1\"\n    pantalla_dice vacia || true\n    for cura in \"un toque y nada más\" \"otro proceso del teclado de prueba\" \"abrir otra vez la pantalla\"; do\n",
-            "[ \"\$SECONDS\" -lt \"\$TOPE_DE_LA_TANDA\" ] || ", "[ \"\$sdk\" = 33 ] || falla ",
+            "[ \"\$SECONDS\" -lt \"\$TOPE_DE_LA_TANDA\" ] || ",
         )
         needs("campo.sh", "        grep -oE '(mGivenContentInsets|mGivenVisibleInsets)=", "DEL_RASTRO=\"\$METODO( \$METODO){0,19}|sin rastro\"\n")
         if (Regex("al_fallar \"[^\n]*\\n +retoma ").findAll(code.getValue("campo-contrato.sh")).count() != 2) problems += "campo-contrato.sh touches the field before saying where the focus is"
@@ -1618,7 +1668,19 @@ class WorkflowHardeningTest {
             "\ncuenta_fallos \"El contrato no se cumple" to "\ndi \"El contrato no se cumple",
             "-ge \"\$minimo\" ] || fallo \"El control\"" to "-ge 0 ] || fallo \"El control\"",
             "casos=(borde antigua)" to "casos=(antigua borde)",
+            "juzga() { local se_apunta=\"\"; " to "juzga() { ",
+            "juzga \"\$nombre\" \"tras perder el foco no vuelve" to "apunta \"\$nombre\" \"tras perder el foco no vuelve",
             "    di_estado \"\$1\"\n    pantalla_dice vacia" to "    pantalla_dice vacia",
+            "if [ \"\$caso\" = borde ]; then se_apunta=\"\"; fi" to "true",
+            "then callada=1; fi" to "then callada=\"\"; fi",
+            "    se_apunta=\"\" variante=\"\"\n" to "    variante=\"\"\n",
+            "&& [ \"\$dicho\" = 0 ]; then sin_verlo" to "; then sin_verlo",
+            "&& [ \"\$dicho\" = 1 ]; do" to "; do",
+            "\"\$sin_verlo\" -ge 2" to "\"\$sin_verlo\" -ge 1",
+            "then sigue_ahi=1; break; fi" to "then break; fi",
+            "    asoma_el_teclado \"\$campo\" || return 1\n" to "",
+            "\"tiene el foco\"*) juzga " to "\"tiene el foco\"*) apunta ",
+            "[ \"\${por_la_causa[antigua]}\" -ge" to "[ \"\${con_perdida[antigua]}\" -ge",
             "echo \"Controles: bien.\"" to "true",
             "\ncomienza \"\$apk\"\n" to "\ncat \"\$trabajo/resumen.txt\"\n",
         )) assertTrue(from, emulatorScripts(without("campo-contrato.sh", from, to)).isNotEmpty())

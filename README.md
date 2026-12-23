@@ -278,6 +278,8 @@ Para actualizar la lista:
 
 **Herramientas de compilación (1.4.0, AGP 9).** AGP 9 trae a la compilación el ejecutor de tests JUnit Platform (EPL-2.0) y R8 con partes bajo GPL con *Classpath Exception* o LGPL. Solo se usan para compilar y probar y no van dentro del APK; `:app:checkLicense` mira lo que sí va (`releaseRuntimeClasspath`), que no cambia respecto a la 1.3.1. Es lo mismo que pasaba con JUnit 4 (EPL-1.0) y con el R8 de la 1.3.1.
 
+**Tests del campo de contraseña (3.0).** Los tests de la variante `pruebaCampo` usan Robolectric (MIT) y dos imágenes de Android publicadas por ese proyecto, que declaran Apache-2.0. Solo se usan para probar: no van en el APK ni se publican con él.
+
 Una biblioteca puede traer datos con otra licencia que la suya. Por eso `:app:checkAssets` (en `check` y en la CI) falla si en `assets/` del APK hay algún archivo que no venga de `app/src/main/assets`. Así quedó fuera la Public Suffix List (MPL-2.0) que trae OkHttp 5, que la app no usa porque no guarda cookies. Si la tarea falla, revisa la licencia de ese archivo y, si la app no lo necesita, exclúyelo en `androidResources.ignoreAssetsPatterns` (`app/build.gradle.kts`).
 
 **El núcleo en Rust (3.0, en construcción y sin publicar).** Desde la parte 0 de la 3.0, el APK que se compila desde `main` lleva `libclavero_nucleo.so`. Lo que entra en ella se comprueba aparte de `:app:checkLicense`:

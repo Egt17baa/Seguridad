@@ -114,11 +114,8 @@ class PruebaCampoActivity : ComponentActivity() {
         "altos" -> altos()
         // How a field of ours is, with the focus or without it, by its number of «foco» (R39-4).
         "vista" -> vista(n)
-        // The window as MainActivity has it. Android 16 already gives it so to this one; Android 13 does not.
-        "borde" -> {
-            enableEdgeToEdge()
-            HECHO
-        }
+        // Whether the keyboard is in sight over the window of that field: 1 or 0 (B11).
+        "asoma" -> asoma(n)
         "cuentas" -> propios[0].logica.cuentas().joinToString(" ")
         // As Android itself does it: the focused field gets a new connection while the keyboard is writing.
         "reinicia" -> currentFocus?.let {
@@ -196,6 +193,11 @@ class PruebaCampoActivity : ComponentActivity() {
         return "${v.width} ${v.height} $pendientes ${if (v.isFocused) 1 else 0} $aLaVista 0x%x".format(Locale.ROOT, System.identityHashCode(v))
     }
 
+    private fun asoma(n: Int): String {
+        val v = vistas[NUESTROS.getOrNull(n - 1)]?.takeIf { it.isAttachedToWindow } ?: return SIN_CAMPO
+        return if (ViewCompat.getRootWindowInsets(v)?.isVisible(WindowInsetsCompat.Type.ime()) == true) "1" else "0"
+    }
+
     /** What the screen is painted in: without the edges, Android makes it as small as the keyboard leaves it. */
     private fun contenido(): View? = findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0)
 
@@ -259,6 +261,8 @@ class PruebaCampoActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         contadores.suma(Contador.ACTIVIDADES)
+        // As MainActivity (R39-2). The window of before is only the control of row 18, on Android 13: Android 16 gives the edges to them all.
+        if (!intent.getBooleanExtra("antigua", false)) enableEdgeToEdge()
         ContextCompat.registerReceiver(this, ordenes, IntentFilter(ORDEN_A_LA_PANTALLA), PERMISO_DE_ADB, null, ContextCompat.RECEIVER_EXPORTED)
         // As every screen of Clavero: no screenshots, no recording, no taps through an overlay, no autofill.
         secureWindow()
