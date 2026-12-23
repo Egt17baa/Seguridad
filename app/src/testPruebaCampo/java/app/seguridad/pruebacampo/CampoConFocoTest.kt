@@ -124,6 +124,24 @@ abstract class CampoConFocoTest {
         assertEquals(listOf(null, null), lee(segunda))
         assertEquals("ab", texto())
     }
+
+    // R39-3, 3.
+
+    @Test
+    fun alTocarloConFocoYSinConexionPideOtra() {
+        fun reinicios() = contadores.leer().split(" ")[Contador.REINICIOS.ordinal].toInt()
+        val ic = conexion()
+        var antes = reinicios()
+        vista.performClick()
+        assertEquals("it has one", antes, reinicios())
+        ic.closeConnection()
+        antes = reinicios()
+        vista.performClick()
+        assertEquals(antes + 1, reinicios())
+        conexion()
+        vista.performClick()
+        assertEquals("and only once", antes + 1, reinicios())
+    }
 }
 
 @Config(sdk = [33])

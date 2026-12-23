@@ -175,7 +175,7 @@ class CampoDePantallaTest {
     @Test
     fun vaciarRetiraAntesAlTeclado() {
         val vaciar = variante("CampoSecretoView.kt").substringAfter("private fun vaciar() {").substringBefore("\n    }\n")
-        assertTrue(vaciar.indexOf("vaciaSinTeclado(turno, it)") in 0 until vaciar.indexOf("teclado.restartInput(this)"))
+        assertTrue(vaciar.indexOf("vaciaSinTeclado(turno, it)") in 0 until vaciar.indexOf("pideOtraConexion()"))
     }
 
     /** B10: the script reads whole microseconds, rounded up: p50 and p99. */
@@ -191,7 +191,7 @@ class CampoDePantallaTest {
         for (cambia in listOf("terminar", "olvida", "retira", "cierra", "turno.")) assertFalse("asking for a connection changes nothing: $cambia", cambia in crea.replace("lote, turno, ", ""))
         assertTrue("H-1", "TurnoDelTeclado(lote) { campo?.logica?.terminar() }" in vista)
         val foco = vista.substringAfter("override fun onFocusChanged(").substringBefore("\n    }\n")
-        assertTrue("H-2", "if (gainFocus && turno.seQuedoSin) teclado.restartInput(this)" in foco)
+        assertTrue("H-2", "if (gainFocus && turno.seQuedoSin) pideOtraConexion()" in foco)
         assertTrue("H-3", "KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> return true" in vista.replace(Regex("\\s+"), " "))
         assertTrue("H-4", "override fun beginBatchEdit(): Boolean" in conexion && "override fun endBatchEdit(): Boolean" in conexion)
         assertTrue("H-8", "override fun sendKeyEvent(event: KeyEvent?): Boolean = turno.usa(pase) && super.sendKeyEvent(event)\n" in conexion)

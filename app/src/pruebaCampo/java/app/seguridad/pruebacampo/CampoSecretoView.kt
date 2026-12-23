@@ -103,8 +103,7 @@ class CampoSecretoView(context: Context) : View(context) {
         campo = nuevo
         nuevo.alCambiar = alCambiar
         if (isFocused) {
-            contadores.suma(Contador.REINICIOS)
-            teclado.restartInput(this)
+            pideOtraConexion()
         }
         invalidate()
     }
@@ -194,8 +193,7 @@ class CampoSecretoView(context: Context) : View(context) {
     private fun vaciar() {
         campo?.logica?.let { vaciaSinTeclado(turno, it) }
         // The keyboard did not ask for this: it starts again, with nothing of what it was composing.
-        contadores.suma(Contador.REINICIOS)
-        teclado.restartInput(this)
+        pideOtraConexion()
     }
 
     // The keys: of a physical keyboard, of adb and of the keyboards that send them.
@@ -265,8 +263,15 @@ class CampoSecretoView(context: Context) : View(context) {
     override fun performClick(): Boolean {
         super.performClick()
         requestFocus()
+        // It had the focus already, and Android had closed its connection: onFocusChanged does not run, and nobody would ask for another.
+        if (isFocused && turno.seQuedoSin) pideOtraConexion()
         teclado.showSoftInput(this, 0)
         return true
+    }
+
+    private fun pideOtraConexion() {
+        contadores.suma(Contador.REINICIOS)
+        teclado.restartInput(this)
     }
 
     override fun performLongClick(): Boolean {
@@ -281,8 +286,7 @@ class CampoSecretoView(context: Context) : View(context) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         acento = 0
         // If no other view took the focus, Android still serves this one and does not ask for another connection.
-        if (gainFocus && turno.seQuedoSin) contadores.suma(Contador.REINICIOS)
-        if (gainFocus && turno.seQuedoSin) teclado.restartInput(this)
+        if (gainFocus && turno.seQuedoSin) pideOtraConexion()
         if (gainFocus) contadores.suma(Contador.GANANCIAS) else trasPerderElFoco()
         if (!gainFocus) {
             menu?.finish()
