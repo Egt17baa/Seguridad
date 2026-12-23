@@ -108,6 +108,32 @@ class ScreenSourcesTest {
     }
 
     /**
+     * 3.0, task 2.8 (I-2 of the review of task 2.3): the fingerprint is computed by the core, so no composition asks for it.
+     * Each screen that needs one takes it from what `Dispatchers.Default` read.
+     */
+    @Test fun fingerprintsAreComputedOffTheMainThread() {
+        // Up to the end of the block that starts at [from].
+        fun block(src: String, from: Int): IntRange {
+            var open = 0
+            for (i in src.indexOf('{', from) until src.length) {
+                if (src[i] == '{') open++
+                if (src[i] == '}' && --open == 0) return from..i
+            }
+            error("the block does not end")
+        }
+        var seen = 0
+        for (f in screens()) {
+            val src = code("ui/screens/${f.name}")
+            val background = Regex("""withContext\(Dispatchers\.Default\)\s*\{""").findAll(src).map { block(src, it.range.first) }.toList()
+            for (call in Regex("""\b(cardFingerprint|fingerprint)\(""").findAll(src)) {
+                seen++
+                assertTrue("${f.name}: ${src.substring(call.range.first).lines().first()}", background.any { call.range.first in it })
+            }
+        }
+        assertEquals(2, seen)
+    }
+
+    /**
      * R-27: each row of old passwords (the detail's «Contraseñas anteriores» and the history screen) is keyed by its
      * `changedAt`, so the «Ver» of a row stays with its password when the list changes, and never shows another one.
      */

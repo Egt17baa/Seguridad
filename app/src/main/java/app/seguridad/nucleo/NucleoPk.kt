@@ -10,4 +10,24 @@ package app.seguridad.nucleo
  * `Identity` closes.
  */
 internal object NucleoPk {
+    // The arrays are the caller's: never changed (but `ed` and `kem` of [identidadNueva]), and it wipes its own.
+
+    /**
+     * Opens the identity of [semilla] (32 bytes) and gives its number, for [identidadFirmar] and [identidadSoltar]. Its public
+     * keys are written in [ed] (32 bytes, Ed25519) and [kem] (1216, X-Wing); the private ones stay in the core. With 64 open,
+     * SIN_MEMORIA.
+     */
+    @JvmStatic external fun identidadNueva(semilla: ByteArray, ed: ByteArray, kem: ByteArray): Long
+
+    /** The Ed25519 signature (64 bytes) of [etiqueta] ‖ [datos]; [etiqueta] is `labeled(…)`. ARGUMENTO_INVALIDO if [id] is closed. */
+    @JvmStatic external fun identidadFirmar(id: Long, etiqueta: ByteArray, datos: ByteArray): ByteArray
+
+    /** Wipes the identity [id], after the signature being made with it, if there is one. Nothing if it is already closed. */
+    @JvmStatic external fun identidadSoltar(id: Long)
+
+    /** Whether [firma] is the signature of [etiqueta] ‖ [datos] by the key [ed]. False with a key or a signature that is not one. */
+    @JvmStatic external fun firmaVerificar(ed: ByteArray, etiqueta: ByteArray, datos: ByteArray, firma: ByteArray): Boolean
+
+    /** The fingerprint of two public keys (32 and 1216 bytes): 6 groups of 5 digits with a space between them, in ASCII. */
+    @JvmStatic external fun huella(ed: ByteArray, kem: ByteArray): ByteArray
 }

@@ -359,6 +359,84 @@ class NucleoFuenteTest {
     }
 
     /**
+     * I-3 of the review of task 2.3: an [app.seguridad.crypto.pk.Identity] keeps its private keys in the core until it is closed.
+     * What opens one ends it with `use`, or is `openIdentity()`, whose callers do the same.
+     */
+    private fun identidadesSinCerrar(fuentes: Map<String, String>): List<String> {
+        val ruido = Regex("\"\"\".*?\"\"\"|\"(?:\\\\.|[^\"\\\\\n])*\"|/\\*.*?\\*/|//[^\n]*", RegexOption.DOT_MATCHES_ALL)
+        return fuentes.flatMap { (ruta, original) ->
+            val t = original.replace(ruido) { if (it.value.startsWith("/")) " " else "\"\"" }
+            val problemas = mutableListOf<String>()
+            for (m in Regex("""(?<!\bclass )\b(Identity|openIdentity)\s*\(""").findAll(t)) {
+                if (Regex("""fun VaultEntry\.$""").containsMatchIn(t.substring(0, m.range.first))) continue
+                val antes = t.substring(0, m.range.first).trimEnd()
+                val abre = ruta == "vault/Contacts.kt" && m.groupValues[1] == "Identity" && antes.endsWith("return")
+                val seUsa = Regex("""\G\s*\.\s*use\s*[({]""").find(t, cierra(t, m.range.last)) != null
+                if (!abre && !seUsa) problemas += "$ruta: ${t.substring(m.range.first).lines().first()}"
+            }
+            if (Regex("""::\s*(Identity|openIdentity)\b|\b(Identity|openIdentity)\s+as\b""").containsMatchIn(t)) problemas += "$ruta: a reference or another name"
+            problemas
+        }
+    }
+
+    @Test
+    fun cadaIdentidadSeCierra() {
+        val raiz = repoFile("app/src/main/java/app/seguridad")
+        val fuentes = raiz.walk().filter { it.isFile && it.extension == "kt" }.associate { it.relativeTo(raiz).invariantSeparatorsPath to it.readText() }
+        assertEquals(emptyList<String>(), identidadesSinCerrar(fuentes))
+        assertTrue("it finds them", Regex("""openIdentity\(\)\.use""").findAll(fuentes.getValue("vault/ContactsView.kt")).count() >= 2)
+        fun mira(t: String, ruta: String = "vault/Trash.kt") = identidadesSinCerrar(mapOf(ruta to t))
+        for (bien in listOf("e.openIdentity().use { it.edPublic }", "e.openIdentity().use(block)", "Identity(a(b)).use { }", "e.openIdentity()\n    .use { }", "// Identity(s)", "class Identity(seed: ByteArray)"))
+            assertEquals(bien, emptyList<String>(), mira(bien))
+        assertEquals(emptyList<String>(), mira("return Identity(seed)", "vault/Contacts.kt"))
+        for (mal in listOf("return Identity(seed)", "val yo = e.openIdentity()", "Identity(s).also { it.use { } }", "e.openIdentity().edPublic", "f(::Identity)", "import app.seguridad.crypto.pk.Identity as I", "e.openIdentity() // .use { }"))
+            assertTrue(mal, mira(mal).isNotEmpty())
+        assertTrue(mira("val yo = Identity(seed)", "vault/Contacts.kt").isNotEmpty())
+    }
+
+    /**
+     * R17-1 and R17-2 of the director: only pk/hpke.rs names the crate `hpke`, whose plain X-Wing takes what Bouncy Castle
+     * refuses, and `rand_core`, whose only generator will give the bytes that came from Kotlin.
+     */
+    private fun nombranHpke(fuentes: Map<String, String>): List<String> = fuentes.filterKeys { it != "pk/hpke.rs" }.flatMap { (ruta, t) ->
+        val codigo = t.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+        // `super::hpke::` and `pk::hpke::` are the module of the core, not the crate.
+        listOf(Regex("""(?<!\bsuper::)(?<!\bpk::)\bhpke\s*::"""), Regex("""\b(use|extern crate)\s+(::)?hpke\b"""), Regex("""\brand_core\b"""), Regex("""\bx_wing\b"""))
+            .mapNotNull { r -> r.find(codigo)?.let { "$ruta: ${it.value}" } }
+    }
+
+    @Test
+    fun soloUnArchivoNombraHpke() {
+        val raiz = repoFile("nucleo/src")
+        val fuentes = raiz.walk().filter { it.isFile && it.extension == "rs" }.associate { it.relativeTo(raiz).invariantSeparatorsPath to it.readText() }
+        assertEquals(emptyList<String>(), nombranHpke(fuentes))
+        val hpke = fuentes.getValue("pk/hpke.rs").lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+        assertTrue("it is there", "use hpke::" in hpke)
+        assertFalse("never the X-Wing that takes a point of small order", Regex("""\bXWing\b""").containsMatchIn(hpke))
+        assertFalse("never the derivation of HPKE", Regex("""\b(derive_keypair|gen_keypair\w*)\b""").containsMatchIn(hpke))
+        fun mira(t: String) = nombranHpke(mapOf("pk/firma.rs" to t))
+        for (bien in listOf("use super::hpke::Privada;", "use crate::pk::hpke::Privada;", "// hpke::Kem", "mod hpke;")) assertEquals(bien, emptyList<String>(), mira(bien))
+        for (mal in listOf("use hpke::Kem;", "use ::hpke::Kem;", "let k = hpke::kem::XWing;", "extern crate hpke;", "use hpke as h;", "use rand_core::TryRng;", "use ed25519_dalek::rand_core;", "x_wing::X"))
+            assertTrue(mal, mira(mal).isNotEmpty())
+    }
+
+    /** DD-1 (R17-4): only pk/firma.rs checks a signature, with the strict functions of the crate. */
+    @Test
+    fun soloUnArchivoVerificaFirmas() {
+        val raiz = repoFile("nucleo/src")
+        // Not `verifying_key(`, which is the public key of a private one.
+        val otras = Regex("""\bverify(_\w+)?\s*\(|\bVerifier\b|\bhazmat\b|\braw_verify\w*|\bverify_batch\b""")
+        for (mal in listOf("k.verify(m, &f)", "k.verify_prehashed(r, c, &f)", "Verifier::verify(k)", "hazmat::raw_verify(k)")) assertTrue(mal, otras.containsMatchIn(mal))
+        assertFalse(otras.containsMatchIn("k.verifying_key().to_bytes()"))
+        for (f in raiz.walk().filter { it.isFile && it.extension == "rs" }) {
+            val codigo = f.readLines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+            val llamadas = otras.findAll(codigo).map { it.value }.toList()
+            val firma = f.relativeTo(raiz).invariantSeparatorsPath == "pk/firma.rs"
+            assertEquals(f.name, if (firma) listOf("verify_strict(", "verify_prehashed_strict(") else emptyList<String>(), llamadas)
+        }
+    }
+
+    /**
      * I-1: every feature of the core is a test one, with its marker in the .so, and the three guards know them all: the list of
      * comprobar-so.sh, its look at `cargo tree` and the CI step that proves the check rejects a .so with each one.
      */

@@ -14,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import java.util.Base64
 
@@ -24,7 +25,9 @@ import java.util.Base64
  * pasar por `cardBytes`: así los tests de rechazo pueden fabricar tarjetas **bien firmadas** pero mal formadas.
  */
 class CardTest {
-    private fun fixedIdentity() = Identity(ByteArray(32) { it.toByte() })
+    @get:Rule val ids = IdentidadesDePrueba()
+
+    private fun fixedIdentity() = ids.de(ByteArray(32) { it.toByte() })
 
     private fun rejects(message: String = "", block: () -> Unit): CryptoFailure =
         assertThrows(message, CryptoFailure::class.java) { block() }
@@ -91,7 +94,7 @@ class CardTest {
         assertEquals(a, b)
         assertEquals(a.hashCode(), b.hashCode())
         assertNotEquals(a, parseCard(id.cardBytes("Bea")))
-        assertNotEquals(a, parseCard(Identity(ByteArray(32) { (it + 1).toByte() }).cardBytes("Ana")))
+        assertNotEquals(a, parseCard(ids.de(ByteArray(32) { (it + 1).toByte() }).cardBytes("Ana")))
     }
 
     // ---- Nombre ----
@@ -364,7 +367,7 @@ class CardTest {
 
     @Test fun firmaDeOtraIdentidad() {
         val ana = fixedIdentity()
-        val eve = Identity(ByteArray(32) { (it + 1).toByte() })
+        val eve = ids.de(ByteArray(32) { (it + 1).toByte() })
         val name = "Ana".toByteArray()
         // Eve firma las claves de Ana con la suya: la firma no es de la clave que va en la tarjeta.
         rejects("firmada por otra") { parseCard(armada(ana, name, signer = eve)) }
@@ -476,7 +479,7 @@ class CardTest {
 
     @Test fun cardQrSoloUsaElAlfabetoAlfanumericoDeQr() {
         for (name in listOf("", "Ana", "Aná", "a".repeat(64))) {
-            val bytes = Identity(ByteArray(32) { (it * 7 + name.length).toByte() }).cardBytes(name)
+            val bytes = ids.de(ByteArray(32) { (it * 7 + name.length).toByte() }).cardBytes(name)
             val text = cardQr(bytes)
             assertTrue(text.startsWith("SGK1:"))
             assertTrue("«$name»", Regex("[0-9A-Z $%*+\\-./:]+").matches(text))
@@ -518,7 +521,7 @@ class CardTest {
     @Test fun lasDosFormasConMuchasIdentidades() {
         val random = java.util.Random(1216)
         for (n in 0 until 24) {
-            val id = Identity(ByteArray(32).also(random::nextBytes))
+            val id = ids.de(ByteArray(32).also(random::nextBytes))
             val name = "x".repeat(n % 5)
             val bytes = id.cardBytes(name)
             assertEquals(parseCard(bytes), cardFromAnyText(cardText(bytes)))

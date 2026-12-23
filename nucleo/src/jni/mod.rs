@@ -134,14 +134,27 @@ fn copiar_bytes_con_sitio(
     let n = array.len(env)?;
     let mut copia = Zeroizing::new(Vec::new());
     reservar(&mut copia, n.checked_add(sitio).ok_or(Codigo::SinMemoria)?)?;
+    anadir_bytes(env, array, n, &mut copia)?;
+    Ok(copia)
+}
+
+/// Copia los `n` bytes de `array` detrás de lo que ya hay en `copia`, que tiene que tener sitio: aquí no se reserva.
+fn anadir_bytes(
+    env: &Env<'_>,
+    array: &JByteArray<'_>,
+    n: usize,
+    copia: &mut Vec<u8>,
+) -> Result<(), Codigo> {
     let mut trozo = Zeroizing::new([0i8; TROZO]);
-    while copia.len() < n {
-        let k = (n - copia.len()).min(TROZO);
-        let inicio = jsize::try_from(copia.len()).map_err(|_| Codigo::ArgumentoInvalido)?;
+    let mut leidos = 0;
+    while leidos < n {
+        let k = (n - leidos).min(TROZO);
+        let inicio = jsize::try_from(leidos).map_err(|_| Codigo::ArgumentoInvalido)?;
         array.get_region(env, inicio, &mut trozo[..k])?;
         copia.extend(trozo[..k].iter().map(|b| b.cast_unsigned()));
+        leidos += k;
     }
-    Ok(copia)
+    Ok(())
 }
 
 /// Copia un `char[]` (una contraseña, en UTF-16) a un [`Secreto`], con una sola reserva hecha con [`reservar`].

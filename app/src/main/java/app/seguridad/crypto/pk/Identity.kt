@@ -6,23 +6,21 @@ import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KEY_BYTES
 import app.seguridad.crypto.randomBytes
 import app.seguridad.crypto.secureRandom
+import app.seguridad.nucleo.Codigo
+import app.seguridad.nucleo.Nucleo
+import app.seguridad.nucleo.NucleoException
+import app.seguridad.nucleo.NucleoPk
 import org.bouncycastle.crypto.AsymmetricCipherKeyPair
 import org.bouncycastle.crypto.digests.SHA256Digest
-import org.bouncycastle.crypto.digests.SHA512Digest
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.params.HKDFParameters
-import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.bouncycastle.crypto.signers.Ed25519phSigner
 import java.security.SecureRandom
 
 private const val ED_INFO = "seguridad-identity-ed25519-v1"
 private const val XWING_INFO = "seguridad-identity-xwing-v1"
-private const val FINGERPRINT_LABEL = "seguridad-fingerprint-v1"
-private const val FINGERPRINT_GROUPS = 6
-private const val FINGERPRINT_GROUP_BYTES = 5
-private const val FINGERPRINT_MODULUS = 100_000L
 
 private const val BAD_SEED = "La semilla de la identidad no es válida"
 private const val BAD_PUBLIC_KEY = "La clave pública no es válida"
@@ -33,13 +31,19 @@ private const val BAD_PUBLIC_KEY = "La clave pública no es válida"
  * las mismas claves.
  *
  * No guarda la semilla: solo la lee al construirse, y quien la pasa sigue siendo dueño de su array y lo pone a cero cuando
- * quiera. [close] suelta las claves privadas; después, [sign], [fileSigner] y [kemKeyPair] lanzan
- * [IllegalStateException]. Los objetos de clave de Bouncy Castle no se pueden poner a cero (guardan su propia copia):
- * [close] solo suelta la referencia, y esa copia vive hasta que el recolector de basura la libere. Las claves públicas
- * siguen disponibles.
+ * quiera. Las claves privadas viven en el núcleo (3.0, tarea 2.8), que las borra en [close]; después, [sign], [fileSigner] y
+ * [kemKeyPair] lanzan [IllegalStateException]. Las claves públicas siguen disponibles. Hay que cerrarla siempre: el núcleo
+ * no tiene sitio más que para 64.
+ *
+ * De transición, hasta que las tareas 2.9 a 2.12 pasen al núcleo los archivos firmados, las tarjetas, los mensajes y los
+ * archivos para un contacto: [fileSigner] y [kemKeyPair] siguen con Bouncy Castle, y sus objetos de clave no se pueden poner
+ * a cero (guardan su propia copia). [close] solo suelta la referencia, y esa copia vive hasta que el recolector de basura la
+ * libere.
  */
 class Identity(seed: ByteArray) : AutoCloseable {
     // @Volatile: un close() desde otro hilo lo ven sign(), fileSigner() y kemKeyPair().
+    /** El número de esta identidad en el núcleo; 0, si está cerrada. */
+    @Volatile private var manejador = 0L
     @Volatile private var edPrivate: Ed25519PrivateKeyParameters?
     @Volatile private var kemPair: AsymmetricCipherKeyPair?
 
@@ -55,23 +59,29 @@ class Identity(seed: ByteArray) : AutoCloseable {
     init {
         if (seed.size != KEY_BYTES) throw CryptoFailure(BAD_SEED)
         val ed = derived(seed, ED_INFO, Ed25519PrivateKeyParameters.KEY_SIZE) { Ed25519PrivateKeyParameters(it, 0) }
+        // Las dos claves de Bouncy Castle son de transición: las borran las tareas 2.9 y 2.12.
         val h = hpkeSuite()
         // Nunca `HPKE.deriveKeyPair`: en Bouncy Castle 1.86 no coincide con el borrador. La pública sale de la privada.
         val kem = derived(seed, XWING_INFO, KEM_SECRET_BYTES) { h.deserializePrivateKey(it, null) }
-        edPublicBytes = ed.generatePublicKey().encoded
-        kemPublicBytes = h.serializePublicKey(kem.public)
-        check(edPublicBytes.size == ED_PUBLIC_BYTES && kemPublicBytes.size == KEM_PUBLIC_BYTES) { "Tamaños de clave inesperados" }
         edPrivate = ed
         kemPair = kem
+        edPublicBytes = ByteArray(ED_PUBLIC_BYTES)
+        kemPublicBytes = ByteArray(KEM_PUBLIC_BYTES)
+        // Lo último: si algo fallara después, nadie tendría la identidad para cerrarla.
+        manejador = Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.identidadNueva(seed, edPublicBytes, kemPublicBytes) }
     }
 
     /** Firma [data] con Ed25519 puro: el mensaje firmado es `labeled(label) ‖ data`. */
     fun sign(label: String, data: ByteArray): ByteArray {
-        val signer = Ed25519Signer().apply { init(true, edKey()) }
-        val prefix = labeled(label)
-        signer.update(prefix, 0, prefix.size)
-        signer.update(data, 0, data.size)
-        return signer.generateSignature()
+        val id = manejador
+        if (id == 0L) throw closed()
+        val etiqueta = labeled(label)
+        return try {
+            Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.identidadFirmar(id, etiqueta, data) }
+        } catch (e: NucleoException) {
+            // Lo único que el núcleo puede encontrar mal es el número: un close() entre la comprobación y la llamada.
+            throw if (e.codigo == Codigo.ARGUMENTO_INVALIDO) closed() else e
+        }
     }
 
     /**
@@ -85,8 +95,11 @@ class Identity(seed: ByteArray) : AutoCloseable {
     fun kemKeyPair(): AsymmetricCipherKeyPair = kemPair ?: throw closed()
 
     override fun close() {
+        val id = manejador
+        manejador = 0
         edPrivate = null
         kemPair = null
+        if (id != 0L) NucleoPk.identidadSoltar(id)
     }
 
     private fun edKey(): Ed25519PrivateKeyParameters = edPrivate ?: throw closed()
@@ -99,22 +112,22 @@ fun newIdentitySeed(random: SecureRandom = secureRandom): ByteArray = randomByte
 
 /**
  * Comprueba una firma de [Identity.sign]. Da `false`, nunca lanza, con una clave o una firma que no miden lo que deben
- * o que no son válidas. Ed25519 de Bouncy Castle (RFC 8032 §5.1.7) rechaza también las firmas con `S` fuera de rango.
- * Las claves de orden pequeño (con las que una firma con R neutro y S = 0 valdría para casi cualquier mensaje) las
- * rechaza Bouncy Castle, no este código: `IdentityTest.claveDeOrdenPequenoRechazada` lo fija, y si una versión nueva
- * dejara de hacerlo ese test falla.
+ * o que no son válidas; tampoco con una firma con `S` fuera de rango, una clave no canónica o una de orden pequeño (con la que
+ * una firma con R neutro y S = 0 valdría para casi cualquier mensaje). La regla es la de `nucleo/src/pk/firma.rs`: la de
+ * Bouncy Castle en la v2.1.2, y además se rechaza lo que solo cuadra con el cofactor, que ninguna firma de Clavero necesita
+ * (`FirmasDiferencialTest.casosFrontera`).
  */
 fun verify(edPublic: ByteArray, label: String, data: ByteArray, sig: ByteArray): Boolean {
-    if (sig.size != SIG_BYTES) return false
-    val key = decodeEdPublic(edPublic) ?: return false
-    val verifier = Ed25519Signer().apply { init(false, key) }
-    val prefix = labeled(label)
-    verifier.update(prefix, 0, prefix.size)
-    verifier.update(data, 0, data.size)
-    return verifier.verifySignature(sig)
+    // Antes de copiar nada: lo que no mide lo que debe no es una firma ni una clave.
+    if (sig.size != SIG_BYTES || edPublic.size != ED_PUBLIC_BYTES) return false
+    val etiqueta = labeled(label)
+    return Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.firmaVerificar(edPublic, etiqueta, data, sig) }
 }
 
-/** El verificador de Ed25519ph para [fileSigner], ya iniciado: `update` con los datos y `verifySignature(sig)`. */
+/**
+ * El verificador de Ed25519ph para [fileSigner], ya iniciado: `update` con los datos y `verifySignature(sig)`. De transición,
+ * con Bouncy Castle: lo pasan al núcleo las tareas 2.9 y 2.12.
+ */
 fun fileVerifier(edPublic: ByteArray, context: String): Ed25519phSigner {
     val key = decodeEdPublic(edPublic) ?: throw CryptoFailure(BAD_PUBLIC_KEY)
     return Ed25519phSigner(asciiLabel(context)).apply { init(false, key) }
@@ -138,21 +151,7 @@ private fun decodeEdPublic(edPublic: ByteArray): Ed25519PublicKeyParameters? {
  */
 fun fingerprint(edPublic: ByteArray, kemPublic: ByteArray): String {
     if (edPublic.size != ED_PUBLIC_BYTES || kemPublic.size != KEM_PUBLIC_BYTES) throw CryptoFailure(BAD_PUBLIC_KEY)
-    val digest = SHA512Digest()
-    val label = labeled(FINGERPRINT_LABEL)
-    digest.update(label, 0, label.size)
-    digest.update(SUITE_1)
-    digest.update(edPublic, 0, edPublic.size)
-    digest.update(kemPublic, 0, kemPublic.size)
-    val hash = ByteArray(digest.digestSize)
-    digest.doFinal(hash, 0)
-    return (0 until FINGERPRINT_GROUPS).joinToString(" ") { group ->
-        var value = 0L
-        for (j in 0 until FINGERPRINT_GROUP_BYTES) {
-            value = (value shl 8) or (hash[group * FINGERPRINT_GROUP_BYTES + j].toLong() and 0xFF)
-        }
-        (value % FINGERPRINT_MODULUS).toString().padStart(5, '0')
-    }
+    return Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.huella(edPublic, kemPublic) }.decodeToString()
 }
 
 /**

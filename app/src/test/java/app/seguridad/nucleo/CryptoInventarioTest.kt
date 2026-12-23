@@ -208,6 +208,8 @@ class CryptoInventarioTest {
             "aead(Aead.CHACHA20_POLY1305, true, key, streamNonce(streamPrefix, counter, last), header, plain)",
             "aead(Aead.CHACHA20_POLY1305, false, key, streamNonce(streamPrefix, counter, last), header, sealed)",
         ),
+        // The identity: its keys, a signature, its check and the fingerprint. No cipher and no nonce.
+        "crypto/pk/Identity.kt" to DE_LA_IDENTIDAD,
         // randomBytes(NONCE_BYTES), and the first NONCE_BYTES of a file of at least NONCE_BYTES + TAG_BYTES.
         "vault/Attachments.kt" to listOf(
             "val sealed = nonce + aead(Aead.AES_256_GCM, true, key, nonce, aad(id), plain)",
@@ -316,6 +318,7 @@ class CryptoInventarioTest {
         // The data, with the data key: nothing derives.
         Derivacion("vault/Vault.kt", ABRIR_DATOS, Guarda.NO_DERIVA),
         Derivacion("vault/Vault.kt", SELLAR_DATOS, Guarda.NO_DERIVA),
+        *DE_LA_IDENTIDAD.map { Derivacion("crypto/pk/Identity.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         Derivacion("vault/Vault.kt", "): VaultFile = afterMasterUnlockWithData(file, dek, master, now, kdf, random, prepare, derive, onCostKept).file", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("vault/Vault.kt", "): Pair<VaultFile, ByteArray> = createWithData(master, now, kdf, random, name).let { it.file to it.dek }", Guarda.EN_QUIEN_LA_LLAMA),
         // The two defaults that only tests change: the Argon2id of VaultStore's wrap again, run inside its derive.
@@ -604,6 +607,13 @@ class CryptoInventarioTest {
         const val ABRIR_CLAVE = "NucleoBoveda.bovedaAbrirClave(master, salt, appHeapKiB(), open.numbers, open.format, open.salt, wrapped)"
         const val ENVOLVER_CLAVE = "NucleoBoveda.bovedaEnvolverClave(master, Nucleo.usoDelPuente(use), salt, appHeapKiB(), open.numbers, open.format, open.salt, dek, nonce)"
         const val ABRIR_DATOS = "val plain = Nucleo.llamar(NO_DERIVATION) { NucleoBoveda.bovedaAbrirDatos(dek, open.numbers, open.format, open.salt, sealed, version) }"
+        /** Task 2.8: HKDF of a seed of 32 random bytes, which has no password and no cost. */
+        val DE_LA_IDENTIDAD = listOf(
+            "manejador = Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.identidadNueva(seed, edPublicBytes, kemPublicBytes) }",
+            "Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.identidadFirmar(id, etiqueta, data) }",
+            "return Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.firmaVerificar(edPublic, etiqueta, data, sig) }",
+            "return Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.huella(edPublic, kemPublic) }.decodeToString()",
+        )
         const val SELLAR_DATOS = "b64.encodeToString(Nucleo.llamar(NO_DERIVATION) { NucleoBoveda.bovedaSellarDatos(dek, open.numbers, open.format, open.salt, plain, nonce) })"
 
         /** The functions that derive a key from a password, or call one that does. */

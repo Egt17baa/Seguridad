@@ -217,7 +217,7 @@ class WorkflowHardeningTest {
         working-directory: nucleo
         run: |
         cargo test --locked --release
-        RUSTFLAGS='--cfg aes_backend="soft" --cfg polyval_backend="soft" --cfg chacha20_backend="soft" --cfg poly1305_backend="soft" --cfg sha1_backend="soft" --cfg sha2_backend="soft" --cfg keccak_backend="soft"' \
+        RUSTFLAGS='--cfg aes_backend="soft" --cfg polyval_backend="soft" --cfg chacha20_backend="soft" --cfg poly1305_backend="soft" --cfg sha1_backend="soft" --cfg sha2_backend="soft" --cfg keccak_backend="soft" --cfg curve25519_dalek_backend="serial"' \
         cargo test --locked --release --target-dir target/soft
         sudo apt-get update -q
         sudo apt-get install -y -q --no-install-recommends qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
@@ -255,6 +255,7 @@ class WorkflowHardeningTest {
         assertTrue(releaseSoftAndQemu(altered("- name: Tests in release, with software backends and on aarch64 and armv7 (R-C)", "- name: Other")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("          cargo test --locked --release\n", "          cargo test --locked\n")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("--cfg keccak_backend=\"soft\"", "")).isNotEmpty())
+        assertTrue(releaseSoftAndQemu(altered(" --cfg curve25519_dalek_backend=\"serial\"", "")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("cargo test --locked --release --target armv7-unknown-linux-gnueabihf", "true")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("qemu-aarch64 -cpu max", "qemu-aarch64")).isNotEmpty())
         // M-5 of its review: the step still fails when a test does.
@@ -311,7 +312,7 @@ class WorkflowHardeningTest {
             run: |
             set -o pipefail
             export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
+            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
             cargo +nightly-2026-11-15 miri test --locked @tests | tee "@RUNNER_TEMP/miri.txt"
             if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "@RUNNER_TEMP/miri.txt"; then
             echo "::error::Miri ran no test with «@tests»"

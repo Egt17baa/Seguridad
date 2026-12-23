@@ -75,7 +75,7 @@ import kotlinx.coroutines.withContext
 private sealed interface Incoming {
     class Failed(val message: String) : Incoming
 
-    class Ready(val source: String, val card: Card, val bytes: ByteArray, val check: CardCheck, val otherFingerprint: String?) : Incoming
+    class Ready(val source: String, val card: Card, val bytes: ByteArray, val check: CardCheck, val fingerprint: String, val otherFingerprint: String?) : Incoming
 }
 
 /**
@@ -169,7 +169,8 @@ internal fun IncomingCardSection(
                 val (card, bytes) = cardAndBytesFromAnyText(text)
                 val check = checkIncomingCard(card, entries)
                 val other = savedFingerprint(check)
-                Incoming.Ready(text, card, bytes, check, other)
+                // The core computes it: here, off the main thread.
+                Incoming.Ready(text, card, bytes, check, cardFingerprint(card), other)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -191,7 +192,7 @@ private fun ReadyCard(store: VaultStore, ready: Incoming.Ready, text: String, vi
     val notice = remember(ready.check, viaQr, ready.otherFingerprint) {
         incomingCardNotice(ready.check, viaQr, otherFingerprintShown = ready.otherFingerprint != null)
     }
-    val fingerprint = remember(ready.card) { cardFingerprint(ready.card) }
+    val fingerprint = ready.fingerprint
     val imitatedName = remember(ready.check) { imitatedCardNameText(ready.check) }
     // Filled from the card (the name another person chose) and editable: the saved name is the user's own.
     var name by rememberSaveable(text) { mutableStateOf(suggestedContactName(ready.check)) }
