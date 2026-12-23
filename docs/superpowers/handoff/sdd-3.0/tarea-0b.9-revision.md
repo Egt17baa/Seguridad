@@ -84,7 +84,7 @@ De «Propio» solo se mira que tenga 24 unidades (`tiene`). Con Gboard, una tecl
 1. `estrena` y guardar las líneas del historial con ` a=` y el paquete.
 2. Tocar «Propio» con `toca_campo` y escribir. No usar `enfoca`, que puede tocar «De hoy».
 3. Contar las líneas **nuevas** por su `id=`: tienen que ser **0**.
-4. Control: lo mismo con «De hoy», que tiene que dar 1 o más. Si no, no prueba nada.
+4. Control: lo mismo con un `EditText` normal, que tiene que dar 1 o más. Si no, no prueba nada.
 
 Para el contenido, el control fuerte es un servicio de autorrelleno en la app de prueba que diga solo cuántos nodos y cuántos caracteres recibe, también con una petición manual. Lo dejaría para la parte 4.
 
@@ -129,5 +129,5 @@ No toca `nucleo/` ni el puente. B6 no dice nada del búfer de Rust: que se borre
 - 0b.9 (`e3d62bb5`): **aprobada con cambios**. El buscador y el control del campo de hoy, bien. T-1 a T-4 (`aa483076`, `7a14374d`), cerrados.
 - **U-1 (Importante):** pedir «Basura» antes de la primera letra. Hasta entonces, B6 vale solo para lo que sigue referenciado.
 - **U-2 (Importante):** decir que las letras sueltas no se ven y, si se puede, apuntarlas. Un trozo de 4 a 7 en «Propio» se mira antes del veredicto.
-- **U-4 y U-5 (Menores):** medir el autorrelleno por sesiones nuevas, con «De hoy» de control; comprobar el contenido de «Propio» tras los volcados de «escrito». **U-6 (Info):** `vuelca` repetida, 16 cierres guardados, R8 y «Basura».
+- **U-4 y U-5 (Menores):** medir el autorrelleno por sesiones nuevas, con un campo normal de control; comprobar el contenido de «Propio» tras los volcados de «escrito». **U-6 (Info):** `vuelca` repetida, 16 cierres guardados, R8 y «Basura».
 - Autorrelleno, para la 0b.10: el campo propio no se ofrece ni entrega su contenido (`AUTOFILL_TYPE_NONE`), leído en Android 16. Las «20 líneas» son el tope del historial.

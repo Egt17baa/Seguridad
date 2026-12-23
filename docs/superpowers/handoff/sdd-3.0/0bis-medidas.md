@@ -13,9 +13,9 @@ Los criterios B1 a B10 están fijados antes de medir en la §2 del plan (`docs/s
 | R-24, lo que el campo pide a Gboard | **Bien**: `0x81`, `0x3000005` | #185, #188 |
 | H-8, una tecla por una conexión vieja (por el teclado y en la app) | **Bien, 3 de 3 veces** | #185, #188 |
 | B8, lo que se da a la accesibilidad (el nodo, los eventos y escribir con TalkBack encendido) | **Bien, 3 de 3 veces**, los eventos campo a campo (S-1); la sesión con TalkBack es una sola | #192 |
-| B9, el diálogo, el foco, «Vaciar» con una composición abierta, el giro, «Siguiente» y el teclado que no tapa | **Bien, 3 de 3 veces.** El guion de la #192 aún podía no ver un campo sordo (T-1): se cierra con la siguiente | #192 |
-| B10, «Medir» (p99 ≤ 16 ms), las órdenes tardías y ningún cierre | **Bien, 3 de 3 veces**: p99 de 93, 86 y 89 µs. Con la siguiente: qué responde cada orden tardía (T-4) y el contador de cierres que no puede callar (T-2) | #192 |
-| B6, lo escrito letra a letra no queda en la memoria de la JVM | **Sin medir.** El guion está hecho (`tarea-0b.9-informe.md`); la tabla la da la CI | |
+| B9, el diálogo, el foco, «Vaciar» con una composición abierta, el giro, «Siguiente» y el teclado que no tapa | **Bien, 3 de 3 veces.** Con el hueco de T-1 cerrado, 0 campos recuperados en las cuatro partes de la #194 | #192, #194 |
+| B10, «Medir» (p99 ≤ 16 ms), las órdenes tardías y ningún cierre | **Bien, 3 de 3 veces**: p99 de 93, 86 y 89 µs en la #192. En la #194, las seis órdenes tardías dan `hecho`, 3 de 3 (T-4), y ningún cierre con el contador que no puede callar (T-2) | #192, #194 |
+| B6, lo escrito letra a letra no queda en la memoria de la JVM | **Medido, sin veredicto** (es del director, con la pasada nueva). La puerta da bien 3 de 3 veces; las cifras y lo que valen, en «B6 en la #194» | #194 |
 
 ## Se apunta, sin ser puerta
 
@@ -39,5 +39,28 @@ Los criterios B1 a B10 están fijados antes de medir en la §2 del plan (`docs/s
 | Con TalkBack, tabuladores hasta «Propio» al abrir la pantalla | 0: ya tiene el foco, 3 de 3 | | #192 |
 | Pintar 60 cambios con 4 095 unidades, oculto y con «Ver» (`gfxinfo`; el emulador pinta sin tarjeta gráfica) | Mediana de 44 a 48 ms y p99 de 61 a 85 ms | Mediana de 93 a 97 ms y p99 de 125 a 150 ms | #192 |
 | Eventos de accesibilidad de texto y de selección al escribir 10 letras (y en el propio, borrar una) | 11 y 0 | (un campo de Android) 10 y 10 | #192 |
-| Líneas de `dumpsys autofill` que nombran la app, con un servicio puesto | 20: el guion no dice qué campo nombran | | #192 |
+| Sesiones de autorrelleno nuevas al tocar el campo y escribir (U-4 de la 0b.9), con un campo normal de Android como control | Sin medir | | |
 | Si quien usa TalkBack echa en falta el evento de selección | Solo se sabe escuchándolo en un móvil | | |
+
+## B6 en la #194
+
+El trozo más largo de los 24 caracteres escritos y, entre paréntesis, cuántas veces salió entero. El peor de tres volcados.
+
+| Campo y cómo se escribe | Escrito, antes de recolectar | Escrito, después | Vaciado, antes | Vaciado, después |
+|---|---|---|---|---|
+| «De hoy», letra a letra (el control) | 24 (3) | 24 (2) | 24 (2) | 4 (0) |
+| **«Propio», letra a letra (la puerta)** | **3 (0)** | **3 (0)** | **3 (0)** | **3 (0)** |
+| «Propio», en composición | 24 (1) | 4 (0) | 4 (0) | 4 (0) |
+| «Propio», pegado | 24 (1) | 4 (0) | 4 (0) | 4 (0) |
+| «Propio», con «Ver» (a medias, 4) | 4 (0) | 4 (0) | 4 (0) | 4 (0) |
+| «Propio», con Gboard | 4 (0) | 4 (0) | 4 (0) | 4 (0) |
+
+«Basura»: 39 de 39 volcados sin recolectar la ven; después de recolectar no está, 36 de 36.
+
+**Lo que valen estas cifras:**
+- **Valen para lo que sigue referenciado.** El guion de la #194 pedía «Basura» después de escribir (U-1), así que las columnas de antes de recolectar no prueban que no se soltara una copia mientras se escribía.
+- **No dicen nada de las letras sueltas**, que el teclado entrega una a una (U-2). La #194 no las contaba.
+- **Los trozos de 4 no llegan a la puerta** (8 o más), y por azar se esperan de 3. Están fuera de «letra a letra», que no pasa de 3. La pasada nueva los avisa.
+- **La #194 no comprobaba qué había escrito** en «Propio», solo que eran 24 unidades (U-5).
+
+La pasada nueva repite la tabla con los cuatro cambios.
