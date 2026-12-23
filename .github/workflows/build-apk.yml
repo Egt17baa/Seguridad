@@ -37,6 +37,7 @@ jobs:
   # firma signs. Its SHA-256 is an output of the job, so what is signed is what was checked here.
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     outputs:
       sha256: ${{ steps.sin-firmar.outputs.sha256 }}
     steps:
@@ -287,14 +288,10 @@ jobs:
       - name: Rehearse the signing with a throwaway key
         run: bash scripts/publicar/ensayo-firma.sh "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk"
 
-  # The only job with the key (a pushed v* tag, or a manual run from main), and it compiles nothing: no Gradle, no plugin, no
-  # crate runs next to it (RP-22). It needs every job that can check something without the key (FA0-02, RA-5), so when the
-  # owner is asked to approve, all of that is already green. A push to main is not one of its runs: a merge needs no approval
-  # (owner's ruling, 31-10-2026). WorkflowHardeningTest has every line of this job and of the two around it.
-  firma:
-    if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
-    environment: firma
-    needs: [build, nucleo, jvm-check, reproducible, ensayo-firma]
+  # The rehearsal of the publishing: publicar.py against a stand-in for GitHub on the same machine. Always, so a change that
+  # breaks it is seen in its own PR and not on the day of the tag. No environment, no secret, and it never talks to GitHub.
+  ensayo-publicar:
+    needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -303,27 +300,45 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Rehearse the publishing against a local server
+        run: python3 -I scripts/publicar/ensayo-publicar.py
+
+  # What can be refused before the owner is asked to approve (scripts/publicar/puerta.sh). In every trusted run: if it were
+  # skipped by hand from main, firma would be too. Its token only reads, and does not see drafts.
+  puerta:
+    if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
           fetch-depth: 0
 
-      # Signing only from main (audit 1.3.0, CADENAS-6): an honest mistake (a tag on another branch) never gets the upload
-      # key. It does not stop someone who can rewrite this file on main or merge into main: that is up to the GitHub settings
-      # (README, "Entorno de firma"). With no origin/main it fails closed.
-      - name: Check that the commit is on main
-        run: |
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::El commit $GITHUB_SHA no está en main: solo se firma lo que ya está en main."
-            exit 1
-          fi
+      - name: The commit is on main and, on a tag, the version can be published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: exec bash scripts/publicar/puerta.sh
 
-      # 2.1.2, R-30: a v* tag is signed only if it is exactly vX.Y.Z, newer than every other vX.Y.Z tag and on a descendant of
-      # the commit of every earlier one (scripts/check-tag-order.sh). A tag refused here is deleted before the next one is
-      # pushed (docs/PUBLICAR.md, section 1). The checkout already fetched every tag; the fetch makes sure, and a failure
-      # stops the job.
-      - name: Check that the tag is the newest version
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          git fetch --tags --force
-          bash scripts/check-tag-order.sh
+  # The only job with the key (a pushed v* tag, or a manual run from main), and it compiles nothing: no Gradle, no plugin, no
+  # crate runs next to it (RP-22). It needs every job that can check something without the key (FA0-02, RA-5), so when the
+  # owner is asked to approve, all of that is already green. A push to main is not one of its runs: a merge needs no approval
+  # (owner's ruling, 31-10-2026). WorkflowHardeningTest has every line of this job and of the others of the chain.
+  firma:
+    if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
+    environment: firma
+    needs: [build, nucleo, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Of the SDK, only apksigner and zipalign (scripts/android-sdk.sh, sdk-versions.properties).
       - name: Install the build-tools, with their SHA-256
@@ -372,6 +387,121 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    # publicar and comprobar-publicada compare with it what they download: the sum of build is that of the unsigned APK.
+    outputs:
+      sha256: ${{ steps.firmado.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Of the SDK, only apksigner, zipalign and aapt2 (scripts/android-sdk.sh, sdk-versions.properties).
+      - name: Install the build-tools, with their SHA-256
+        run: |
+          bash scripts/android-sdk.sh "$RUNNER_TEMP/android-sdk" --solo build-tools
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      # Outside the checkout: an artifact must never replace a script that runs here.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Clavero-sin-firmar
+          path: ${{ runner.temp }}/sin-firmar
+
+      - name: The unsigned APK is the one build checked
+        env:
+          SUMA: ${{ needs.build.outputs.sha256 }}
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Clavero-apk
+          path: ${{ runner.temp }}/firmado
+
+      # Again on the signed APK, where no Gradle has run (R20-3 of the director): aapt2 comes with the pinned build-tools.
+      - name: The manifest of the signed APK
+        run: bash scripts/check-manifest.sh --release "$RUNNER_TEMP/firmado/Clavero.apk"
+
+      - name: Only the signature of the upload key was added
+        id: firmado
+        run: |
+          python3 -I scripts/publicar/comprobar-firma.py --sin-firmar "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" \
+            --firmado "$RUNNER_TEMP/firmado/Clavero.apk" --huella "$UPLOAD_CERT_SHA256"
+          suma="$(sha256sum < "$RUNNER_TEMP/firmado/Clavero.apk" | cut -d ' ' -f 1)"
+          echo "sha256=$suma" >> "$GITHUB_OUTPUT"
+          {
+            echo "### APK firmado"
+            echo
+            echo "Huella SHA-256 del certificado, la de la clave de subida: \`$UPLOAD_CERT_SHA256\`"
+            echo
+            echo "SHA-256 de \`Clavero.apk\`: \`$suma\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Task P.8 (AD-13): the only job that can write, only on a pushed tag, and it never sees the key. What it publishes is what
+  # other jobs checked: the signed APK and the source archive, each with the sum its own job gave, and the licence and the
+  # notices, out of that archive (their files travel with no sum: P6-4 of the review of P.6). scripts/publicar/publicar.py makes a draft, uploads the six files, reads them back and publishes with
+  # its last request; before it, any failure deletes the draft and the job can be run again. With `exec`, a cancellation reaches it.
+  publicar:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, reproducible, puerta, firma, comprobar-firma]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: publicar-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Outside the checkout: an artifact must never replace a script that runs here.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Clavero-apk
+          path: ${{ runner.temp }}/firmado
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Clavero-fuentes
+          path: ${{ runner.temp }}/fuentes
+
+      - name: The six files, and what is published is what was checked
+        env:
+          FIRMADO: ${{ needs.comprobar-firma.outputs.sha256 }}
+          FUENTES: ${{ needs.reproducible.outputs.fuentes }}
+        run: |
+          [[ "$FIRMADO" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::comprobar-firma no ha dado una suma SHA-256."; exit 1; }
+          [[ "$FUENTES" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::reproducible no ha dado una suma SHA-256."; exit 1; }
+          apk="Clavero-$GITHUB_REF_NAME.apk"
+          fuentes="Clavero-${GITHUB_REF_NAME#v}-source.tar.gz"
+          mkdir "$RUNNER_TEMP/publicar"
+          cp "$RUNNER_TEMP/firmado/Clavero.apk" "$RUNNER_TEMP/publicar/$apk"
+          cp "$RUNNER_TEMP/fuentes/$fuentes" "$RUNNER_TEMP/publicar/$fuentes"
+          cd "$RUNNER_TEMP/publicar"
+          echo "$FIRMADO  $apk" > "$apk.sha256"
+          echo "$FUENTES  $fuentes" > "$fuentes.sha256"
+          sha256sum --check --strict "$apk.sha256" "$fuentes.sha256"
+          tar -xzOf "$fuentes" "${fuentes%-source.tar.gz}/LICENSE" > LICENSE.txt
+          tar -xzOf "$fuentes" "${fuentes%-source.tar.gz}/NOTICE" > NOTICE.txt
+
+      - name: Publish, whole or not at all
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          exec python3 -I scripts/publicar/publicar.py --api "$GITHUB_API_URL" --repo "$GITHUB_REPOSITORY" --etiqueta "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" \
+            --notas "docs/versiones/$GITHUB_REF_NAME.md" --bloque scripts/publicar/bloque-notas.md --archivos "$RUNNER_TEMP/publicar"
+
+  # What anyone downloads of the published version, checked without a token that writes. It cannot undo anything: it warns.
+  comprobar-publicada:
+    needs: [build, reproducible, comprobar-firma, publicar]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      attestations: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -396,28 +526,18 @@ jobs:
           [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
           echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: Clavero-apk
-          path: ${{ runner.temp }}/firmado
-
-      - name: Only the signature of the upload key was added
-        run: |
-          python3 -I scripts/publicar/comprobar-firma.py --sin-firmar "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" \
-            --firmado "$RUNNER_TEMP/firmado/Clavero.apk" --huella "$UPLOAD_CERT_SHA256"
-          suma="$(sha256sum < "$RUNNER_TEMP/firmado/Clavero.apk" | cut -d ' ' -f 1)"
-          {
-            echo "### APK firmado"
-            echo
-            echo "Huella SHA-256 del certificado, la de la clave de subida: \`$UPLOAD_CERT_SHA256\`"
-            echo
-            echo "SHA-256 de \`Clavero.apk\`: \`$suma\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: What anyone downloads is what was checked
+        env:
+          FIRMADO: ${{ needs.comprobar-firma.outputs.sha256 }}
+          FUENTES: ${{ needs.reproducible.outputs.fuentes }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publicar/comprobar-publicada.sh "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" "$UPLOAD_CERT_SHA256" "$RUNNER_TEMP/publicada"
 
   # A10d: how many <component> lines of the dependency checksums change against the base. A change there is reviewed
   # as a security change (README, "Verificación de dependencias"). Reads only Git history; no secrets, no Gradle.
   dependency-metadata:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -472,6 +592,7 @@ jobs:
   # Platform-independent sources and unit tests on a plain JVM (toolchain 21), with no Android SDK. No secrets.
   jvm-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -526,6 +647,7 @@ jobs:
   # every tool pinned.
   nucleo:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -906,6 +1028,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: [nucleo]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1071,32 +1194,6 @@ jobs:
       - name: FA0-08 with 16 KB pages
         timeout-minutes: 15
         run: bash scripts/emulador/fa0-08.sh Clavero.apk
-
-  # Attaches the APK of a version tag to that tag's release (created if it does not exist yet). Only after
-  # comprobar-firma has seen the upload key's signature on it. Can write releases, but never sees the key.
-  release-apk:
-    needs: [firma, comprobar-firma]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: Clavero-apk
-
-      - name: Name the APK after the version and write its SHA-256
-        run: |
-          mv Clavero.apk "Clavero-$GITHUB_REF_NAME.apk"
-          sha256sum "Clavero-$GITHUB_REF_NAME.apk" > "Clavero-$GITHUB_REF_NAME.apk.sha256"
-
-      - name: Attach to the release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          files: |
-            Clavero-${{ github.ref_name }}.apk
-            Clavero-${{ github.ref_name }}.apk.sha256
 
   # 3.0, part P, task P.1 (R6-8): the published 2.1.2, checked and signed again with the test key, updated to the APK of
   # build in Google's image, with a vault made there: the copy from before 3.0 is that vault, byte for byte. The same rules

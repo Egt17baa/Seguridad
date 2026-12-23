@@ -5,8 +5,8 @@
 #
 #   GITHUB_REF_NAME=v2.1.2 GITHUB_SHA=<commit> bash scripts/check-tag-order.sh
 #
-# Run by the job firma (.github/workflows/build-apk.yml), on a pushed v* tag, before anything is
-# signed. The tags must already be in the checkout (fetch-depth 0, then git fetch --tags --force in the workflow).
+# Run by scripts/publicar/puerta.sh (the job puerta of .github/workflows/build-apk.yml), on a pushed v* tag, before the
+# signing is approved. The tags must already be in the checkout (fetch-depth 0, then git fetch --tags --force there).
 #
 # Fails (exit 1) if:
 #   - the tag is not exactly vX.Y.Z (lower-case v, three numbers without leading zeros, round 2, m-A): vprueba,
