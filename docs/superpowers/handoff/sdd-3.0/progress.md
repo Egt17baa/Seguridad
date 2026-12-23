@@ -613,3 +613,13 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - CI #195 (`51316963955`, `c20112d4`): acabada; todos los trabajos que corren, en verde, también `emulador-campo`. El cierre de P queda completo.
 - Android 9 (0b.10, paso 1): CI #197 (`51332705223`, `e3d8e344`), lanzada en paralelo con la #196; el commit del flujo, deshecho en `5862bb4a`. V-1 y V-3 del repaso de la 0b.9, hechos (`ecc05639`).
 - **Parte 2, en la línea principal** (`1d5b925d`, desde `9156a0c8`): CI #198 (`51336310043`), lanzada. APK *release* con la clave de prueba: 6 974 807 B, 1 356 561 más que al cerrar la parte 1 (24 %), casi todo por las tres `.so`. `EarlyExitPipeTest` encontró una tubería con `grep -q` en `fuzz.sh`, arreglada. *Fuzzing*, cinco de ocho sin fallos. Empieza el cierre (2.15): auditoría en dos zonas, `code-review` y `security-review`.
+- `code-review` de la parte 2 (`dc15843d..1d5b925d`, nivel alto, solo lectura, sin ejecutar tests): 0 Críticos, 0 Altos, 0 Medios, 3 Bajos y 3 Info.
+  - CR-1 (Bajo): un contacto que deja de leerse por el NFC de Unicode 18 se salta en `checkIncomingCard`, y se pierde el aviso de claves cambiadas. **Pide Ruling:** avisar por el título, o aceptarlo con nombre.
+  - CR-2 (Bajo): `signText` y `verifySignedText` no borran su `CharArray`.
+  - CR-3 (Bajo): seis comentarios del puente y de los códigos que ya no son ciertos.
+  - CR-4 (Info): `streamNonce`, `pkHeader`, `Nucleo.hkdfSha256` y `labelPrefix` solo los usan los tests.
+  - CR-5 (Info): `monton` repetida en `jni/formatos.rs` y `jni/boveda.rs`.
+  - CR-6 (Info): el KDoc de `senderOf` dice «nunca lanza».
+- `security-review` de la parte 2: ninguna vulnerabilidad con confianza de 8 o más. Criterio de la skill aplicado a mano sobre el rango, porque ella toma la rama entera.
+- Textos para el Abogado Digital: solo si CR-1 se arregla con un aviso nuevo.
+- CR-1 va al director con los hallazgos de la auditoría; CR-2 a CR-6, a la ronda de la parte 2 (Ruling: CR-4, a los tests lo que sea posible sin tocar el oráculo; lo demás, con su KDoc y a la parte 7).
