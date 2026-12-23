@@ -677,3 +677,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - Ninguna firma ni mensaje aceptado por la 3.0 y rechazado por la 2.1.2 en 7 000 casos hechos a mano.
 - Ruling: Z2-1 a Z2-5 van a la ronda de la parte 2. Z2-1 se mide además en ART, en el emulador de la CI (`prueba-abort`): lo que haga ahí decide si queda algo por arreglar. Avisar al proyecto `jni` es del dueño, y se le pregunta al final.
 - Puerta de la parte 4 bis: tras subir Compose se repite la comprobación privada del director antes de cerrarla.
+- Owner decision (23-12-2026): «Sí, primero en Windows 11, luego Linux? Y después la extensión del navegador opcional por ahora». Queda como idea para después de la 3.0, al final del plan general; no cambia nada de la 3.0.
