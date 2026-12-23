@@ -507,3 +507,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - R24-1: falta que la CI #191 acabe en verde.
 - El texto de la mudanza no se publica antes del cambio de `applicationId` (R28).
 - Los cambios sin commit del autor no están en esta revisión.
+- CI #191 (`51270544322`, `24bd75a0`, parte P): **toda en verde**; `puerta`, `firma`, `comprobar-firma`, `publicar` y `comprobar-publicada`, saltados, como deben. Cumple la condición de R24-1 para la ronda de P.8; quedan H-1 y los Bajos de su revisión. Su `emulador-campo` es el de antes de la 0b.8: no dice nada del rojo de la #190.
