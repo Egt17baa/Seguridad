@@ -166,13 +166,13 @@ O-1 va tal cual lo escribió. En R-4 se añade una coma: «publicado como borrad
 
 Siguen pendientes O-1 en las notas de `v3.0.0`, O-4, y la web y el manual.
 
-De la ronda de la auditoría (AP-1 a AP-8), sin revisar todavía:
+De la ronda de la auditoría (AP-1 a AP-8). El Abogado les dio el visto bueno sobre `4f10b54a` (`abogado-P-ronda-auditoria.md`); aquí están ya con O-1, R-1 y R-2, aplicados tal cual:
 
-- **`SECURITY.md`, «Claves de firma»:** «El artefacto `Clavero-apk` lleva la firma real, pero no es una versión publicada: tampoco es para usar.»
+- **`SECURITY.md`, «Claves de firma»:** «El artefacto `Clavero-apk` tampoco es para usar: es para probar una versión antes de publicarla, y hasta la 2.1.3 podía llevar la clave de prueba. Descarga Clavero solo desde *Releases*.»
 - **`docs/PUBLICAR.md`, apartado 3, paso 3, y README, «Entorno de firma», paso 4:** «Antes de instalarlo, calcula el SHA-256 del `Clavero.apk` descargado: tiene que ser el del resumen de **comprobar-firma**. El artefacto es `Clavero-apk`, no `Clavero-apk-prueba`.» En el paso 3 sigue: «En el móvil sirve el «Laboratorio de hashes» de la 2.x, o `sha256sum` en Termux. Si no coincide, no lo instales. Después, instálalo en el móvil y pruébalo.»
 - **`docs/PUBLICAR.md`, apartado 3, paso 4:** «sobre ese mismo commit, desde un ordenador que ya tenga el repositorio. Desde el móvil, con Termux. Desde la web no: ahí una etiqueta solo se crea con una *release*, que es lo que dejó vacía la `v2.1.3`. Si no tienes ordenador ni Termux, no sigas.»
-- **`docs/PUBLICAR.md`, apartado 3, «La etiqueta, desde el móvil»:** nuevo entero.
-- **README, «Entorno de firma», paso 3 bis:** «Este entorno protege de los errores del flujo, no de quien ya puede escribir en el repositorio: con su propio flujo podría crear una *release* sobre una etiqueta que ya exista y gastar ese nombre. Sin la clave, no puede firmar un APK como los de Clavero.»
+- **`docs/PUBLICAR.md`, apartado 3, «La etiqueta, desde el móvil»:** nuevo entero. Con los dos avisos de R-2: «No añadas `-a`, `-s` ni `-m`: la etiqueta llevaría el nombre y el correo que tenga puestos Git, y serían públicos.» y «El testigo puede seguir en el portapapeles: copia otra cosa encima. No lo enseñes en una captura.»
+- **README, «Entorno de firma», paso 3 bis:** «Este entorno protege de los errores del flujo, no de quien ya puede escribir en el repositorio: con su propio flujo podría crear una *release* sobre una etiqueta que ya exista, con los archivos que quisiera, y gastar ese nombre. Sin la clave, no puede firmar un APK como los de Clavero.»
 - **README, «Repetir el APK publicado»:** «La CI lo hace en la imagen `ubuntu-26.04` de GitHub.»
 - **README, lista de trabajos y tabla:** **prueba-abort** y **prueba-campo**, «a mano, fuera de `main`».
 - **`.github/pull_request_template.md`:** «los secretos de firma solo existen en el entorno `firma`, solo los lee el paso que ejecuta `firmar.sh` y nunca un trabajo que compila».

@@ -261,10 +261,17 @@ class PublicarTest {
         assertTrue("--ks-key-alias \"\$CLAVE_ALIAS\"" in signs && "the alias, which is not a secret by itself" in signs)
         val image = Regex("(?s)\n  reproducible:\n.*?runs-on: (\\S+)").find(read(".github/workflows/build-apk.yml"))!!.groupValues[1]
         says("README.md", read("README.md"), "Temurin 21.0.13.1+2. La CI lo hace en la imagen `$image` de GitHub.")
-        says("SECURITY.md", read("SECURITY.md"), "El artefacto `Clavero-apk` lleva la firma real, pero no es una versión publicada")
+        // O-1 of the Abogado on these texts: until 2.1.3 an artifact of that name could have the test key, so nothing says it has the real one.
+        says(
+            "SECURITY.md", read("SECURITY.md"),
+            "no son versiones de Clavero para usar. El artefacto `Clavero-apk` tampoco es para usar: es para probar una versión antes de " +
+                "publicarla, y hasta la 2.1.3 podía llevar la clave de prueba. Descarga Clavero solo desde *Releases*.",
+        )
+        for (doc in documents) assertFalse(doc, "lleva la firma real" in flat(read(doc)))
         says(
             "README.md, step 3 bis", read("README.md").substringAfter("- [ ] 3 bis.").substringBefore("\n- ["),
-            "Este entorno protege de los errores del flujo, no de quien ya puede escribir en el repositorio",
+            "Este entorno protege de los errores del flujo, no de quien ya puede escribir en el repositorio: con su propio flujo podría crear una " +
+                "*release* sobre una etiqueta que ya exista, con los archivos que quisiera, y gastar ese nombre. Sin la clave, no puede firmar un APK como los de Clavero.",
         )
         // AP-2: neither app that is only for tests is made on main.
         assertFalse("también desde `main`" in read("README.md"))
@@ -284,6 +291,9 @@ class PublicarTest {
             "from the phone", phone,
             "*Only select repositories*", "*Contents*: *Read and write*", "*Expiration*", "**Borra el testigo**", "No lo escribas en una orden ni en la dirección",
         )
+        // R-2 of the Abogado: each one at the end of its step.
+        says("step 4", phone.substringAfter("\n4. ").substringBefore("\n5. ") + "|", "No añadas `-a`, `-s` ni `-m`: la etiqueta llevaría el nombre y el correo que tenga puestos Git, y serían públicos. |")
+        says("step 7", phone.substringAfter("\n7. ").substringBefore("\n\n") + " |", "El testigo puede seguir en el portapapeles: copia otra cosa encima. No lo enseñes en una captura. |")
         val orders = Regex("(?s)```bash\n(.*?)```").findAll(phone).flatMap { it.groupValues[1].lines() }.map { it.trim() }.filter { it.isNotEmpty() }.toList()
         assertEquals(
             listOf(

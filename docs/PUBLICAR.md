@@ -126,6 +126,8 @@ Con Termux, una terminal para Android. Cambia `<commit>` por el commit entero de
    git rev-parse 'refs/tags/vX.Y.Z^{commit}'
    ```
 
+   No añadas `-a`, `-s` ni `-m`: la etiqueta llevaría el nombre y el correo que tenga puestos Git, y serían públicos.
+
 5. **Enviarla.** En *Username*, `Egt17baa`. En *Password*, pega el testigo: no se ve nada al pegarlo, y es normal. No lo escribas en una orden ni en la dirección, porque quedaría en el historial. `-c credential.helper=` hace que Git no lo guarde.
 
    ```bash
@@ -141,7 +143,7 @@ Con Termux, una terminal para Android. Cambia `<commit>` por el commit entero de
    rm -rf clavero-etiqueta
    ```
 
-7. **Borra el testigo** en la misma página de GitHub (*Delete*), aunque caduque solo.
+7. **Borra el testigo** en la misma página de GitHub (*Delete*), aunque caduque solo. El testigo puede seguir en el portapapeles: copia otra cosa encima. No lo enseñes en una captura.
 
 Sigue en el paso 5 de arriba.
 
