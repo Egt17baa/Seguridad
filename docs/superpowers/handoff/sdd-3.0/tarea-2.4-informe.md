@@ -78,6 +78,25 @@ Sobre `45200f3d`, salvo donde se dice:
 - Con `Secret.RawKey` el coste no se comprueba, como hasta ahora: no se usa ni se escribe.
 - En la rama `else` de `if (x is Secret.Password)`, el test se fía de esa condición.
 
+## Corrección (23-12-2026): Android quita un carácter más
+
+La CI #198 dio rojo en `emulador`: «ART falla con la guarda: espacios». La lista del núcleo es la de la JVM, y en Android `Character.isWhitespace` y `isSpaceChar` están escritos de otra manera.
+
+- **Leído en AOSP:** Android quita también **U+180E** (separador de vocales mongol), y nada más. Las dos funciones son iguales, letra por letra, en Android 13, 14, 15 y 16. **Falta la medida en Android:** desde ahora `ComprobarArt` escribe qué caracteres cambian, así que la próxima CI lo dice. Seguirá en rojo hasta que se decida.
+- **Qué supone,** con uno de esos caracteres dentro. La columna de la 2.1.2 sale de su código con la respuesta de Android puesta a mano, en la JVM:
+
+| Dónde está el U+180E | 2.1.2 en Android | 3.0 de hoy |
+|---|---|---|
+| En cualquier sitio de un `SG1:` | Lo abre | Lo rechaza |
+| Dentro o detrás de una firma, o en los extremos del bloque | Válida | La rechaza |
+| Al principio o al final de un texto que **firma la 3.0** | **«La firma no es válida»** | Válida |
+| Al principio o al final de un texto que firma la 2.1.2 | Válida | Válida |
+| En medio de un texto firmado | Válida | Válida |
+
+- **Los mensajes, las tarjetas, las claves en hex y los nombres de archivo no cambian:** ahí los espacios los sigue quitando Kotlin.
+- **Propuesta para el director, sin aplicar:** añadir U+180E a `es_espacio`. Con ese cambio, probado en una copia, los once casos dan lo mismo que la 2.1.2 en Android. No abre nada que la 2.1.2 no abra, y ese carácter no se ve.
+- **Efecto en los tests:** fallan dos, y solo por ese carácter. `TextoDiferencialTest.espaciosDeKotlin` pasaría a esperar los de la JVM más U+180E. `CaracterizacionTest.sg1` compara las 65 536 unidades con el oráculo en la JVM y **no se toca sin su permiso**: hace falta esa excepción, con nombre.
+
 ## Revisión experto-seguridad-cripto
 
 - Sin primitivas nuevas ni cambios de formato. Los datos asociados son los bytes recibidos (`nucleo/src/formato/texto.rs:96`).

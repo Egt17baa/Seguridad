@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.pruebaabort
 
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -10,22 +9,28 @@ import java.util.concurrent.atomic.AtomicReference
 // In compiled code a null access and a stack overflow are a SIGSEGV that ART turns into an exception, and its collector may
 // use SIGBUS; if the guard went before ART's handlers, the process would end here instead. Only in the test variant.
 
-/** The three checks and [espaciosComoEnLaJvm], each with its name for the line. A process that closes has failed too: there is no line then. */
+/** The three checks and [espaciosDistintos], each with its name for the line. A process that closes has failed too: there is no line then. */
 internal fun comprobarArt(): String {
-    val mal = listOf("nulo" to ::nuloDaExcepcion, "pila" to ::pilaDaExcepcion, "recolector" to ::recolectaConHilosLeyendo, "espacios" to ::espaciosComoEnLaJvm)
-        .filterNot { (_, comprueba) -> comprueba() }.map { it.first }
+    val mal = listOf("nulo" to ::nuloDaExcepcion, "pila" to ::pilaDaExcepcion, "recolector" to ::recolectaConHilosLeyendo)
+        .filterNot { (_, comprueba) -> comprueba() }.map { it.first } + listOfNotNull(espaciosDistintos()?.let { "espacios ($it)" })
     return if (mal.isEmpty()) ART_BIEN else ART_MAL + mal.joinToString() + "."
 }
 
+/** The core's fixed list of white space (`es_espacio`, `nucleo/src/formato/texto.rs`). TextoDiferencialTest.espaciosDeKotlin checks this copy. */
+private val ESPACIOS_DEL_NUCLEO = listOf(
+    0x09..0x0D, 0x1C..0x20, 0xA0..0xA0, 0x1680..0x1680, 0x2000..0x200A, 0x2028..0x2029, 0x202F..0x202F, 0x205F..0x205F, 0x3000..0x3000,
+)
+
 /**
  * 3.0, part 2, task 2.4 (R16-1): the core has a fixed list of the characters that Kotlin's `Char.isWhitespace` takes out of an
- * `SG1:` (`nucleo/src/formato/texto.rs`), and here Android is the one that must agree with it: the SHA-256 of its 65,536
- * answers, one byte each. The same value is computed on the JVM in TextoDiferencialTest.espaciosDeKotlin.
+ * `SG1:`, and here Android is the one that must agree with it, in its 65,536 answers. Null if it does; if not, which ones
+ * differ (code points, nobody's data). [esEspacio] is only for the test.
  */
-internal fun espaciosComoEnLaJvm(): Boolean {
-    val respuestas = ByteArray(0x10000) { if (it.toChar().isWhitespace()) 1 else 0 }
-    val resumen = MessageDigest.getInstance("SHA-256").digest(respuestas).toHexString()
-    return resumen == "bfe25394f7ba417eb98b41af3670a30b0476a2616fb48fa365187838b7969e51"
+internal fun espaciosDistintos(esEspacio: (Char) -> Boolean = { it.isWhitespace() }): String? {
+    fun lista(l: List<Int>) = l.take(20).joinToString(" ") { "U+" + it.toString(16).uppercase().padStart(4, '0') } + if (l.size > 20) " y ${l.size - 20} más" else ""
+    val (deAndroid, delNucleo) = (0..0xFFFF).filter { c -> esEspacio(c.toChar()) != ESPACIOS_DEL_NUCLEO.any { c in it } }.partition { esEspacio(it.toChar()) }
+    if (deAndroid.isEmpty() && delNucleo.isEmpty()) return null
+    return "solo Android: ${lista(deAndroid).ifEmpty { "ninguno" }}; solo el núcleo: ${lista(delNucleo).ifEmpty { "ninguno" }}"
 }
 
 internal class Caja(@JvmField val valor: Int)
