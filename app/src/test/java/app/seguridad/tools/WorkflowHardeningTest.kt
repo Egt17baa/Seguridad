@@ -681,7 +681,7 @@ class WorkflowHardeningTest {
         needs(
             "campo.sh", "comprobar_apk \"\$1\"", "py autoprueba", "[ \"\${#orden_de_fallos[@]}\" -gt 0 ] || return 0", "\n    falla \"\$1: fallos distintos",
             // Only what the test app may answer reaches the log.
-            "\n    autoprueba_de_dato\n", "[ -z \"\$(dato \"\$trabajo/teclado.txt\")\" ] || falla", "no recibía lo que se escribe hasta tocar otro campo",
+            "\n    autoprueba_de_dato\n", "\n    autoprueba_de_lo_comun\n", "[ -z \"\$(dato \"\$trabajo/teclado.txt\")\" ] || falla", "no recibía lo que se escribe hasta tocar otro campo",
         )
         val contrato = code.getValue("campo-contrato.sh")
         if (contrato.indexOf("Controles: bien.") !in 0 until contrato.indexOf("for vez in 1 2 3; do")) problems += "campo-contrato.sh runs without its controls first"
@@ -801,6 +801,7 @@ class WorkflowHardeningTest {
         for ((from, to) in listOf(
             "py autoprueba" to "cat \"\$trabajo/resumen.txt\"",
             "\n    autoprueba_de_dato\n" to "\n",
+            "\n    autoprueba_de_lo_comun\n" to "\n",
             "pon_teclado \"\$paquete\" \"\$ESPERA_TECLADO\"" to "adb_ shell ime enable \"\$teclado\"",
             "    falla \"\$1: fallos distintos" to "    di \"\$1: fallos distintos",
         )) assertTrue(from, emulatorScripts(without("campo.sh", from, to)).isNotEmpty())

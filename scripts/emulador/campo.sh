@@ -160,12 +160,13 @@ recibe() {
 # is touched before, which makes Android give it a new connection; $recuperado says that it was needed. In a field of ours that
 # is a failure: it had gone deaf, as in row 18, and that must not end in green because the script brought it back. One that could
 # not be touched, because the screen could not be read, has not gone deaf: nobody has tried it (CI #190).
+# And until it has been tried no other one is touched: that could cure it unseen.
 enfoca() {
     local intento otro="De hoy" probado=""
     case "$1" in "De hoy") otro="Buscar" ;; "Propio del diálogo") otro="De Android" ;; esac
     motivo="" recuperado=""
     for intento in 1 2 3; do
-        if [ "$intento" -gt 1 ]; then toca_campo "$otro" || true; recuperado="$probado"; fi
+        if [ -n "$probado" ]; then toca_campo "$otro" || true; recuperado=1; fi
         pantalla_dice vacia || true
         if toca_campo "$1"; then
             if escribe confirma 0037; then
@@ -188,10 +189,49 @@ enfoca() {
     return 1
 }
 
+# caso_de_enfoca <deaf or nothing> <times that the screen cannot be read>: enfoca itself, with an invented screen where touching
+# another field cures ours. It must be a failure whenever it was deaf, and never if it was not (T-1 of the second review of 0b.8).
+caso_de_enfoca() (
+    sordo="$1" ilegibles="$2" en="" dicho=hecho n_recuperados=0
+    sleep() { :; }
+    pantalla_dice() { :; }
+    escribe() { :; }
+    limpia() { :; }
+    hay_texto() { quien="$en 1"; if [ "$en" = Propio ] && [ -n "$sordo" ]; then quien=nadie; fi; }
+    fallo() { echo "$1 $2"; }
+    toca_campo() {
+        tocado=""
+        if [ "$ilegibles" -gt 0 ]; then ilegibles=$((ilegibles - 1)); return 1; fi
+        tocado=1 en="$1"
+        if [ "$1" != Propio ]; then sordo=""; fi
+    }
+    enfoca Propio || echo "no se puede"
+)
+# caso_de_cierres <what the counter says, or nothing if it fails>: mira_cierres with an invented Android (T-2).
+caso_de_cierres() (
+    cuenta="$1"
+    sleep() { :; }
+    adb_() { echo 36; }
+    py() { [ -n "$cuenta" ] && echo "$cuenta"; }
+    fallo() { echo "$1"; }
+    mira_cierres 2> /dev/null
+)
+autoprueba_de_lo_comun() {
+    local ilegibles
+    for ilegibles in 0 1 2; do
+        [ -z "$(caso_de_enfoca "" "$ilegibles")" ] || falla "«enfoca» da por sordo un campo que escribe ($ilegibles lecturas de la pantalla fallidas)."
+    done
+    for ilegibles in 0 1; do
+        [ "$(caso_de_enfoca sordo "$ilegibles")" = "«Propio» no recibía lo que se escribe hasta tocar otro campo" ] || falla "«enfoca» da por bueno un campo sordo ($ilegibles lecturas de la pantalla fallidas)."
+    done
+    [ -z "$(caso_de_cierres "2 0")" ] && [ -n "$(caso_de_cierres "0 0")" ] && [ -n "$(caso_de_cierres "2 1")" ] && [ -n "$(caso_de_cierres "")" ] || falla "«mira_cierres» da por bueno lo que no se ha podido contar."
+}
+
 # comienza <apk>: the test app, just installed.
 comienza() {
     py autoprueba
     autoprueba_de_dato
+    autoprueba_de_lo_comun
     comprobar_apk "$1" "$paquete"
     # One left by an earlier step: Android takes a moment to forget its keyboard too, and that one must not pass for the new one.
     adb_ uninstall "$paquete" > /dev/null 2>&1 || true
@@ -268,7 +308,10 @@ listo() {
         hay_texto
         if [ "$quien" = "$2 1" ] && limpia; then return 0; fi
     fi
-    if [ -n "${PROPIOS[$2]:-}" ] && pide foco && [ "$dicho" = "${PROPIOS[$2]}" ]; then n_revividos=$((n_revividos + 1)); fi
+    if [ -n "${PROPIOS[$2]:-}" ] && pide foco && [ "$dicho" = "${PROPIOS[$2]}" ]; then
+        n_revividos=$((n_revividos + 1))
+        apunta "Un campo propio con el foco que no escribía y se ha tocado otra vez" "$1"
+    fi
     enfoca "$2" || { fallo "$1" "no se puede escribir en «$2»: $motivo"; return 1; }
 }
 opciones_del_menu=""
@@ -302,7 +345,7 @@ mira_cierres() {
     adb_ shell am force-stop "$paquete" > /dev/null 2>&1 || true
     sleep 2
     adb_ shell dumpsys activity exit-info "$paquete" > "$trabajo/dumpsys.txt" 2> /dev/null || true
-    read -r todos malos < <(py cierres "$trabajo/dumpsys.txt") || true
+    read -r todos malos < <(py cierres "$trabajo/dumpsys.txt" || echo 0 0) || true
     rm -f "$trabajo/dumpsys.txt"
     if [ "$todos" -eq 0 ]; then fallo "B10, cierres" "Android no apunta ni el que acaba de pedir el guion: no ver ninguno no prueba nada"
     elif [ "$malos" -gt 0 ]; then fallo "B10, cierres" "Android apunta $malos cierres por un fallo o por no responder"; fi

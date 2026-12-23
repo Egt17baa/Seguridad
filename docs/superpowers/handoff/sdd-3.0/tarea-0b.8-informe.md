@@ -104,6 +104,19 @@ Con el `adb` falso puesto a hacer lo de 1, 3 y 4, el guion anterior da los mismo
 | S-7 | Un campo propio que ya tenía el foco y ha habido que tocar otra vez se cuenta aparte, en «Lecturas:» | |
 | S-8 | `cuenta_cierres` pasa a `emulador.py`, con un registro de ejemplo en el formato de `ApplicationExitInfo.dump` | |
 
+## El segundo repaso, `tarea-0b.8-repaso.md` (en su commit)
+
+| Hallazgo | Qué se ha hecho | Rojo antes |
+|---|---|---|
+| T-1 | `enfoca` no toca otro campo hasta haber probado este. Un campo sordo es fallo también si la pantalla no se puede leer la primera vez | Sí: «da por bueno un campo sordo (1 lecturas de la pantalla fallidas)» |
+| T-2 | `mira_cierres`: si el contador no responde, cuenta 0 y 0, que es fallo | Sí: «da por bueno lo que no se ha podido contar» |
+| T-3 | Cada campo propio revivido sale en lo que se apunta, con la medida en que pasó | |
+| T-4 | Espera a la #192: si las seis órdenes tardías dan `hecho`, `tarde` exigirá solo eso | |
+
+Los casos de T-1 y T-2 están en `autoprueba_de_lo_comun` (`campo.sh`). Corre antes de instalar la app en los guiones del campo, y usa las funciones reales con una pantalla y un Android inventados.
+
+**La #192 no lleva esto, así que no confirma la causa 2 aunque salga verde.** La decide la siguiente.
+
 ## Desvíos del plan
 
 1. **El control de los eventos es «De Android», no «Buscar».** Los campos de Compose no mandan eventos si solo escucha `uiautomator`. Está en el diálogo, no guarda su texto y pide al teclado que no aprenda. El plan queda corregido.
