@@ -188,7 +188,7 @@ class CampoSecretoView(context: Context) : View(context) {
         insertar(context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text)
 
     private fun vaciar() {
-        campo?.logica?.vaciar()
+        campo?.logica?.let { vaciaSinTeclado(turno, it) }
         // The keyboard did not ask for this: it starts again, with nothing of what it was composing.
         teclado.restartInput(this)
     }

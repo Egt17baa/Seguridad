@@ -44,18 +44,20 @@ COPIAS=(
     "la orden de copiar del teclado||||16908321"
     "la orden de cortar del teclado||||16908320"
 )
-# copia_con <row of COPIAS> <adb|teclado>: 1 if that row has no such way.
+# copia_con <row of COPIAS> <adb|teclado>: 1, with $motivo, if an order does not arrive. That the field refuses it is an answer.
 copia_con() {
     local nombre entrada tecla meta id
+    motivo="la orden no llega"
     IFS='|' read -r nombre entrada tecla meta id <<< "$1"
-    ordena menu - "$SELECCIONAR_TODO" || true
-    combina 113 29 || true
-    if [ "$2" = teclado ] && [ -n "$id" ]; then ordena menu - "$id" || true
-    elif [ "$2" = teclado ]; then ordena tecla - "$tecla" "$meta" || true
+    llega ordena menu - "$SELECCIONAR_TODO" && combina 113 29 || return 1
+    if [ "$2" = teclado ] && [ -n "$id" ]; then llega ordena menu - "$id" || return 1
+    elif [ "$2" = teclado ]; then llega ordena tecla - "$tecla" "$meta" || return 1
     # shellcheck disable=SC2086
-    else adb_ shell input $entrada > /dev/null 2>&1 || true; fi
+    else adb_ shell input $entrada > /dev/null 2>&1 || return 1; fi
     sleep 0.5
 }
+# llega ordena …: the field has answered, whether it did it or refused it.
+llega() { "$@" && [[ "$dicho" == hecho || "$dicho" == rechazado ]]; }
 copias_buenas=()
 control_b4() {
     local fila via vias sin=""
@@ -67,7 +69,7 @@ control_b4() {
             # What was selected goes with the empty text: deleting before the cursor would leave it.
             escribe confirma || true
             if ! { limpia && escribe confirma 006700610074006f && pide pon; }; then enfoca "Buscar" || true; sin+="${fila%%|*} ($via), sin medir; "; continue; fi
-            copia_con "$fila" "$via"
+            copia_con "$fila" "$via" || { sin+="${fila%%|*} ($via), sin medir; "; continue; }
             pide portapapeles || true
             if [ "$dicho" = "otra cosa" ]; then copias_buenas+=("$via|$fila"); else sin+="${fila%%|*} ($via); "; fi
         done
@@ -79,39 +81,30 @@ control_b4() {
 b4() {
     local ver="$1" con="" una fila via que
     if [ "$ver" = ver ]; then con=" con «Ver»"; fi
-    pide "$ver" || true
+    if ! pide "$ver" || [ "$dicho" != hecho ]; then fallo "B4, preparar «Propio»$con" "la pantalla dice: $dicho"; return; fi
     for una in "${copias_buenas[@]}"; do
         via="${una%%|*}"
         fila="${una#*|}"
         que="B4, ${fila%%|*} ($via) en «Propio»$con"
         listo "$que" "Propio" || continue
         escribe confirma "$CLAVE" && pide pon || { fallo "$que" "no se puede preparar: $dicho"; continue; }
-        copia_con "$fila" "$via"
+        copia_con "$fila" "$via" || { fallo "$que" "$motivo ($dicho)"; continue; }
         pide portapapeles || true
         [ "$dicho" = prueba ] || fallo "$que" "el portapapeles dice: $dicho"
-        exige "$que" "Propio" bien=Clavero-93 vacío= || true
+        exige "$que" "Propio" bien=Clavero-93 vacío= || continue
+        # Its control: the same way does reach this field.
+        case "$via$fila" in
+            adb*) teclas "$TECLA_X" || true ;;
+            *"||||"*) ordena confirma 0078 || true ;;
+            *) ordena tecla - "$TECLA_X" || true ;;
+        esac
+        exige "$que, y una letra por la misma vía" "Propio" bien=Clavero-93x "no llega=Clavero-93" vacío= || true
     done
     que="B4, el menú de la pulsación larga en «Propio»$con"
     if listo "$que" "Propio" && escribe confirma "$CLAVE" && abre_menu "Propio"; then
         [ "$opciones_del_menu" = "Pegar, Vaciar" ] || fallo "$que" "tiene: $opciones_del_menu"
     else fallo "$que" "${motivo:-$dicho}"; fi
     pide oculta || true
-}
-# abre_menu <field>: held, and what its menu has in $opciones_del_menu. The screen that has it stays in $trabajo/ui.xml.
-abre_menu() {
-    local fin
-    motivo=""
-    sitio_de "$1" || return 1
-    # shellcheck disable=SC2086
-    adb_ shell input swipe $xy $xy 900 > /dev/null 2>&1 || { motivo="no se puede tocar la pantalla"; return 1; }
-    fin=$((SECONDS + 10))
-    while [ "$SECONDS" -lt "$fin" ]; do
-        n_pantallas=$((n_pantallas + 1))
-        if pantalla_ventanas && opciones_del_menu="$(py menu "$trabajo/ui.xml")" && [ "$opciones_del_menu" != "ninguna opción" ]; then return 0; fi
-        sleep 1
-    done
-    motivo="no sale ningún menú tras mantener pulsado «$1»"
-    return 1
 }
 
 # --- B7: the keys of adb, which are Maestro's too ---
@@ -131,7 +124,7 @@ b7() {
     adb_ shell input text z > /dev/null 2>&1 || true
     sleep 0.5
     hay_texto
-    if [ "$quien" != "$con_foco" ]; then sleep 1; hay_texto; fi
+    if [ "$quien" != "$con_foco" ]; then sleep 1; hay_texto; if [ "$quien" = "$con_foco" ]; then n_tarde=$((n_tarde + 1)); fi; fi
     [ "$quien" = "$con_foco" ] || fallo "$que, Intro" "tras Intro y otra letra hay texto en: $quien; tenía que ser: $con_foco"
 }
 
@@ -263,7 +256,7 @@ enfoca_g() {
         # shellcheck disable=SC2086
         if sitio_de "$1" && adb_ shell input tap $xy > /dev/null 2>&1 && ve_gboard a && limpia_g && teclea a; then
             mide "$1" bien=a "una A mayúscula=A" nada=
-            if [ "$cual" = bien ] && limpia_g; then return 0; fi
+            if [ "$cual" = bien ] && limpia_g; then if [ "$intento" -gt 1 ]; then n_recuperados=$((n_recuperados + 1)); fi; return 0; fi
             motivo="al tocar la «a» de Gboard: $cual"
         fi
         sleep 1
@@ -377,7 +370,7 @@ palabras() {
     if [ "$cual" = bien ] && pantalla_ventanas; then apunta "$que" "$(py tira "$trabajo/ui.xml" "$gboard" cas)"; else apunta "$que" "sin medir"; fi
 }
 
-xy="" motivo="" opciones_del_menu="" lo_que_pide=""
+xy="" motivo="" lo_que_pide=""
 vez=0
 if [ "$modo" = todo ]; then
     control_b4
@@ -416,7 +409,7 @@ if [ "$modo" = todo ]; then
     if pon_gboard; then
         for vez in 1 2 3; do
             for campo in "De hoy" "Propio"; do
-                if ! enfoca_g "$campo"; then fallo "Gboard en «$campo»" "no se puede escribir en él: $motivo"; continue; fi
+                if ! enfoca_g "$campo"; then fallo "B5, Gboard en «$campo»" "no se puede escribir en él: $motivo"; continue; fi
                 if [ "$campo" = Propio ]; then pide cuentas || true; r24; fi
                 b5 "$campo"
                 b5_emoji "$campo"
@@ -429,7 +422,7 @@ if [ "$modo" = todo ]; then
             echo "Vez $vez de 3, con Gboard: hecho, a los $SECONDS s."
         done
         [ "$(pid_de "$paquete")" = "$pid" ] || fallo "La app de prueba" "se ha cerrado con Gboard"
-    else fallo "Gboard" "no se puede usar: $motivo"; fi
+    else fallo "B5, Gboard" "no se puede usar: $motivo"; fi
 fi
 mira_cierres
 adb_ shell "ime reset" > /dev/null 2>&1 || true
@@ -439,19 +432,19 @@ rm -f "$trabajo/ui.xml" "$trabajo/gboard.xml" "$trabajo/resumen.txt" "$trabajo/t
 di "B7, las teclas de adb: $(bien_en B7)."
 if [ "$modo" = todo ]; then
     di "B4, copiar y cortar: $(bien_en B4)."
+    di "B5, Gboard: $(bien_en B5)."
     if [ -n "$cuentas_leidas" ]; then
-        di "B5, Gboard: $(bien_en B5)."
         di "R-24, el campo pide a Gboard: ${lo_que_pide:-sin medir}."
         di "R16-15, Gboard en «Propio»: escribe en composición $compone veces, y con una composición abierta borra $borra veces y manda $retrocede retrocesos. Pide otro sitio del cursor, que el campo rechaza, $rechaza veces."
         if [ $((borra + retrocede)) -gt 0 ]; then
             di "**VUELVE AL DIRECTOR (R16-15):** Gboard borra a mitad de una composición en un campo de contraseña."
             echo "::warning::VUELVE AL DIRECTOR (R16-15): Gboard borra a mitad de una composición en un campo de contraseña."
         fi
-    else di "B5, Gboard: SIN MEDIR."; fi
+    else di "Las cuentas de Gboard, sin medir."; fi
     di "H-8, una tecla por una conexión vieja: $(bien_en H-8)."
 fi
-di "B10, ningún cierre: $(bien_en B10 | cut -d , -f 1)."
+if [ -n "$sin_registro" ]; then di "B10, ningún cierre: sin medir (este Android no lo apunta)."; else di "B10, ningún cierre: $(bien_en B10 | cut -d , -f 1)."; fi
 di_apuntes
-di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s."
+di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados."
 cuenta_fallos "El campo no se porta como se espera"
 echo "El campo se porta como se espera."

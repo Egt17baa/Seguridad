@@ -87,6 +87,28 @@ class TurnoDelTecladoTest {
         assertEquals("ab", texto())
     }
 
+    /** R-1 of the review of tasks 0b.6 and 0b.7: an order that was on its way does not bring back what «Vaciar» has just deleted. */
+    @Test
+    fun trasVaciarLoQueVeniaDeCaminoNoVuelve() {
+        for (nuevaAntes in listOf(false, true)) {
+            val vieja = turno.pide()
+            compone(vieja, "clave")
+            vaciaSinTeclado(turno, logica)
+            assertFalse(compone(vieja, "clavero"))
+            assertEquals("", texto())
+            assertTrue("the view has to ask for another", turno.seQuedoSin)
+            val nueva = turno.pide()
+            if (nuevaAntes) assertTrue(confirma(nueva, "n"))
+            assertFalse(compone(vieja, "clavero"))
+            turno.cierra(vieja)
+            if (!nuevaAntes) assertTrue(confirma(nueva, "n"))
+            assertTrue(confirma(nueva, "o"))
+            assertEquals("the new one writes first: $nuevaAntes", "no", texto())
+            assertFalse(turno.seQuedoSin)
+            vaciaSinTeclado(turno, logica)
+        }
+    }
+
     /** One that never wrote and is closed does not end what another one is composing. */
     @Test
     fun cerrarUnaSinUsarNoTocaNada() {

@@ -186,7 +186,7 @@ for nombre in "Fila 14 en «De hoy»" "Fila 17 en «De hoy»" "Fila 18 en «De h
     di "Se apunta. $nombre: ${que#apunta: }."
 done
 di "Se apunta. Avisos al teclado tras elegir un sitio que no es el final: «De hoy», ${avisos_al_elegir["De hoy"]:-sin medir}; «Propio», ${avisos_al_elegir["Propio"]:-sin medir}."
-di "B10, ningún cierre: $(bien_en B10 | cut -d , -f 1)."
-di "Lecturas: $n_ordenes órdenes al teclado, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s."
+if [ -n "$sin_registro" ]; then di "B10, ningún cierre: sin medir (este Android no lo apunta)."; else di "B10, ningún cierre: $(bien_en B10 | cut -d , -f 1)."; fi
+di "Lecturas: $n_ordenes órdenes al teclado, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados."
 cuenta_fallos "El contrato no se cumple"
 echo "El contrato se cumple."

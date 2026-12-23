@@ -23,7 +23,7 @@ cuantos_con() { case "$1" in "Propio del diálogo" | "De Android") echo "$EN_DIA
 # «Clavero-93», what row 1 writes.
 CLAVE=0043006c0061007600650072006f002d00390033
 
-n_ordenes=0 n_resumenes=0 n_pantallas=0 n_tarde=0
+n_ordenes=0 n_resumenes=0 n_pantallas=0 n_tarde=0 n_recuperados=0
 declare -A fallos=() mala=()
 orden_de_fallos=()
 # fallo <row, or the measure> <text>: said at once the first time; all of them again at the end.
@@ -34,8 +34,24 @@ fallo() {
     fallos[$que]=$((${fallos[$que]:-0} + 1))
 }
 
-# What an answer of the test app may be, so that nothing else reaches the log.
-dato() { tr -d '\r' < "$1" | sed -n 's/^Broadcast completed: result=-1, data="\([0-9a-zñóíá -]*\)"$/\1/p'; }
+# What an answer of the test app may be, so that nothing else reaches the log: these phrases, or figures, alone or after what the
+# node has or before whether the keyboard reads the text. Any other one is as if there were none.
+FRASES='hecho|rechazado|sin campo|sin respuesta|orden desconocida|hexadecimal no válido|prueba|vacío|otra cosa|no estaba|sigue|con foco|sin foco|encendida|apagada|midiendo|no se puede medir'
+CIFRAS='(0x[0-9a-f]{1,8}|[0-9]{1,9}|-)( (0x[0-9a-f]{1,8}|[0-9]{1,9}|-)){0,5}( sí| no)?'
+DEL_NODO='((clave|editable|enfocable|nombre|pegar|poner|copiar|cortar) )*([0-9]{1,5}|otro texto)'
+dato() { tr -d '\r' < "$1" | sed -nE "s/^Broadcast completed: result=-1, data=\"($FRASES|$CIFRAS|$DEL_NODO)\"\$/\\1/p"; }
+# autoprueba_de_dato: what may pass and what may not.
+autoprueba_de_dato() {
+    local uno
+    for uno in "hecho" "no se puede medir" "3 0x81 0x3000005 0" "1 -" "10 0 0 10 - sí" "2100 4800" "clave editable enfocable nombre pegar poner 10" "clave otro texto"; do
+        printf 'Broadcasting: x\nBroadcast completed: result=-1, data="%s"\n' "$uno" > "$trabajo/teclado.txt"
+        [ "$(dato "$trabajo/teclado.txt")" = "$uno" ] || falla "El filtro de las respuestas no deja pasar una de las suyas."
+    done
+    for uno in "casa secreta" "hecho casa" "clavero 93" "casa" "10 casa"; do
+        printf 'Broadcast completed: result=-1, data="%s"\n' "$uno" > "$trabajo/teclado.txt"
+        [ -z "$(dato "$trabajo/teclado.txt")" ] || falla "El filtro de las respuestas deja pasar un texto."
+    done
+}
 # ordena <order> [hex] [n] [modifiers]: to the keyboard; its answer in $dicho. Not in a $(…): it counts.
 ordena() {
     local args=(--es orden "$1")
@@ -134,7 +150,8 @@ recibe() {
     [ "$quien" = "$1 1" ] && limpia
 }
 # enfoca <field>: touched, empty and proved to be the one that gets what is typed. If touching it is not enough, another field
-# is touched before, which makes Android give it a new connection; $recuperado says that it was needed.
+# is touched before, which makes Android give it a new connection; $recuperado says that it was needed. In a field of ours that
+# is a failure: it had gone deaf, as in row 18, and that must not end in green because the script brought it back.
 enfoca() {
     local intento otro="De hoy"
     case "$1" in "De hoy") otro="Buscar" ;; "Propio del diálogo") otro="De Android" ;; esac
@@ -145,7 +162,13 @@ enfoca() {
         if toca_campo "$1"; then
             if escribe confirma 0037; then
                 hay_texto
-                if [ "$quien" = "$1 1" ] && limpia; then return 0; fi
+                if [ "$quien" = "$1 1" ] && limpia; then
+                    if [ -n "$recuperado" ]; then
+                        n_recuperados=$((n_recuperados + 1))
+                        case "$1" in Propio*) fallo "«$1»" "no recibía lo que se escribe hasta tocar otro campo" ;; esac
+                    fi
+                    return 0
+                fi
                 motivo="al escribir una letra tiene texto: $quien"
             else
                 motivo="al escribir una letra, el teclado dice: $dicho"
@@ -159,6 +182,7 @@ enfoca() {
 # comienza <apk>: the test app, just installed.
 comienza() {
     py autoprueba
+    autoprueba_de_dato
     comprobar_apk "$1" "$paquete"
     # One left by an earlier step: Android takes a moment to forget its keyboard too, and that one must not pass for the new one.
     adb_ uninstall "$paquete" > /dev/null 2>&1 || true
@@ -236,13 +260,34 @@ listo() {
     fi
     enfoca "$2" || { fallo "$1" "no se puede escribir en «$2»: $motivo"; return 1; }
 }
-# bien_en <start of the measure>: «bien» or not, for the three criteria.
-bien_en() { local que; for que in "${orden_de_fallos[@]}"; do if [[ "$que" == "$1"* ]]; then echo "MAL"; return; fi; done; echo "bien, 3 de 3 veces"; }
+opciones_del_menu=""
+# abre_menu <field>: held, and what its menu has in $opciones_del_menu. The screen that has it stays in $trabajo/ui.xml.
+abre_menu() {
+    local fin
+    motivo=""
+    sitio_de "$1" || return 1
+    # shellcheck disable=SC2086
+    adb_ shell input swipe $xy $xy 900 > /dev/null 2>&1 || { motivo="no se puede tocar la pantalla"; return 1; }
+    fin=$((SECONDS + 10))
+    while [ "$SECONDS" -lt "$fin" ]; do
+        n_pantallas=$((n_pantallas + 1))
+        if pantalla_ventanas && opciones_del_menu="$(py menu "$trabajo/ui.xml")" && [ "$opciones_del_menu" != "ninguna opción" ]; then return 0; fi
+        sleep 1
+    done
+    motivo="no sale ningún menú tras mantener pulsado «$1»"
+    return 1
+}
+sin_registro=""
+# bien_en <start of the measure>: «bien» or not. A field of ours that went deaf is nobody's «bien».
+bien_en() { local que; for que in "${orden_de_fallos[@]}"; do if [[ "$que" == "$1"* || "$que" == "«Propio"* ]]; then echo "MAL"; return; fi; done; echo "bien, 3 de 3 veces"; }
 
 # mira_cierres: whether Android has on record any crash or ANR of the test app since it was installed (ApplicationExitInfo: 4, 5
 # and 6). Its control is the close that this very function asks for, which has to be there.
 mira_cierres() {
-    local malos todos
+    local malos todos sdk
+    sdk="$(adb_ shell getprop ro.build.version.sdk 2> /dev/null | tr -d '\r')" || sdk=""
+    # The reduced run on Android 9 (DD-5): before Android 11 there is no such record.
+    if [ "${sdk:-36}" -lt 30 ]; then sin_registro=1; return 0; fi
     adb_ shell am force-stop "$paquete" > /dev/null 2>&1 || true
     sleep 2
     adb_ shell dumpsys activity exit-info "$paquete" > "$trabajo/dumpsys.txt" 2> /dev/null || true

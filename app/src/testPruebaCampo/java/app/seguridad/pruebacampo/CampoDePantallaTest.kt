@@ -111,6 +111,13 @@ class CampoDePantallaTest {
         assertTrue("the dialog's window too", "FilterObscuredTouches()" in pantalla.substringAfter("Dialog("))
     }
 
+    /** R-1 of the review of tasks 0b.6 and 0b.7: the view empties the field in that way, and only then asks for another connection. */
+    @Test
+    fun vaciarRetiraAntesAlTeclado() {
+        val vaciar = variante("CampoSecretoView.kt").substringAfter("private fun vaciar() {").substringBefore("\n    }\n")
+        assertTrue(vaciar.indexOf("vaciaSinTeclado(turno, it)") in 0 until vaciar.indexOf("teclado.restartInput(this)"))
+    }
+
     /** B10: the script reads whole microseconds, rounded up: p50 and p99. */
     @Test
     fun laMedidaVaEnMicrosegundos() {

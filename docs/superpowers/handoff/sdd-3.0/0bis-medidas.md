@@ -13,7 +13,7 @@ Los criterios B1 a B10 están fijados antes de medir en la §2 del plan (`docs/s
 | R-24, lo que el campo pide a Gboard | **Bien**: `0x81`, `0x3000005` | #185, #188 |
 | H-8, una tecla por una conexión vieja (por el teclado y en la app) | **Bien, 3 de 3 veces** | #185, #188 |
 | B8, lo que se da a la accesibilidad (el nodo, los eventos y escribir con TalkBack encendido) | Sin medir: guion hecho en la 0b.8 | |
-| B9, el diálogo, el foco, el giro, «Siguiente» y el teclado que no tapa | Sin medir: guion hecho en la 0b.8 | |
+| B9, el diálogo, el foco, «Vaciar» con una composición abierta, el giro, «Siguiente» y el teclado que no tapa | Sin medir: guion hecho en la 0b.8 | |
 | B10, «Medir» (p99 ≤ 16 ms), las órdenes tardías y ningún cierre | Sin medir: guion hecho en la 0b.8 | |
 | B6 | Tarea 0b.9 | |
 

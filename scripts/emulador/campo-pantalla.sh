@@ -165,6 +165,19 @@ vuelve() {
     done
 }
 
+# «Vaciar» with «cd» still being composed: the keyboard must not bring it back with the next letter (R-1).
+vacia_componiendo() {
+    local que="B9, «Vaciar» con una composición abierta" antes
+    listo "$que" "Propio" || return 0
+    escribe confirma 00610062 && escribe compone 00630064 && editor || { fallo "$que" "no se puede preparar: $dicho"; return; }
+    antes="$arranques"
+    if ! { abre_menu "Propio" && toca Vaciar > /dev/null 2>&1; }; then fallo "$que" "${motivo:-el menú no tiene «Vaciar»: $opciones_del_menu}"; return; fi
+    espera_editor "$antes" || true
+    exige "$que" "Propio" bien= "no vacía=abcd" "vuelve lo que se componía=cd" || return 0
+    escribe compone 0065 && escribe confirma 0065 || { fallo "$que, y seguir" "no se puede escribir: $dicho"; return; }
+    exige "$que, y seguir" "Propio" bien=e "vuelve lo que se componía=cde" "no escribe=" || true
+}
+
 # a_la_vista <measure>: the field with the focus, whole and above the keyboard. The page moves a moment later.
 a_la_vista() {
     local dice=""
@@ -337,6 +350,7 @@ for vez in 1 2 3; do
     b8_nodo
     b9_dialogo_y_b8_eventos
     vuelve
+    vacia_componiendo
     giro
     sigue_viva "B9, el foco y el giro"
     medir
@@ -358,6 +372,6 @@ di "B9, el campo entre los de Compose: $(bien_en B9)."
 di "B10, sin fallar ni frenar: $(bien_en B10)."
 di_apuntes
 di "No se oye lo que dice TalkBack: si echa en falta el evento de selección, no lo dice este guion."
-di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s."
+di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados."
 cuenta_fallos "El campo no convive como se espera"
 echo "El campo convive como se espera."
