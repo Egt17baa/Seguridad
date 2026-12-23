@@ -557,3 +557,12 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **U-4 y U-5 (Menores):** medir el autorrelleno por sesiones nuevas, con «De hoy» de control; comprobar el contenido de «Propio» tras los volcados de «escrito». **U-6 (Info):** `vuelca` repetida, 16 cierres guardados, R8 y «Basura».
 - Autorrelleno, para la 0b.10: el campo propio no se ofrece ni entrega su contenido (`AUTOFILL_TYPE_NONE`), leído en Android 16. Las «20 líneas» son el tope del historial.
 - U-3 va aparte, al director, que ya ha decidido (R30, fuera del repositorio hasta que haya arreglo).
+- **Auditoría única de P (R29-4 a), sobre `d4591231`: sin Críticos, Altos ni Medios.** 3 Bajos y 5 Info. Cumplida la puerta 3 de R29-3; la 2 espera a que `reproducible` acabe en verde en la CI #194.
+- **AP-1 (Bajo):** `puerta.sh:29` y `:60` usan `origin/main`, y una etiqueta con ese nombre las engaña (reproducido). Arreglo: `refs/remotes/origin/main` y su caso en `PuertaTest`.
+- **AP-2 (Bajo):** comparar la suma de `Clavero-apk` antes de instalarlo, y no confundirlo con `Clavero-apk-prueba`.
+- **AP-3 (Bajo):** `PUBLICAR.md` §3, paso 4, no tiene camino desde el móvil; la web gastaría el nombre, como en la `v2.1.3`.
+- **AP-4 a AP-8 (Info):** plantilla de PR, comentario de `firmar.sh`, `ubuntu-latest`, artefacto con la firma real y límite de `publicacion`.
+- `security-review` no carga sin `origin/HEAD`: criterio aplicado a mano. `code-review` alto, hecho.
+- Ajustes leídos por la API (23-12-2026): `main` y `v*`, como dice el README; falta el *ruleset* de `apache-2.0-final` (dueño).
+- En la parte 7, esta zona se audita solo por diferencia desde `d4591231`.
+- Ruling del controlador: vale el criterio de `security-review` aplicado a mano en la zona de P — faltaba `origin/HEAD` en el clon, ya puesto — si es un error, la skill la repasa entera en la parte 7, con la diferencia.
