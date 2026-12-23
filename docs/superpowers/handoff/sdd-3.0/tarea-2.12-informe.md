@@ -9,7 +9,7 @@
 - **El puente:** `contactoNuevoCifrar`, `contactoNuevoAbrir`, `contactoNombre`, `contactoCerrar` y `contactoSoltar`. Los datos van con `flujoLote`, un registro por llamada (R23-1).
 - **`FileMessage.kt`:** se quedan los flujos, los tamaños, los textos de los errores y el azar.
 - **Bouncy Castle** ya no está en `crypto/pk`. Quedan los cinco archivos que dice el plan, y `FinalLegalReviewTest` comprueba la lista. Los `expect(dead_code)` de la parte han desaparecido.
-- **La 2.5:** `c5244140` une `local/parte-2` en `6bac3599`. La ronda de la 2.5 no estaba en un commit y no está dentro.
+- **La 2.5:** `c5244140` une `local/parte-2` en `6bac3599`. `a29d77ae` une después su ronda (`d92f0eaf`, un registro por llamada).
 
 ## Pruebas
 
@@ -20,6 +20,7 @@
 | 832 archivos cambiados, cortados, con el final quitado, repetido o de otro archivo: el mismo error y lo mismo escrito | pasa |
 | El final marcado antes, o un registro de datos vacío | pasa (Rust y `CaracterizacionTest`) |
 | Uno, dos y tres fallos a la vez de la entrada, la salida y los datos: el mismo error y lo mismo escrito que la 2.1.2, sin envolver el del flujo | pasa |
+| Uno, dos y tres fallos al azar (entrada, salida, `flush`, un bit y el largo), 900 rondas, con y sin firma: el mismo error, la misma excepción, no una copia, y la misma salida a medias (`unoDosYTresFallos`) | pasa |
 | Con la firma cambiada, el final quitado o un fallo de lectura, no queda nada en el temporal | pasa |
 | Las 14 claves de orden pequeño: «No se ha podido cifrar el archivo para este contacto», y no se escribe nada | pasa |
 | Las 250 encapsulaciones: 14 rechazadas y 236 abiertas con el secreto de la 2.1.2; cortadas, el mismo error | pasa |
@@ -28,8 +29,9 @@
 | Lo que queda en claro en Kotlin y en Rust se borra, también si falla | pasa |
 
 - **El control de R17-1:** sin el sondeo de X25519 fallan `noSeCifraParaUnaClaveMala` y dos más.
+- **El control de R23-1:** si `FileMessage.kt` escribe los registros por pares, al cifrar o al abrir, fallan `unoDosYTresFallos`, `variosFallos` y `loQueSeBorra`.
 - **El rojo:** no hay uno propio. Los tests se escribieron con el código delante, y lo que demuestra que miran son las mutaciones. Es un desvío del plan.
-- **Mutaciones en Rust** (`archivo.rs`, `flujo.rs`, `hpke.rs` y `jni/pk.rs`): en curso al escribir esto.
+- **Mutaciones en Rust** (`archivo.rs`, `flujo.rs`, `hpke.rs` y `jni/pk.rs`): 27. Caen 26 con los tests de Rust o con los de la JVM. La que vivía, el tope del principio en `contactoNuevoAbrir`, tiene ahora su caso en `losArgumentosDelPuente`.
 - **Borrados quitados uno a uno**, con los de la ronda de la 2.9 y la 2.10: 10 en Kotlin y 4 en Rust. Caen los 14. También caen quitar el `flush`, no mirar que la identidad esté abierta antes de escribir y las dos de I-3 (escribir la clave antes de comprobar).
 
 ## La suite entera de la 2.11 y la 2.12
@@ -42,6 +44,14 @@ En la cola al escribir esto. Hecho hasta ahora: 508 tests dirigidos de `:app` (l
 - **Cerrar la identidad mientras se cifra un archivo firmado** da `IllegalStateException` y el archivo queda sin final; la 2.1.2 lo terminaba. La app no llega: cada operación abre su identidad y la cierra al acabar.
 - `streamNonce` ya solo lo usan los tests. Se queda, porque es de `FileCrypto.kt`, del carril A.
 - El paso de Miri de la CI no lleva `pk::archivo`: `build-apk.yml` lo está tocando otro carril. Apuntado para cuando se unan.
+
+## Los tres puntos de B-1 (`tarea-2.5-R23-repaso.md`)
+
+1. **La clase del flujo.** Ya estaba, sin parámetro ni entrada nueva: la guarda el `Flujo` desde que se crea (`De`, `formato/flujo.rs`), `flujoLote` aplica la regla de la suya y `flujoNombre`, `contactoNombre` y `contactoCerrar` dicen cuál esperan. La regla de `.sgenc` es la misma de antes.
+2. **El último registro corto.** Ya estaba: en `De::Contacto` va sin marca, no puede estar vacío y deja el flujo en `Paso::Final`, donde solo vale `contactoCerrar` (`registros_cambiados`, `cerrar_a_destiempo`).
+3. **Uno, dos y tres fallos.** `variosFallos` cubría la entrada, la salida y los datos, con y sin firma y con la salida exacta, pero no un `flush` que falla ni más de dos a la vez al cifrar. Lo cubre ahora `unoDosYTresFallos`. Siempre un registro por llamada.
+
+El plan de la 2.12 dice ya las tres cosas.
 
 ## Revisión experto-seguridad-cripto
 

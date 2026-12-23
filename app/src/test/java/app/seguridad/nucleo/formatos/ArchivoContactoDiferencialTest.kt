@@ -26,11 +26,13 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.concurrent.CancellationException
 import kotlin.random.Random
 import app.seguridad.oraculo.crypto.pk.Card as TarjetaLa212
 import app.seguridad.oraculo.crypto.pk.Identity as IdentidadLa212
@@ -229,6 +231,64 @@ class ArchivoContactoDiferencialTest {
         }
     }
 
+    /**
+     * R23-1, como `FlujoDiferencialTest.unoDosYTresFallos` y con más de un registro: la entrada, la salida, vaciarla, un bit y el largo, de
+     * uno a tres a la vez, con y sin firma. El mismo error (y la misma excepción, no una copia), la misma salida a medias, y no se cierra nada.
+     */
+    @Test fun unoDosYTresFallos() {
+        val azar = Random(2_123)
+        val (yo, para) = ids.de(semilla(1)) to ids.de(semilla(2))
+        val archivos = listOf(yo, null).flatMap { de ->
+            listOf(5, REGISTRO, 2 * REGISTRO + 1, 4 * REGISTRO, 4 * REGISTRO + 9).map { n -> azar.nextBytes(n).let { Triple(de, it, cifra(it, para, de)) } }
+        }
+        val lanza = listOf<(String) -> Exception>(::IOException, ::EOFException, ::IllegalStateException, ::CancellationException)
+        val distintos = java.util.TreeMap<String, Int>()
+        val conFallo = java.util.TreeMap<String, Int>()
+        for (vuelta in 0 until 900) {
+            val fallos = vuelta % 3 + 1
+            val abre = azar.nextBoolean()
+            val (de, claro, cifrado) = archivos[azar.nextInt(archivos.size)]
+            var entra = if (abre) cifrado else claro
+            var entradaFalla: Pair<Int, Exception>? = null
+            var salidaFalla: Pair<Int, Exception>? = null
+            var alVaciar: Exception? = null
+            fun sitio(n: Int) = if (azar.nextBoolean()) azar.nextInt(n + 1) else (azar.nextInt(n / REGISTRO + 1) * SELLADO + 1134 + azar.nextInt(120)).coerceAtMost(n)
+            val cuales = (if (abre) listOf(0, 1, 2, 3, 4) else listOf(0, 1, 2)).shuffled(azar).take(fallos)
+            for (c in cuales.sortedDescending()) when (c) {
+                0 -> entradaFalla = sitio(entra.size) to lanza[azar.nextInt(4)]("la entrada")
+                1 -> salidaFalla = sitio(if (abre) claro.size else cifrado.size) to lanza[azar.nextInt(4)]("la salida")
+                2 -> alVaciar = lanza[azar.nextInt(4)]("al vaciar")
+                3 -> entra = sitio(entra.size - 1).let { i -> entra.con(i to (entra[i].toInt() xor (1 shl azar.nextInt(8)))) }
+                4 -> entra = if (azar.nextBoolean()) entra.copyOf(sitio(entra.size)) else entra + ByteArray(1 + azar.nextInt(2 * SELLADO))
+            }
+            val trozo = listOf(1000, 40_000, Int.MAX_VALUE)[azar.nextInt(3)]
+            val puestas = listOfNotNull(entradaFalla?.second, salidaFalla?.second, alVaciar)
+            fun lado(hacer: (InputStream, OutputStream) -> Any?): Triple<Final, List<Int>, Int> {
+                val salida = object : Salida(salidaFalla?.first ?: Int.MAX_VALUE, salidaFalla?.second) {
+                    override fun flush() { super.flush(); alVaciar?.let { throw it } }
+                }
+                val entrada = Entrada(entra, entradaFalla?.first ?: Int.MAX_VALUE, entradaFalla?.second, trozo)
+                var cual = -1
+                val fin = final(salida) { try { hacer(entrada, it) } catch (e: Throwable) { cual = puestas.indexOfFirst { p -> p === e }; throw e } }
+                assertEquals("no se cierra nada", 0 to 0, entrada.cerrada to salida.cerrada)
+                return Triple(fin, salida.vaciada.toList(), cual)
+            }
+            val vieja = lado { e, s ->
+                if (abre) abreLa212(e, s, ids.oraculoDe(para)).run { "$name ${senderEd?.toHexString()}" }
+                else cifraLa212(e, s, "a.txt", para.tarjeta().deLa212(), de?.let { ids.oraculoDe(it) }, ikm, prefijo)
+            }
+            val nueva = lado { e, s ->
+                if (abre) decryptFileFor(e, s, para).run { "$name ${senderEd?.toHexString()}" }
+                else encryptFileFor(e, s, "a.txt", para.tarjeta(), de, ikm, prefijo)
+            }
+            val que = "$fallos fallos, ${if (abre) "abrir" else "cifrar"}, ${if (de == null) "sin firma" else "con firma"}"
+            if (vieja.first.como is Desenlace.Mal) conFallo.merge(que, 1, Int::plus)
+            if (vieja != nueva) distintos.merge(que, 1, Int::plus)
+        }
+        assertEquals("frente a la 2.1.2", emptyMap<String, Int>(), distintos)
+        assertTrue("fallan de verdad: $conFallo", conFallo.size == 12 && conFallo.values.all { it > 30 })
+    }
+
     /** Cerrada antes, no se escribe nada, como en la v2.1.2. Cerrada a mitad, el núcleo ya no la tiene y no puede firmar: no hay archivo. */
     @Test fun laIdentidadCerrada() {
         val (yo, para) = ids.de(semilla(5)) to ids.de(semilla(6))
@@ -357,6 +417,9 @@ class ArchivoContactoDiferencialTest {
             assertEquals(mal, codigo { NucleoPk.contactoCerrar(id, 0, ByteArray(0)) })
             NucleoPk.contactoSoltar(id)
         }
+        // Un principio más largo no se copia: no llega a decir que no es compatible.
+        assertThrows(IllegalStateException::class.java) { firma { NucleoPk.contactoNuevoAbrir(it, ByteArray(1133)) } }
+        assertEquals(Codigo.FORMATO_NO_COMPATIBLE, codigo { firma { NucleoPk.contactoNuevoAbrir(it, ByteArray(1132)) } })
         val antes = ByteArray(1132) { 5 }
         codigo { NucleoPk.contactoNuevoCifrar(para.edPublic, ByteArray(1216), null, ikm, prefijo, antes) }
         assertArrayEquals("con una clave mala no se escribe la cabeza", ByteArray(1132) { 5 }, antes)
