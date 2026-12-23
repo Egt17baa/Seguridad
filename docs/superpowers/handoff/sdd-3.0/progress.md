@@ -492,3 +492,6 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **De la 2.8:** B-1 y B-2, cerrados. I-1, a la parte 3, nombrando también la tabla de archivos firmados. I-4 e I-5, abiertos hasta la 2.12 y la 2.15.
 - **Sin comprobar por el revisor:** Gradle, la CI, Android, Java 17, ARM y Miri.
 - Tarea 0b.8 (`af319226`), con la medida de R22-1, y la ronda de la 0b.6 y la 0b.7 (`490f5f9e`), hechas: app 3 146, `pruebaAbort` 15, `pruebaCampo` 59, `jvm-check` 3 010, 0 fallos. B8, B9 y B10, a la espera de la CI #190. A revisión.
+- Task 0b.8 (`af319226`) y ronda de la 0b.6 y la 0b.7 (`490f5f9e`): revisadas. El código del campo, aprobado con cambios; **la 0b.8, sin cerrar**. R-1 a R-8, cerrados. Un Medio (S-1: los eventos pueden salir en verde con una fuga), cuatro Bajos (S-2 a S-5) y tres Info. Los cinco desvíos, aceptados.
+- CI #190 (`51258754676`): B1 a B3, en verde con la ronda. **`campo-pantalla.sh` (B8, B9 y B10), en rojo**, causa sin leer. Gboard y la sonda, sin acabar al cerrar esta revisión.
+- Siguiente: leer ese registro, arreglar su causa junto con S-1 a S-4, y otra CI. S-5 y S-6, a los pendientes de la parte 4.
