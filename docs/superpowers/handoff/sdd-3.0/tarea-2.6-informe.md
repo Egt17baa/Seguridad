@@ -46,6 +46,21 @@ Ninguno choca con un Ruling.
 - Los que derivan, en Miri. Tampoco las entradas de JNI, que Miri no ejecuta.
 - Con una bóveda grande, el tope de 25 MiB no lo vigila ningún test. Lo que está fijado es que los datos se reservan una vez (`un_solo_bufer` y `sinMemoria`).
 
+## Ronda de la revisión (23-12-2026)
+
+La revisión (`tarea-2.6-revision.md`) aprobó la tarea sin arreglos en el código. Lo de arriba se queda como estaba; esto es lo que cambia. Las líneas citadas abajo son de `ca8e4dda`.
+
+- **B-1:** `abrir`, `sellar`, `abrir_datos` y `sellar_datos` piden la clave como `&Zeroizing<[u8; 32]>`. Sacar la KEK de su tipo, al abrir o al envolver, ya no compila (probado en los dos sitios). El comentario de `la_kek_se_borra` dice lo que prueba.
+- **B-2:** `sealData` es `internal` y `SealDataTest` prueba los tres casos: bien, clave de 31 bytes y aleatorio que falla. `authenticated` y `resolve` borran con `conSecreto`, en `openVersion`; eso no lo vigila ningún test.
+- **B-3, el tope:** `NucleoNativo.probarBorrados` da los bytes borrados en el hilo. Solo se registra con `test-rng`, así que no está en la `.so` del APK. `SobreDiferencialTest.unaSolaCopia` exige menos de 1,5 veces los datos con 1 MiB.
+- **B-3, Miri:** `--lib formato::sobre` en la CI, en `WorkflowHardeningTest` y en el README. `un_solo_bufer` usa ahí 1 024 bytes en vez de 4 096: con menos, una copia de más no pasaría de su tope de 1 KiB. De 128 s a 95 s. Los más lentos son ahora `datos_con_su_version` (37 s) y `datos_cada_campo_cuenta` (31 s).
+- **B-4:** el test de `SearchIndex` mide CPU del hilo, con 128 y 512 KiB alternados, el mínimo de 7 y tope 8. La memoria sigue con 256 y 512 KiB y su tope de 2,5.
+- **I-1:** en los pendientes de la parte 3 del plan general, «Abrir sin memoria».
+
+**Vistos en rojo, con el código cambiado a propósito:** `sealData` sin borrar (`SealDataTest`), una copia de más en la entrada de JNI (`unaSolaCopia`, 2 097 437 bytes con 1 MiB) y un coste cuadrático en `SearchIndex.build` (×19, con tope 8).
+
+**Resultados:** `:app`, 3 198 tests, 0 fallos, con `assembleDebug`, `lintDebug`, los cuatro `check*` y `minifyReleaseWithR8`; `jvm-check`, 3 063, 0 fallos; `fmt`, `clippy` y `cargo test` con cada *feature*, bien; `comprobar-so.sh`, bien en las tres ABI, y `probarBorrados` no está en ninguna.
+
 ## Revisión experto-seguridad-cripto
 
 - Sin primitivas ni dependencias nuevas: AES-256-GCM y Argon2id del núcleo (`nucleo/src/formato/sobre.rs:114`, `:132`, `:148`, `:166`).

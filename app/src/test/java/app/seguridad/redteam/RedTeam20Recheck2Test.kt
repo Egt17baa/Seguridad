@@ -104,6 +104,25 @@ class RedTeam20Recheck2Test {
             return r to System.nanoTime() - t0
         }
 
+        /**
+         * The least CPU time of this thread of [n] runs of [block] with each of [inputs], in turns and after one run of each to
+         * warm up: what else the machine does hardly counts (review of task 2.6, B-4).
+         */
+        private fun <T> leastCpu(inputs: List<T>, n: Int = 7, block: (T) -> Any): List<Long> {
+            val least = LongArray(inputs.size) { Long.MAX_VALUE }
+            var kept: Any? = null // So that no run is optimized away.
+            repeat(n + 1) { run ->
+                for ((i, input) in inputs.withIndex()) {
+                    val before = threads.currentThreadCpuTime
+                    kept = block(input)
+                    val spent = threads.currentThreadCpuTime - before
+                    if (run > 0) least[i] = minOf(least[i], spent)
+                }
+            }
+            check(kept != null)
+            return least.toList()
+        }
+
         /** The median of [n] times of [block], after one run to warm up. */
         private fun median(n: Int = 3, block: () -> Unit): Long {
             block()
@@ -438,7 +457,6 @@ class RedTeam20Recheck2Test {
     @Test fun resistsALongTagOrTitleCostsTheListLinearly() {
         for (kind in listOf("tag", "title")) {
             val cost = LongArray(2)
-            val time = LongArray(2)
             for ((i, bytes) in listOf(256 * 1024, 512 * 1024).withIndex()) {
                 val data = longTextEntries(kind, bytes)
                 val json = appJson.encodeToString(VaultData.serializer(), data).length
@@ -448,11 +466,13 @@ class RedTeam20Recheck2Test {
                 val u1 = used()
                 check(index.hashCode() != 0 || chips.isNotEmpty())
                 cost[i] = u1 - u0
-                time[i] = median { SearchIndex.build(data.entries, data.folders) }
-                println("A long $kind of $bytes B ($json B of JSON): the list keeps ${cost[i]} B (${"%.2f".format(cost[i].toDouble() / json)} B/B), built in ${time[i] / 1_000_000.0} ms")
+                println("A long $kind of $bytes B ($json B of JSON): the list keeps ${cost[i]} B (${"%.2f".format(cost[i].toDouble() / json)} B/B)")
             }
             assertTrue("$kind: memory linear (x${cost[1].toDouble() / cost[0]})", cost[1] <= cost[0] * 2.5)
-            assertTrue("$kind: time linear (x${time[1].toDouble() / time[0]})", time[1] <= time[0] * 4)
+            val (short, long) = leastCpu(listOf(128 * 1024, 512 * 1024).map { longTextEntries(kind, it) }) { SearchIndex.build(it.entries, it.folders) }
+            println("A long $kind: built in ${short / 1_000_000.0} and ${long / 1_000_000.0} ms of CPU (x${"%.2f".format(long.toDouble() / short)})")
+            // Four times the text: linear is about x4 and quadratic x16.
+            assertTrue("$kind: time linear (x${long.toDouble() / short})", long <= short * 8)
         }
     }
 

@@ -574,6 +574,17 @@ mod prueba {
         });
     }
 
+    /// Tarea 2.6 (B-3): los bytes que el asignador ha puesto a cero en este hilo. La diferencia entre dos llamadas es lo
+    /// que se ha reservado y soltado entre ellas.
+    pub(super) extern "system" fn probar_borrados<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+    ) -> jlong {
+        entrada(&mut env, |_: &mut Env<'local>| {
+            jlong::try_from(crate::asignador::cuenta::borrados()).map_err(|_| Codigo::Interno)
+        })
+    }
+
     /// Tarea 1.2: la contraseña de `chars` en UTF-8 para `uso` (0, nueva; 1, existente; 2, reemplazando), para
     /// el test diferencial con el oráculo (`ContrasenaDiferencialTest`). En el APK la codificación nunca sale de
     /// Rust: solo esta entrada de prueba la devuelve.
@@ -649,7 +660,7 @@ mod prueba {
     }
 
     /// Las entradas de prueba, que `registrar` añade solo con `test-rng`.
-    pub(super) fn metodos() -> [NativeMethod<'static>; 9] {
+    pub(super) fn metodos() -> [NativeMethod<'static>; 10] {
         [
             // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
             unsafe {
@@ -697,6 +708,14 @@ mod prueba {
                     jni_str!("probarReservaFalla"),
                     jni_str!("(I)V"),
                     probar_reserva_falla as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass) -> jlong, estático `()J`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarBorrados"),
+                    jni_str!("()J"),
+                    probar_borrados as *mut c_void,
                 )
             },
             // SAFETY: (EnvUnowned, JClass, jint ×3, jlong) -> jint, estático `(IIIJ)I`.

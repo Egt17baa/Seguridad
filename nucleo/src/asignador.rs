@@ -36,8 +36,8 @@ unsafe fn poner_a_cero(ptr: *mut u8, size: usize) {
     let bloque = unsafe { core::slice::from_raw_parts_mut(ptr.cast::<MaybeUninit<u8>>(), size) };
     // `zeroize` escribe con una barrera que el optimizador no puede quitar.
     bloque.zeroize();
-    #[cfg(test)]
-    pruebas::borrar(size);
+    #[cfg(any(test, feature = "test-rng"))]
+    cuenta::borrar(size);
 }
 
 // SAFETY: cumple el contrato de `GlobalAlloc` delegando en `A` para reservar y
@@ -143,14 +143,37 @@ mod canario {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod pruebas {
+/// Los bytes que cada hilo ha puesto a cero al soltarlos: en los tests y, con `test-rng` (nunca en la `.so` de
+/// *release*), para `NucleoNativo.probarBorrados`.
+#[cfg(any(test, feature = "test-rng"))]
+pub(crate) mod cuenta {
     use std::cell::Cell;
 
     std::thread_local! {
         // Con inicio `const` y sin destructor: leerlo no reserva memoria.
-        static RESERVAS: Cell<usize> = const { Cell::new(0) };
         static BORRADOS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn borrar(size: usize) {
+        BORRADOS.with(|c| c.set(c.get().wrapping_add(size)));
+    }
+
+    /// Los de este hilo, desde que empezó.
+    pub(crate) fn borrados() -> usize {
+        BORRADOS.with(Cell::get)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod pruebas {
+    use std::cell::Cell;
+
+    // También lo usan los tests de `jni/mod.rs` y de `formato/sobre.rs`.
+    pub(crate) use super::cuenta::borrados;
+
+    std::thread_local! {
+        // Con inicio `const` y sin destructor: leerlo no reserva memoria.
+        static RESERVAS: Cell<usize> = const { Cell::new(0) };
         static SIN_MEMORIA: Cell<bool> = const { Cell::new(false) };
     }
 
@@ -170,15 +193,6 @@ pub(crate) mod pruebas {
 
     pub(super) fn contar() {
         RESERVAS.with(|c| c.set(c.get() + 1));
-    }
-
-    pub(super) fn borrar(size: usize) {
-        BORRADOS.with(|c| c.set(c.get() + size));
-    }
-
-    /// Los bytes que este hilo ha puesto a cero al soltarlos (también los usan los tests de `jni/mod.rs`).
-    pub(crate) fn borrados() -> usize {
-        BORRADOS.with(Cell::get)
     }
 
     /// El asignador global de los tests es el de la `.so` (`lib.rs`): soltar un

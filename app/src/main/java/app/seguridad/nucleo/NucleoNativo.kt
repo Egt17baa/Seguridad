@@ -105,6 +105,13 @@ internal object NucleoNativo {
     @JvmStatic external fun probarReservaFalla(n: Int)
 
     /**
+     * The bytes the core's allocator has wiped on this thread so far. The difference between two calls is what was allocated
+     * and freed in between: a test sees with it a copy too many of a big buffer (task 2.6, B-3), with no measure of the
+     * process.
+     */
+    @JvmStatic external fun probarBorrados(): Long
+
+    /**
      * What the core's `checkSane` (`comprobar` in `nucleo/src/prim/kdf.rs`) says of a cost with the heap [montonKiB]: 0
      * when it accepts it, otherwise the value of its code, with no exception (task 1.5, only for `KdfRustTest`).
      */
