@@ -2,7 +2,7 @@
 
 Los criterios B1 a B10 están fijados antes de medir en la §2 del plan (`docs/superpowers/plans/2026-12-22-clavero-3.0-parte-0-bis.md`). Aquí solo se apunta lo que da la CI, con el número de su ejecución.
 
-**Las cifras son de la CI #196** (`51327485358`, `a2ae8904`, 23-12-2026), que midió los diez criterios en una sola pasada. Donde sale otra, se dice. El director dio con ellas el **veredicto A, con condiciones** (`director-0b.10-veredicto.md`, R33-1). Falta la pasada de cierre sobre el último commit (R33-4), que además llenará la columna «Por azar» de B6.
+**Las cifras son de la CI #196** (`51327485358`, `a2ae8904`, 23-12-2026), que midió los diez criterios en una sola pasada. Donde sale otra, se dice. El director dio con ellas el **veredicto A, con condiciones** (`director-0b.10-veredicto.md`, R33-1), y el dueño lo ha aceptado. Falta la pasada de cierre sobre el último commit (R33-4), que además llenará la columna «Por azar» de B6.
 
 **Dónde valen:** un emulador x86_64 con Android 16, Gboard 15.1 y TalkBack 16. Ni arm64, ni un móvil, ni el teclado de un fabricante, ni Android 13 a 15, ni el APK reducido con R8.
 
@@ -23,6 +23,21 @@ Los criterios B1 a B10 están fijados antes de medir en la §2 del plan (`docs/s
 | Android 13, el mínimo de la 3.0 (B1 a B3 y B7) | **Sin medir todavía.** Véase abajo |
 
 Campos que hubo que recuperar: 0 en los cuatro pasos.
+
+## Lo que ha decidido el dueño (23-12-2026)
+
+- **DO-3: sí, en todos los secretos.** Veredicto A: el campo propio entra en todos los campos secretos de una línea. Los de varias líneas siguen en el campo de hoy (DO-1). Las puertas de R33-5, con los cambios de R34-3, están en los pendientes de la parte 4 del plan general.
+- **DO-2: sí, solo con «Ver».** Con «Ver» puesto, TalkBack lee la contraseña, como hoy; oculta, solo recibe puntos. El prototipo no cambia: lo escribe la parte 4 y lo mide en B8.
+
+**Qué tiene que cambiar por DO-2:**
+
+| Dónde | Qué dice hoy | Qué tiene que decir |
+|---|---|---|
+| Diseño, §6, «Accesibilidad» | «`AccessibilityNodeInfo.setPassword(true)`, el nombre del campo y el número de caracteres. TalkBack no lee el contenido.» | Oculta, el nodo y los eventos llevan solo puntos. Con «Ver» puesto, llevan el texto, como el campo de hoy, y al quitarlo vuelven los puntos |
+| Diseño, §6, «Mostrar» | El texto se pide a Rust para pintarlo; «mientras se ve, está en la JVM» | Lo mismo, y además pasa por la JVM y por el servicio de accesibilidad si hay uno encendido |
+| B8 (plan de la 0 bis, §2) | Ni el nodo ni los eventos llevan el texto, tampoco con «Ver» | Oculta, igual que hoy. Con «Ver», el nodo lleva el texto. Al ocultarla otra vez, solo puntos |
+
+**Lo medido aquí en B8 es lo de antes de DO-2:** el prototipo no entrega el texto ni con «Ver».
 
 ## Se apunta, sin ser puerta
 
