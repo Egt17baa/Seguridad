@@ -533,3 +533,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - P.11 (lo que no depende del dueño): aprobada. Quedan **N-1** (mirar cada revisor), **N-2** (la receta de `VACIO` del README, antes del paso 7) y **N-3** (el comentario del flujo), Bajos; N-4 a N-6, Info.
 - `LimitedMarkupTest.hugeInputIsBoundedAndFast`: depende de la carga; P no lo toca.
 - Falta la CI #193 (`d86a020d`) en verde, con `ensayo-publicar` y sus pasos nuevos.
+- Ronda de P.11 (`c9ff1f8e`): N-1 a N-5, hechos; 16 respuestas que `d86a020d` aceptaba, en rojo antes. Rechaza también claves JSON repetidas en toda respuesta de GitHub que lee `publicar.py`. A repaso corto. La CI #193 no lo cubre: lo cubrirá la de la unión de P con la línea principal.
