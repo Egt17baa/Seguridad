@@ -36,6 +36,10 @@ const INFO_CLAVE_DIRECTA: &[u8] = b"seguridad-raw-key";
 const ANTES_DEL_NONCE: usize = 28;
 /// Lo más que mide una cabecera: la de un texto.
 pub(crate) const LARGO_MAXIMO: usize = ANTES_DEL_NONCE + 12;
+/// Lo que mide la de un archivo.
+pub(crate) const LARGO_ARCHIVO: usize = ANTES_DEL_NONCE + PREFIJO;
+/// Los bytes del prefijo de STREAM.
+pub(crate) const PREFIJO: usize = 7;
 
 /// Qué se espera leer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +66,7 @@ pub(crate) enum Nonce {
     /// El *nonce* entero de un texto.
     Texto([u8; 12]),
     /// El prefijo de STREAM de un archivo.
-    Archivo([u8; 7]),
+    Archivo([u8; PREFIJO]),
 }
 
 impl Nonce {

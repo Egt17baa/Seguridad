@@ -40,14 +40,6 @@ mod cierre;
 pub mod error;
 mod formato;
 mod jni;
-// Nadie lo usa todavía fuera de los tests. `expect` y no `allow`: en cuanto se use entero, clippy obliga a quitarlo.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "parte 2: lo usan los flujos (2.5) y las identidades (2.8)"
-    )
-)]
 mod manejador;
 mod marcadores;
 pub mod prim;

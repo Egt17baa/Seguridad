@@ -134,14 +134,46 @@ fn copiar_bytes_con_sitio(
     let n = array.len(env)?;
     let mut copia = Zeroizing::new(Vec::new());
     reservar(&mut copia, n.checked_add(sitio).ok_or(Codigo::SinMemoria)?)?;
+    anadir_tramo(env, array, 0, n, &mut copia)?;
+    Ok(copia)
+}
+
+/// Añade a `copia` los `n` bytes de `array` que hay desde `en`, por trozos. `copia` ya trae el sitio.
+fn anadir_tramo(
+    env: &Env<'_>,
+    array: &JByteArray<'_>,
+    en: usize,
+    n: usize,
+    copia: &mut Vec<u8>,
+) -> Result<(), Codigo> {
     let mut trozo = Zeroizing::new([0i8; TROZO]);
-    while copia.len() < n {
-        let k = (n - copia.len()).min(TROZO);
-        let inicio = jsize::try_from(copia.len()).map_err(|_| Codigo::ArgumentoInvalido)?;
+    let mut hechos = 0;
+    while hechos < n {
+        let k = (n - hechos).min(TROZO);
+        let inicio = jsize::try_from(en + hechos).map_err(|_| Codigo::ArgumentoInvalido)?;
         array.get_region(env, inicio, &mut trozo[..k])?;
         copia.extend(trozo[..k].iter().map(|b| b.cast_unsigned()));
+        hechos += k;
     }
-    Ok(copia)
+    Ok(())
+}
+
+/// Deja `datos` en `array` desde `en`, por trozos y sin `unsafe`, como [`anadir_tramo`].
+fn escribir_tramo(
+    env: &Env<'_>,
+    array: &JByteArray<'_>,
+    en: usize,
+    datos: &[u8],
+) -> Result<(), Codigo> {
+    let mut trozo = Zeroizing::new([0i8; TROZO]);
+    for (i, parte) in datos.chunks(TROZO).enumerate() {
+        for (d, s) in trozo.iter_mut().zip(parte) {
+            *d = s.cast_signed();
+        }
+        let inicio = jsize::try_from(en + i * TROZO).map_err(|_| Codigo::ArgumentoInvalido)?;
+        array.set_region(env, inicio, &trozo[..parte.len()])?;
+    }
+    Ok(())
 }
 
 /// Copia un `char[]` (una contraseña, en UTF-16) a un [`Secreto`], con una sola reserva hecha con [`reservar`].

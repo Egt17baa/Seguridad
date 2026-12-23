@@ -27,13 +27,13 @@ import app.seguridad.oraculo.crypto.decryptStream as decryptStreamOraculo
 import app.seguridad.oraculo.crypto.encryptStream as encryptStreamOraculo
 
 /*
- * The measurements of part 1 of 3.0 (task 1.9) in the JVM: the app's own calls through the Rust core (its RELEASE .so)
+ * The measurements of 3.0 (task 1.9 of part 1 and 2.5 of part 2) in the JVM: the app's own calls through the Rust core (its RELEASE .so)
  * against the oracle of v2.1.2 (Bouncy Castle, and javax.crypto for AES). Not a test: no suite runs it. From the root:
  *
  *   ./gradlew -p jvm-check medidas --no-daemon                          every section
  *   ./gradlew -p jvm-check medidas --no-daemon -Pmedidas=argon2,puente  some of them
  *
- * Sections: carga, argon2, puente (one call of 16 MiB), archivo (100 MB, «Cifrar archivo») and memoria.
+ * Sections: carga, argon2, puente (one call of 16 MiB), archivo (100 MB, «Cifrar archivo»), memoria and memoria-archivo (its files only).
  *
  * It measures a desktop JVM, never ART: on a phone, AES is Conscrypt's in 2.1.x, and Bouncy Castle goes through R8 and
  * ART's compiler. Every key and byte is made up. A sample during which this thread waited for a processor more than 2 % of its time
@@ -153,14 +153,20 @@ private fun archivo() {
  * The least heap, in MiB, with which one operation works in a new JVM (with a margin of 1 MiB), and the most resident memory
  * that process had (VmHWM) with 512 MiB of heap: Java and native together.
  */
-private fun memoria() {
+private fun memoria() = memoria { true }
+
+/** Only the files (V4 of part 2). */
+private fun memoriaDeArchivos() = memoria { it.startsWith("archivo") }
+
+private fun memoria(cuales: (String) -> Boolean) {
     println("\n## La memoria de una operación, en procesos nuevos (SerialGC)")
     val casos = listOf(
         "aead AES_256_GCM 5" to "un adjunto de 5 MiB, AES, cifrar y abrir", "aead CASCADE 5" to "5 MiB, Cascada, cifrar y abrir",
         "aead AES_256_GCM 24" to "una bóveda de 24 MiB, AES, cifrar y abrir", "aead CASCADE 24" to "24 MiB, Cascada, cifrar y abrir",
         "argon2 - 64" to "Argon2id de 64 MiB", "argon2 - 128" to "Argon2id de 128 MiB",
+        "archivo AES_256_GCM 40" to "un archivo de 40 MiB, AES, cifrar y abrir (V4)", "archivo CASCADE 40" to "un archivo de 40 MiB, Cascada, cifrar y abrir (V4)",
     )
-    for ((caso, que) in casos) for (cual in listOf("v2.1.2", "nucleo")) {
+    for ((caso, que) in casos.filter { cuales(it.first) }) for (cual in listOf("v2.1.2", "nucleo")) {
         val args = arrayOf("hijo-memoria", cual) + caso.split(' ')
         var no = 4
         var si = 512
@@ -178,6 +184,27 @@ private fun hijoMemoria(cual: String, que: String, alg: String, mib: Int) {
             val sal = ByteArray(16)
             if (viejo) argon2idOraculo("inventada".toCharArray(), sal, KdfParamsOraculo(mib * 1024), use = PasswordUseOraculo.NEW)
             else argon2id("inventada".toCharArray(), sal, KdfParams(mib * 1024), use = PasswordUse.NEW)
+        }
+        // From a disk to a disk, as «Cifrar archivo»: the data are never in memory.
+        "archivo" -> {
+            val claro = File.createTempFile("medidas", null)
+            val sellado = File.createTempFile("medidas", null)
+            try {
+                java.io.RandomAccessFile(claro, "rw").use { it.setLength(mib.toLong() * MIB) }
+                val nada = OutputStream.nullOutputStream()
+                claro.inputStream().buffered().use { e ->
+                    sellado.outputStream().buffered().use { s ->
+                        if (viejo) encryptStreamOraculo(e, s, "a.bin", SecretOraculo.RawKey(clave.copyOf()), AeadOraculo.valueOf(alg))
+                        else encryptStream(e, s, "a.bin", Secret.RawKey(clave.copyOf()), Aead.valueOf(alg))
+                    }
+                }
+                sellado.inputStream().buffered().use { e ->
+                    if (viejo) decryptStreamOraculo(e, nada, SecretOraculo.RawKey(clave.copyOf())) else decryptStream(e, nada, Secret.RawKey(clave.copyOf()))
+                }
+            } finally {
+                claro.delete()
+                sellado.delete()
+            }
         }
         "aead" -> {
             // Each one seals and opens with its own code: nothing of the other counts in the process's peak.
@@ -213,9 +240,9 @@ fun main(args: Array<String>) {
     }
     check(Nucleo.cargar()) { "the release .so of the core does not load: ${Nucleo.estado()}" }
     println("arquitectura: ${System.getProperty("os.arch")}; Java ${System.getProperty("java.version")}; montón ${Runtime.getRuntime().maxMemory() / MIB} MiB")
-    val secciones = mapOf("carga" to ::carga, "argon2" to ::argon2, "puente" to ::puente, "archivo" to ::archivo, "memoria" to ::memoria)
+    val secciones = mapOf("carga" to ::carga, "argon2" to ::argon2, "puente" to ::puente, "archivo" to ::archivo, "memoria" to { memoria() }, "memoria-archivo" to ::memoriaDeArchivos)
     for (pedida in args) require(pedida in secciones) { "no such section: $pedida (${secciones.keys})" }
-    for ((nombre, seccion) in secciones) if (args.isEmpty() || nombre in args) {
+    for ((nombre, seccion) in secciones) if (nombre in args || (args.isEmpty() && nombre != "memoria-archivo")) {
         seccion()
         println("(carga de la máquina al acabar: ${File("/proc/loadavg").takeIf { it.isFile }?.readText()?.trim()})")
     }

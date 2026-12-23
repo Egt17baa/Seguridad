@@ -196,13 +196,11 @@ class CryptoInventarioTest {
             "NucleoFormatos.textoCifrar(",
             "val plain = Nucleo.llamar(contexto) { NucleoFormatos.textoAbrir(token.toCharArray(), secret.tipo, secret.contrasena, secret.clave, heapKiB) }",
         ),
-        // streamNonce: ByteBuffer.allocate(NONCE_BYTES) with a 7-byte prefix, an Int and a byte.
+        // The files seal in the core since task 2.5: it makes each nonce from the prefix of the header and its own counter
+        // (`nonce` in nucleo/src/formato/flujo.rs, el_nonce_es_prefijo_contador_y_ultimo); newHeader draws the prefix.
         "crypto/FileCrypto.kt" to listOf(
-            "val sealedName = aead(alg, true, key, streamNonce(header.nonce, 0, false), aad, nameBytes, header.dialect)",
-            "output.write(aead(alg, true, key, streamNonce(header.nonce, counter, last), aad, plain, header.dialect))",
-            "val name = aead(header.alg, false, key, streamNonce(header.nonce, 0, false), aad, sealedName, header.dialect).toString(Charsets.UTF_8)",
-            "val plain = aead(header.alg, false, key, streamNonce(header.nonce, counter, last), aad, record.copyOf(n), header.dialect)",
-        ),
+            flujoConCerrojo("Cifrar", "aad"), flujoSinCerrojo("Cifrar", "aad"), flujoConCerrojo("Abrir", "fixed"), flujoSinCerrojo("Abrir", "fixed"),
+        ) + DEL_FLUJO,
         // streamNonce, with a streamPrefix of STREAM_PREFIX_BYTES (checked on encrypting, a fixed slice on decrypting).
         "crypto/pk/FileMessage.kt" to listOf(
             "aead(Aead.CHACHA20_POLY1305, true, key, streamNonce(streamPrefix, counter, last), header, plain)",
@@ -277,7 +275,7 @@ class CryptoInventarioTest {
         /** Elsewhere in the same file: a lambda or a default that runs there. */
         EN_EL_ARCHIVO,
 
-        /** In crypto/FileCrypto.kt: only the key of a password derives, in fileKey. */
+        /** In crypto/FileCrypto.kt: only the key of a password derives, where the flow is made. */
         FILE_KEY,
 
         /** In what calls it: this is a definition of `crypto/`, the vault or a reader, and every line that calls it is listed too. */
@@ -299,17 +297,19 @@ class CryptoInventarioTest {
         Derivacion("crypto/Crypto.kt", "return Nucleo.argon2id(password, use, salt, p, appHeapKiB(), length)", Guarda.EN_QUIEN_LA_LLAMA),
         // argon2idRaw: only the RFC 9106 vector, in the tests (nobody calls it in the app, or its line would be here).
         Derivacion("crypto/Crypto.kt", "Nucleo.argon2idCrudo(password, salt, secret, ad, p, length)", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("crypto/Crypto.kt", "argon2id(secret.chars, header.salt, header.kdf, use = use)", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("crypto/Crypto.kt", "encryptText(plain, Secret.Password(password), alg, kdf, random)", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("crypto/Crypto.kt", "fun decryptText(token: String, password: CharArray): String = decryptText(token, Secret.Password(password))", Guarda.EN_QUIEN_LA_LLAMA),
         // The texts, whole in the core (task 2.4): encryptText and decryptText, listed below where they are called.
         Derivacion("crypto/Crypto.kt", "NucleoFormatos.textoCifrar(", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("crypto/Crypto.kt", "val plain = Nucleo.llamar(contexto) { NucleoFormatos.textoAbrir(token.toCharArray(), secret.tipo, secret.contrasena, secret.clave, heapKiB) }", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("crypto/FileCrypto.kt", FILE_KEY, Guarda.AQUI, "KdfLock.deriveBlocking { keyForHeader(secret, header, use) }"),
-        Derivacion("crypto/FileCrypto.kt", "val key = fileKey(secret, header, PasswordUse.NEW)", Guarda.FILE_KEY),
-        Derivacion("crypto/FileCrypto.kt", "val key = fileKey(secret, header, PasswordUse.EXISTING)", Guarda.FILE_KEY),
+        Derivacion("crypto/FileCrypto.kt", flujoConCerrojo("Cifrar", "aad"), Guarda.AQUI, "KdfLock.deriveBlocking {"),
+        Derivacion("crypto/FileCrypto.kt", flujoConCerrojo("Abrir", "fixed"), Guarda.AQUI, "KdfLock.deriveBlocking {"),
+        // With a key: the other branch of the same `if` (NucleoFuenteTest.cadaManejadorSeSuelta reads which one it is).
+        Derivacion("crypto/FileCrypto.kt", flujoSinCerrojo("Cifrar", "aad"), Guarda.AQUI, "else"),
+        Derivacion("crypto/FileCrypto.kt", flujoSinCerrojo("Abrir", "fixed"), Guarda.AQUI, "else"),
         Derivacion("crypto/FileCrypto.kt", ") = encryptStream(input, output, name, Secret.Password(password), alg, kdf, random)", Guarda.FILE_KEY),
         Derivacion("crypto/FileCrypto.kt", "decryptStream(input, output, Secret.Password(password))", Guarda.FILE_KEY),
+        *DEL_FLUJO.map { Derivacion("crypto/FileCrypto.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         // The vault's own: VaultCrypto, called only from VaultStore and BackupCheck (below).
         Derivacion("vault/Vault.kt", "val EXISTING_DERIVE: KekDerive = { m, s, p -> argon2id(m, s, p, use = PasswordUse.EXISTING) }", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("vault/Vault.kt", "derive: KekDerive = { m, s, p -> argon2id(m, s, p, use = use) },", Guarda.EN_QUIEN_LA_LLAMA),
@@ -337,7 +337,7 @@ class CryptoInventarioTest {
         // «Cifrar texto»: encryptText and decryptText inside KdfLock.derive(Dispatchers.Default).
         Derivacion("ui/screens/SecurityToolsScreen.kt", "val result = KdfLock.derive(Dispatchers.Default) {", Guarda.AQUI, "KdfLock.derive(Dispatchers.Default) {"),
         Derivacion("ui/screens/SecurityToolsScreen.kt", "if (encryptNow) encryptText(plainNow, secret, algNow, kdf) else decryptText(inputNow, secret)", Guarda.AQUI, "val result = KdfLock.derive(Dispatchers.Default) {"),
-        // «Cifrar archivo»: the key of a password through fileKey, KdfLock.deriveBlocking (never on the main thread).
+        // «Cifrar archivo»: the key of a password where the flow is made, KdfLock.deriveBlocking (never on the main thread).
         Derivacion("ui/screens/SecurityToolsScreen.kt", "appContext.contentResolver.openOutputStream(dest, \"wt\")!!.use { out -> encryptStream(input.buffered(), out.buffered(), name, secret, algNow, kdf) }", Guarda.FILE_KEY),
         Derivacion("ui/screens/SecurityToolsScreen.kt", "file.outputStream().buffered().use { out -> decryptStream(input.buffered(), out, secret) }", Guarda.FILE_KEY),
         // «Importar de otra app»: read (readImport) derives only with a password, and then runs in
@@ -393,7 +393,7 @@ class CryptoInventarioTest {
                 val conGuarda = when (d.donde) {
                     Guarda.AQUI -> d.guarda in lineas[i] || d.guarda in lineas.getOrElse(i - 1) { "" }
                     Guarda.EN_EL_ARCHIVO -> lineas.any { d.guarda in it }
-                    Guarda.FILE_KEY -> FILE_KEY in de.getValue("crypto/FileCrypto.kt")
+                    Guarda.FILE_KEY -> listOf(flujoConCerrojo("Cifrar", "aad"), flujoConCerrojo("Abrir", "fixed")).all { it in de.getValue("crypto/FileCrypto.kt") }
                     Guarda.EN_QUIEN_LA_LLAMA -> true
                     Guarda.NO_DERIVA -> sinContrasena(lineas[i], de)
                 }
@@ -428,7 +428,10 @@ class CryptoInventarioTest {
         assertTrue("private val compute: CoroutineDispatcher = Dispatchers.Default," in store)
         // «Cifrar archivo»: only a password derives; it waits for the lock off the main thread.
         val fileCrypto = File(main, "crypto/FileCrypto.kt").readText()
-        assertTrue("if (secret is Secret.Password) KdfLock.deriveBlocking { keyForHeader(secret, header, use) } else keyForHeader(secret, header, use)" in fileCrypto)
+        for ((sentido, cabecera) in listOf("Cifrar" to "aad", "Abrir" to "fixed")) {
+            val dos = listOf("if (secret is Secret.Password)", flujoConCerrojo(sentido, cabecera), "else", flujoSinCerrojo(sentido, cabecera), "},")
+            assertTrue(sentido, dos.joinToString("\n") in fileCrypto.lines().joinToString("\n") { it.trim() })
+        }
         val kdfLock = File(main, "crypto/KdfLock.kt").readText()
         assertTrue("check(!isMainThread()) { \"A key derivation must not wait on the main thread\" }" in kdfLock)
     }
@@ -600,7 +603,7 @@ class CryptoInventarioTest {
 
     private companion object {
         /** The functions that derive a key from a password, or call one that does. */
-        const val DERIVAN = "encryptText|decryptText|encryptStream|decryptStream|keyForHeader|fileKey|argon2id\\w*|scrypt\\w*|pbkdf2\\w*|" +
+        const val DERIVAN = "encryptText|decryptText|encryptStream|decryptStream|argon2id\\w*|scrypt\\w*|pbkdf2\\w*|" +
             "readImport|openAegis|openTwoFas|openBitwarden|splitSecret|combineShares|feistel"
 
         /** The classes of the bridge of part 2, one per lane (task 2.3). */
@@ -618,7 +621,19 @@ class CryptoInventarioTest {
         /** The function values that derive and have a common name, each in its file only. */
         val VALORES = mapOf("vault/BackupCheck.kt" to "unlock", "ui/screens/ImportScreen.kt" to "read")
         const val NOMBRES = "aead|$DERIVAN|EXISTING_DERIVE"
-        const val FILE_KEY = "if (secret is Secret.Password) KdfLock.deriveBlocking { keyForHeader(secret, header, use) } else keyForHeader(secret, header, use)"
+
+        /** The two lines of crypto/FileCrypto.kt that make a flow, with a password and with a key. */
+        fun flujoSinCerrojo(sentido: String, cabecera: String) =
+            "Nucleo.llamar(context) { NucleoFormatos.flujoNuevo$sentido($cabecera, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) }"
+        fun flujoConCerrojo(sentido: String, cabecera: String) = "KdfLock.deriveBlocking { ${flujoSinCerrojo(sentido, cabecera)} }"
+
+        /** The lines of crypto/FileCrypto.kt that use a flow: its key is already in it. */
+        val DEL_FLUJO = listOf(
+            "val sealedName = Nucleo.llamar(context) { NucleoFormatos.flujoNombre(id, nameBytes) }",
+            "val sealed = Nucleo.llamar(context) { NucleoFormatos.flujoLote(id, current, n, last, current) }",
+            "val name = Nucleo.llamar(context) { NucleoFormatos.flujoNombre(id, sealedName) }.toString(Charsets.UTF_8)",
+            "val plain = Nucleo.llamar(context) { NucleoFormatos.flujoLote(id, batch, n, last, batch) }",
+        )
         const val IMPORTAR = "if (pw == null) withContext(Dispatchers.Default) { read() } else KdfLock.derive(Dispatchers.Default, read)"
     }
 
