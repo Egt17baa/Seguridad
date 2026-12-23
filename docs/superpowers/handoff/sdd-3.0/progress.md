@@ -464,3 +464,10 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **R27-5:** `emulador-subida` y `seguridad-antes-de-3-0-` se quedan sin más trabajo. Lo pendiente solo para la subida encima vuelve al director.
 - **R27-6:** el dueño borra sus copias del almacén antiguo. README y PUBLICAR dicen que no habrá más APK con la huella antigua.
 - **Sin comprobar:** las órdenes en Termux, los ajustes del entorno `firma` y la lista exacta de lo que no va en una copia.
+- **Abogado, la clave de firma nueva (23-12-2026):** visto bueno con cambios, O-1 a O-5. No frena los pasos de la clave. Prefiere instalar al lado.
+- **O-1:** las notas y el README no bastan. La web lleva el aviso encima del botón, en el mismo cambio que enlace la 3.0. Se corrigen la web (`index.html:170`) y el manual (`:89` y `:102`), que hoy dicen no desinstalar. Se añade una línea a las notas de `v2.1.2`.
+- **O-2:** textos en dos variantes (al lado o en su sitio), a elegir con la respuesta del dueño. La segunda bóveda entra con «Importar como bóveda nueva»: «Importar copia» reemplaza la abierta. El caso D sigue esos mismos pasos.
+- **O-3:** la frase del porqué se sustituye: dice la causa, que no hay indicios de copia ni de uso y que no habrá más versiones con la clave antigua. Antes de publicar: secretos borrados y revisión apuntada de las ejecuciones que firmaron y de quién tuvo permiso de escritura.
+- **O-4:** «Claves de firma» de `SECURITY.md`, con las dos huellas. Sustituye a la O-3 de `abogado-partes-P-0bis-inicio.md`. La huella nueva va también en el bloque de las notas, la web y el manual.
+- **O-5:** con otro `applicationId` cambian la política (`:22` y su fecha), `README.md:3` y `:23` y `PUBLICAR.md`. Por la clave sola, la política no cambia. `NOTICE` y la ficha no cambian en ningún caso.
+- **Pendiente:** la respuesta del dueño sobre el `applicationId`, la huella nueva y la revisión final de estos textos.
