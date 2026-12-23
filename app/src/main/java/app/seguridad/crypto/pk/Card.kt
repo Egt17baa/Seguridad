@@ -101,6 +101,23 @@ fun Identity.cardBytes(name: String): ByteArray {
 }
 
 /**
+ * [name] como iría en una tarjeta, en el NFC del núcleo, o `null` si no puede ir en ninguna. Solo para comparar (RZ2-1): el NFC del
+ * móvil no ordena las marcas que su Unicode no conoce.
+ */
+internal fun cardNameOrNull(name: String): String? {
+    val nameBytes = try {
+        strictUtf8(name)
+    } catch (e: CharacterCodingException) {
+        return null
+    }
+    return try {
+        Nucleo.llamar(CARD) { NucleoPk.tarjetaNombre(nameBytes) }.decodeToString()
+    } catch (e: CryptoFailure) {
+        null
+    }
+}
+
+/**
  * Lee y comprueba una tarjeta. Lanza [CryptoFailure] (nunca otra excepción) si no mide exactamente lo que dice su
  * longitud de nombre, si la cabecera no es la de una tarjeta de la suite 1, si la firma no es válida para su clave
  * Ed25519, si la clave X-Wing no se decodifica o su parte X25519 es de orden pequeño, o si

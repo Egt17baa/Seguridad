@@ -148,7 +148,7 @@ object Nucleo {
         /** A derivation of cost [p]: out of memory is `CryptoFailure(kdfOutOfMemoryText(p))`. */
         data class Derivacion(val p: KdfParams) : Contexto
 
-        /** Anything else (the digests, HKDF): out of memory is an [OutOfMemoryError]. */
+        /** Anything else (the digests, PBKDF2): out of memory is an [OutOfMemoryError]. */
         data object OTRA : Contexto
 
         /**

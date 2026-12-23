@@ -624,6 +624,7 @@ class CryptoInventarioTest {
         /** Task 2.10: the cards, which are signed and checked. */
         val DE_LAS_TARJETAS = listOf(
             "return conSuNumero(CARD) { id -> NucleoPk.tarjetaEscribir(id, nameBytes) }",
+            "Nucleo.llamar(CARD) { NucleoPk.tarjetaNombre(nameBytes) }.decodeToString()",
             "val name = Nucleo.llamar(CARD) { NucleoPk.tarjetaLeer(bytes, edPublic, kemPublic) }",
         )
 

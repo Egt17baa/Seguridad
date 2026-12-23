@@ -5,17 +5,21 @@ package app.seguridad.nucleo.formatos
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KdfParams
 import app.seguridad.crypto.pk.IdentidadesDePrueba
+import app.seguridad.crypto.pk.Card
 import app.seguridad.crypto.pk.cardBytes
+import app.seguridad.crypto.pk.cardNameOrNull
 import app.seguridad.crypto.pk.isForbiddenNameCodePoint
 import app.seguridad.crypto.pk.parseCard
 import app.seguridad.nucleo.Codigo
 import app.seguridad.nucleo.Nucleo
 import app.seguridad.nucleo.NucleoException
 import app.seguridad.nucleo.NucleoPk
+import app.seguridad.vault.CardCheck
 import app.seguridad.vault.EntryType
 import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultState
 import app.seguridad.vault.VaultStore
+import app.seguridad.vault.checkIncomingCard
 import app.seguridad.vault.contactCard
 import app.seguridad.vault.newContactEntry
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +35,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.math.BigInteger
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.util.Base64
 import app.seguridad.oraculo.crypto.pk.Identity as IdentidadLa212
 import app.seguridad.oraculo.crypto.pk.cardBytes as tarjetaLa212
@@ -115,6 +120,67 @@ class TarjetaDiferencialTest {
         )
         for ((texto, tarjeta) in casos) assertEquals(desenlace { throw CryptoFailure(texto) }, igual(texto, tarjeta))
         assertTrue(igual("buena", aMano(kem())) is Desenlace.Bien)
+    }
+
+    /** Un contacto de la v2.1.2 con la tarjeta [nombre], bien firmada, que el núcleo no lee por su NFC. */
+    private fun guardadoPorLa212(nombre: String, id: String = nombre): VaultEntry {
+        val tarjeta = aMano(kem(), nombre.toByteArray())
+        // Una plataforma que ya conozca la marca tampoco la lee; una que no, la guardó así.
+        if (Normalizer.isNormalized(nombre, Normalizer.Form.NFC)) assertEquals(nombre, leeLa212(tarjeta).name)
+        assertEquals("El nombre de la tarjeta no es válido", assertThrows(CryptoFailure::class.java) { parseCard(tarjeta) }.message)
+        return VaultEntry(id, EntryType.CONTACT, nombre, card = Base64.getEncoder().encodeToString(tarjeta), createdAt = 1, updatedAt = 1)
+    }
+
+    private fun tarjetaDe(semilla: Int, nombre: String): Card = parseCard(ids.de(ByteArray(32) { semilla.toByte() }).cardBytes(nombre))
+
+    /** RZ2-1: el aviso sale también cuando el contacto dejó de leerse por marcas que el Unicode de la plataforma no conoce. */
+    @Test fun elAvisoDelContactoQueNoSeLeePorSuNfc() {
+        for ((guardado, nuevo) in listOf(
+            "\u0628\u0897\u0650" to "\u0628\u0650\u0897",
+            "Bea\u0897\u0323" to "Be\u1EA1\u0897",
+            "a\u1AE0\u0323" to "\u1EA1\u1AE0",
+            "Bea\uD818\uDD2F\u0301" to "Be\u00E1\uD818\uDD2F",
+        )) {
+            val contacto = guardadoPorLa212(guardado)
+            // De otra persona, y la de la misma, vuelta a enviar; escrito de las dos maneras.
+            for (quien in listOf(8, 9)) for (escrito in listOf(guardado, nuevo)) {
+                val llega = tarjetaDe(quien, escrito)
+                assertEquals(nuevo, llega.name)
+                assertEquals("$guardado, $quien", CardCheck.UnreadableNamesake(contacto, llega), checkIncomingCard(llega, listOf(contacto)))
+            }
+            // Un homónimo que se lee sigue ganando, y otro nombre sigue siendo otro.
+            val llega = tarjetaDe(8, nuevo)
+            val legible = VaultEntry("l", EntryType.CONTACT, nuevo, card = Base64.getEncoder().encodeToString(ids.de(ByteArray(32) { 7 }).cardBytes(nuevo)), createdAt = 1, updatedAt = 1)
+            assertEquals(CardCheck.KeysChanged(legible, llega), checkIncomingCard(llega, listOf(contacto, legible)))
+            val otra = tarjetaDe(8, "Luis")
+            assertEquals(CardCheck.New(otra), checkIncomingCard(otra, listOf(contacto)))
+        }
+    }
+
+    /** RZ2-1: un título que el núcleo no admite como nombre se compara como antes, sin caerse, y nada de lo que ya coincidía deja de hacerlo. */
+    @Test fun unTituloQueElNucleoRechazaSeComparaComoAntes() {
+        val contacto = guardadoPorLa212("Bea\u0897\u0323")
+        val bea = tarjetaDe(8, "Bea")
+        for (titulo in listOf("Be\u200Ba", "Bea" + "\u200D".repeat(40), "Bea" + " ".repeat(5000), "Bea\uD800")) {
+            assertEquals(null, cardNameOrNull(titulo))
+            val c = contacto.copy(title = titulo)
+            assertEquals(titulo.take(9), CardCheck.UnreadableNamesake(c, bea), checkIncomingCard(bea, listOf(c)))
+        }
+        // El invisible impide que el NFC del núcleo reordene la que llega, y sin él las dos se ven igual.
+        val partida = tarjetaDe(8, "Bea\u0897\u200D\u0323")
+        assertEquals(CardCheck.UnreadableNamesake(contacto, partida), checkIncomingCard(partida, listOf(contacto)))
+        assertEquals("Be\u1EA1\u0897", cardNameOrNull("Bea\u0897\u0323"))
+        assertEquals("", cardNameOrNull(""))
+    }
+
+    /** Los errores de `tarjetaNombre`, en su orden, con el tope antes de mirar nada. */
+    @Test fun losErroresDelNombre() {
+        fun codigo(b: ByteArray) = assertThrows(NucleoException::class.java) { NucleoPk.tarjetaNombre(b) }.codigo
+        assertEquals(Codigo.DEMASIADO_LARGO, codigo(ByteArray(4097) { -1 }))
+        assertEquals(Codigo.NOMBRE_NO_VALIDO, codigo(ByteArray(4096) { -1 }))
+        assertEquals(Codigo.DEMASIADO_LARGO, codigo("\n${"a".repeat(64)}".toByteArray()))
+        assertEquals(Codigo.NOMBRE_CARACTERES, codigo("a\nb".toByteArray()))
+        assertArrayEquals("á".repeat(32).toByteArray(), NucleoPk.tarjetaNombre("a\u0301".repeat(32).toByteArray()))
     }
 
     /** I-3 de la revisión: con una tarjeta mala, por dentro o por la firma, las claves no se escriben. */

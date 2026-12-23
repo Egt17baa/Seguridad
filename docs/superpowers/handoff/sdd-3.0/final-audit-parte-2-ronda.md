@@ -72,7 +72,7 @@ Proceso hijo, `-Xmx64m`, KiB libres al llamar. Son mis medidas de esta ronda.
 
 ## Revisión Ingeniero Móvil Senior
 
-- Con el montón lleno la app recibe un error y no una caída (`app/src/main/java/app/seguridad/nucleo/Nucleo.kt:203`), en la JVM. En ART, sin medir.
+- Con el montón lleno la app recibe un error y no una caída (`app/src/main/java/app/seguridad/nucleo/Nucleo.kt:203`), en la JVM y en ART (abajo, «La CI #201»).
 - Las comprobaciones nuevas viven en la variante `pruebaAbort`, fuera de lo que se publica (`app/src/pruebaAbort/java/app/seguridad/pruebaabort/ComprobarPlataforma.kt:26`).
 
 ## Revisión Doctor Rust PhD
@@ -83,3 +83,79 @@ Proceso hijo, `-Xmx64m`, KiB libres al llamar. Son mis medidas de esta ronda.
 ## Textos para el Abogado Digital (revisión final)
 
 El aviso de CR-1 lleva su texto, sin cambios (`abogado-parte-2-aviso.md`). Ningún otro texto visible cambia. Los de `pruebaAbort` no se publican.
+
+## Repaso de la zona 2: RZ2-1 (CR-1, segunda parte)
+
+El aviso no salía cuando el contacto deja de leerse por marcas que el Unicode de la plataforma no conoce. Corregido.
+
+- **Qué cambió:** el título de un contacto que no se lee se compara tal cual, como antes, y también en el NFC del núcleo (`titleIs`, en `vault/Contacts.kt`). `contactNameKey` y `compareKey` no cambian.
+- **Por qué las dos formas:** solo con el NFC del núcleo se perdían avisos que ya salían, por ejemplo con un título que el núcleo no admite como nombre.
+- **Entrada nueva del puente, `NucleoPk.tarjetaNombre`:** usa `Nombre::de`, sin identidad. Tope de 4096 bytes antes de copiar, códigos y no frases, registrada con las demás y en `CryptoInventarioTest`. Si el núcleo rechaza el nombre, se compara como antes.
+- **Tests,** en `TarjetaDiferencialTest`: `elAvisoDelContactoQueNoSeLeePorSuNfc` (los cuatro casos, con tarjetas bien firmadas que la 2.1.2 lee y el núcleo no), `unTituloQueElNucleoRechazaSeComparaComoAntes` y `losErroresDelNombre`.
+- **En rojo:** sin el arreglo, el primer test falla, y los cuatro casos, mirados uno a uno, dan `New`. Con solo el NFC del núcleo, falla el segundo.
+- **También:** el comentario de `Contexto.OTRA`, en `Nucleo.kt`, ya no nombra HKDF.
+
+**Ejecutado:** app, dirigidos, 533; `jvm-check`, dirigidos, 55; `cargo test --locked`, 173; `clippy` con todas las *features*. 0 fallos. En ART, sin medir.
+
+**Queda, para decidir.** Con las mismas marcas, otros dos avisos tampoco salen (visto con los cuatro nombres), y no los he tocado porque el encargo era solo este:
+- el de una tarjeta con **mi nombre** y otras claves (`NameIsMine`), si lo escribí con las marcas en otro orden;
+- el de un contacto **que sí se lee**, si su título se cambió a mano y es lo único que coincide.
+
+Se arreglan con la misma comparación en los pasos 4 y 5 de `checkIncomingCard`.
+
+## La CI #201: el puente «sin resultado» en ART
+
+**Fallaba la comprobación, no el núcleo.** Lo he medido con ART de verdad: Android 16 x86_64 en un emulador por software, con la misma imagen y el mismo límite de 192 MB que la CI. Es mucho más lento, así que aquí valen los pasos y no los segundos.
+
+| Hipótesis | Resultado |
+|---|---|
+| Llenar el montón es lento | **Sí.** No llegaba a llamar al núcleo. Se llenaba con listas de referencias, y ART revisa los 192 MB enteros en cada recolección, dos o tres por cada uno de los 19 tamaños: 13 s de media cada una, y 85 ms con bloques de bytes |
+| Un bucle sin fin | No. Avanzaba tamaño a tamaño |
+| La pantalla no puede pintar | No era la causa. Pero con menos del 1 % libre ART rechaza hasta 32 bytes, y los hilos de Android (los de los finalizadores) fallan y pueden **cerrar la app**. Lo he visto tres veces |
+| Z2-1 en otra forma | No en la #201, porque no llegó. **Sí existe en ART:** ver el control |
+
+Que en la CI pasara lo mismo es una deducción: allí no se guardó el registro.
+
+**Qué cambia** (`ComprobarArt.kt`, `PuenteSolo.kt`, `fa0-10.sh`):
+- Se llena con bloques de bytes, en dos tamaños y un resto, con un tope propio de 60 s que da su mensaje. La espera del guion no cambia.
+- El montón se suelta antes de nada más. Los textos y la función de dentro se crean antes: ART crea la cadena de una constante la primera vez que se usa, y entonces no cabía.
+- **Corre en un proceso de ART sin pantalla**, `PuenteSolo`, con el mismo APK, la misma `.so` y la memoria de una app. En la app pasó tres veces seguidas y a la cuarta la cerró Android: le llegó un mensaje de Android con el montón lleno, y es Android quien llama entonces a `FatalError`. Eso puede pasarle a cualquier app y no dice nada del núcleo. Reintentar habría podido tapar un fallo de verdad. El botón «Comprobar el puente» se quita.
+- Los pasos salen por la salida del programa, y si falta el resultado el guion dice el último. **No mira la pantalla** (R1-3) ni lee los pasos del registro.
+- El programa confirma si ART tiene CheckJNI, que ahora se pide con `-Xcheck:jni`.
+
+**El control.** Con `debug.clavero.sinbusqueda` a 1, y solo en la `.so` de `prueba-abort`, no se busca antes la clase. La llamada no vuelve, y los marcos del núcleo en la pila crecen de cinco en cinco: de 4 a 149 en dos minutos y medio dentro de la app, y hasta 389 en cinco minutos en el proceso solo. Es la recursión de Z2-1, lenta porque cada vuelta espera varias recolecciones. En un móvil sería una app parada, que Android acaba cerrando. El guion exige ver 20 marcos o más; sin recursión son 4. `NucleoFuenteTest.laBusquedaDeOutOfMemoryErrorSoloFaltaEnLaPrueba` fija que en la versión publicada la búsqueda va siempre.
+
+**Una lectura más de `logcat`** (`marcos_del_nucleo`, en `comun.sh`), para contar esos marcos: por el número del proceso de prueba, sin archivo, y solo pasan dos cifras. `WorkflowHardeningTest` fija la línea entera y sale en rojo con otra lectura, con la misma sin el proceso y con la misma sin el filtro. Clavero sigue sin escribir en el registro (`NucleoFuenteTest.nadaSeEscribeEnElRegistro`).
+
+**Comando** (Android 16, API 36, `aosp_atd` x86_64, sin KVM): la sección 4 de `bash scripts/emulador/fa0-10.sh Clavero-prueba-abort.apk`, con `ANDROID_HOME`, `EMULADOR_SERIE` y `EMULADOR_ESPERA=300`.
+
+| Pasada | Resultado |
+|---|---|
+| CheckJNI a 0 | Bien, en 66 s |
+| CheckJNI a 1 | Bien, en 62 s |
+| Sin la búsqueda | No vuelve en 302 s; 389 marcos del núcleo. El control vale |
+
+**No mide:** los tiempos con KVM, arm64, Android 13 a 15, ni el guion entero (las secciones 1 a 3 no han cambiado). Eso lo dirá la CI en lo que cubre: x86_64 y API 36.
+
+## El repaso de la zona 1
+
+- **R1-1.** Reproducido: 13 y 15 procesos de 16 por defecto, y 0 de 16 con `-XX:UseAVX=2`, que es lo elegido (`gradle/nucleo.gradle.kts`). **El fallo no está en Bouncy Castle:** es el código que el segundo compilador de la JVM genera para `verifySignedText`, Kotlin del oráculo. Excluir solo `rfc8032` **no** lo arregla (14 de 16). La tabla, en `tarea-2.14-informe.md`.
+- **R1-2.** `BorradosTest` guarda el bloque de cada borrado, no cuenta lo que está en un comentario y marca lo que va detrás de un `throw`, un `return` o un `if` sin llaves. Las cinco alteraciones del repaso, y quitar el borrado, salen en rojo.
+- **R1-3.** Dentro del arreglo de arriba, sin un `sleep`.
+- **R1-4.** El UTF-8 no estricto está en el inventario, y también lo que la CI #201 midió bien en ART: los espacios con la lista corregida y las funciones de la plataforma.
+
+**Tests** (dirigidos): app, 307, con todo `app.seguridad.nucleo` y la guarda del flujo; `pruebaAbort`, 16; `jvm-check`, 64; Rust, 173; `clippy` con todas las *features*, también para Android x86_64 y arm64, y `lint`. 0 fallos.
+
+**Sin medir:** cuánto alarga R1-1 las suites. Con la opción, `jvm-check` entera suma 736 s de tests; falta la misma pasada sin ella. La CI dirá la diferencia con la #201.
+
+### Revisión experto-seguridad-cripto
+No cambia ninguna primitiva ni formato. La búsqueda previa solo puede faltar con la *feature* `prueba-abort` (`nucleo/src/jni/mod.rs`, `registrar`), que no va en la versión publicada.
+
+### Revisión Ingeniero Móvil Senior
+`PuenteSolo` y el control viven solo en la variante de prueba. La causa de la #201 y la del cierre por *binder* están medidas en ART, no supuestas.
+
+### Revisión Doctor Rust PhD
+Un `unsafe` nuevo, en `prueba_abort.rs` (`sin_busqueda`), con su `SAFETY`: búfer de `PROP_VALUE_MAX` y nombre acabado en cero. Solo en la prueba.
+
+### Textos para el Abogado Digital (revisión final)
+Ninguno que vea el usuario. Se quita un botón de la app de prueba, que no se publica.
