@@ -10,7 +10,16 @@ import app.seguridad.crypto.aead
 import app.seguridad.crypto.argon2id
 import app.seguridad.crypto.decryptStream
 import app.seguridad.crypto.encryptStream
+import app.seguridad.crypto.pk.Card
+import app.seguridad.crypto.pk.Identity
+import app.seguridad.crypto.pk.decryptFileFor
+import app.seguridad.crypto.pk.decryptMessage
+import app.seguridad.crypto.pk.encryptFileFor
+import app.seguridad.crypto.pk.encryptMessage
 import app.seguridad.nucleo.Nucleo
+import app.seguridad.vault.EntryType
+import app.seguridad.vault.VaultCrypto
+import app.seguridad.vault.VaultEntry
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -25,15 +34,23 @@ import app.seguridad.oraculo.crypto.aead as aeadOraculo
 import app.seguridad.oraculo.crypto.argon2id as argon2idOraculo
 import app.seguridad.oraculo.crypto.decryptStream as decryptStreamOraculo
 import app.seguridad.oraculo.crypto.encryptStream as encryptStreamOraculo
+import app.seguridad.oraculo.crypto.pk.Card as CardOraculo
+import app.seguridad.oraculo.crypto.pk.Identity as IdentityOraculo
+import app.seguridad.oraculo.crypto.pk.decryptFileFor as decryptFileForOraculo
+import app.seguridad.oraculo.crypto.pk.decryptMessage as decryptMessageOraculo
+import app.seguridad.oraculo.crypto.pk.encryptFileFor as encryptFileForOraculo
+import app.seguridad.oraculo.crypto.pk.encryptMessage as encryptMessageOraculo
+import app.seguridad.oraculo.vault.VaultCrypto as VaultCryptoOraculo
 
 /*
- * The measurements of 3.0 (task 1.9 of part 1 and 2.5 of part 2) in the JVM: the app's own calls through the Rust core (its RELEASE .so)
+ * The measurements of 3.0 (task 1.9 of part 1, 2.5 and 2.14 of part 2) in the JVM: the app's own calls through the Rust core (its RELEASE .so)
  * against the oracle of v2.1.2 (Bouncy Castle, and javax.crypto for AES). Not a test: no suite runs it. From the root:
  *
  *   ./gradlew -p jvm-check medidas --no-daemon                          every section
  *   ./gradlew -p jvm-check medidas --no-daemon -Pmedidas=argon2,puente  some of them
  *
- * Sections: carga, argon2, puente (one call of 16 MiB), archivo (100 MB, «Cifrar archivo»), memoria and memoria-archivo (its files only).
+ * Sections: carga, argon2, puente (one call of 16 MiB), archivo (100 MB, «Cifrar archivo»), boveda (24 MiB of entries),
+ * contactos (an identity, a message and a file of 100 MB), memoria and memoria-archivo (its files only).
  *
  * It measures a desktop JVM, never ART: on a phone, AES is Conscrypt's in 2.1.x, and Bouncy Castle goes through R8 and
  * ART's compiler. Every key and byte is made up. A sample during which this thread waited for a processor more than 2 % of its time
@@ -149,6 +166,48 @@ private fun archivo() {
     }
 }
 
+/** A vault with 24 MiB of entries, written and read whole: its JSON, its Base64 and AES. No Argon2id: the open key. */
+private fun boveda() {
+    println("\n## Una bóveda con 24 MiB de entradas: guardar y leer, con su JSON y su Base64")
+    val nueva = VaultCrypto.createWithData("una maestra inventada".toCharArray(), 1, KdfParams(1024, 1, 1))
+    val datos = nueva.data.copy(entries = List(6 * 1024) { VaultEntry("$it", EntryType.NOTE, "Nota $it", notes = "inventada ".repeat(400), createdAt = 1, updatedAt = 1) })
+    val archivo = VaultCrypto.write(nueva.file, nueva.dek, datos)
+    val deLa212 = VaultCryptoOraculo.decodeFile(VaultCrypto.encodeFile(archivo))
+    val datosDeLa212 = VaultCryptoOraculo.read(deLa212, nueva.dek)
+    check(VaultCrypto.read(archivo, nueva.dek) == datos && datosDeLa212.entries.size == datos.entries.size)
+    comparar("guardar", null, medir(9) { VaultCryptoOraculo.write(deLa212, nueva.dek, datosDeLa212) }, medir(9) { VaultCrypto.write(archivo, nueva.dek, datos) })
+    comparar("leer", null, medir(9) { VaultCryptoOraculo.read(deLa212, nueva.dek) }, medir(9) { VaultCrypto.read(archivo, nueva.dek) })
+}
+
+/** The public key: opening an identity, a signed message of 1 KB and a signed file of 100 MB, in memory. */
+private fun contactos() {
+    println("\n## La clave pública, con firma. Los mensajes y las identidades, de 100 en 100")
+    val (yo, viejo) = ByteArray(32) { 1 }.let { Identity(it) to IdentityOraculo(it) }
+    val tarjeta = Card(yo.edPublic, yo.kemPublic, "Inventado")
+    val tarjetaVieja = CardOraculo(viejo.edPublic, viejo.kemPublic, "Inventado")
+    fun cien(hacer: () -> Unit) = medir(9) { repeat(100) { hacer() } }
+    val semilla = ByteArray(32) { 2 }
+    comparar("abrir y cerrar una identidad, con sus públicas", null, cien { IdentityOraculo(semilla).use { it.kemPublic } }, cien { Identity(semilla).use { it.kemPublic } })
+    val texto = "Un texto inventado para medir. ".repeat(33)
+    val mensaje = encryptMessage(texto, tarjeta, yo)
+    check(decryptMessageOraculo(mensaje, viejo).text == texto)
+    comparar("un mensaje de 1 KB, cifrar", null, cien { encryptMessageOraculo(texto, tarjetaVieja, viejo) }, cien { encryptMessage(texto, tarjeta, yo) })
+    comparar("un mensaje de 1 KB, abrir", null, cien { decryptMessageOraculo(mensaje, viejo) }, cien { decryptMessage(mensaje, yo) })
+    val claro = datos(CIEN_MB)
+    val nada = OutputStream.nullOutputStream()
+    val sellado = ByteArrayOutputStream(CIEN_MB + MIB).also { encryptFileFor(claro.inputStream(), it, "a.bin", tarjeta, yo) }.toByteArray()
+    comparar(
+        "un archivo de 100 MB, cifrar", CIEN_MB,
+        medir(5) { encryptFileForOraculo(claro.inputStream(), nada, "a.bin", tarjetaVieja, viejo) },
+        medir(5) { encryptFileFor(claro.inputStream(), nada, "a.bin", tarjeta, yo) },
+    )
+    comparar(
+        "un archivo de 100 MB, abrir", CIEN_MB,
+        medir(5) { decryptFileForOraculo(sellado.inputStream(), nada, viejo) },
+        medir(5) { decryptFileFor(sellado.inputStream(), nada, yo) },
+    )
+}
+
 /**
  * The least heap, in MiB, with which one operation works in a new JVM (with a margin of 1 MiB), and the most resident memory
  * that process had (VmHWM) with 512 MiB of heap: Java and native together.
@@ -240,7 +299,7 @@ fun main(args: Array<String>) {
     }
     check(Nucleo.cargar()) { "the release .so of the core does not load: ${Nucleo.estado()}" }
     println("arquitectura: ${System.getProperty("os.arch")}; Java ${System.getProperty("java.version")}; montón ${Runtime.getRuntime().maxMemory() / MIB} MiB")
-    val secciones = mapOf("carga" to ::carga, "argon2" to ::argon2, "puente" to ::puente, "archivo" to ::archivo, "memoria" to { memoria() }, "memoria-archivo" to ::memoriaDeArchivos)
+    val secciones = mapOf("carga" to ::carga, "argon2" to ::argon2, "puente" to ::puente, "archivo" to ::archivo, "boveda" to ::boveda, "contactos" to ::contactos, "memoria" to { memoria() }, "memoria-archivo" to ::memoriaDeArchivos)
     for (pedida in args) require(pedida in secciones) { "no such section: $pedida (${secciones.keys})" }
     for ((nombre, seccion) in secciones) if (nombre in args || (args.isEmpty() && nombre != "memoria-archivo")) {
         seccion()
