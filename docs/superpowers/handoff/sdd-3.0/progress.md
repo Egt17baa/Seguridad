@@ -534,3 +534,8 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - `LimitedMarkupTest.hugeInputIsBoundedAndFast`: depende de la carga; P no lo toca.
 - Falta la CI #193 (`d86a020d`) en verde, con `ensayo-publicar` y sus pasos nuevos.
 - Ronda de P.11 (`c9ff1f8e`): N-1 a N-5, hechos; 16 respuestas que `d86a020d` aceptaba, en rojo antes. Rechaza también claves JSON repetidas en toda respuesta de GitHub que lee `publicar.py`. A repaso corto. La CI #193 no lo cubre: lo cubrirá la de la unión de P con la línea principal.
+- Repaso de `c9ff1f8e` (N-1 a N-5 de P.11): **aprobado, sin cambios**; todos cerrados.
+- N-1: 37 respuestas a `--mirar-entorno`; solo pasan las 3 buenas.
+- Las claves JSON repetidas se siguen rechazando en todas las respuestas. En 8 lecturas reales de GitHub no hay ninguna. En 13 simulaciones nunca publicó algo incompleto ni borró algo publicado. Lo peor: un borrador «INCOMPLETO» que se avisa, o un rojo después de publicar que manda mirar *Releases*.
+- `prueba-secretos.yml`: igual que el del informe y listo para subir en la rama huérfana, añadiendo solo ese archivo.
+- Falta: la CI de `c9ff1f8e`; ver las respuestas reales de crear, subir, publicar y `environments` en la primera ejecución.
