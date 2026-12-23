@@ -632,3 +632,7 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
   - Letras sueltas seguidas en «Propio», escrito y antes de recolectar: 24 letra a letra, 12 con «Ver», 13 con Gboard; después de recolectar, 2 o 3. Son las que entrega el teclado una a una; se apuntan, sin ser puerta.
   - Al pintar con 4 095 unidades, p50 de 44 a 46 ms en «Propio» y de 93 a 97 ms en «De hoy», en el emulador.
   - Falta Android 9 (#197) para el veredicto del director.
+- **CI #197** (`51332705223`, `e3d8e344`, la pasada de Android 9; su commit está deshecho): `emulador-campo`, en rojo; los demás trabajos que corren, en verde. Android 9 arranca (API 28, x86_64, 64 s) y la medida no llega a servir: la lectura de la pantalla da **0 nodos de la app**, también en los controles.
+  - B1 a B3: sin medir. Se corta en el control, al buscar «De hoy sin marca».
+  - B7: sin valor. El control en «De hoy» falla 2 de 3 veces y «Propio», 1 de 3, las tres por no encontrar el campo en la pantalla. La vez 3 acaba sin fallos apuntados.
+  - La causa no se ha mirado: puede ser el guion o la pantalla, no se sabe. DD-5 da un solo intento, así que decide el director con el veredicto.
