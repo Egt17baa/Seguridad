@@ -73,7 +73,9 @@ class SignaturesTest {
 
     private fun flip(b: ByteArray, at: Int) = b.copyOf().also { it[at] = (it[at].toInt() xor 1).toByte() }
 
-    // ---- normalizeSignedText ----
+    // ---- El texto normalizado, que es lo que va antes de la firma ----
+
+    private fun normalizeSignedText(s: String) = signText(s, fixedIdentity()).substringBeforeLast("\n" + SIGNATURE_PREFIX)
 
     @Test fun normalizaNfcSaltosYEspacios() {
         assertEquals("Hola\nmundo", normalizeSignedText("  \r\n\tHola\r\nmundo\r\n \n"))

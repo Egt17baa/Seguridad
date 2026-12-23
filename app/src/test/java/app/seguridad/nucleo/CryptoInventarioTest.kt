@@ -210,6 +210,8 @@ class CryptoInventarioTest {
         ),
         // The identity: its keys, a signature, its check and the fingerprint. No cipher and no nonce.
         "crypto/pk/Identity.kt" to DE_LA_IDENTIDAD,
+        // The signed texts and files (task 2.9): no cipher and no nonce either.
+        "crypto/pk/Signatures.kt" to DE_LAS_FIRMAS,
         // randomBytes(NONCE_BYTES), and the first NONCE_BYTES of a file of at least NONCE_BYTES + TAG_BYTES.
         "vault/Attachments.kt" to listOf(
             "val sealed = nonce + aead(Aead.AES_256_GCM, true, key, nonce, aad(id), plain)",
@@ -319,6 +321,7 @@ class CryptoInventarioTest {
         Derivacion("vault/Vault.kt", ABRIR_DATOS, Guarda.NO_DERIVA),
         Derivacion("vault/Vault.kt", SELLAR_DATOS, Guarda.NO_DERIVA),
         *DE_LA_IDENTIDAD.map { Derivacion("crypto/pk/Identity.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
+        *DE_LAS_FIRMAS.map { Derivacion("crypto/pk/Signatures.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         Derivacion("vault/Vault.kt", "): VaultFile = afterMasterUnlockWithData(file, dek, master, now, kdf, random, prepare, derive, onCostKept).file", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("vault/Vault.kt", "): Pair<VaultFile, ByteArray> = createWithData(master, now, kdf, random, name).let { it.file to it.dek }", Guarda.EN_QUIEN_LA_LLAMA),
         // The two defaults that only tests change: the Argon2id of VaultStore's wrap again, run inside its derive.
@@ -610,9 +613,19 @@ class CryptoInventarioTest {
         /** Task 2.8: HKDF of a seed of 32 random bytes, which has no password and no cost. */
         val DE_LA_IDENTIDAD = listOf(
             "manejador = Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.identidadNueva(seed, edPublicBytes, kemPublicBytes) }",
-            "Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.identidadFirmar(id, etiqueta, data) }",
+            "return conSuNumero(Nucleo.Contexto.OTRA) { id -> NucleoPk.identidadFirmar(id, etiqueta, data) }",
             "return Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.firmaVerificar(edPublic, etiqueta, data, sig) }",
             "return Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.huella(edPublic, kemPublic) }.decodeToString()",
+        )
+        /** Task 2.9: the signed texts and files. Their `CharArray` is a text to sign or to check, not a password. */
+        val DE_LAS_FIRMAS = listOf(
+            "text(me.conSuNumero(SIGNING_TEXT) { id -> NucleoPk.textoFirmar(id, text.toCharArray()) })",
+            "val signed = Nucleo.llamar(CHECKING_TEXT) { NucleoPk.textoVerificar(block.toCharArray(), signerEd) }",
+            "crear = { Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.firmaArchivoNueva() } },",
+            "me.conSuNumero(Nucleo.Contexto.OTRA) { yo -> NucleoPk.firmaArchivoFirmar(id, yo) }",
+            "crear = { Nucleo.llamar(CHECKING_FILE) { NucleoPk.firmaArchivoNuevaVerificar(sig) } },",
+            "Nucleo.llamar(CHECKING_FILE) { NucleoPk.firmaArchivoVerificar(id) }",
+            "Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.firmaArchivoDatos(id, chunk, n) }",
         )
         const val SELLAR_DATOS = "b64.encodeToString(Nucleo.llamar(NO_DERIVATION) { NucleoBoveda.bovedaSellarDatos(dek, open.numbers, open.format, open.salt, plain, nonce) })"
 

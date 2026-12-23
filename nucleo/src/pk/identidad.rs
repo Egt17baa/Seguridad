@@ -60,7 +60,6 @@ impl Identidad {
 
     /// La firma de Ed25519ph: `resumen` es el SHA-512 de los datos, sin terminar, y `contexto` (hasta 255 bytes) va sin el
     /// byte 0 final.
-    #[cfg_attr(not(test), expect(dead_code, reason = "parte 2: lo usa la tarea 2.9"))]
     pub(crate) fn firmar_ph(&self, contexto: &[u8], resumen: Sha512) -> Result<[u8; 64], Codigo> {
         self.firma
             .sign_prehashed(resumen, Some(contexto))

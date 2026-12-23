@@ -35,8 +35,8 @@ const val ENC_BYTES = 1120
 /** Clave privada de X-Wing: una semilla de 32 bytes (Nsk = 32). */
 const val KEM_SECRET_BYTES = 32
 
-private const val NOT_COMPATIBLE = "No es un dato compatible"
-private const val OTHER_KIND = "Es de otro tipo"
+internal const val NOT_COMPATIBLE = "No es un dato compatible"
+internal const val OTHER_KIND = "Es de otro tipo"
 
 private const val MARK_S: Byte = 0x53 // 'S'
 private const val MARK_G: Byte = 0x47 // 'G'
@@ -103,4 +103,4 @@ internal fun base64UrlDecode(text: String): ByteArray {
     return raw
 }
 
-private const val BAD_BASE64 = "El texto no es Base64url válido"
+internal const val BAD_BASE64 = "El texto no es Base64url válido"

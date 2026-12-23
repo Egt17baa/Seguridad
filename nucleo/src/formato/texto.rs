@@ -17,7 +17,7 @@ const PREFIJO: &[u8] = b"SG1:";
 /// Si Kotlin quitaría `unidad` como espacio (`Char.isWhitespace`): los que meten los chats y los correos al partir un
 /// texto. La lista es fija, y es la de la JVM y la de Android; `TextoDiferencialTest.espaciosDeKotlin` la compara con
 /// Kotlin en las 65 536 unidades, y la variante `pruebaAbort` hace lo mismo en Android.
-const fn es_espacio(unidad: u16) -> bool {
+pub(crate) const fn es_espacio(unidad: u16) -> bool {
     matches!(
         unidad,
         0x09..=0x0D

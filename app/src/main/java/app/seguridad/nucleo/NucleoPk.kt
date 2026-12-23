@@ -28,6 +28,44 @@ internal object NucleoPk {
     /** Whether [firma] is the signature of [etiqueta] ‖ [datos] by the key [ed]. False with a key or a signature that is not one. */
     @JvmStatic external fun firmaVerificar(ed: ByteArray, etiqueta: ByteArray, datos: ByteArray, firma: ByteArray): Boolean
 
+    /**
+     * Normalizes and signs [texto] with the identity [id], and gives the whole block in UTF-8: the text, a line break and
+     * `SGS1:` with its signature. The caller wipes it. TEXTO_NO_VALIDO with a lone surrogate, then DEMASIADO_LARGO, and
+     * ARGUMENTO_INVALIDO if [id] is closed.
+     */
+    @JvmStatic external fun textoFirmar(id: Long, texto: CharArray): ByteArray
+
+    /**
+     * Checks the signed text [texto] and gives, in UTF-8, the text that was signed, normalized; the caller wipes it. The key of
+     * the one who signed is written in [ed] (32 bytes). In order: DEMASIADO_GRANDE, SIN_PREFIJO, DANADO (the signature is
+     * incomplete or has a character that is not of Base64url), TEXTO_TRAS_LA_FIRMA, MARCAS_DESCONOCIDAS (its last character has
+     * bits that must be zero), FORMATO_NO_COMPATIBLE or FORMATO_OTRO_TIPO, TEXTO_NO_VALIDO and FIRMA_NO_VALIDA.
+     */
+    @JvmStatic external fun textoVerificar(texto: CharArray, ed: ByteArray): ByteArray
+
+    // A file is signed, or its signature checked, with a handle: made, fed with the whole file and ended once.
+
+    /** Opens a file to sign it. With 64 open, SIN_MEMORIA. */
+    @JvmStatic external fun firmaArchivoNueva(): Long
+
+    /**
+     * Opens a file to check that [sgsig] is its signature. What is wrong in [sgsig] itself is known here, before the file is read:
+     * FORMATO_NO_COMPATIBLE or FORMATO_OTRO_TIPO, DANADO (it is not 101 bytes) and CLAVE_PUBLICA_NO_VALIDA.
+     */
+    @JvmStatic external fun firmaArchivoNuevaVerificar(sgsig: ByteArray): Long
+
+    /** The next [largo] bytes of the file, the first ones of [bytes]. ARGUMENTO_INVALIDO if [id] has ended or is closed. */
+    @JvmStatic external fun firmaArchivoDatos(id: Long, bytes: ByteArray, largo: Int)
+
+    /** Ends the file and signs it with [identidad]: the `.sgsig` (101 bytes). ARGUMENTO_INVALIDO as above, or if it was opened to check. */
+    @JvmStatic external fun firmaArchivoFirmar(id: Long, identidad: Long): ByteArray
+
+    /** Ends the file and gives the key (32 bytes) of the one who signed it, or FIRMA_NO_VALIDA. ARGUMENTO_INVALIDO if it was opened to sign. */
+    @JvmStatic external fun firmaArchivoVerificar(id: Long): ByteArray
+
+    /** Wipes what was kept of the file. Nothing if it is already closed. */
+    @JvmStatic external fun firmaArchivoSoltar(id: Long)
+
     /** The fingerprint of two public keys (32 and 1216 bytes): 6 groups of 5 digits with a space between them, in ASCII. */
     @JvmStatic external fun huella(ed: ByteArray, kem: ByteArray): ByteArray
 }

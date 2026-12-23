@@ -68,10 +68,6 @@ pub(crate) fn leer_como_el_jdk(
 }
 
 /// Lee solo la forma canónica: sin relleno y con los bits que sobran a cero, así que cada dato tiene un único texto.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "parte 2: lo usa la clave pública, desde la 2.8")
-)]
 pub(crate) fn leer_canonico(
     texto: impl Iterator<Item = u16>,
     cuantos: usize,

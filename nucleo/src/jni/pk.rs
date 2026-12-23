@@ -6,20 +6,26 @@
 
 use core::ffi::c_void;
 
-use jni::objects::{JByteArray, JClass};
-use jni::sys::{jboolean, jlong};
+use jni::objects::{JByteArray, JCharArray, JClass};
+use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 use zeroize::Zeroizing;
 
-use super::{anadir_bytes, copiar_bytes, copiar_fijo, entrada};
+use super::{anadir_bytes, copiar_bytes, copiar_fijo, copiar_utf16, entrada};
 use crate::error::Codigo;
 use crate::manejador::Tabla;
+use crate::pk::FIRMA_SUELTA;
+use crate::pk::archivo_firmado::{self, ArchivoFirmado};
 use crate::pk::firma::verificar;
 use crate::pk::identidad::{Identidad, huella};
+use crate::pk::texto_firmado;
 use crate::prim::reservar;
 
 /// Las identidades abiertas. Kotlin tiene el número (`Identity`) y lo suelta en su `close()`.
 static IDENTIDADES: Tabla<Identidad> = Tabla::nueva();
+
+/// Los archivos que se están leyendo para firmarlos o comprobar su firma (`signFile` y `verifyFileSignature`).
+static FIRMAS_DE_ARCHIVO: Tabla<ArchivoFirmado> = Tabla::nueva();
 
 /// Lo que se firma: `etiqueta` (que ya acaba en su byte 0) y `datos` detrás, en una sola reserva.
 fn copiar_etiquetado(
@@ -103,6 +109,132 @@ extern "system" fn firma_verificar<'local>(
     })
 }
 
+/// `NucleoPk.textoFirmar(id, texto)`: `texto` normalizado y firmado con la identidad `id`, en UTF-8 ([`texto_firmado`]). El
+/// texto se prepara antes de entrar en la identidad: si está mal, se dice aunque ella esté cerrada.
+extern "system" fn texto_firmar<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    id: jlong,
+    texto: JCharArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let mut mensaje = texto_firmado::preparar(copiar_utf16(env, &texto)?.exponer())?;
+        IDENTIDADES.con(id, |identidad| {
+            texto_firmado::firmar(identidad, &mut mensaje);
+            Ok(())
+        })?;
+        Ok(env.byte_array_from_slice(texto_firmado::bloque(&mensaje))?)
+    })
+}
+
+/// `NucleoPk.textoVerificar(texto, ed)`: el texto que firmó quien tiene la clave que se escribe en `ed`, normalizado y en UTF-8
+/// ([`texto_firmado::verificar_texto`]).
+extern "system" fn texto_verificar<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    texto: JCharArray<'local>,
+    ed: JByteArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        if ed.len(env)? != 32 {
+            return Err(Codigo::ArgumentoInvalido);
+        }
+        // El tope, antes de copiar el texto.
+        if texto.len(env)? > texto_firmado::MAXIMO {
+            return Err(Codigo::DemasiadoGrande);
+        }
+        let (clave, mensaje) =
+            texto_firmado::verificar_texto(copiar_utf16(env, &texto)?.exponer())?;
+        ed.set_region(env, 0, &clave.map(u8::cast_signed))?;
+        Ok(env.byte_array_from_slice(texto_firmado::bloque(&mensaje))?)
+    })
+}
+
+/// `NucleoPk.firmaArchivoNueva()`: un archivo para firmarlo.
+extern "system" fn firma_archivo_nueva<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+) -> jlong {
+    entrada(&mut env, |_| {
+        FIRMAS_DE_ARCHIVO.meter(ArchivoFirmado::para_firmar())
+    })
+}
+
+/// `NucleoPk.firmaArchivoNuevaVerificar(sgsig)`: un archivo para comprobar que `sgsig` es su firma.
+extern "system" fn firma_archivo_nueva_verificar<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    sgsig: JByteArray<'local>,
+) -> jlong {
+    entrada(&mut env, |env| {
+        // Un byte de más basta para ver que sobra, y la cabecera, que va antes, está en los cinco primeros.
+        let mut suelta = [0i8; FIRMA_SUELTA + 1];
+        let n = sgsig.len(env)?.min(suelta.len());
+        sgsig.get_region(env, 0, &mut suelta[..n])?;
+        let suelta = suelta.map(i8::cast_unsigned);
+        FIRMAS_DE_ARCHIVO.meter(ArchivoFirmado::para_verificar(&suelta[..n])?)
+    })
+}
+
+/// `NucleoPk.firmaArchivoDatos(id, bytes, largo)`: los `largo` primeros bytes de `bytes` son los siguientes del archivo `id`.
+extern "system" fn firma_archivo_datos<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    id: jlong,
+    bytes: JByteArray<'local>,
+    largo: jint,
+) {
+    entrada(&mut env, |env| {
+        let n = usize::try_from(largo).map_err(|_| Codigo::ArgumentoInvalido)?;
+        if n > bytes.len(env)? {
+            return Err(Codigo::ArgumentoInvalido);
+        }
+        let mut datos = Zeroizing::new(Vec::new());
+        reservar(&mut datos, n)?;
+        anadir_bytes(env, &bytes, n, &mut datos)?;
+        FIRMAS_DE_ARCHIVO.con(id, |archivo| archivo.datos(&datos))
+    });
+}
+
+/// `NucleoPk.firmaArchivoFirmar(id, identidad)`: el `.sgsig` (101 bytes) del archivo `id`, que se termina. Un `con` no cabe
+/// dentro de otro: primero sale el resumen, y después se entra en la identidad.
+extern "system" fn firma_archivo_firmar<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    id: jlong,
+    identidad: jlong,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let resumen = FIRMAS_DE_ARCHIVO.con(id, ArchivoFirmado::terminar)?;
+        let suelta = IDENTIDADES.con(identidad, |yo| archivo_firmado::firmar(yo, resumen))?;
+        Ok(env.byte_array_from_slice(&suelta)?)
+    })
+}
+
+/// `NucleoPk.firmaArchivoVerificar(id)`: la clave de quien firmó el archivo `id`, que se termina.
+extern "system" fn firma_archivo_verificar<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    id: jlong,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let ed = FIRMAS_DE_ARCHIVO.con(id, ArchivoFirmado::verificar)?;
+        Ok(env.byte_array_from_slice(&ed)?)
+    })
+}
+
+/// `NucleoPk.firmaArchivoSoltar(id)`: borra lo que se guarda del archivo.
+extern "system" fn firma_archivo_soltar<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    id: jlong,
+) {
+    entrada(&mut env, |_| {
+        FIRMAS_DE_ARCHIVO.soltar(id);
+        Ok(())
+    });
+}
+
 /// `NucleoPk.huella(ed, kem)`: la huella de dos claves públicas, en ASCII ([`huella`]).
 extern "system" fn huella_entrada<'local>(
     mut env: EnvUnowned<'local>,
@@ -117,9 +249,87 @@ extern "system" fn huella_entrada<'local>(
     })
 }
 
+/// Los de los textos y los archivos firmados.
+fn metodos_firmas() -> [NativeMethod<'static>; 8] {
+    [
+        // SAFETY: (EnvUnowned, JClass, jlong, JCharArray) -> JByteArray, estático
+        // `(J[C)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("textoFirmar"),
+                jni_str!("(J[C)[B"),
+                texto_firmar as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, JCharArray, JByteArray) -> JByteArray, estático
+        // `([C[B)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("textoVerificar"),
+                jni_str!("([C[B)[B"),
+                texto_verificar as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass) -> jlong, estático
+        // `()J`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("firmaArchivoNueva"),
+                jni_str!("()J"),
+                firma_archivo_nueva as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, JByteArray) -> jlong, estático
+        // `([B)J`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("firmaArchivoNuevaVerificar"),
+                jni_str!("([B)J"),
+                firma_archivo_nueva_verificar as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jlong, JByteArray, jint) -> (), estático
+        // `(J[BI)V`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("firmaArchivoDatos"),
+                jni_str!("(J[BI)V"),
+                firma_archivo_datos as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jlong ×2) -> JByteArray, estático
+        // `(JJ)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("firmaArchivoFirmar"),
+                jni_str!("(JJ)[B"),
+                firma_archivo_firmar as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jlong) -> JByteArray, estático
+        // `(J)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("firmaArchivoVerificar"),
+                jni_str!("(J)[B"),
+                firma_archivo_verificar as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jlong) -> (), estático
+        // `(J)V`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("firmaArchivoSoltar"),
+                jni_str!("(J)V"),
+                firma_archivo_soltar as *mut c_void,
+            )
+        },
+    ]
+}
+
 /// Los métodos de `NucleoPk`, que [`super::registrar`] registra.
 pub(super) fn metodos_pk() -> Vec<NativeMethod<'static>> {
-    vec![
+    let mut metodos = vec![
         // SAFETY: (EnvUnowned, JClass, JByteArray ×3) -> jlong, estático
         // `([B[B[B)J`.
         unsafe {
@@ -165,5 +375,7 @@ pub(super) fn metodos_pk() -> Vec<NativeMethod<'static>> {
                 huella_entrada as *mut c_void,
             )
         },
-    ]
+    ];
+    metodos.extend(metodos_firmas());
+    metodos
 }

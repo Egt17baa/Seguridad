@@ -14,6 +14,11 @@ fn clave(ed: &[u8]) -> Option<VerifyingKey> {
     (canonica && !clave.is_weak()).then_some(clave)
 }
 
+/// Si `ed` es una clave con la que se puede comprobar una firma ([`clave`]), para decirlo antes de leer un archivo.
+pub(crate) fn es_clave(ed: &[u8]) -> bool {
+    clave(ed).is_some()
+}
+
 /// Si `firma` es la de `mensaje` con la clave `ed` (Ed25519 puro). Una clave o una firma que no miden lo que deben o no
 /// valen dan `false`. Es la única función de verificación del núcleo, con [`verificar_ph`]: ninguna otra llama al crate.
 ///
@@ -27,7 +32,6 @@ pub(crate) fn verificar(ed: &[u8], mensaje: &[u8], firma: &[u8]) -> bool {
 }
 
 /// [`verificar`] para Ed25519ph: `resumen` es el SHA-512 de los datos, sin terminar, y `contexto` va sin el byte 0 final.
-#[cfg_attr(not(test), expect(dead_code, reason = "parte 2: lo usa la tarea 2.9"))]
 pub(crate) fn verificar_ph(ed: &[u8], contexto: &[u8], resumen: Sha512, firma: &[u8]) -> bool {
     let (Some(clave), Ok(firma)) = (clave(ed), Signature::from_slice(firma)) else {
         return false;

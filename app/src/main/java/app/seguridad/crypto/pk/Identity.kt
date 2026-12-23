@@ -23,7 +23,7 @@ private const val ED_INFO = "seguridad-identity-ed25519-v1"
 private const val XWING_INFO = "seguridad-identity-xwing-v1"
 
 private const val BAD_SEED = "La semilla de la identidad no es válida"
-private const val BAD_PUBLIC_KEY = "La clave pública no es válida"
+internal const val BAD_PUBLIC_KEY = "La clave pública no es válida"
 
 /**
  * La identidad de una persona: de una semilla de 32 bytes salen, con HKDF-SHA256 (sal vacía) y un `info` propio para
@@ -35,8 +35,7 @@ private const val BAD_PUBLIC_KEY = "La clave pública no es válida"
  * [kemKeyPair] lanzan [IllegalStateException]. Las claves públicas siguen disponibles. Hay que cerrarla siempre: el núcleo
  * no tiene sitio más que para 64.
  *
- * De transición, hasta que las tareas 2.9 a 2.12 pasen al núcleo los archivos firmados, las tarjetas, los mensajes y los
- * archivos para un contacto: [fileSigner] y [kemKeyPair] siguen con Bouncy Castle, y sus objetos de clave no se pueden poner
+ * De transición, hasta que las tareas 2.11 y 2.12 pasen al núcleo los mensajes y los archivos para un contacto: [fileSigner] y [kemKeyPair] siguen con Bouncy Castle, y sus objetos de clave no se pueden poner
  * a cero (guardan su propia copia). [close] solo suelta la referencia, y esa copia vive hasta que el recolector de basura la
  * libere.
  */
@@ -59,7 +58,7 @@ class Identity(seed: ByteArray) : AutoCloseable {
     init {
         if (seed.size != KEY_BYTES) throw CryptoFailure(BAD_SEED)
         val ed = derived(seed, ED_INFO, Ed25519PrivateKeyParameters.KEY_SIZE) { Ed25519PrivateKeyParameters(it, 0) }
-        // Las dos claves de Bouncy Castle son de transición: las borran las tareas 2.9 y 2.12.
+        // Las dos claves de Bouncy Castle son de transición: las borran las tareas 2.11 y 2.12.
         val h = hpkeSuite()
         // Nunca `HPKE.deriveKeyPair`: en Bouncy Castle 1.86 no coincide con el borrador. La pública sale de la privada.
         val kem = derived(seed, XWING_INFO, KEM_SECRET_BYTES) { h.deserializePrivateKey(it, null) }
@@ -73,15 +72,24 @@ class Identity(seed: ByteArray) : AutoCloseable {
 
     /** Firma [data] con Ed25519 puro: el mensaje firmado es `labeled(label) ‖ data`. */
     fun sign(label: String, data: ByteArray): ByteArray {
-        val id = manejador
-        if (id == 0L) throw closed()
         val etiqueta = labeled(label)
-        return try {
-            Nucleo.llamar(Nucleo.Contexto.OTRA) { NucleoPk.identidadFirmar(id, etiqueta, data) }
-        } catch (e: NucleoException) {
-            // Lo único que el núcleo puede encontrar mal es el número: un close() entre la comprobación y la llamada.
-            throw if (e.codigo == Codigo.ARGUMENTO_INVALIDO) closed() else e
-        }
+        return conSuNumero(Nucleo.Contexto.OTRA) { id -> NucleoPk.identidadFirmar(id, etiqueta, data) }
+    }
+
+    /**
+     * Llama al núcleo ([usar], con lo que diga [contexto] de sus errores) con el número de esta identidad. Lo único que el núcleo
+     * puede encontrar mal en sus argumentos es ese número: cerrada, también si el [close] cae durante la llamada, es
+     * [IllegalStateException].
+     */
+    internal fun <T> conSuNumero(contexto: Nucleo.Contexto, usar: (Long) -> T): T = try {
+        Nucleo.llamar(contexto) { usar(manejador) }
+    } catch (e: NucleoException) {
+        throw if (e.codigo == Codigo.ARGUMENTO_INVALIDO) closed() else e
+    }
+
+    /** Lanza [IllegalStateException] si está cerrada: para saberlo antes de leer un archivo entero. */
+    internal fun exigeAbierta() {
+        if (manejador == 0L) throw closed()
     }
 
     /**
@@ -126,7 +134,7 @@ fun verify(edPublic: ByteArray, label: String, data: ByteArray, sig: ByteArray):
 
 /**
  * El verificador de Ed25519ph para [fileSigner], ya iniciado: `update` con los datos y `verifySignature(sig)`. De transición,
- * con Bouncy Castle: lo pasan al núcleo las tareas 2.9 y 2.12.
+ * con Bouncy Castle: lo pasa al núcleo la tarea 2.12.
  */
 fun fileVerifier(edPublic: ByteArray, context: String): Ed25519phSigner {
     val key = decodeEdPublic(edPublic) ?: throw CryptoFailure(BAD_PUBLIC_KEY)
