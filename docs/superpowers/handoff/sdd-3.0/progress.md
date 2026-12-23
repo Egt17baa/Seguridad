@@ -519,3 +519,9 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - O-3 del Abogado: el dueño ha enseñado que hoy no hay ningún colaborador en el repositorio. Falta que confirme que nunca lo hubo; con eso se puede poner O-1.
 - Owner (23-12-2026): «Nunca» ha añadido a otra persona como colaborador. La condición de O-3 del Abogado se cumple: O-1 (por qué cambia la clave) se puede poner en el README, y en las notas de `v3.0.0` cuando existan.
 - La causa del rojo de la CI #190, arreglada en el guion (`960342bf`), y la ronda de la 0b.8 (`169022fe`): `pruebaCampo` y `WorkflowHardeningTest`, 75 tests, 0 fallos; las suites, en la cola. El fallo 4 y el 3, confirmados con la pantalla real en Robolectric; el 1 y el 2, deducidos: los decide la CI siguiente. Si vuelve a salir «no recibía lo que se escribe hasta tocar otro campo», es del campo y va al director.
+- Repaso de la ronda de la 0b.8 (`960342bf`, `169022fe`): **aprobada con dos arreglos del guion**. S-1 a S-4 cerrados, S-3 probado con el código real y un búfer falso, y S-5, S-6 y la ventana sin foco bien apuntados para la parte 4.
+- **T-1 (Importante):** en `enfoca`, no tocar otro campo hasta haber probado este; si no, uno sordo acaba en verde cuando la primera lectura falla.
+- **T-2 (Menor):** en `mira_cierres`, `|| echo 0 0`; si no, B10 sale verde cuando falla el contador.
+- **T-3 y T-4 (Info):** si `n_revividos` no es 0 en la #192, mirarlo antes de cerrar B9; en `tarde`, exigir `hecho` si la #192 lo da en las seis.
+- La causa 2 (recuperado sin haberlo tocado) sigue siendo deducida: se confirma con T-1 arreglado y una ejecución en verde. Si vuelve «Propio: no recibía…», es del campo y va al director.
+- Sin ejecutar por el revisor: los tests de Gradle (cola larga) y el emulador.
