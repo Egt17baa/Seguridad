@@ -759,3 +759,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - O-1, R-1, R-3 y R-4, aplicados (documentos). R-2 cambia un texto de la app: va con el commit de `minSdk = 33`, apuntado en el plan.
 - **Z2-1, cerrado en ART en la CI #205** (`51448421140`, `a6b044c4`; Android 16, x86_64, con KVM), trabajo `emulador` en verde: el puente va bien con el montón lleno y con las excepciones pendientes, con CheckJNI a 0 y a 1, en 2 s cada uno. El control: sin buscar antes la clase no vuelve en 90 s, y la pila llega a 504 marcos del núcleo. R35-1 y R35-2, también en verde en ese trabajo.
 - **CI #206** (`51455725345`): la pasada 2 no llegó a medir. `prueba-campo` falla porque a `verification-metadata.xml` le faltan dos POM (`bc-jdk18on-bom` 1.86.2 y `guava-parent` 33.7.2-jre) que la caché local tapaba. La #207 fallará en lo mismo. Al autor.
+- El dueño ha añadido a jni-rs/jni-rs#861 el comentario con lo medido en Android 16 (24-12-2026, hora de España).
