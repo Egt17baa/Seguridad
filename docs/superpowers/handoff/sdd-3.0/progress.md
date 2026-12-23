@@ -711,3 +711,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **R1-3 (Bajo):** `fa0-10.sh:174` mira la pantalla con el montón lleno y puede dar un rojo falso; poner una espera.
 - **R1-4 (Info):** falta nombrar el UTF-8 no estricto en el inventario.
 - Ruling: R1-1 a R1-4 se arreglan antes de cerrar la parte 2. R1-1 no es de la app, pero un oráculo que a veces miente no puede ser juez. Coste si me equivoco: tests algo más lentos.
+- **CI #201, acabada** (`51372266335`, `33208d7d`, con la ronda de la parte 2): todo en verde menos `emulador` (la comprobación nueva del puente, sin resultado; en estudio). `emulador-campo` en Android 16, en verde: la fila 18 suma 21 sin fallo en esa versión.
