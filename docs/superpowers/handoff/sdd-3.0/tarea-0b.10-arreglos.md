@@ -23,8 +23,15 @@ Los tres cambios del campo, el test que fuerza la causa, la app de prueba de bor
   - de borde a borde falla algo, aunque sea una vez;
   - la ventana antigua pierde el foco menos de 2 veces en 20;
   - en cualquier caso, una pérdida no se avisa: el teclado sigue ahí y la orden no se queda sin respuesta, o dice `hecho` con lo escrito perdido;
+  - en cualquier caso, tras perder el foco el campo no vuelve con un toque (el campo sordo);
   - queda algo sin medir.
-- **Un campo sordo tras un toque se cuenta y no la pone roja.** Qué hacer con él depende de la pasada 1.
+
+**El campo sordo de la #202.** En la pasada 1 (CI #204) no se repite: las 8 pérdidas vuelven con un toque. No he podido atribuirlo al guion:
+- busca el campo y lo toca igual en `e24acc65` (#202) que ahora (`campo.sh`, `sitio_de` y `toca_campo`);
+- no fue leer la pantalla con el teclado a medio volver: en cada una de las dos pasadas, 18 lecturas sin foco en unos 8 minutos;
+- la #202 no contaba los toques, así que no se sabe si llegaban.
+
+Lo que sí cambia es que la #202 no volvía a abrir la pantalla, y ahora cada caso empieza con ella recién abierta. No prueba nada por sí solo. Sigue como límite con nombre.
 
 **La pasada entera** (B1 a B10) es la misma orden sin `fila_18`. `emulador-campo` corre ahora en Android 13 y 16, así que tarda lo mismo pero gasta el doble.
 
@@ -71,7 +78,9 @@ Los tres cambios del campo, el test que fuerza la causa, la app de prueba de bor
 - **Las notas de la 3.0,** si B11 se queda así: al perder el foco, el campo esconde el teclado y hay que tocarlo otra vez.
 - **Licencias nuevas, solo de tests y sin distribuir** (las que declara cada POM):
   - MIT: Robolectric 4.18.1, 12 piezas.
-  - Apache-2.0: las dos imágenes de Android (`android-all-instrumented`), `nativeruntime-dist-compat`, `sqlite4java`, `conscrypt-openjdk-uber`, `snakeyaml`, Guava y su `failureaccess`, `auto-value-annotations`, `error_prone_annotations`, `j2objc-annotations`, `jspecify`, `test-parameter-injector`, `androidx.test:monitor` y `espresso-idling-resource`.
+  - Apache-2.0: `tomcat-annotations-api` 9.0.125, las dos imágenes de Android (`android-all-instrumented`), `nativeruntime-dist-compat`, `sqlite4java`, `conscrypt-openjdk-uber`, `snakeyaml`, Guava y su `failureaccess`, `auto-value-annotations`, `error_prone_annotations`, `j2objc-annotations`, `jspecify`, `test-parameter-injector`, `androidx.test:monitor` y `espresso-idling-resource`.
   - BSD-3-Clause: ASM, 3 piezas. Unicode-3.0: ICU4J.
-  - **A mirar: `javax.annotation-api` 1.3.2, «CDDL + GPLv2 with classpath exception».** La regla del proyecto no deja entrar CDDL. Sin ella Robolectric no arranca (probado). Hace falta su dictamen antes de fusionar.
+  - **Fuera, `javax.annotation-api`** (CDDL o GPL 2), por la O-1 de `abogado-robolectric.md`, salida A. La sustituye la pieza de Tomcat, que trae `javax/annotation/Priority.class`; con ella Robolectric arranca y los tests pasan.
+  - Contrastadas también las tres que faltaban: `failureaccess` 1.0.3 lleva la Apache-2.0 dentro (`META-INF/LICENSE`), y su POM padre la declara; `asm-tree` y `asm-commons` 9.11.1 declaran BSD-3-Clause en el POM y en el manifiesto.
+  - O-2: `WorkflowHardeningTest.theArtifactsAreTheseFilesAndNoOther` fija, uno a uno, lo que sube la CI.
   - Las imágenes de Android declaran Apache-2.0, pero llevan dentro código con otras licencias. No se ha mirado cuáles.

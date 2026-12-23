@@ -12,7 +12,7 @@
 # focus. The window of before is the control, which has to fail: one of each ten times at least, or the run is not good. From edge to edge
 # nothing may be lost. In the others a loss is only counted, but it has to be told (B11): the keyboard goes, or it is not told that what it
 # writes is done. After each loss, without opening the screen again: how the field is, and then what cures it, one thing after another
-# with one tap each (R39-4).
+# with one tap each (R39-4). If the first tap does not, the run is red.
 #
 # The keyboard is the test's own (TecladoDePrueba.kt): a real one for Android, which writes what `am broadcast` orders.
 #
@@ -393,7 +393,10 @@ un_caso() {
         apunta "$nombre, tras perder el foco" "el teclado $([ -n "$escondido" ] && echo "se esconde" || echo "sigue ahí")${sin_contestar:+; la orden, sin respuesta}${callada:+; la orden, hecha}"
     fi
     echo "Vez $vez, $nombre: ${malo:+con fallo; }$cambia."
-    if [ -n "$perdido$malo" ] && ! tras_perder "$campo" "$caso"; then sordos[$caso]=$((sordos[$caso] + 1)); fi
+    if [ -n "$perdido$malo" ] && ! tras_perder "$campo" "$caso"; then
+        # CI #202, not seen again in the first run: nobody knows whose it is, so if it comes back it has to be looked at.
+        sordos[$caso]=$((sordos[$caso] + 1)); juzga "$nombre" "tras perder el foco no vuelve con un toque"
+    fi
 }
 
 # solo_la_18: the second run of R39-6. Whatever fails, it goes on with the next one, and it ends the script.
