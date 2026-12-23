@@ -453,3 +453,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **R25-4:** subir `unicode-normalization` a otra versión de Unicode pide tocar las listas del test y una línea en las notas de esa versión.
 - **Sin comprobar:** el test no lo ha ejecutado el director; el 79 y las 20 letras son del autor; el Unicode de Android 15 y 16, de memoria; nada medido en un Android.
 - El texto que vale es el del Abogado (`abogado-2.9-nfc.md`, O-1 y O-2): ya dice el arreglo bueno de R25-2 (con la 3.0, quien firmó) y que depende del Android de ese móvil. Lo aplica la 2.15.
+- Ruling (director, 23-12-2026, R26): C-3, cómo recuperar la copia del dueño. Primero, probar contra su propia copia con `keytool`; solo si falla y con su autorización expresa, un procedimiento de una sola vez, revisado antes. No se ha hecho nada; el detalle no se publica. No bloquea nada.
