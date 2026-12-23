@@ -118,6 +118,15 @@ Estos formatos se leerán siempre: hay tests con datos reales escritos por versi
 
 Hace falta el JDK 21, el mismo de la CI (el *bytecode* sigue siendo de Java 17), y el SDK de Android con la plataforma 37 (`platforms;android-37.0`; compileSdk 37, targetSdk 36), las build-tools 37.0.0 y el NDK 30.0.16248370, para el núcleo en Rust. `bash scripts/android-sdk.sh /ruta/al/android-sdk` instala los tres, cada uno con su SHA-256 comprobado.
 
+Para el núcleo hacen falta también [`rustup`](https://rustup.rs) y `cargo-ndk`, con las versiones de la CI. La de Rust la dice `nucleo/rust-toolchain.toml`:
+
+```bash
+(cd nucleo && rustup toolchain install)
+cargo install cargo-ndk --version 4.1.2 --locked
+```
+
+Con eso:
+
 ```bash
 export ANDROID_HOME=/ruta/al/android-sdk
 # Sin firmar: el mismo APK que publica la CI antes de firmarlo.
@@ -136,6 +145,24 @@ bash scripts/check-manifest.sh app/build/outputs/apk/debug/app-debug.apk
 ```
 
 `scripts/check-manifest.sh` falla si hay un componente exportado que no sea `MainActivity` o el `ProfileInstallReceiver` protegido por `android.permission.DUMP`, si el `FileProvider` falta o está exportado, si `MainActivity` no lleva `android:taskAffinity=""`, si el manifiesto final tiene alguna `uses-library` o `uses-native-library` (también con `required="false"` y en el APK debug), o si los permisos no son exactamente los de la 1.2.2 (la lista está en el script). En un APK *debuggable* admite además el `PreviewActivity` de las vistas previas de Compose, que solo trae el APK debug. La CI lo ejecuta con `--release` sobre el APK de release, y así un APK *debuggable* falla.
+
+### Repetir el APK publicado
+
+`scripts/publicar/reproducir.sh` compila el archivo de fuentes de una versión en una carpeta nueva, con las cachés vacías, y compara byte a byte el resultado con el APK sin firmar. Es lo que hace el trabajo **reproducible** de la CI. Hace falta lo de [Compilar](#compilar), en Linux x86_64, y el JDK exacto con el que se compiló: Temurin 21.0.13.1+2.
+
+```bash
+export ANDROID_HOME=/ruta/al/android-sdk
+bash scripts/publicar/reproducir.sh Clavero-X.Y.Z-source.tar.gz Clavero-sin-firmar.apk /ruta/a/una/carpeta/nueva
+```
+
+`Clavero-sin-firmar.apk` es el artefacto de la ejecución de la etiqueta en *Actions*, y GitHub lo borra pasado un tiempo. Con el APK firmado que se publica no da los mismos bytes, porque lleva además la firma: `scripts/publicar/comprobar-firma.py` comprueba, con el `Clavero-recompilado.apk` que queda en esa carpeta, que el publicado es ese más la firma y nada más. Si el artefacto ya no está, pasa a `reproducir.sh` el APK publicado: dirá que no son iguales, por la firma, pero deja el recompilado en la carpeta.
+
+```bash
+python3 -I scripts/publicar/comprobar-firma.py --sin-firmar /ruta/a/una/carpeta/nueva/Clavero-recompilado.apk \
+  --firmado Clavero-vX.Y.Z.apk --huella 746398ea37065cf0f3b2aca223fb8cdb79167cb4c53b8d21efe3c0711793df9e
+```
+
+Si sale igual, el código publicado da el APK publicado. No dice nada más: ni que el código no tenga fallos ni que lo que trae de otros proyectos sea bueno.
 
 ### jvm-check
 
@@ -271,7 +298,7 @@ El trabajo que firma (**firma**) declara el entorno `firma` de GitHub. Si el ent
 
 **Los secretos del repositorio no se borran todavía.** No se borran hasta que una copia que tengas tú (el `.jks` y sus contraseñas) haya hecho una firma de verdad con la huella de siempre, `746398ea…9df9e`. GitHub no deja leer ni copiar un secreto: si se borran sin una copia probada, Clavero se queda sin su clave, y la versión siguiente no se podría instalar encima de la anterior.
 
-**Lista de ajustes**, en este orden: justo después de fusionar la 1.3.0 en `main` y antes de crear la etiqueta `v1.3.0`. Desde el paso 3, el trabajo que firma usa los secretos del entorno; los del repositorio siguen ahí, al alcance de cualquier trabajo, hasta que se puedan borrar (regla de arriba y paso 5).
+**Lista de ajustes**, en este orden. Desde el paso 3, el trabajo que firma usa los secretos del entorno; los del repositorio siguen ahí, al alcance de cualquier trabajo, hasta que se puedan borrar (regla de arriba y paso 5).
 
 - [ ] 1. **Proteger `main`** (*Settings → Rules → Rulesets → New ruleset → New branch ruleset*): *Enforcement status* activo, *Target branches* `main` (*Include default branch*) y la lista de omisión (*Bypass list*) **vacía**. Reglas: *Restrict deletions*, *Block force pushes*, *Require a pull request before merging* (0 aprobaciones; en *Allowed merge methods*, solo *Merge*) y *Require status checks to pass* con `build`, `jvm-check` y `nucleo`, y en cada una la fuente *GitHub Actions* (con «cualquier fuente», un estado `build` publicado por la API con un token de tu cuenta bastaría). Sin *Require linear history* ni *Require signed commits*. Con la lista vacía nadie empuja directamente a `main`, tampoco tú ni una sesión de agente que use tu cuenta. Todo entra por un PR, pero con 0 aprobaciones una sesión con tu cuenta también puede abrirlo y fusionarlo por la API: lo que frena que ese código se firme es la aprobación del paso 3.
 - [ ] 2. **Revisar el ruleset de las etiquetas `v*`** (*Settings → Rules → Rulesets*, «Etiquetas de la Versión»): activo, para `refs/tags/v*`, con *Restrict creations*, *Restrict updates*, *Restrict deletions* y *Block force pushes*. Mira su lista de omisión: hoy tiene el rol *Admin* en *Always*, así que tú, y cualquier sesión o token que use tu cuenta, podéis crear, mover y borrar etiquetas `v*`. No la vacíes, porque entonces nadie podría crear la etiqueta de una versión, tampoco tú. Lo que frena una etiqueta que no has creado tú es la aprobación del paso 3.
@@ -279,14 +306,13 @@ El trabajo que firma (**firma**) declara el entorno `firma` de GitHub. Si el ent
   - *Deployment branches and tags*: *Selected branches and tags*, con dos reglas: una de tipo *Branch* con el patrón `main` y otra de tipo *Tag* con el patrón `v*`;
   - *Required reviewers*: tú, **sin** *Prevent self-review* (con esa casilla no podrías aprobar tus propias ejecuciones). Si aparece *Allow administrators to bypass configured protection rules*, desmárcala si está marcada. Desde entonces cada ejecución de **firma** espera a que la apruebes (*Review deployments → Approve and deploy*): solo las etiquetas `v*` y las ejecuciones a mano desde `main`, nunca una fusión. Aprueba solo las que hayas lanzado tú y rechaza (*Reject*) cualquier otra. *Required reviewers* no frena a un token de tu cuenta que pueda llamar a la API que aprueba despliegues; no se ha probado si una sesión de agente puede hacerlo;
   - *Environment secrets*: los cuatro secretos de la tabla de arriba, con los mismos nombres y valores. Necesitas el `.jks` y sus contraseñas.
-- [ ] 4. **Probar la firma desde el entorno,** solo cuando la 3.0 esté en `main`: hasta entonces, `main` firma con el flujo anterior, que compila junto a la clave. Lanza una ejecución desde `main` (*Actions → Build APK → Run workflow*). Cuando todo lo demás está en verde, **firma** pide una aprobación. Apruébala y comprueba en el resumen de **comprobar-firma** que la huella es la de [docs/PUBLICAR.md](docs/PUBLICAR.md) (si es otra, la CI ya falla).
-- [ ] 5. **Borrar los secretos del repositorio,** solo cuando se cumpla la regla de arriba: los cuatro `SEGURIDAD_*` de *Settings → Secrets and variables → Actions → Repository secrets*. Si se quedan allí, cualquier trabajo sin entorno los puede leer, también el de una rama o un PR con el YAML cambiado. Antes, mira en la pestaña *Actions* si hay alguna ejecución que no reconozcas.
+- [ ] 4. **Probar la firma desde el entorno,** solo cuando la 3.0 esté en `main`: hasta entonces, `main` firma con el flujo anterior, que compila junto a la clave. Antes de lanzarla, abre *Environments → firma → Environment secrets*: tienen que verse los cuatro nombres de la tabla, escritos igual. Si falta alguno o está mal escrito, la firma usa el del repositorio, sin avisar, y no prueba tu copia. Con los cuatro a la vista, lanza una ejecución desde `main` (*Actions → Build APK → Run workflow*). Cuando todo lo demás está en verde, **firma** pide una aprobación. Apruébala y comprueba en el resumen de **comprobar-firma** que la huella es la de [docs/PUBLICAR.md](docs/PUBLICAR.md) (si es otra, la CI ya falla).
+- [ ] 5. **Borrar los secretos del repositorio,** solo cuando se cumpla la regla de arriba: los cuatro `SEGURIDAD_*` de *Settings → Secrets and variables → Actions → Repository secrets*. Antes, comprueba otra vez que los cuatro nombres se ven, escritos igual, en *Environments → firma → Environment secrets*, y que ya se veían así cuando hiciste la firma del paso 4: si no, esa firma pudo salir con los del repositorio y no prueba tu copia. Si se quedan allí, cualquier trabajo sin entorno los puede leer, también el de una rama o un PR con el YAML cambiado. Mira también en la pestaña *Actions* si hay alguna ejecución que no reconozcas: si la hay, para y pregunta antes de borrar.
 - [ ] 6. **Permisos de Actions** (*Settings → Actions → General*): *Workflow permissions* = *Read repository contents and packages permissions*, sin *Allow GitHub Actions to create and approve pull requests*; y, en la aprobación de los workflows de pull requests desde forks, la opción más estricta (pedir aprobación a todos los colaboradores externos).
 - [ ] 7. **Comprobar que funciona**, y después borrar la rama y la etiqueta de prueba:
   - en una rama `claude/prueba-secretos`, un workflow con `test -n "${{ secrets.SEGURIDAD_KEY_ALIAS }}" && echo PRESENTE || echo VACIO` (no imprime el valor) debe decir `VACIO`;
   - un `git push` directo a `main` se rechaza, y un PR con **build**, **jvm-check** o **nucleo** en rojo no se puede fusionar. Al fusionar uno en verde, la ejecución del push a `main` solo ejecuta **build**, **dependency-metadata**, **jvm-check** y **nucleo** (los demás salen como omitidos) y no pide ninguna aprobación;
   - una etiqueta `vprueba` empujada desde una sesión de agente: o la rechaza el ruleset, o **firma** se queda esperando tu aprobación. Recházala.
-- [ ] 8. **Publicar:** crea la etiqueta `v1.3.0` sobre el commit de la fusión en `main` y aprueba **firma**.
 
 **Planes de GitHub.** El repositorio es público: todo lo anterior está disponible con cualquier plan. En uno privado:
 

@@ -96,6 +96,21 @@ class FuentesTest {
         refused("NOTICE", sources(repository(attributes = "NOTICE text eol=crlf\n")))
     }
 
+    /** P6-6 of the review of P.6: what goes after the end of the tar is in no list of its files. --control has the two cases. */
+    @Test fun nothingGoesAfterTheEndOfTheArchive() {
+        val dir = repository()
+        val script = File(dir, "scripts/publicar/fuentes.sh")
+        val good = script.readText()
+        val (code, text) = run(dir, "bash", script.path, "--control", "HEAD")
+        assertEquals(text, 0, code)
+        for (case in listOf("archivo_con_algo_detras_del_final", "archivo_con_algo_detras_del_gzip")) assertTrue(text, "  $case: bien" in text)
+        for (line in listOf("        males.append(\"lleva algo detrás de su final\")\n", "    males.append(\"lleva algo detrás del gzip\")\n")) {
+            assertTrue(line, line in good)
+            script.writeText(good.replace(line, line.substringBefore("males") + "pass\n"))
+            assertTrue(line, run(dir, "bash", script.path, "--control", "HEAD").first != 0)
+        }
+    }
+
     private fun zip(name: String, entries: List<Pair<String, ByteArray>>, time: Long = 315_532_800_000L): File = File(tmp.root, name).apply {
         ZipOutputStream(outputStream()).use { z ->
             for ((n, data) in entries) {
@@ -125,6 +140,16 @@ class FuentesTest {
         // The entries are the same, and the file is not.
         val end = good.readBytes()
         different(File(tmp.root, "b.apk").apply { writeBytes(end.copyOf(end.size - 2) + byteArrayOf(1, 0, 'x'.code.toByte())) }, "el final del ZIP")
+        // P6-5 of the review of P.6: an entry that is twice, and the signing zone, by its name.
+        val two = zip("two.apk", listOf("a.txt" to byteArrayOf(1), "b.txt" to byteArrayOf(1)))
+        val twice = File(tmp.root, "twice.apk").apply { writeBytes(String(two.readBytes(), Charsets.ISO_8859_1).replace("b.txt", "a.txt").toByteArray(Charsets.ISO_8859_1)) }
+        for ((a, b) in listOf(two to twice, twice to two)) compare(a, b).let { (c, t) -> assertEquals(t, 1, c); assertTrue(t, "«a.txt» está 2 veces" in t && "Traceback" !in t) }
+        fun le(vararg n: Long) = java.nio.ByteBuffer.allocate(8 * n.size).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply { n.forEach { putLong(it) } }.array()
+        val directory = java.nio.ByteBuffer.wrap(end).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(end.size - 6)
+        val zone = le(24) + le(24) + "APK Sig Block 42".toByteArray()
+        val signed = end.copyOf(directory) + zone + end.copyOfRange(directory, end.size)
+        java.nio.ByteBuffer.wrap(signed).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(signed.size - 6, directory + zone.size)
+        different(File(tmp.root, "b.apk").apply { writeBytes(signed) }, "la zona de firma")
         assertEquals(2, compare(good, File(tmp.root, "b.apk").apply { writeText("not a zip") }).first)
         assertEquals(2, compare(good, File(tmp.root, "none.apk")).first)
         run(tmp.root, "python3", "-I", script, "--control", good.path).let { (c, t) -> assertEquals(t, 0, c) }

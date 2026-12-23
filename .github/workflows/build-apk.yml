@@ -54,11 +54,13 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 21
+          java-version: '21.0.13.1+2'
 
       # 3.0, task P.4 (DP-4): whoever repeats this APK needs the exact version, not only «21».
       - name: The exact JDK
-        run: java -version
+        run: |
+          java -version
+          java -version 2>> "$GITHUB_STEP_SUMMARY"
 
       # 3.0, part 0: the Rust core. The toolchain is the one nucleo/rust-toolchain.toml pins (rustup reads it); cargo-ndk
       # is pinned here. No third-party action: rustup and cargo are already on the runner.
@@ -190,11 +192,13 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 21
+          java-version: '21.0.13.1+2'
 
       # Whoever repeats this APK needs the exact version (task P.4).
       - name: The exact JDK
-        run: java -version
+        run: |
+          java -version
+          java -version 2>> "$GITHUB_STEP_SUMMARY"
 
       - name: Install the Rust core's toolchain and cargo-ndk
         run: |

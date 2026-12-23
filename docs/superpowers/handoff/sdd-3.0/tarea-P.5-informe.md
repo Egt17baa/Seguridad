@@ -65,6 +65,16 @@ Plan: `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-P.md`, «Tarea P.5» 
 
 **Límite con nombre (I-2, R20-3): P.5 protege la clave, no el contenido.** Un complemento de Gradle hostil puede cambiar el APK antes de que se firme, y las comprobaciones de `build` corren en su misma máquina. P.6 ve una alteración que no se repite, pero no la de un complemento que esté en las dos compilaciones. Lo reducen las sumas de cada dependencia, el SHA-256 del APK sin firmar y que cualquiera puede recompilar.
 
+## Ronda del repaso (`tarea-P.6-revision.md`, RP5-1 a RP5-5)
+
+| Hallazgo | Qué se ha hecho |
+|---|---|
+| **RP5-1 y RP5-1 bis** | README, «Entorno de firma». Paso 4: antes de lanzar tienen que verse los cuatro nombres en *Environment secrets*, escritos igual; si falta uno, se usa el del repositorio y la firma no prueba la copia. Paso 5: la misma condición, y ante una ejecución desconocida, parar y preguntar antes de borrar. Fuera el encabezado de la 1.3.0 y el paso 8. El camino con ordenador y SDK, puerta de P.10. |
+| **RP5-2** | `disguises` rechaza una expresión que no se cierra en su misma línea. |
+| **RP5-3** | `FirmarTest` da el resumen, `GITHUB_OUTPUT` y `GITHUB_ENV` como archivos y exige que queden vacíos, y que en la carpeta de salida solo esté el APK. |
+| **RP5-4** | Tres casos más: los atributos internos del índice, el final del ZIP y otro algoritmo en la firma. |
+| **RP5-5** | En `build`, `nucleo` y `jvm-check`: ningún `if:` ni `shell:` (hoy no hay ninguno), ningún `&` suelto ni `set +`, y ninguna tubería antes de `set -o pipefail` salvo una lista exacta. `checksumsOff` lee también `gradlew` y `gradlew.bat`, quita las comillas y rechaza `-I` y `--init-script`. |
+
 ## Para el dueño
 
 Nada que hacer ahora, y **ninguna aprobación del entorno `firma` hasta que P esté cerrada** (RP-22). Para entonces:

@@ -49,16 +49,20 @@ class FirmarTest {
         }
         elsewhere.apply { deleteRecursively(); mkdirs() }
         val input = File(tmp.root, "sin.apk").apply { writeText("apk") }
-        val output = File(tmp.root, "out.apk").apply { delete() }
+        val output = File(tmp.root, "output/out.apk").apply { parentFile!!.deleteRecursively(); parentFile!!.mkdirs() }
+        // RP5-3 of the repaso of P.5: what a step leaves here is public, and GitHub only hides a secret as it is written.
+        val github = listOf("GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_ENV").associateWith { File(tmp.root, it).apply { writeText("") } }
         val log = File(tmp.root, "log.txt")
         val p = ProcessBuilder("bash", File(repo, "scripts/publicar/firmar.sh").path, input.path, output.path).redirectErrorStream(true).redirectOutput(log).apply {
             environment().keys.removeAll(key.keys)
+            environment() += github.mapValues { it.value.path }
             environment() += env + mapOf("RUNNER_TEMP" to temp.path, "ANDROID_HOME" to File(tmp.root, "sdk").path, "VISTO" to File(tmp.root, "visto").path, "TMPDIR" to elsewhere.path, "HOME" to elsewhere.path)
         }.start()
         assertTrue("it does not end", p.waitFor(60, TimeUnit.SECONDS))
         assertEquals("nothing is left of the keystore", emptyList<String>(), temp.list()!!.toList())
         assertEquals("nothing is left anywhere else", emptyList<String>(), elsewhere.list()!!.toList())
-        assertEquals("nothing is left next to the APK", setOf("sin.apk", "out.apk").intersect(tmp.root.list()!!.toSet()), tmp.root.list()!!.filter { it.endsWith(".apk") }.toSet())
+        assertEquals("nothing is left next to the APK", if (output.isFile) listOf("out.apk") else emptyList(), output.parentFile!!.list()!!.toList())
+        for ((name, file) in github) assertEquals("nothing goes to $name", "", file.readText())
         return Triple(p.exitValue(), log.readText(), output.isFile)
     }
 
@@ -69,7 +73,7 @@ class FirmarTest {
         assertEquals(text, 0, code)
         assertTrue(signed)
         // That line and nothing else: no password, no keystore, whatever its form.
-        assertEquals("firmar: ${File(tmp.root, "out.apk").path}, solo con v2\n", text)
+        assertEquals("firmar: ${File(tmp.root, "output/out.apk").path}, solo con v2\n", text)
         val args = seen("args").lines()
         for (secret in listOf("CLAVE_BASE64", "CLAVE_ALMACEN", "CLAVE_ENTRADA")) assertTrue(secret, key.getValue(secret).lines().none { it in seen("args") })
         for ((option, value) in listOf(

@@ -188,9 +188,11 @@ class WorkflowHardeningTest {
         |      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         |        with:
         |          distribution: temurin
-        |          java-version: 21
+        |          java-version: '21.0.13.1+2'
         |      - name: The exact JDK
-        |        run: java -version
+        |        run: |
+        |          java -version
+        |          java -version 2>> "¤GITHUB_STEP_SUMMARY"
         |      - name: Install the Rust core's toolchain and cargo-ndk
         |        run: |
         |          (cd nucleo && rustup toolchain install)
@@ -440,7 +442,9 @@ class WorkflowHardeningTest {
     /** M-1 and B-6: what makes a line be another thing than what is read here. GitHub does not look at the case of its names. */
     private fun disguises(y: String): List<String> {
         val all = y.lines()
-        return all.filter { Regex("""\\[uUx][0-9A-Fa-f]""").containsMatchIn(it) }.map { "escaped: ${it.trim()}" } +
+        // RP5-2 of the repaso of P.5: YAML joins the two parts of a text cut with \ at the end of a line.
+        val cut = all.filter { Regex("""\{\{(?!.*\}\})|[${'$'}{]\\$""").containsMatchIn(it) }.map { "an expression cut in two lines: ${it.trim()}" }
+        return cut + all.filter { Regex("""\\[uUx][0-9A-Fa-f]""").containsMatchIn(it) }.map { "escaped: ${it.trim()}" } +
             all.zipWithNext().filter { (a, b) -> a.endsWith("\\") && b.trimStart().startsWith("#") }.map { (_, b) -> "a comment inside a command: ${b.trim()}" }
     }
 
@@ -484,9 +488,10 @@ class WorkflowHardeningTest {
      */
     private fun checksumsOff(name: String, text: String): List<String> {
         val code = text.replace(Regex("""\\\n\s*"""), " ").lines().filter { l -> listOf("#", "//").none { l.trimStart().startsWith(it) } }
-        return code.filter { l ->
+        // RP5-5 of the repaso of P.5: without the quotes, which the shell takes off too; and an init script can do all of this from outside.
+        return code.map { it.replace(Regex("[\"']"), "") }.filter { l ->
             Regex("""--dependency-verif|dependency\.verification\b|disableDependencyVerification""").containsMatchIn(l) && "schema.gradle.org" !in l ||
-                Regex("""\bgradlew?\b.*\s-F""").containsMatchIn(l) ||
+                Regex("""\bgradlew?\b.*\s(-F|-I|--init-script)""").containsMatchIn(l) ||
                 name != "scripts/regenerar-metadatos.sh" && Regex("""--write-verif|\bgradlew?\b.*\s-M""").containsMatchIn(l)
         }.map { "$name: ${it.trim()}" }
     }
@@ -494,13 +499,15 @@ class WorkflowHardeningTest {
     @Test fun nothingTurnsOffTheChecksumsOfGradle() {
         val files = listOf(".github", "scripts", "gradle", "app", "jvm-check").flatMap { d ->
             File(repo, d).walkTopDown().onEnter { it.name !in listOf("build", "src", ".gradle") }.filter { it.isFile && it.extension in listOf("yml", "yaml", "sh", "py", "kts", "gradle", "properties") }.toList()
-        } + repo.listFiles { f -> f.isFile && f.extension in listOf("kts", "gradle", "properties", "sh") }!!
+        } + repo.listFiles { f -> f.isFile && f.extension in listOf("kts", "gradle", "properties", "sh", "bat") || f.name == "gradlew" }!!
         val names = files.map { it.relativeTo(repo).path }
-        for (f in listOf("gradle.properties", "jvm-check/gradle.properties", "settings.gradle.kts", ".github/workflows/build-apk.yml", "scripts/gradle-complementos.sh")) assertTrue(f, f in names)
+        for (f in listOf("gradle.properties", "jvm-check/gradle.properties", "settings.gradle.kts", ".github/workflows/build-apk.yml", "scripts/gradle-complementos.sh", "gradlew", "gradlew.bat")) assertTrue(f, f in names)
         assertEquals(emptyList<String>(), files.flatMap { checksumsOff(it.relativeTo(repo).path, it.readText()) })
         for (bad in listOf(
             "run: ./gradlew :app:cargoAndroid --no-daemon -F lenient", "./gradlew -Foff help", "./gradlew help \\\n  --dependency-verification off", "org.gradle.dependency.verification=off",
             "GRADLE_OPTS=-Dorg.gradle.dependency.verification=lenient", "resolutionStrategy.disableDependencyVerification()", "./gradlew -M sha256 help", "./gradlew --write-verification-metadata sha256 help",
+            "./gradlew help \"-F\" lenient", "./gradlew help '-F' off", "./gradlew -I x.gradle help", "./gradlew --init-script x.gradle help",
+            "DEFAULT_JVM_OPTS='\"-Xmx64m\" \"-Dorg.gradle.dependency.verification=off\"'", "./gradlew help --dependency-\"verification\" off",
         )) assertTrue(bad, checksumsOff("x", bad).isNotEmpty())
         assertEquals(emptyList<String>(), checksumsOff("x", "awk -F '\\t' x\ngrep -F y"))
     }
@@ -1437,8 +1444,31 @@ class WorkflowHardeningTest {
     /** RA-9: no continue-on-error and no other shell by default, anywhere in the jobs firma needs (the lines of the others are fixed, [signingJobs]) or for the whole workflow. */
     private fun hiddenFailures(y: String): List<String> = lines(y).filter { (job, l) ->
         (job == null || job in listOf("build", "nucleo", "jvm-check")) &&
-            ("continue-on-error" in l || "defaults" in l || Regex("""\|\|\s*(true|:|exit 0|echo)(\s|$|\))|\bset \+e|;\s*(true|:)\s*$""").containsMatchIn(l) && l.trim() !in forgiven)
-    }.map { (job, l) -> "$job: ${l.trim()}" }
+            ("continue-on-error" in l || "defaults" in l || Regex("""^\s*(- )?["']?(if|shell)["']?\s*:""").containsMatchIn(l) || Regex("""\bset\s+(-\S+\s+)*\+|(?<![&>])&(?!&)(?=\s|;|$)""").containsMatchIn(l) || Regex("""\|\|\s*(true|:|exit 0|echo)(\s|$|\))|\bset \+e|;\s*(true|:)\s*$""").containsMatchIn(l) && l.trim() !in forgiven)
+    }.map { (job, l) -> "$job: ${l.trim()}" } + listOf("build", "nucleo", "jvm-check").flatMap { job -> steps(y, job).flatMap { hiddenByAPipe(it) }.map { "$job: $it" } }
+
+    /** RP5-5 of the repaso of P.5: the pipes whose first command may fail with no one knowing, because something after sees it. */
+    private val forgivenPipes = listOf(
+        // The next line compares it with the three.
+        "abis=\"\$(ls \"\$RUNNER_TEMP/so/lib\" | sort | tr '\\n' ' ')\"",
+        // The APK was copied in the line before, and the sum that travels is read out of this file.
+        """sha256sum Clavero-sin-firmar.apk | tee Clavero-sin-firmar.apk.sha256""",
+        // What is copied is checked right after, as a whole.
+        """tar -C nucleo --exclude=./target -cf - . | tar -C "${'$'}dir/nucleo" -xf -""",
+        "suma=\"\$(sha256sum < \"\$dir/nucleo/terceros/twofish-tablas/Cargo.toml\" | cut -d ' ' -f 1)\"",
+        // Only for the summary: this and the next ones.
+        """paquetes() { awk '/^name = /{n=${'$'}3} /^version = /{print n" "${'$'}3}' | tr -d '"' | sort; }""",
+        "echo \"La base no tiene \\`nucleo/Cargo.lock\\`: todo es nuevo (\$(paquetes < nucleo/Cargo.lock | wc -l) crates).\"",
+        "git show \"\$BASE:nucleo/Cargo.lock\" | paquetes > \"\$RUNNER_TEMP/antes.txt\"",
+        "echo \"Entran: \$(comm -13 \"\$RUNNER_TEMP/antes.txt\" \"\$RUNNER_TEMP/ahora.txt\" | tr '\\n' ',' | sed 's/,\$//')\"",
+        "echo \"Salen: \$(comm -23 \"\$RUNNER_TEMP/antes.txt\" \"\$RUNNER_TEMP/ahora.txt\" | tr '\\n' ',' | sed 's/,\$//')\"",
+    )
+
+    /** The pipes of a step before its `set -o pipefail`: the shell of a `run:` only looks at the last command of each. */
+    private fun hiddenByAPipe(step: List<String>): List<String> = step.takeWhile { it != "set -o pipefail" && it != "set -euo pipefail" }.filter { l ->
+        val bare = l.replace(Regex("""\$\{[^}]*\}|'[^']*'|(?<=^|\s)"[^"$]*"(?=[\s;]|$)"""), "")
+        !Regex("""^[\w-]+: \|$""").matches(l) && Regex("""(?<!\|)\|(?!\|)""").containsMatchIn(bare) && !l.endsWith("| sha256sum --check --strict") && l !in forgivenPipes
+    }
 
     /** The weekly workflow of the advisories: when it runs, and the same versions and commands as the job nucleo. */
     private fun advisories(y: String): List<String> {
@@ -1522,6 +1552,8 @@ class WorkflowHardeningTest {
         for ((from, to) in listOf(
             ":app:checkCrateLicenses --no-daemon\n" to ":app:checkCrateLicenses --no-daemon || true\n", "cargo fmt --check\n" to "cargo fmt --check || :\n",
             "auto-download=false\n" to "auto-download=false || true\n", "          abis=\"\$(ls" to "          set +e\n          abis=\"\$(ls",
+            "auto-download=false\n" to "auto-download=false | cat\n", "auto-download=false\n" to "auto-download=false &\n", "          abis=\"\$(ls" to "          set +o errexit\n          abis=\"\$(ls",
+            "          abis=\"\$(ls" to "          set -x +e\n          abis=\"\$(ls",
         )) {
             assertTrue(from, from in yaml)
             assertTrue(to, hiddenFailures(yaml.replaceFirst(from, to)).isNotEmpty())
@@ -1535,6 +1567,7 @@ class WorkflowHardeningTest {
                 head to "$head    \"continue-on-error\": true\n",
                 head to "$head    defaults:\n      run:\n        shell: \"true {0}\"\n",
                 "      - " to "      - continue-on-error: true\n        ",
+                "      - " to "      - if: false\n        ", "      - " to "      - \"if\": false\n        ", "      - " to "      - shell: bash {0}\n        ", head to "$head    if: false\n",
             )) {
                 val copy = altered(from, to)
                 assertTrue(copy != yaml)
@@ -1692,6 +1725,9 @@ class WorkflowHardeningTest {
 
     private val jdkStep = listOf("- uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880", "with:", "distribution: temurin", "java-version: 21")
 
+    /** P6-3 of the review of P.6: the two jobs that compile the published APK use one exact JDK, whatever image each one gets. */
+    private val exactJdk = "21.0.13.1+2"
+
     /**
      * 3.0, task P.4 (DP-4): one JDK, Temurin 21, wherever Gradle runs, and build says the exact one: whoever repeats the APK
      * needs it. The step is these lines and no other, before any Gradle (m-1 of its review: another distribution, or `if: false`).
@@ -1703,11 +1739,12 @@ class WorkflowHardeningTest {
             val steps = steps(y, job!!)
             val gradle = steps.indexOfFirst { s -> s.any { Regex("""\bgradlew?\b(?![/.-])""").containsMatchIn(it) } }
             val java = steps.withIndex().filter { (_, s) -> s.any { "setup-java" in it || "java-version" in it } }
-            if (java.any { it.value != jdkStep } || java.size > 1) problems += "$job: ${java.map { it.value }}"
+            val expected = if (job in listOf("build", "reproducible")) jdkStep.dropLast(1) + "java-version: '$exactJdk'" else jdkStep
+            if (java.any { it.value != expected } || java.size > 1) problems += "$job: ${java.map { it.value }}"
             if (gradle >= 0 && (java.isEmpty() || java.first().index > gradle)) problems += "$job runs Gradle with the runner's JDK"
         }
         for (job in listOf("build", "reproducible")) {
-            if (step(y, job, "The exact JDK")?.map { it.trim() } != listOf("- name: The exact JDK", "run: java -version")) problems += "$job does not say its JDK"
+            if (step(y, job, "The exact JDK")?.map { it.trim() } != listOf("- name: The exact JDK", "run: |", "java -version", "java -version 2>> \"\$GITHUB_STEP_SUMMARY\"")) problems += "$job does not say its JDK"
         }
         return problems
     }
@@ -1718,14 +1755,23 @@ class WorkflowHardeningTest {
         for (job in listOf("build", "reproducible", "jvm-check", "prueba-abort", "prueba-campo")) {
             val at = yaml.indexOf("\n  $job:\n")
             fun altered(from: String, to: String) = yaml.substring(0, at) + yaml.substring(at).also { assertTrue(from, from in it) }.replaceFirst(from, to)
-            assertTrue(job, jdk(altered("java-version: 21\n", "java-version: 17\n")).isNotEmpty())
-            assertTrue(job, jdk(altered("java-version: 21\n", "java-version: |\n            21\n            17\n")).isNotEmpty())
-            assertTrue(job, jdk(altered("          java-version: 21\n", "")).isNotEmpty())
+            val version = if (job in listOf("build", "reproducible")) "java-version: '$exactJdk'" else "java-version: 21"
+            assertTrue(job, jdk(altered("$version\n", "java-version: 17\n")).isNotEmpty())
+            if (job in listOf("build", "reproducible")) assertTrue(job, jdk(altered("$version\n", "java-version: 21\n")).isNotEmpty())
+            assertTrue(job, jdk(altered("$version\n", "java-version: |\n            21\n            17\n")).isNotEmpty())
+            assertTrue(job, jdk(altered("          $version\n", "")).isNotEmpty())
             assertTrue(job, jdk(altered("distribution: temurin\n", "distribution: zulu\n")).isNotEmpty())
-            assertTrue(job, jdk(altered("          java-version: 21\n", "          java-version: 21\n        if: false\n")).isNotEmpty())
+            assertTrue(job, jdk(altered("          $version\n", "          $version\n        if: false\n")).isNotEmpty())
             assertTrue(job, jdk(altered("      - uses: actions/setup-java@", "      - run: ./gradlew help\n\n      - uses: actions/setup-java@")).isNotEmpty())
         }
-        assertTrue(jdk(yaml.replace("run: java -version", "run: true")).isNotEmpty())
+        assertTrue(jdk(yaml.replace("          java -version\n", "")).isNotEmpty())
+    }
+
+    /** P6-2 of the review of P.6: whoever repeats the APK finds in the README the same versions as the CI. */
+    @Test fun theReadmeHasTheVersionsOfTheCi() {
+        val readme = File(repo, "README.md").readText()
+        for (needed in listOf(exactJdk, "cargo install cargo-ndk --version 4.1.2 --locked", "(cd nucleo && rustup toolchain install)", "scripts/publicar/reproducir.sh")) assertTrue(needed, needed in readme)
+        assertTrue("cargo install cargo-ndk --version 4.1.2 --locked" in yaml)
     }
 
     /** m-1 of the review of P.4: the bytecode stays in 17 (DP-4), whatever JDK compiles it. */
@@ -1829,6 +1875,11 @@ class WorkflowHardeningTest {
             assertTrue(w, readOnly(altered("  jvm-check:\n", "  jvm-check:\n    permissions:\n      contents: $w\n")).isNotEmpty())
         }
         assertTrue(secrets(altered("persist-credentials: false", "persist-credentials: true")).isNotEmpty())
+        // RP5-2 of the repaso of P.5: a secret cut in two lines, which YAML joins, and cut before its braces.
+        for (cut in listOf("\"\${{ sec\\\n        rets.SEGURI\\\n        DAD_KEY_PASSWORD }}\"", "\"\$\\\n        {{ github.token }}\"", "\"\${\\\n        { github.token }}\"")) {
+            val copy = altered("  jvm-check:\n", "  jvm-check:\n    env:\n      X: $cut\n")
+            assertTrue(cut, disguises(copy).isNotEmpty())
+        }
         // Task P.5: [from] is changed in [job], and each copy has to be refused.
         fun refused(job: String, from: String, to: String) {
             val at = yaml.indexOf("\n  $job:\n") + 1

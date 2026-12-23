@@ -39,6 +39,20 @@ Encargo: `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-P.md`, «Tarea P.6
 - **Cambios a propósito:** 7 en `fuentes.sh` y 3 en `comparar-apk.py`, cazados.
 - **Suite entera, con la ronda de P.5 ya puesta, el 23-12-2026:** `:app`, 3 185 tests sin fallos, con `assembleDebug`, `lintDebug`, `lintRelease` y las cuatro comprobaciones; `jvm-check`, 3 048 tests sin fallos.
 
+## Ronda de la revisión (`tarea-P.6-revision.md`)
+
+| Hallazgo | Qué se ha hecho |
+|---|---|
+| **P6-1** | `ReproducirTest`: `reproducir.sh` con un `gradlew`, un `cargo` y un `comprobar-so.sh` de mentira, y `comparar-apk.py` y `gradle-complementos.sh` de verdad. Once cambios a propósito, todos cazados: ignorar la comparación, comparar el APK consigo mismo, copiar el artefacto, las cachés de la máquina, la caché de compilación, las tres `.so` y el control de las rutas. |
+| **P6-2** | README: `rustup` y `cargo-ndk` 4.1.2 en «Compilar», y el apartado «Repetir el APK publicado». Un test compara esas versiones con las de la CI. |
+| **P6-3** | `build` y `reproducible` piden Temurin **21.0.13.1+2**, que es la que usó `build` en la CI #187 (su registro la da entera), y la dejan en el resumen. `jvm-check`, `prueba-abort` y `prueba-campo` siguen con `21`: de ellos no sale nada que se publique. |
+| **P6-4** | En P.8: `publicar` saca los dos textos del `.tar.gz` ya comparado y vuelve a escribir los `.sha256`. |
+| **P6-5** | `comparar-apk.py` dice qué entrada está dos veces, y en cuál de los dos, y nombra la zona de firma. |
+| **P6-6** | `fuentes.sh` rechaza lo que vaya detrás del final del tar, si no son ceros, y lo que vaya detrás del gzip. Dos casos más en `--control`: 23. |
+| **P6-7 y P6-8** | Límites escritos en el plan de P.10. |
+
+**P6-3, comprobado con la acción de verdad:** `setup-java` en el mismo SHA que usa la CI, ejecutado aquí, acepta `21.0.13.1+2` y deja ese JDK. No lo toma de la caché de la máquina de GitHub, donde esa versión figura como `21.0.13+2`: lo descarga de Adoptium en cada ejecución (la acción compara su SHA-256 con el que da la API de Adoptium). Si esa descarga falla, `build` falla. Subir de parche pide cambiar el YAML, `exactJdk` y el README, y un test exige los tres.
+
 ## Lo que solo puede decir la CI
 
 - Que sale igual entre **dos máquinas distintas**: `build` y `reproducible` corren cada uno en la suya. Aquí se ha visto en una sola.
@@ -60,7 +74,7 @@ Encargo: `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-P.md`, «Tarea P.6
 ## Revisión Ingeniero Móvil Senior
 
 - Se compara el APK de `:app:assembleRelease` sin firmar, con R8 y con el perfil de arranque: es el que se firma.
-- Se compila con `--no-build-cache`, un `GRADLE_USER_HOME` vacío y una carpeta de otra longitud. El SDK, el NDK y el JDK son los fijados.
+- Se compila con `--no-build-cache`, un `GRADLE_USER_HOME` vacío y una carpeta de otra longitud. El SDK y el NDK son los fijados. El JDK no lo era: `java-version: 21` toma el parche que traiga cada máquina (P6-3, corregido en la ronda).
 - `app/build.gradle.kts` no cambia.
 
 ## Revisión Doctor Rust PhD
@@ -72,3 +86,6 @@ Encargo: `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-P.md`, «Tarea P.6
 
 - README, «Integración continua»: la viñeta de **reproducible**, la de **firma** y la tabla.
 - El texto de O-2 para `PUBLICAR.md` va en P.10. No se ha adelantado nada de él.
+- README, «Compilar» y «Repetir el APK publicado» (P6-2). Acaba en «el código publicado da el APK publicado. No dice nada más…» (P6-8).
+- **Pregunta 1, la fuente de las dependencias (GPL-3.0, §1 y §6):** el archivo lleva todo lo propio y los guiones de compilación, pero no el código de los crates ni de las bibliotecas de Maven, solo sus versiones y sumas. ¿Basta con que las notas digan dónde está cada una, como hace O-1?
+- **Pregunta 2, la información de instalación (GPL-3.0, §6):** el archivo no lleva la clave de firma. Quien modifique la app la instala firmada con su propia clave, después de desinstalar la original. ¿Conviene decirlo, y dónde?

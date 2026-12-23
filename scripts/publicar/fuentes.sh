@@ -34,6 +34,7 @@ comprueba() {
 import hashlib
 import sys
 import tarfile
+import zlib
 
 ruta, lista, commit, fecha, prefijo, *exigidos = sys.argv[1:]
 males, git, leidos = [], {}, {}
@@ -69,7 +70,14 @@ try:
             leidos[nombre] = (m.mode == 0o755, hashlib.sha1(b"blob %d\0" % len(datos) + datos).hexdigest())
             if m.mode not in (0o644, 0o755):
                 males.append(f"{nombre} tiene otros permisos: {m.mode:o}")
-except (tarfile.TarError, OSError, EOFError) as e:
+        final = tar.offset
+    # tarfile stops at the first empty block, and gzip goes on with whatever comes after: nothing of that is in the lists.
+    z = zlib.decompressobj(31)
+    if z.decompress(open(ruta, "rb").read())[final:].strip(b"\0"):
+        males.append("lleva algo detrás de su final")
+    if not z.eof or z.unused_data:
+        males.append("lleva algo detrás del gzip")
+except (tarfile.TarError, OSError, EOFError, zlib.error) as e:
     males.append(f"no se puede leer: {e}")
 males += [f"{n} está en el commit y no en el archivo" for n in sorted(git.keys() - leidos.keys())]
 males += [f"{n} está en el archivo y no en el commit" for n in sorted(leidos.keys() - git.keys())]
@@ -202,10 +210,16 @@ otro("sin_nucleo", lambda m, d: None if m.name.startswith(prefijo + "nucleo/") e
 otro("de_mas", de_mas)
 otro("cambiado", cambiado)
 otro("con_usuario", con_usuario)
+with gzip.open(uno) as a, gzip.GzipFile("", "wb", 1, open(f"{t}/detras.gz", "wb"), 0) as z:
+    z.write(a.read() + b"notas" + bytes(507))
+with open(uno, "rb") as a, open(f"{t}/detras_del_gzip.gz", "wb") as b:
+    b.write(a.read() + gzip.compress(bytes(512), mtime=0))
 PY
 rechaza archivo_sin_nucleo "nucleo/Cargo.toml está en el commit y no en el archivo" "$commit" "$t/sin_nucleo.gz"
 rechaza archivo_con_algo_de_mas "notas.txt está en el archivo y no en el commit" "$commit" "$t/de_mas.gz"
 rechaza archivo_cambiado "NOTICE no es como en el commit" "$commit" "$t/cambiado.gz"
 rechaza archivo_con_un_usuario "NOTICE lleva un dueño" "$commit" "$t/con_usuario.gz"
+rechaza archivo_con_algo_detras_del_final "lleva algo detrás de su final" "$commit" "$t/detras.gz"
+rechaza archivo_con_algo_detras_del_gzip "lleva algo detrás del gzip" "$commit" "$t/detras_del_gzip.gz"
 [ "$mal" -eq 0 ] || falla "$mal de $casos casos, mal"
 echo "Control del archivo de fuentes: $casos casos, bien."

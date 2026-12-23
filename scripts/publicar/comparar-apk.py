@@ -49,6 +49,11 @@ class Apk:
             self.datos[i.filename] = (inicio, i.compress_size, i.compress_type)
             self.zonas += [(i.header_offset, f"la cabecera de «{i.filename}»"), (inicio, f"los datos de «{i.filename}»"),
                            (inicio + i.compress_size, f"lo que va detrás de «{i.filename}»")]
+        # The signing zone, if there is one, ends where the index starts, and says its size there.
+        if self.d[self.indice - 16:self.indice] == b"APK Sig Block 42" and self.indice >= 32:
+            inicio = self.indice - 8 - struct.unpack("<Q", self.d[self.indice - 24:self.indice - 16])[0]
+            if inicio >= 0:
+                self.zonas.append((inicio, "la zona de firma"))
         self.zonas += [(self.indice, "el índice del ZIP"), (max(self.d.rfind(b"PK\5\6"), 0), "el final del ZIP")]
         self.zonas.sort(key=lambda z: z[0])
 
@@ -155,16 +160,24 @@ def informe(una, otra):
         return []
     en = primero(a.d, b.d)
     lineas = [f"{cual}: {len(x.d)} bytes, SHA-256 {hashlib.sha256(x.d).hexdigest()}" for cual, x in (("primero", a), ("segundo", b))]
-    lineas.append(f"empiezan a ser distintos en {en:#x}: {a.zona(en)}")
+    zonas = list(dict.fromkeys((a.zona(en), b.zona(en))))
+    lineas.append(f"empiezan a ser distintos en {en:#x}: {zonas[0]}" + "".join(f" (en el segundo, {z})" for z in zonas[1:]))
+    con_firma = [any(z == "la zona de firma" for _, z in x.zonas) for x in (a, b)]
+    if con_firma[0] != con_firma[1]:
+        lineas.append(f"solo el {'primero' if con_firma[0] else 'segundo'} lleva la zona de firma")
     na, nb = [i.filename for i in a.infos], [i.filename for i in b.infos]
     for cual, solo in (("primero", [n for n in na if n not in set(nb)]), ("segundo", [n for n in nb if n not in set(na)])):
         if solo:
             lineas.append(f"solo en el {cual}: " + ", ".join(solo[:ENTRADAS]) + (f" y {len(solo) - ENTRADAS} más" if len(solo) > ENTRADAS else ""))
+    for cual, x in (("primero", na), ("segundo", nb)):
+        lineas += [f"«{n}» está {x.count(n)} veces en el {cual}" for n in dict.fromkeys(x) if x.count(n) > 1][:ENTRADAS]
     comunes = [n for n in na if n in set(nb)]
     orden = [n for n in nb if n in set(na)]
     if comunes != orden:
-        i = next(i for i, (x, y) in enumerate(zip(comunes, orden)) if x != y)
-        lineas.append(f"las entradas van en otro orden: la primera que cambia es «{comunes[i]}» y «{orden[i]}»")
+        # With an entry that is there twice, one list can be the start of the other.
+        i = next((i for i, (x, y) in enumerate(zip(comunes, orden)) if x != y), None)
+        if i is not None:
+            lineas.append(f"las entradas van en otro orden: la primera que cambia es «{comunes[i]}» y «{orden[i]}»")
     distintas = [(n, l) for n, l in ((n, compara_entrada(a, b, n)) for n in dict.fromkeys(comunes)) if l]
     lineas.append(f"entradas en común: {len(comunes)}; distintas: {len(distintas)}")
     for n, l in distintas[:ENTRADAS]:

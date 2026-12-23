@@ -126,6 +126,7 @@ class ComprobarFirmaTest {
             "an attribute" to v2(attributes = sized(more)), "the empty piece of apksigner, not empty" to v2(last = more), "two signers" to v2(signers = 2), "no signer" to v2(signers = 0), "two digests" to v2(digests = digests + digests),
             "two signatures" to v2(signatures = signatures + signatures), "no signature" to v2(signatures = byteArrayOf()), "two certificates" to v2(certificates = certificates + certificates),
             "after the digest" to v2(digests = sized(digests.copyOfRange(4, digests.size) + more)), "after the signature" to v2(signatures = sized(signatures.copyOfRange(4, signatures.size) + more)),
+            "a signature of another algorithm" to v2(signatures = signatures.clone().also { it[4] = 4 }),
             "cut" to v2().let { it.copyOf(it.size - 1) }, "empty" to byteArrayOf(),
         )) {
             val (code, text) = check(signed(pairs = listOf(v2Id to block, paddingId to ByteArray(100))))
@@ -140,6 +141,12 @@ class ComprobarFirmaTest {
         val hole = (4096 - ByteBuffer.wrap(unsigned).order(ByteOrder.LITTLE_ENDIAN).getInt(unsigned.size - 6) % 4096) % 4096
         refused("bytes distintos fuera de la zona de firma", check(signed(gap = ByteArray(hole).also { it[3] = 1 })))
         refused("bytes distintos fuera de la zona de firma", check(signed(gap = ByteArray(hole + 4096))))
+        // RP5-4 of the repaso of P.5: what the directory and the end of the ZIP say, which no list of the entries has.
+        val directory = ByteBuffer.wrap(unsigned).order(ByteOrder.LITTLE_ENDIAN).getInt(unsigned.size - 6)
+        for ((what, at) in listOf("the internal attributes" to directory + 36, "the number of this disk" to unsigned.size - 18)) {
+            val (code, text) = check(signed(unsigned.clone().also { it[at] = 1 }))
+            assertEquals("$what: $text", 1 to "comprobar-firma: los dos APK tienen bytes distintos fuera de la zona de firma", code to text.trim())
+        }
         fun both(why: String, apk: ByteArray) {
             val (code, text) = check(signed(apk))
             assertEquals(text, 1, code)
