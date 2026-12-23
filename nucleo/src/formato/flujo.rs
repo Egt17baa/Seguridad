@@ -18,8 +18,8 @@ use crate::error::Codigo;
 use crate::prim::aead::{Alg, Preparado};
 use crate::prim::reservar;
 
-/// Los datos de un registro (`CHUNK_BYTES`).
-pub(crate) const REGISTRO: usize = 64 * 1024;
+/// Los datos de un registro (`CHUNK_BYTES`). Con Miri, menos: sus tests tardarían demasiado, y ninguno depende del tamaño.
+pub(crate) const REGISTRO: usize = if cfg!(miri) { 1024 } else { 64 * 1024 };
 /// Los registros que admite un lote: 1 MiB, lo más que prevé el plan (R14-8).
 pub(crate) const REGISTROS_MAXIMO: usize = 16;
 /// Lo más que mide el nombre (`MAX_FILE_NAME_BYTES`).
