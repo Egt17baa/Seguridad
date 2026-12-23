@@ -35,7 +35,7 @@ Con una etiqueta `vX.Y.Z`: `build`, `nucleo`, `jvm-check` → `reproducible`, `e
 - **Rojo antes:** con los tests nuevos y el código de antes, 18 fallos de 46 en `WorkflowHardeningTest`, `PuertaTest`, `NotasDeVersionTest` y `AppNameTest`. Con el código, 0.
 - **La cadena, en local:** los pasos de juntar y publicar, sacados del YAML, y `comprobar-publicada.sh`, con un APK de verdad firmado con la clave de prueba y el GitHub de mentira. Acaba bien con la huella de esa clave y mal con la de producción. `gh` era de mentira. Esa pasada fue antes de P6-4; después, el paso de juntar lo ejecuta `onlyWhatWasCheckedIsPublished`, con un `.tar.gz` de verdad.
 - **`ensayo-publicar.py`:** 80 casos y 53 controles.
-- **Suite entera,** con la ronda de P.5 y P.6 ya puesta: SUITE
+- **Suite entera,** con la ronda de P.5 y P.6 ya puesta: `jvm-check`, 3 065 tests, y `:app`, 3 202, sin fallos ni saltados, con `assembleDebug`, `lintDebug`, las cuatro comprobaciones y `check-manifest.sh` sobre el APK de depuración (23-12-2026, sobre `3142d896`).
 
 ## Sin contrastar
 

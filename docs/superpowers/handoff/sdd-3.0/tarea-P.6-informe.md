@@ -53,6 +53,8 @@ Encargo: `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-P.md`, «Tarea P.6
 
 **P6-3, comprobado con la acción de verdad:** `setup-java` en el mismo SHA que usa la CI, ejecutado aquí, acepta `21.0.13.1+2` y deja ese JDK. No lo toma de la caché de la máquina de GitHub, donde esa versión figura como `21.0.13+2`: lo descarga de Adoptium en cada ejecución (la acción compara su SHA-256 con el que da la API de Adoptium). Si esa descarga falla, `build` falla. Subir de parche pide cambiar el YAML, `exactJdk` y el README, y un test exige los tres.
 
+**Pruebas de la ronda** (con la del repaso de P.5): rojo antes, 5 fallos de 39 en los cinco tests que cambian; después, 39 en verde. Las lagunas que solo eran de los tests se han visto cerradas estropeando los guiones a propósito: C16, C17 y C18 en `comprobar-firma.py`, y una contraseña al resumen y otra a un archivo junto al APK en `firmar.sh`; las cinco dan ya rojo. La suite entera, en `tarea-P.8-informe.md`.
+
 ## Lo que solo puede decir la CI
 
 - Que sale igual entre **dos máquinas distintas**: **visto en la CI #187** (23-12-2026), con `build` y `reproducible` en verde, cada uno en la suya.
