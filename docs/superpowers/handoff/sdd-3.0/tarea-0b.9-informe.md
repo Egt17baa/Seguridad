@@ -87,6 +87,17 @@ Con Gradle, `:app:testPruebaCampoUnitTest`: el paquete `pruebacampo`, `WorkflowH
 
 **La pasada de Android 9 (0b.10, paso 1)** está preparada: `arrancar.sh google28` y el cambio de `build-apk.yml`, sin aplicar. Al prepararla salió que **Android 9 no trae `getconf`** en la lista de sus órdenes, y `esperar.sh` habría gastado ahí el único intento. Ahora, si `getconf` no responde, lee el tamaño de página en `/proc/self/smaps` y lo exige igual (probado con un `adb` falso, en rojo antes).
 
+## Un volcado fallido no es una pantalla sin la app (R33-3)
+
+La #197 decía «0 nodos de la app» sin distinguir los dos casos. `uiautomator dump` puede volver sin error y sin archivo: si la pantalla no pasa un segundo sin eventos en 10 s, o si no hay ventana activa (`DumpCommand.java`, igual en Android 9 y en 16). El guion tiraba el mensaje, y un volcado cortado pasaba por leído.
+
+- `pantalla` solo da por leída una pantalla entera. Si no, `$sin_pantalla` dice por qué, con palabras fijas; de una excepción solo sale su nombre, y nunca un texto de la pantalla.
+- `sitio_de`, `ve_gboard`, `abre_menu` y dos medidas de `campo-pantalla.sh` separan «no se ha podido leer» de «no se ve». La línea «Lecturas» cuenta las que no se pudieron leer.
+
+**Pruebas:** siete respuestas inventadas de `uiautomator`. Antes, un volcado cortado pasaba por leído y los otros cuatro fallos no decían nada; ahora los cinco dan su motivo.
+
+**La causa de la #197 no se ha buscado:** el dueño ha pedido subir el Android mínimo, y Android 9 queda fuera.
+
 ## Lo que esta medida no dice
 
 Ni las letras sueltas, que el teclado entrega una a una (solo se apuntan), ni la memoria nativa, ni la pila, ni los procesos del teclado y del sistema. Con «Ver», las copias que Android hace para pintar son nativas (H-5) y **no salen aquí**: que no aparezca nada no quiere decir que no estén.
@@ -111,7 +122,7 @@ Ni las letras sueltas, que el teclado entrega una a una (solo se apuntan), ni la
 
 ## Revisión Ingeniero Móvil Senior
 
-- El proceso viejo se cierra por su número, no con `force-stop`, que acabaría también con el teclado de prueba y haría que Android eligiera otro (`campo.sh:276`).
+- El proceso viejo se cierra por su número, no con `force-stop`, que acabaría también con el teclado de prueba y haría que Android eligiera otro (`campo.sh:288`).
 - El teclado pone el texto en el portapapeles con la misma función que usa la pantalla (`OrdenesDePrueba.kt:72`, `TecladoDePrueba.kt:92`).
 - El historial del autorrelleno se lee por pantalla y por sesiones nuevas, y no se guarda en ningún archivo (`campo-pantalla.sh`, `nuevas_sesiones`; `emulador.py`, `sesiones`). El control se quita solo al volver a la otra pantalla (`noHistory`). Los cierres de esta medida son seis más por pasada: con los demás siguen por debajo de los 16 que guarda Android, y `sigue_viva` mira antes de cada uno.
 - Un proceso que cambia durante el volcado es fallo, no un resultado.

@@ -42,11 +42,38 @@ texto_de() {
 }
 
 # The screen as uiautomator sees it (FLAG_SECURE does not stop it), only in $trabajo. pantalla_ventanas has every window,
-# the keyboard's included; pantalla, only the active one.
+# the keyboard's included; pantalla, only the active one. 1 if it could not be read, with why in $sin_pantalla: that is not a
+# screen without the app (CI #197). `uiautomator dump` may end well without a file when the screen does not keep still for a
+# second or has no active window (DumpCommand.java), and `exec-out cat` gives the error of cat as if it were the file: so what
+# counts is a whole dump. $sin_pantalla never says what is on the screen, only words of uiautomator's own.
+sin_pantalla=""
 pantalla() {
+    local dice="" codigo=0 archivo
+    sin_pantalla=""
     rm -f "$trabajo/ui.xml"
-    adb_ shell "rm -f /data/local/tmp/ui.xml; uiautomator dump ${1:-} /data/local/tmp/ui.xml" > /dev/null 2>&1 || return 1
-    adb_ exec-out cat /data/local/tmp/ui.xml > "$trabajo/ui.xml" 2> /dev/null && [ -s "$trabajo/ui.xml" ]
+    dice="$(adb_ shell "rm -f /data/local/tmp/ui.xml; uiautomator dump ${1:-} /data/local/tmp/ui.xml 2>&1; echo codigo=\$?; if [ -s /data/local/tmp/ui.xml ]; then echo archivo=si; else echo archivo=no; fi" 2>&1)" || codigo=$?
+    archivo="$(tr -d '\r' <<< "$dice" | sed -n 's/^archivo=//p' | tail -n 1)"
+    if [ "$codigo" = 0 ] && [ "$archivo" != no ]; then
+        adb_ exec-out cat /data/local/tmp/ui.xml > "$trabajo/ui.xml" 2> /dev/null || true
+        if py volcado "$trabajo/ui.xml" > /dev/null 2>&1; then return 0; fi
+    fi
+    rm -f "$trabajo/ui.xml"
+    sin_pantalla="$(por_que_no_se_lee "$codigo" "${archivo:-sin saber}" "$dice")"
+    return 1
+}
+# por_que_no_se_lee <code of adb> <file: si, no> <what uiautomator says>
+por_que_no_se_lee() {
+    local dice="$3" suyo que
+    suyo="$(tr -d '\r' <<< "$dice" | sed -n 's/^codigo=\([0-9]*\)$/\1/p' | tail -n 1)"
+    if [ "$1" = 124 ]; then que="uiautomator no acaba en ${ADB_TOPE:-120} s"
+    elif [[ "$dice" == *"could not get idle state"* ]]; then que="la pantalla no se queda quieta (could not get idle state)"
+    elif [[ "$dice" == *"null root node"* ]]; then que="no hay ventana activa (null root node)"
+    else
+        # Only the name of the exception: its message is not ours.
+        que="$(grep -oE '[A-Za-z]+(Exception|Error)\b' <<< "$dice" | sed -n 1p || true)"
+        que="${que:-uiautomator no dice por qué}"
+    fi
+    echo "$que; código ${suyo:-ninguno}, adb $1, archivo: $2"
 }
 pantalla_ventanas() { pantalla --windows; }
 se_ve() { py centro "$trabajo/ui.xml" "$1" > /dev/null 2>&1; }

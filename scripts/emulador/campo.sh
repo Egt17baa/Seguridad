@@ -27,7 +27,7 @@ cuantos_con() { case "$1" in "Propio del diálogo" | "De Android") echo "$EN_DIA
 # «Clavero-93», what row 1 writes.
 CLAVE=0043006c0061007600650072006f002d00390033
 
-n_ordenes=0 n_resumenes=0 n_pantallas=0 n_tarde=0 n_recuperados=0 n_revividos=0
+n_ordenes=0 n_resumenes=0 n_pantallas=0 n_ilegibles=0 n_tarde=0 n_recuperados=0 n_revividos=0
 declare -A fallos=() mala=()
 orden_de_fallos=()
 # fallo <row, or the measure> <text>: said at once the first time; all of them again at the end.
@@ -116,18 +116,30 @@ espera_editor() {
 
 # From where to where the finger goes to see what is above; in a horizontal screen there is less room.
 BAJA="1000 600 1000 1100"
-# sitio_de <field>: its centre in $xy, from the page at its top.
+# lee: pantalla, counted; and, in $n_ilegibles, those that could not be read.
+lee() {
+    n_pantallas=$((n_pantallas + 1))
+    if "$@"; then return 0; fi
+    n_ilegibles=$((n_ilegibles + 1))
+    return 1
+}
+# sitio_de <field>: its centre in $xy, from the page at its top. In $motivo, a screen that could not be read is not one without
+# the field.
 sitio_de() {
-    local intento
+    local intento leidas=0 nodos=0
     for intento in 1 2 3 4 5 6; do
-        n_pantallas=$((n_pantallas + 1))
-        if pantalla && xy="$(py campo "$trabajo/ui.xml" "$paquete" "${SITIO[$1]}" "$(cuantos_con "$1")" 2> /dev/null)"; then return 0; fi
+        if lee pantalla; then
+            if xy="$(py campo "$trabajo/ui.xml" "$paquete" "${SITIO[$1]}" "$(cuantos_con "$1")" 2> /dev/null)"; then return 0; fi
+            leidas=$((leidas + 1))
+            nodos="$(py cuantos "$trabajo/ui.xml" "$paquete" 2> /dev/null || echo 0)"
+        fi
         # The page may be scrolled down. Outside a dialog, that would close it.
         # shellcheck disable=SC2086
         if [ "$intento" -gt 1 ] && [ "$(cuantos_con "$1")" = "$CUANTOS" ]; then adb_ shell input swipe $BAJA 200 > /dev/null 2>&1 || true; fi
         sleep 1
     done
-    motivo="no se ve entre los $(cuantos_con "$1") campos de texto ($(py cuantos "$trabajo/ui.xml" "$paquete" 2> /dev/null || echo 0) nodos de la app)"
+    if [ "$leidas" = 0 ]; then motivo="la pantalla no se ha podido leer ninguna de las $intento veces ($sin_pantalla)"
+    else motivo="no se ve entre los $(cuantos_con "$1") campos de texto ($nodos nodos de la app; pantallas leídas, $leidas de $intento)"; fi
     return 1
 }
 tocado=""
@@ -313,16 +325,17 @@ como_es_el_teclado() {
 }
 # ve_gboard <key>: its keys as they are now, with that one among them, in $trabajo/gboard.xml.
 ve_gboard() {
-    local fin=$((SECONDS + 20))
+    local fin=$((SECONDS + 20)) leidas=0
+    rm -f "$trabajo/gboard.xml"
     while [ "$SECONDS" -lt "$fin" ]; do
-        n_pantallas=$((n_pantallas + 1))
-        if pantalla_ventanas; then
+        if lee pantalla_ventanas; then
+            leidas=$((leidas + 1))
             mv "$trabajo/ui.xml" "$trabajo/gboard.xml"
             if py tecla "$trabajo/gboard.xml" "$gboard" "$1" > /dev/null 2>&1; then return 0; fi
         fi
         sleep 1
     done
-    motivo="no se ve la tecla «$1» de Gboard ($(como_es_el_teclado))"
+    if [ "$leidas" = 0 ]; then motivo="la pantalla no se ha podido leer ($sin_pantalla)"; else motivo="no se ve la tecla «$1» de Gboard ($(como_es_el_teclado))"; fi
     return 1
 }
 # The number row may not be there: then, through the keyboard of symbols.
@@ -401,18 +414,20 @@ listo() {
 opciones_del_menu=""
 # abre_menu <field>: held, and what its menu has in $opciones_del_menu. The screen that has it stays in $trabajo/ui.xml.
 abre_menu() {
-    local fin
+    local fin leidas=0
     motivo=""
     sitio_de "$1" || return 1
     # shellcheck disable=SC2086
     adb_ shell input swipe $xy $xy 900 > /dev/null 2>&1 || { motivo="no se puede tocar la pantalla"; return 1; }
     fin=$((SECONDS + 10))
     while [ "$SECONDS" -lt "$fin" ]; do
-        n_pantallas=$((n_pantallas + 1))
-        if pantalla_ventanas && opciones_del_menu="$(py menu "$trabajo/ui.xml")" && [ "$opciones_del_menu" != "ninguna opción" ]; then return 0; fi
+        if lee pantalla_ventanas; then
+            leidas=$((leidas + 1))
+            if opciones_del_menu="$(py menu "$trabajo/ui.xml")" && [ "$opciones_del_menu" != "ninguna opción" ]; then return 0; fi
+        fi
         sleep 1
     done
-    motivo="no sale ningún menú tras mantener pulsado «$1»"
+    if [ "$leidas" = 0 ]; then motivo="la pantalla no se ha podido leer ($sin_pantalla)"; else motivo="no sale ningún menú tras mantener pulsado «$1»"; fi
     return 1
 }
 sin_registro=""

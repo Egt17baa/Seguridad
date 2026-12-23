@@ -1205,6 +1205,13 @@ class WorkflowHardeningTest {
             "espera_que accesibilidad apagada", "pm grant", "\ncuenta_fallos \"El campo no convive como se espera\"\n",
         )
         needs("campo.sh", "if [ \"\$todos\" -eq 0 ]; then fallo ", "elif [ \"\$malos\" -gt 0 ]; then fallo ", "py cierres ")
+        // CI #197: a screen that could not be read is not one without the app, and it says why in words of its own.
+        needs(
+            "comun.sh", "        if py volcado \"\$trabajo/ui.xml\" > /dev/null 2>&1; then return 0; fi\n    fi\n    rm -f \"\$trabajo/ui.xml\"\n    sin_pantalla=",
+            "que=\"\$(grep -oE '[A-Za-z]+(Exception|Error)\\b'",
+        )
+        needs("campo.sh", "if [ \"\$leidas\" = 0 ]; then motivo=\"la pantalla no se ha podido leer ninguna")
+        for ((name, s) in code) if (name != "comun.sh" && "uiautomator dump " in s.replace("«uiautomator dump --windows»", "")) problems += "$name reads the screen by itself"
         // CI #190: the one that listens to the events is ended by the name it gives itself, or no screen can be read for a minute.
         needs("comun.sh", "'pkill -f \"^uiautomator\"'")
         for ((name, s) in code) if (name != "comun.sh" && "pkill" in s) problems += "$name ends what it left running by itself"
@@ -1505,6 +1512,11 @@ class WorkflowHardeningTest {
             "<<< \"\$control\" || falla" to "<<< \"\$control\" || di",
             "|| falla \"La copia firmada de nuevo" to "|| di \"La copia firmada de nuevo",
         )) assertTrue("apk-2.1.2.sh: $to", emulatorScripts(without("apk-2.1.2.sh", from, to)).isNotEmpty())
+        for ((from, to) in listOf(
+            "        if py volcado \"\$trabajo/ui.xml\" > /dev/null 2>&1; then return 0; fi" to "        return 0",
+            "[A-Za-z]+(Exception|Error)\\b' <<< " to ".*' <<< ",
+        )) assertTrue(from, emulatorScripts(without("comun.sh", from, to)).isNotEmpty())
+        assertTrue(emulatorScripts(without("campo.sh", "if [ \"\$leidas\" = 0 ]; then motivo=", "if false; then motivo=")).isNotEmpty())
         for ((from, to) in listOf(
             "|| falla \"Control: el campo de hoy no deja leer" to "|| di \"Control: el campo de hoy no deja leer",
             "for vez in 1 2 3; do" to "for vez in 1; do",

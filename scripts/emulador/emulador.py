@@ -14,6 +14,7 @@
 #   emulador.py borrar <ui.xml> <package>        label of the keyboard's delete key; exit 1 if none
 #   emulador.py fila <ui.xml> <package> <key>    how many keys the row of that key has and the last one's name; 1 if none
 #   emulador.py cuantos <ui.xml> <package>       how many nodes of that package there are, and no other content
+#   emulador.py volcado <ui.xml>                 nothing: exit 1 if it is not a whole dump
 #   emulador.py editor <dumpsys input_method> <package>  «inputType imeOptions» of its text field, one line per different pair
 #   emulador.py lector <dumpsys accessibility> <package>  conectado, puesto, caido, apagado, otro or ilegible
 #   emulador.py resumen <hex>                    «units sha256» of those UTF-16 units (four digits each), as the test screen gives them
@@ -690,6 +691,11 @@ def autoprueba_de_pantallas():
         ("fila de una tecla que no está", busca_fila(ET.fromstring(FILA), "app.teclado", "q"), None),
         ("cuantos", cuenta_nodos(raiz, "app.teclado"), 5),
         ("cuantos, ninguno", cuenta_nodos(raiz, "app"), 0),
+        ("volcado", es_volcado(VENTANAS.encode()), True),
+        ("volcado, sin nodos", es_volcado('<hierarchy rotation="0" />'), True),
+        ("volcado cortado", es_volcado(VENTANAS.encode()[:-20]), False),
+        ("volcado, el error de cat", es_volcado("cat: /data/local/tmp/ui.xml: No such file or directory"), False),
+        ("volcado, vacío", es_volcado(""), False),
         ("editor", lee_editor(EDITOR, "app.prueba"), ["0x81 0x1000005"]),
         ("editor, otro paquete", lee_editor(EDITOR, "app"), []),
         ("lector conectado", estado_del_lector(SERVICIOS % ("Service[label=Lector, x]", lector, "", ""), "app.lector"), "conectado"),
@@ -836,6 +842,19 @@ def fila(ruta, paquete, etiqueta):
 
 def cuantos(ruta, paquete):
     imprime(cuenta_nodos(ET.parse(ruta).getroot(), paquete))
+
+
+def es_volcado(texto):
+    try:
+        return ET.fromstring(texto).tag in ("hierarchy", "displays")
+    except ET.ParseError:
+        return False
+
+
+def volcado(ruta):
+    with open(ruta, "rb") as f:
+        if not es_volcado(f.read()):
+            sys.exit(1)
 
 
 def lee(ruta):
@@ -990,7 +1009,7 @@ def elf(apk):
 
 
 ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "mapeado": (mapeado, 2), "elf": (elf, 1), "constante": (constante, 2),
-           "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "editor": (editor, 2), "lector": (lector, 2),
+           "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "volcado": (volcado, 1), "editor": (editor, 2), "lector": (lector, 2),
            "resumen": (resumen, 1), "secuencias": (secuencias, 0), "quien": (quien, 1), "campo": (campo, 4), "menu": (menu, 1),
            "espacio": (espacio, 2), "tira": (tira, 3), "nodo": (nodo, 6), "eventos": (eventos, 3), "cierres": (cierres, 1), "fotogramas": (fotogramas, 2), "tapado": (tapado, 2), "permisos": (permisos, 1),
            "trozo": (trozo, 2), "autorrelleno": (autorrelleno, 1), "azar": (azar, 1), "basura": (basura, 0)}
@@ -1009,7 +1028,7 @@ def main(args):
         print(cual_es(lee(args[1]), args[2], [tuple(con_escapes(x).split("=", 1)) for x in args[3:]]))
         return
     if not args or args[0] not in ORDENES or len(args) - 1 != ORDENES[args[0]][1]:
-        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|nodo|eventos|fotogramas|tapado|permisos|trozo|autorrelleno|azar|basura|elf … (véase la cabecera)")
+        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|volcado|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|nodo|eventos|fotogramas|tapado|permisos|trozo|autorrelleno|azar|basura|elf … (véase la cabecera)")
     ORDENES[args[0]][0](*args[1:])
 
 

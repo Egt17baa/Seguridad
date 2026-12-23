@@ -58,11 +58,10 @@ sigue_viva() { [ "$(pid_de "$paquete")" = "$el_pid" ] || { fallo "$1" "la app de
 mira_nodo() {
     local dice=""
     for _ in 1 2 3; do
-        n_pantallas=$((n_pantallas + 1))
-        if pantalla && dice="$(py nodo "$trabajo/ui.xml" "$paquete" "${SITIO[$2]}" "$CUANTOS" "$3" "$TEXTO" 2> /dev/null)"; then break; fi
+        if lee pantalla && dice="$(py nodo "$trabajo/ui.xml" "$paquete" "${SITIO[$2]}" "$CUANTOS" "$3" "$TEXTO" 2> /dev/null)"; then break; fi
         sleep 1
     done
-    [ "$dice" = "$4" ] || fallo "$1" "el nodo es: ${dice:-ninguno}; tenía que ser: $4"
+    [ "$dice" = "$4" ] || fallo "$1" "el nodo es: ${dice:-ninguno${sin_pantalla:+ (la pantalla no se lee: $sin_pantalla)}}; tenía que ser: $4"
     [ -n "${5:-}" ] || return 0
     pide nodo || true
     [ "$dicho" = "$5" ] || fallo "$1" "la vista da: $dicho; tenía que dar: $5"
@@ -81,7 +80,7 @@ b8_nodo() {
     que="B8, el control del nodo, en «Buscar»"
     listo "$que" "Buscar" && escribe confirma "$CLAVE" || return 0
     for _ in 1 2 3; do
-        if pantalla && [[ "$(py nodo "$trabajo/ui.xml" "$paquete" "${SITIO[Buscar]}" "$CUANTOS" Buscar "$TEXTO" 2> /dev/null)" == *", el texto" ]]; then return 0; fi
+        if lee pantalla && [[ "$(py nodo "$trabajo/ui.xml" "$paquete" "${SITIO[Buscar]}" "$CUANTOS" Buscar "$TEXTO" 2> /dev/null)" == *", el texto" ]]; then return 0; fi
         sleep 1
     done
     fallo "$que" "no lleva el texto: no verlo en el propio no prueba nada"
@@ -201,12 +200,11 @@ vacia_componiendo() {
 a_la_vista() {
     local dice=""
     for _ in 1 2 3 4; do
-        n_pantallas=$((n_pantallas + 1))
-        if pantalla_ventanas; then dice="$(py tapado "$trabajo/ui.xml" "$paquete")"; fi
+        if lee pantalla_ventanas; then dice="$(py tapado "$trabajo/ui.xml" "$paquete")"; fi
         if [ "$dice" = "a la vista" ]; then return 0; fi
         sleep 1
     done
-    fallo "$1" "${dice:-la pantalla no se puede leer}"
+    fallo "$1" "${dice:-la pantalla no se puede leer ($sin_pantalla)}"
 }
 # gira <1|0>: to horizontal or back.
 gira() {
@@ -443,6 +441,6 @@ di "B9, el campo entre los de Compose: $(bien_en B9)."
 di "B10, sin fallar ni frenar: $(bien_en B10)."
 di_apuntes
 di "No se oye lo que dice TalkBack: si echa en falta el evento de selección, no lo dice este guion."
-di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados; con el foco y tocados otra vez: $n_revividos."
+di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas (sin poder leerlas, $n_ilegibles), en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados; con el foco y tocados otra vez: $n_revividos."
 cuenta_fallos "El campo no convive como se espera"
 echo "El campo convive como se espera."
