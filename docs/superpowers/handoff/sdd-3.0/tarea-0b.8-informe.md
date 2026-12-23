@@ -111,7 +111,7 @@ Con el `adb` falso puesto a hacer lo de 1, 3 y 4, el guion anterior da los mismo
 | T-1 | `enfoca` no toca otro campo hasta haber probado este. Un campo sordo es fallo también si la pantalla no se puede leer la primera vez | Sí: «da por bueno un campo sordo (1 lecturas de la pantalla fallidas)» |
 | T-2 | `mira_cierres`: si el contador no responde, cuenta 0 y 0, que es fallo | Sí: «da por bueno lo que no se ha podido contar» |
 | T-3 | Cada campo propio revivido sale en lo que se apunta, con la medida en que pasó | |
-| T-4 | Espera a la #192: si las seis órdenes tardías dan `hecho`, `tarde` exigirá solo eso | |
+| T-4 | **Abierto.** El registro de la #192 no dice qué respondió cada orden tardía: el guion solo comprobaba que fuera `hecho` o `rechazado`. Ahora apunta la respuesta de cada una, y con la próxima CI se decide si se exige solo `hecho` | |
 
 Los casos de T-1 y T-2 están en `autoprueba_de_lo_comun` (`campo.sh`). Corre antes de instalar la app en los guiones del campo, y usa las funciones reales con una pantalla y un Android inventados.
 

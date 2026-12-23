@@ -299,6 +299,7 @@ tarde() {
         # Without an answer, the order has not reached the field, and that it does not close proves nothing (S-2).
         # shellcheck disable=SC2086
         llega ordena $n || { fallo "$que" "sin medir: «${n%% *}» no llega ($dicho)"; continue; }
+        apunta "$que, «${n%% *}»" "$dicho"
     done
     teclas 52 67 66 || true
     sleep 1
