@@ -32,7 +32,10 @@ Una ejecución con cachés vacías, sobre un clon con un componente inventado:
 
 - **Las cuatro que sobraban, quitadas.** Antes se comprobó que no hacen falta: sin ellas, y con una caché vacía por trabajo, pasan las órdenes de `build`, `play-bundle`, `prueba-abort` y `prueba-campo`, y `assembleDebug` con `lintDebug`. En `build`, los tests se filtraron a uno: las dependencias son las mismas.
 - **Con un desvío, solo en esta ejecución.** Maven Central respondía 429 a esta máquina. Un *init script* de usar y tirar mandó sus peticiones a su espejo de Google, que el proyecto ya declara y consulta antes. También desvió de su sitio los dos `.pom` de Kotlin, que el portal de Gradle genera por su cuenta. Las sumas del repositorio son las del portal: descargados de allí, coinciden.
-- **Falta** una ejecución del guion tal cual, sin el desvío. Toca en la parte 7, o antes desde otra red.
+- **Repetida sin el desvío** (22 y 23-12-2026, sobre `aa04d661`): **los dos archivos salen idénticos**, pero no en una sola ejecución del guion.
+  - El guion tal cual hizo entera la mitad de la app, sin diferencias, y salió con 2 en `jvm-check` por un 429 del repositorio de Maven.
+  - Esa mitad se repitió aparte, con la misma orden, el archivo vacío y una caché nueva cada vez: dos 429 más y, a la tercera, bien y sin diferencias.
+  - Una ejecución de una vez, con salida 0, sigue pendiente para la parte 7 o para otra red.
 
 ## Cambios sobre el plan
 
