@@ -14,7 +14,7 @@ import org.junit.Test
  */
 class TurnoDelTecladoTest {
     private val logica = LogicaDelCampo(BuferNativo()) { }
-    private val turno = TurnoDelTeclado { logica.terminar() }
+    private val turno = TurnoDelTeclado(LoteDeCambios { }) { logica.terminar() }
 
     @After
     fun suelta() = logica.soltar()
@@ -107,6 +107,27 @@ class TurnoDelTecladoTest {
             assertFalse(turno.seQuedoSin)
             vaciaSinTeclado(turno, logica)
         }
+    }
+
+    /**
+     * S-3 of the review of task 0b.8: a batch that the keyboard left open goes with its connections. If not, the new keyboard would
+     * not hear what is put in the field without it, and would take it for empty.
+     */
+    @Test
+    fun retirarlasTodasCierraTambienElLote() {
+        val avisos = mutableListOf<Int>()
+        val lote = LoteDeCambios { avisos += it.despues }
+        val turno = TurnoDelTeclado(lote) { }
+        val logica = LogicaDelCampo(BuferNativo()) { lote.cambia(it) }
+        val vieja = turno.pide()
+        assertTrue(turno.usa(vieja))
+        lote.abre()
+        logica.confirmar("ab".toCharArray())
+        assertEquals("still in its batch", emptyList<Int>(), avisos)
+        vaciaSinTeclado(turno, logica)
+        logica.confirmar("clave!".toCharArray())
+        assertEquals("the emptying and the new text", listOf(0, 6), avisos)
+        logica.soltar()
     }
 
     /** One that never wrote and is closed does not end what another one is composing. */

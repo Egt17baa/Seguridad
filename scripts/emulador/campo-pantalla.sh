@@ -20,6 +20,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/campo.sh"
 apk="${1:?uso: campo-pantalla.sh <apk de prueba-campo>}"
 TEXTO=Clavero-93
 UN_EMOJI=0078d83dde00 # «x😀»
+TECLA_X=52
 en_el_emulador=/data/local/tmp/eventos-del-campo
 
 titulo "El campo con la accesibilidad, el foco, el giro y el trabajo (B8, B9 y B10)"
@@ -86,43 +87,51 @@ b8_nodo() {
     fallo "$que" "no lleva el texto: no verlo en el propio no prueba nada"
 }
 
+# oye <field> [borra]: in $trabajo/eventos.txt, everything that the app sends while «Clavero-93» is typed in it, and one letter
+# deleted. One field at a time (S-1 of the review of task 0b.8): with two together, what one of them leaked would pass for the
+# other's. 1 if it could not be listened to, with why in $motivo.
+oye() {
+    local antes bien=1
+    sitio_de "$1" || return 1
+    editor || true
+    antes="${arranques:-0}"
+    adb_ shell "rm -f $en_el_emulador; timeout 60 uiautomator events > $en_el_emulador 2> /dev/null < /dev/null &" > /dev/null 2>&1 || true
+    if espera_que accesibilidad encendida 20; then
+        # Connected, and with its listener in place.
+        sleep 1
+        # shellcheck disable=SC2086
+        adb_ shell input tap $xy > /dev/null 2>&1 || true
+        # With the focus already there, Android does not start the keyboard again.
+        if [ -z "${2:-}" ]; then espera_editor "$antes" || true; fi
+        if ! escribe letras "$CLAVE" || { [ -n "${2:-}" ] && ! escribe borra - 1; }; then motivo="no se puede escribir: $dicho"; bien=""; fi
+        sleep 1
+    else bien=""; fi
+    calla_eventos
+    adb_ exec-out cat "$en_el_emulador" > "$trabajo/eventos.txt" 2> /dev/null || true
+    adb_ shell "rm -f $en_el_emulador" > /dev/null 2>&1 || true
+    [ -n "$bien" ] || return 1
+    espera_que accesibilidad apagada 20 || { motivo="la escucha no se cierra, y sin eso no se puede leer la pantalla: $motivo"; return 1; }
+}
 # In the dialog, whose two fields are Views: with only uiautomator listening, Compose's fields send no event.
 b9_dialogo_y_b8_eventos() {
-    local que="B9, en un diálogo" propio android antes cambios malos largo elige otros con elige_android
+    local que="B9, en un diálogo" cambios malos largo elige con cuales otros elige_android
     pide dialogo && espera_que ventana "sin foco" || { fallo "$que" "no se abre: ${motivo:-$dicho}"; return; }
     if ! enfoca "Propio del diálogo"; then fallo "$que" "no se puede escribir en él: $motivo"; pide cierra || true; return; fi
     escribe confirma "$CLAVE" || true
     exige "$que" "Propio del diálogo" "bien=$TEXTO" vacío= || true
     limpia || true
     que="B8, los eventos"
-    if ! { sitio_de "Propio del diálogo" && propio="$xy" && sitio_de "De Android" && android="$xy"; }; then fallo "$que" "no se puede preparar: $motivo"; pide cierra || true; return; fi
-    adb_ shell "rm -f $en_el_emulador; timeout 60 uiautomator events > $en_el_emulador 2> /dev/null < /dev/null &" > /dev/null 2>&1 || true
-    if espera_que accesibilidad encendida 20; then
-        # Connected, and with its listener in place.
-        sleep 1
-        # shellcheck disable=SC2086
-        adb_ shell input tap $propio > /dev/null 2>&1 || true
-        escribe letras "$CLAVE" && escribe borra - 1 || fallo "$que" "no se puede escribir: $dicho"
-        editor || true
-        antes="${arranques:-0}"
-        # shellcheck disable=SC2086
-        adb_ shell input tap $android > /dev/null 2>&1 || true
-        espera_editor "$antes" && escribe letras "$CLAVE" || fallo "B8, el control de los eventos" "no se puede escribir en «De Android»: $dicho"
-        sleep 1
-        calla_eventos
-        espera_que accesibilidad apagada 20 || fallo "$que" "la escucha no se cierra, y sin eso no se puede leer la pantalla: $motivo"
-        adb_ exec-out cat "$en_el_emulador" > "$trabajo/eventos.txt" 2> /dev/null || true
-        read -r cambios malos largo elige otros con elige_android < <(py eventos "$trabajo/eventos.txt" "$paquete" "$TEXTO" 2> /dev/null || echo 0 0 0 0 0 0 0)
+    if oye "Propio del diálogo" borra; then
+        read -r cambios malos largo elige con cuales < <(py eventos "$trabajo/eventos.txt" "$paquete" "$TEXTO" 2> /dev/null || echo 0 0 0 0 0 -)
         [ "$cambios" -ge 1 ] || fallo "$que" "«Propio del diálogo» no manda ninguno"
-        [ "$malos" -eq 0 ] || fallo "$que" "$malos de $cambios llevan algo que no son puntos"
+        [ "$malos" -eq 0 ] || fallo "$que" "$malos dicen algo que no son puntos ni un nombre, o no llevan la marca de contraseña ($cuales)"
         [ "$cambios" -eq 0 ] || [ "$largo" -eq 9 ] || fallo "$que" "el último dice $largo puntos y tenía que decir 9"
-        [ "$con" -ge 1 ] || fallo "B8, el control de los eventos" "«De Android» manda $otros y ninguno lleva el texto: no verlo en el propio no prueba nada"
-        apunta "Eventos al escribir 10 letras, y en el propio borrar una" "del propio, $cambios de texto y $elige de selección; de un campo de Android, $otros y $elige_android"
-    else
-        calla_eventos
-        fallo "$que" "sin medir: $motivo"
-    fi
-    adb_ shell "rm -f $en_el_emulador" > /dev/null 2>&1 || true
+        if oye "De Android"; then
+            read -r otros malos largo elige_android con cuales < <(py eventos "$trabajo/eventos.txt" "$paquete" "$TEXTO" 2> /dev/null || echo 0 0 0 0 0 -)
+            [ "$con" -ge 1 ] && [ "$malos" -ge 1 ] || fallo "B8, el control de los eventos" "«De Android» manda $otros y ninguno lleva el texto: no verlo en el propio no prueba nada"
+            apunta "Eventos al escribir 10 letras, y en el propio borrar una" "del propio, $cambios de texto y $elige de selección; de un campo de Android, $otros y $elige_android"
+        else fallo "B8, el control de los eventos" "sin medir: $motivo"; fi
+    else fallo "$que" "sin medir: $motivo"; fi
     rm -f "$trabajo/eventos.txt"
     pide cierra && espera_que ventana "con foco" || fallo "B9, en un diálogo" "no se cierra: ${motivo:-$dicho}"
 }
@@ -166,15 +175,24 @@ vuelve() {
     done
 }
 
-# «Vaciar» with «cd» still being composed: the keyboard must not bring it back with the next letter (R-1).
+# «Vaciar» with «cd» still being composed: the keyboard must not bring it back with the next letter (R-1), nor an order that was
+# already on its way, which comes through a connection of before (S-4 of the review of task 0b.8). Its control first: through one
+# like that, and with nothing emptied in between, the key does write.
 vacia_componiendo() {
     local que="B9, «Vaciar» con una composición abierta" antes
     listo "$que" "Propio" || return 0
-    escribe confirma 00610062 && escribe compone 00630064 && editor || { fallo "$que" "no se puede preparar: $dicho"; return; }
-    antes="$arranques"
+    if pide guarda && [ "$dicho" = hecho ] && pide vieja - "$TECLA_X" && [ "$dicho" = hecho ]; then
+        exige "$que, el control de lo que viene de camino" "Propio" bien=x "no escribe=" || return 0
+    else fallo "$que" "no se puede preparar: $dicho"; return; fi
+    # The keyboard's own connection writes no more after that one: another field, and back.
+    toca_campo "Buscar" && listo "$que" "Propio" || { fallo "$que" "no se puede preparar: ${motivo:-$dicho}"; return; }
+    escribe confirma 00610062 && escribe compone 00630064 && editor && antes="$arranques" && pide guarda && [ "$dicho" = hecho ] || { fallo "$que" "no se puede preparar: $dicho"; return; }
     if ! { abre_menu "Propio" && toca Vaciar > /dev/null 2>&1; }; then fallo "$que" "${motivo:-el menú no tiene «Vaciar»: $opciones_del_menu}"; return; fi
     espera_editor "$antes" || true
     exige "$que" "Propio" bien= "no vacía=abcd" "vuelve lo que se componía=cd" || return 0
+    pide vieja - "$TECLA_X" && [ "$dicho" = hecho ] || { fallo "$que, lo que viene de camino" "no se puede medir: $dicho"; return; }
+    sleep 0.5
+    exige "$que, lo que viene de camino" "Propio" bien= "escribe=x" || return 0
     escribe compone 0065 && escribe confirma 0065 || { fallo "$que, y seguir" "no se puede escribir: $dicho"; return; }
     exige "$que, y seguir" "Propio" bien=e "vuelve lo que se componía=cde" "no escribe=" || true
 }
@@ -278,8 +296,9 @@ tarde() {
     n="$(soltados)"
     [ "$n" = 4 ] || fallo "$que" "hay $n campos soltados y tenían que ser 4"
     for n in "confirma 0063" "compone 0064" "borra - 1" "termina" "accion - 6" "menu - 16908322"; do
+        # Without an answer, the order has not reached the field, and that it does not close proves nothing (S-2).
         # shellcheck disable=SC2086
-        ordena $n || true
+        llega ordena $n || { fallo "$que" "sin medir: «${n%% *}» no llega ($dicho)"; continue; }
     done
     teclas 52 67 66 || true
     sleep 1
@@ -394,6 +413,6 @@ di "B9, el campo entre los de Compose: $(bien_en B9)."
 di "B10, sin fallar ni frenar: $(bien_en B10)."
 di_apuntes
 di "No se oye lo que dice TalkBack: si echa en falta el evento de selección, no lo dice este guion."
-di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados."
+di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados; con el foco y tocados otra vez: $n_revividos."
 cuenta_fallos "El campo no convive como se espera"
 echo "El campo convive como se espera."

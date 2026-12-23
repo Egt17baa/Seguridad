@@ -223,26 +223,38 @@ def describe(raiz, paquete, n, cuantos_, nombre, texto):
     return ", ".join([de for de in ("password", "focusable") if x.get(de) == "true"] + ["con su nombre" if x.get("hint") == nombre else "sin su nombre", que])
 
 
+# What an event may say besides circles: what is written on the screen, in the dialog and in the test keyboard.
+FIJOS = {"", "null", "Propio del diálogo", "De Android", "Cerrar", "Prueba del campo de Clavero", "Teclado de prueba de Clavero (no usar)"}
+
+
 def cuenta_eventos(eventos_, paquete, texto):
-    claves, otros = [0, 0, 0, 0], [0, 0, 0]
+    """Of what the app sends while one field is written in: its changes of text, how many events of any kind say something that is
+    neither circles nor a fixed name (or are a change without the mark of a password, or cannot be read), how long the last change
+    is, its changes of selection, how many changes have [texto], and the kinds of the bad ones. It takes one field at a time: with
+    two, what one of them leaks would pass for the other's."""
+    cambios = malos = largo = elige = con = 0
+    tipos = []
     for linea in eventos_.splitlines():
-        m = re.search(r"EventType: TYPE_VIEW_TEXT_(SELECTION_)?CHANGED; .*PackageName: ([^;]*); .*?; Text: \[(.*?)\]; ContentDescription: ", linea)
+        m = re.search(r"EventType: ([A-Z_]+); .*?PackageName: ([^;]*);", linea)
         if not m or m[2] != paquete:
             continue
+        dice = re.search(r" \[ ClassName: .*?; Text: \[(.*)\]; ContentDescription: (.*?); ItemCount: .*?; BeforeText: (.*?); FromIndex: .* \]; recordCount: 0$", linea)
         clave = "; Password: true" in linea
-        if m[1]:
-            (claves if clave else otros)[-1] += 1
-            continue
-        antes = re.search(r"; BeforeText: (.*?); FromIndex: ", linea)
-        antes = antes[1] if antes and antes[1] != "null" else ""
-        if clave:
-            claves[0] += 1
-            claves[1] += not (solo_puntos(m[3]) and solo_puntos(antes))
-            claves[2] = len(m[3])
-        else:
-            otros[0] += 1
-            otros[1] += texto in m[3]
-    return (*claves, *otros)
+        cambia = m[1] == "TYPE_VIEW_TEXT_CHANGED"
+        if dice is None or not all(x in FIJOS or solo_puntos(x) for x in (*dice[1].split(", "), dice[2], dice[3])) or (cambia and not clave):
+            malos += 1
+            tipos += [m[1]] * (m[1] not in tipos)
+        elige += m[1] == "TYPE_VIEW_TEXT_SELECTION_CHANGED"
+        if cambia:
+            cambios += 1
+            largo = len(dice[1]) if dice else 0
+            con += bool(dice) and texto in dice[1]
+    return cambios, malos, largo, elige, con, ",".join(tipos) or "-"
+
+
+def cuenta_cierres(volcado):
+    """How many closes Android has on record, and how many of them were a crash, a native crash or an ANR (4, 5 and 6)."""
+    return volcado.count("ApplicationExitInfo #"), len(re.findall(r" reason=[456] ", volcado))
 
 
 def lee_fotogramas(volcado, paquete):
@@ -348,8 +360,15 @@ NODOS = """<hierarchy><node text="App de prueba de un campo de contraseña." pac
 EVENTO = ("12-22 10:00:00.000 EventType: TYPE_VIEW_TEXT_%s; EventTime: 1; PackageName: %s; MovementGranularity: 0; Action: 0; ContentChangeTypes: []; WindowChangeTypes: [] "
           "[ ClassName: android.widget.EditText; Text: [%s]; ContentDescription: null; ItemCount: -1; CurrentItemIndex: -1; Enabled: true; Password: %s; Checked: false; "
           "BeforeText: %s; FromIndex: 0; ToIndex: -1; AddedCount: 1 ]; recordCount: 0\n")
-EVENTOS = (EVENTO % ("CHANGED", "app.prueba", "•••", "true", "••") + EVENTO % ("CHANGED", "app.prueba", "Clavero-93", "false", "Clavero-9")
-           + EVENTO % ("SELECTION_CHANGED", "app.prueba", "Clavero-93", "false", "null") + EVENTO % ("CHANGED", "app.otra", "Clavero-93", "false", "null"))
+DEL_PROPIO = (EVENTO % ("CHANGED", "app.prueba", "•••", "true", "••") + EVENTO % ("CHANGED", "app.otra", "Clavero-93", "false", "null")
+              + (EVENTO % ("CHANGED", "app.prueba", "De Android, Cerrar", "false", "null")).replace("TYPE_VIEW_TEXT_CHANGED", "TYPE_WINDOW_STATE_CHANGED"))
+DE_ANDROID = EVENTO % ("CHANGED", "app.prueba", "Clavero-93", "false", "Clavero-9") + EVENTO % ("SELECTION_CHANGED", "app.prueba", "Clavero-93", "false", "null")
+ANUNCIO = (EVENTO % ("CHANGED", "app.prueba", "%s", "false", "null")).replace("TYPE_VIEW_TEXT_CHANGED", "TYPE_ANNOUNCEMENT")
+# As ApplicationExitInfo.dump writes it (android-16.0.0_r1).
+CIERRES = "".join(f"""        ApplicationExitInfo #{n}:
+          timestamp=2026-12-23 06:32:21.000 pid=1 realUid=10201 packageUid=10201 definingUid=10201 user=0
+           process=app.prueba reason=%d (OTHER) subreason=0 (UNKNOWN) status=0
+""" for n in (0, 1))
 GFX = """** Graphics info for pid 12 [app.prueba:teclado] **
 Total frames rendered: 7
 50th percentile: 1ms
@@ -415,10 +434,19 @@ def autoprueba_del_contrato():
         ("nodo, el de comparar", describe(ET.fromstring(NODOS % 500), "app.prueba", 2, 2, "Buscar", "Clavero-93"), "focusable, sin su nombre, el texto"),
         ("nodo, si enseña una letra", describe(ET.fromstring((NODOS % 500).replace("••", "•3")), "app.prueba", 1, 2, "Propio", "Clavero-93"), "password, focusable, con su nombre, otra cosa"),
         ("nodo, si no está", describe(ET.fromstring(NODOS % 500), "app.prueba", 3, 3, "Propio", "x"), None),
-        ("eventos", cuenta_eventos(EVENTOS, "app.prueba", "Clavero-93"), (1, 0, 3, 0, 1, 1, 1)),
-        ("eventos, con la última letra", cuenta_eventos(EVENTOS.replace("•••", "••3"), "app.prueba", "Clavero-93"), (1, 1, 3, 0, 1, 1, 1)),
-        ("eventos, con lo que había antes", cuenta_eventos(EVENTOS.replace("BeforeText: ••;", "BeforeText: C•;"), "app.prueba", "Clavero-93"), (1, 1, 3, 0, 1, 1, 1)),
-        ("eventos, ninguno", cuenta_eventos("", "app.prueba", "x"), (0, 0, 0, 0, 0, 0, 0)),
+        ("eventos, el propio", cuenta_eventos(DEL_PROPIO, "app.prueba", "Clavero-93"), (1, 0, 3, 0, 0, "-")),
+        ("eventos, el de comparar", cuenta_eventos(DE_ANDROID, "app.prueba", "Clavero-93"), (1, 2, 10, 1, 1, "TYPE_VIEW_TEXT_CHANGED,TYPE_VIEW_TEXT_SELECTION_CHANGED")),
+        ("eventos, con la última letra", cuenta_eventos(DEL_PROPIO.replace("•••", "••3"), "app.prueba", "Clavero-93")[1], 1),
+        ("eventos, con lo que había antes", cuenta_eventos(DEL_PROPIO.replace("BeforeText: ••;", "BeforeText: C•;"), "app.prueba", "Clavero-93")[1], 1),
+        ("eventos, con la descripción", cuenta_eventos(DEL_PROPIO.replace("ContentDescription: null", "ContentDescription: C"), "app.prueba", "Clavero-93")[1], 2),
+        ("eventos, sin la marca de contraseña", cuenta_eventos(DEL_PROPIO.replace("Password: true", "Password: false"), "app.prueba", "Clavero-93")[1], 1),
+        ("eventos, uno que filtra sin la marca", cuenta_eventos(DEL_PROPIO + EVENTO % ("CHANGED", "app.prueba", "Clavero-93", "false", "null"), "app.prueba", "Clavero-93")[1:5], (1, 10, 0, 1)),
+        ("eventos, uno de otra clase", cuenta_eventos(DEL_PROPIO + ANUNCIO % "Clavero-93", "app.prueba", "Clavero-93"), (1, 1, 3, 0, 0, "TYPE_ANNOUNCEMENT")),
+        ("eventos, uno que no se entiende", cuenta_eventos(DEL_PROPIO.replace("; Text: ", "; Otro: "), "app.prueba", "Clavero-93")[1], 2),
+        ("eventos, ninguno", cuenta_eventos("", "app.prueba", "x"), (0, 0, 0, 0, 0, "-")),
+        ("cierres", cuenta_cierres(CIERRES % (13, 10)), (2, 0)),
+        ("cierres, uno por un fallo", [cuenta_cierres(CIERRES % (10, uno))[1] for uno in (4, 5, 6)], [1, 1, 1]),
+        ("cierres, ninguno apuntado", cuenta_cierres(""), (0, 0)),
         ("fotogramas", lee_fotogramas(GFX, "app.prueba"), (61, 9, 13, 20, 3)),
         ("fotogramas, otra app", lee_fotogramas(GFX, "app"), None),
         ("tapado, no", mira_tapado(ET.fromstring(NODOS % 447), "app.prueba"), "a la vista"),
@@ -730,6 +758,10 @@ def eventos(ruta, paquete, texto):
     imprime(cuenta_eventos(lee(ruta), paquete, texto))
 
 
+def cierres(ruta):
+    imprime(cuenta_cierres(lee(ruta)))
+
+
 def fotogramas(ruta, paquete):
     imprime(lee_fotogramas(lee(ruta), paquete))
 
@@ -808,7 +840,7 @@ def elf(apk):
 ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "mapeado": (mapeado, 2), "elf": (elf, 1), "constante": (constante, 2),
            "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "editor": (editor, 2), "lector": (lector, 2),
            "resumen": (resumen, 1), "secuencias": (secuencias, 0), "quien": (quien, 1), "campo": (campo, 4), "menu": (menu, 1),
-           "espacio": (espacio, 2), "tira": (tira, 3), "nodo": (nodo, 6), "eventos": (eventos, 3), "fotogramas": (fotogramas, 2), "tapado": (tapado, 2), "permisos": (permisos, 1)}
+           "espacio": (espacio, 2), "tira": (tira, 3), "nodo": (nodo, 6), "eventos": (eventos, 3), "cierres": (cierres, 1), "fotogramas": (fotogramas, 2), "tapado": (tapado, 2), "permisos": (permisos, 1)}
 
 
 def main(args):

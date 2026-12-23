@@ -706,7 +706,15 @@ class WorkflowHardeningTest {
             "\ncon_talkback\n", "fallo \"B8, el control de los eventos\"", "[ \"\$malos\" -eq 0 ] || fallo", "[ \"\${BASH_REMATCH[2]}\" -le 16000 ] || fallo",
             "espera_que accesibilidad apagada", "pm grant", "\ncuenta_fallos \"El campo no convive como se espera\"\n",
         )
-        needs("campo.sh", "if [ \"\$todos\" -eq 0 ]; then fallo ", "elif [ \"\$malos\" -gt 0 ]; then fallo ", " reason=[456] ")
+        needs("campo.sh", "if [ \"\$todos\" -eq 0 ]; then fallo ", "elif [ \"\$malos\" -gt 0 ]; then fallo ", "py cierres ")
+        // CI #190: the one that listens to the events is ended by the name it gives itself, or no screen can be read for a minute.
+        needs("comun.sh", "'pkill -f \"^uiautomator\"'")
+        for ((name, s) in code) if (name != "comun.sh" && "pkill" in s) problems += "$name ends what it left running by itself"
+        // The review of task 0b.8: one field at a time (S-1), orders that arrive (S-2) and one that was on its way (S-4).
+        needs(
+            "campo-pantalla.sh", "\n    if oye \"Propio del diálogo\" borra; then\n", "\n        if oye \"De Android\"; then\n",
+            "llega ordena \$n || { fallo", "exige \"\$que, lo que viene de camino\" \"Propio\" bien= ",
+        )
         for (name in listOf("campo-contrato.sh", "campo-gboard.sh", "campo-pantalla.sh")) needs(name, "\nmira_cierres\n")
         needs("alineacion.sh", "\"\$zipalign\" -c -P 16 4 \"\$apk\"", "falla \"Control: zipalign acepta", "py elf")
         val control = code.getValue("fa0-08.sh")
@@ -807,6 +815,8 @@ class WorkflowHardeningTest {
             "for vez in 1 2 3; do\n    b8_nodo" to "for vez in 1; do\n    b8_nodo",
             "[ \"\$malos\" -eq 0 ] || fallo" to "true || fallo",
             "-le 16000 ] || fallo" to "-le 16000 ] || di",
+            "llega ordena \$n || { fallo" to "ordena \$n || { true",
+            "\n        if oye \"De Android\"; then\n" to "\n        if true; then\n",
             "\ncon_talkback\n" to "\n",
             "\nmira_cierres\n" to "\n",
             "\ncuenta_fallos " to "\ntrue ",

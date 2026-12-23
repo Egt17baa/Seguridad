@@ -25,7 +25,7 @@ cuantos_con() { case "$1" in "Propio del diálogo" | "De Android") echo "$EN_DIA
 # «Clavero-93», what row 1 writes.
 CLAVE=0043006c0061007600650072006f002d00390033
 
-n_ordenes=0 n_resumenes=0 n_pantallas=0 n_tarde=0 n_recuperados=0
+n_ordenes=0 n_resumenes=0 n_pantallas=0 n_tarde=0 n_recuperados=0 n_revividos=0
 declare -A fallos=() mala=()
 orden_de_fallos=()
 # fallo <row, or the measure> <text>: said at once the first time; all of them again at the end.
@@ -66,6 +66,8 @@ ordena() {
     if [ -z "$dicho" ]; then dicho="nada (el teclado no está en marcha o su respuesta no se entiende)"; return 1; fi
 }
 escribe() { ordena "$@" && [ "$dicho" = hecho ]; }
+# llega ordena …: the field has answered, whether it did it or refused it.
+llega() { "$@" && [[ "$dicho" == hecho || "$dicho" == rechazado ]]; }
 # pantalla_dice <order> [hex] [n]: to the screen (PruebaCampoActivity.kt); its answer in $trabajo/resumen.txt.
 pantalla_dice() {
     local args=(--es orden "$1")
@@ -259,12 +261,14 @@ exige() {
     mide "$@"
     [ "$cual" = bien ] || { fallo "$que" "$cual"; return 1; }
 }
-# listo <measure> <field>: empty, and the one that gets what is typed. Touched again only if it is not.
+# listo <measure> <field>: empty, and the one that gets what is typed. Touched again only if it is not. One of ours that had the
+# focus and still needed that is counted apart, in $n_revividos (S-7 of the review of task 0b.8).
 listo() {
     if limpia && escribe confirma 0037; then
         hay_texto
         if [ "$quien" = "$2 1" ] && limpia; then return 0; fi
     fi
+    if [ -n "${PROPIOS[$2]:-}" ] && pide foco && [ "$dicho" = "${PROPIOS[$2]}" ]; then n_revividos=$((n_revividos + 1)); fi
     enfoca "$2" || { fallo "$1" "no se puede escribir en «$2»: $motivo"; return 1; }
 }
 opciones_del_menu=""
@@ -291,15 +295,14 @@ bien_en() { local que; for que in "${orden_de_fallos[@]}"; do if [[ "$que" == "$
 # mira_cierres: whether Android has on record any crash or ANR of the test app since it was installed (ApplicationExitInfo: 4, 5
 # and 6). Its control is the close that this very function asks for, which has to be there.
 mira_cierres() {
-    local malos todos sdk
+    local malos=0 todos=0 sdk
     sdk="$(adb_ shell getprop ro.build.version.sdk 2> /dev/null | tr -d '\r')" || sdk=""
     # The reduced run on Android 9 (DD-5): before Android 11 there is no such record.
     if [ "${sdk:-36}" -lt 30 ]; then sin_registro=1; return 0; fi
     adb_ shell am force-stop "$paquete" > /dev/null 2>&1 || true
     sleep 2
     adb_ shell dumpsys activity exit-info "$paquete" > "$trabajo/dumpsys.txt" 2> /dev/null || true
-    todos="$(grep -c 'ApplicationExitInfo #' "$trabajo/dumpsys.txt" || true)"
-    malos="$(grep -Ec ' reason=[456] ' "$trabajo/dumpsys.txt" || true)"
+    read -r todos malos < <(py cierres "$trabajo/dumpsys.txt") || true
     rm -f "$trabajo/dumpsys.txt"
     if [ "$todos" -eq 0 ]; then fallo "B10, cierres" "Android no apunta ni el que acaba de pedir el guion: no ver ninguno no prueba nada"
     elif [ "$malos" -gt 0 ]; then fallo "B10, cierres" "Android apunta $malos cierres por un fallo o por no responder"; fi

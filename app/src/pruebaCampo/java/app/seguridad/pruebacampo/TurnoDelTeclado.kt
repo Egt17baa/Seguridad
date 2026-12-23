@@ -11,9 +11,10 @@ package app.seguridad.pruebacampo
  * would write no more. Android 16 leaves that one before the keyboard can have it; other versions, and a maker's Android, are
  * not measured: row 18 of campo-contrato.sh is the one that sees it.
  *
- * [alRelevar] ends what the one before left open. Only for the main thread.
+ * The batch that the one before left open in [lote] goes with it, however it goes (S-3 of the review of task 0b.8), and
+ * [alRelevar] ends what it was composing. Only for the main thread.
  */
-internal class TurnoDelTeclado(private val alRelevar: () -> Unit) {
+internal class TurnoDelTeclado(private val lote: LoteDeCambios, private val alRelevar: () -> Unit) {
     class Pase internal constructor(internal val tanda: Int) {
         internal var retirado = false
     }
@@ -41,6 +42,7 @@ internal class TurnoDelTeclado(private val alRelevar: () -> Unit) {
         if (alMando !== pase) {
             alMando?.let(::retira)
             alMando = pase
+            lote.olvida()
             alRelevar()
         }
         return true
@@ -53,6 +55,7 @@ internal class TurnoDelTeclado(private val alRelevar: () -> Unit) {
     fun cierra(pase: Pase) {
         if (alMando === pase) {
             alMando = null
+            lote.olvida()
             alRelevar()
         }
         retira(pase)
@@ -64,6 +67,7 @@ internal class TurnoDelTeclado(private val alRelevar: () -> Unit) {
         vivos = 0
         tanda++
         alMando = null
+        lote.olvida()
     }
 
     private fun retira(pase: Pase) {

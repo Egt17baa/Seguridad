@@ -56,8 +56,6 @@ copia_con() {
     else adb_ shell input $entrada > /dev/null 2>&1 || return 1; fi
     sleep 0.5
 }
-# llega ordena …: the field has answered, whether it did it or refused it.
-llega() { "$@" && [[ "$dicho" == hecho || "$dicho" == rechazado ]]; }
 copias_buenas=()
 control_b4() {
     local fila via vias sin=""
@@ -445,6 +443,6 @@ if [ "$modo" = todo ]; then
 fi
 if [ -n "$sin_registro" ]; then di "B10, ningún cierre: sin medir (este Android no lo apunta)."; else di "B10, ningún cierre: $(bien_en B10 | cut -d , -f 1)."; fi
 di_apuntes
-di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados."
+di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s. Campos que han hecho falta recuperar: $n_recuperados; con el foco y tocados otra vez: $n_revividos."
 cuenta_fallos "El campo no se porta como se espera"
 echo "El campo se porta como se espera."

@@ -1,6 +1,6 @@
 # Tarea 0b.8: accesibilidad, diálogo, foco, giro y «Medir» (B8, B9 y B10)
 
-Hecho el guion `scripts/emulador/campo-pantalla.sh` y lo que necesita de la app de prueba. **Ninguna medida está hecha todavía**: aquí no hay emulador. Las da la CI a mano, y se apuntan en `0bis-medidas.md`.
+Hecho el guion `scripts/emulador/campo-pantalla.sh` y lo que necesita de la app de prueba. Las medidas las da la CI a mano y se apuntan en `0bis-medidas.md`. **B8, B9 y B10 siguen sin cerrar**: la #190 salió en rojo por errores del guion, ya arreglados, y hay que repetirla.
 
 ## Qué mide
 
@@ -37,8 +37,9 @@ También bien: `assembleDebug`, `assemblePruebaCampo`, los dos `lint`, las compr
 
 ## Lo que solo puede decir la CI
 
-- Todo B8, B9 y B10, y cuánto borra Gboard al mantener pulsada la tecla.
-- Que la ronda no rompe nada de lo medido en la #188: cambia `TurnoDelTeclado` y los guiones de B1 y B4.
+- Todo B8, B9 y B10, con el guion corregido.
+- Que las rondas no rompen B1 a B5: cambian `TurnoDelTeclado` y lo común de los guiones.
+- Si algún evento de la app dice un nombre que no está en la lista de `emulador.py` (`FIJOS`): saldría en rojo, con la clase del evento y sin su texto.
 - Si `uiautomator events` recibe eventos de una ventana marcada como sensible. Si no llegan, el control lo dice y la medida no vale.
 - Si con el permiso concedido antes, TalkBack ya no saca su pantalla encima.
 - Cuánto tarda. El paso tiene 50 minutos y el trabajo sube de 120 a 180; no está medido.
@@ -65,6 +66,44 @@ En la pasada de Android 9, «ningún cierre» saldrá como sin medir: Android lo
 
 Con el `adb` falso, y una vuelta en vez de tres: los tres guiones salen bien; un campo sordo en la fila 18 sale ahora como fallo de «Propio»; si lo que se componía vuelve tras «Vaciar», falla B9; si «Propio» copia, falla B4.
 
+## El rojo de `campo-pantalla.sh` en la CI #190 (en su commit)
+
+Los cuatro fallos son del guion. El código del campo no cambia por ellos.
+
+| Fallo (3 de 3 veces) | Causa | Arreglo |
+|---|---|---|
+| 1. Tras quitarle el foco, «Propio» no se ve (0 nodos) | La escucha de `uiautomator events` no se cerraba y duraba sus 60 s. Mientras tanto no se puede leer la pantalla. El `pkill` buscaba su clase, y ese proceso se cambia el nombre a «uiautomator» | `calla_eventos` (`comun.sh`) la busca por su nombre, y el guion exige después que la accesibilidad esté apagada |
+| 2. «Propio» no recibía lo que se escribe hasta tocar otro campo | Consecuencia del 1: `enfoca` lo contaba aunque no hubiera llegado a tocar el campo | Solo cuenta si llegó a tocarse, y entonces sigue siendo fallo (`campo.sh`, `enfoca`) |
+| 3. «De hoy» tiene 2 y no 1 | El guion escribía una letra tras cada Tabulador. El primero lleva a «Ver», que está dentro de «De hoy», y Compose da las teclas también a los padres de lo que tiene el foco | La letra va solo cuando el foco ya está en un campo propio, y tiene que ser «Propio 2» |
+| 4. Con TalkBack, el texto en «Propio 2» | Si lo último usado fue una tecla, Android da el foco al primer campo al abrir la pantalla. El guion pulsaba Tabulador sin mirarlo, se iba de «Propio» y paraba en «Propio 2», sin comprobar cuál era | Se pregunta quién tiene el foco antes de cada Tabulador. Se escribe en «Propio» y luego en «Propio 2», y en cada uno solo puede haber lo suyo |
+
+La app de prueba responde a una orden más, `foco`: cuál de los campos propios lo tiene.
+
+**Qué se ha deducido, qué se ha ejecutado y qué lo decide en la próxima CI:**
+
+| | Deducido | Ejecutado | La CI lo confirma si sale… | …y lo desmiente si sale |
+|---|---|---|---|---|
+| 1 | Del código de AOSP (Android 16): `Launcher.java`, `setArgV0`. En el registro, el volcado no da ni un nodo de la app | Nada en un Android | Ninguna línea «la escucha no se cierra» ni «0 nodos de la app» | «B8, los eventos: sin medir: la escucha no se cierra…», o «no se ve entre los 6 campos de texto» |
+| 2 | Del código del guion y de las horas: sale 23 s después del 1, cuando vence la escucha, y una vez por vuelta. El registro no apunta cada intento | Nada en un Android | «Campos que han hecho falta recuperar: 0» en «Lecturas:» | «Propio: no recibía lo que se escribe hasta tocar otro campo». **Entonces es del campo** y vuelve al director |
+| 3 | De `FocusOwnerImpl.dispatchKeyEvent` (Compose 1.12.1) | La pantalla real de la app de prueba, con Robolectric (véase abajo): con el foco en «Ver», la letra va a «De hoy», que se queda con 2; «Propio 2» recibe la suya | «Tabuladores de «De hoy» a «Propio 2»: 2 (3)», y ningún fallo «B9, de campo en campo» | Ese fallo, con el número de cada campo |
+| 4 | De `ViewRootImpl.performTraversals` (Android 16) | Lo mismo: sin modo táctil, «Propio» tiene el foco al abrir y el tercer Tabulador llega a «Propio 2». Con modo táctil, nadie lo tiene y el primer Tabulador llega a «Propio». Sin TalkBack | «Con TalkBack, tabuladores hasta «Propio» al abrir la pantalla: 0 (3)» | Un número que no sea 0, o un fallo «llegar a «Propio»» o «escribir» |
+
+**La ejecución de 3 y 4** se hizo en una copia fuera del repositorio, con Robolectric 4.18.1 y Android 16: corren de verdad `ViewRootImpl`, Compose y `CampoSecretoView`, pero no hay teclado ni TalkBack. Robolectric no entra en el proyecto. En cada paso, la letra fue al campo que tenía el foco, salvo con «Ver», que es de Compose y del campo de hoy.
+
+Con el `adb` falso puesto a hacer lo de 1, 3 y 4, el guion anterior da los mismos mensajes que la CI, y el nuevo sale bien. Eso dice que la explicación cuadra, no que Android lo haga.
+
+## La ronda de `tarea-0b.8-revision.md` (en su commit)
+
+| Hallazgo | Qué se ha hecho | Rojo antes |
+|---|---|---|
+| S-1 | Una escucha por campo (`oye`). En la del propio, cualquier evento de la app, de la clase que sea, solo puede decir puntos o un nombre fijo; un cambio de texto sin la marca de contraseña, o un evento que no se entiende, también es fallo | La función anterior no veía ninguno de los dos casos de la revisión, que ahora están en la autoprueba |
+| S-2 | Cada orden con el campo ya soltado tiene que llegar: «hecho» o «rechazado». `llega` pasa a `campo.sh` | Con el `adb` falso sin conexión tras soltar, el guion anterior daba B10 bien |
+| S-3 | `TurnoDelTeclado` conoce el lote y lo olvida siempre que se va una conexión, también con `retiraTodos` | `retirarlasTodasCierraTambienElLote`, con el código anterior: el teclado no oía nada, y tenía que oír dos avisos |
+| S-4 | Se guarda una conexión, se compone, se vacía y se manda una tecla por la vieja: el campo sigue vacío. Antes, el control: sin vaciar, esa tecla sí escribe | Con el `adb` falso dejando pasar la orden tardía, el guion anterior daba B9 bien |
+| S-5, S-6 y el bloqueo con la ventana sin foco | A «Pendientes para la parte 4» del plan general | |
+| S-7 | Un campo propio que ya tenía el foco y ha habido que tocar otra vez se cuenta aparte, en «Lecturas:» | |
+| S-8 | `cuenta_cierres` pasa a `emulador.py`, con un registro de ejemplo en el formato de `ApplicationExitInfo.dump` | |
+
 ## Desvíos del plan
 
 1. **El control de los eventos es «De Android», no «Buscar».** Los campos de Compose no mandan eventos si solo escucha `uiautomator`. Está en el diálogo, no guarda su texto y pide al teclado que no aprenda. El plan queda corregido.
@@ -76,6 +115,7 @@ Con el `adb` falso, y una vuelta en vez de tres: los tres guiones salen bien; un
 ## Dudas
 
 - **El evento de selección.** El campo no manda `TYPE_VIEW_TEXT_SELECTION_CHANGED`. El guion cuenta los eventos, pero no oye lo que dice TalkBack: si se echa en falta, solo lo sabe quien lo escuche en un móvil.
+- **`dumpsys autofill` nombra la app 20 veces en la #190**, con un servicio puesto. El guion no dice qué campo nombran, así que no prueba ni una cosa ni la otra. El campo propio se excluye en la vista (`CampoSecretoView.kt:85`).
 - **«No frena».** Los fotogramas son de un emulador sin tarjeta gráfica: valen para comparar un campo con otro, no como cifras de un móvil.
 
 ## Revisión experto-seguridad-cripto

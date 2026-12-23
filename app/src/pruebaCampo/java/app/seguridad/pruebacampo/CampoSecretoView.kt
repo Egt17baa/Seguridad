@@ -122,10 +122,7 @@ class CampoSecretoView(context: Context) : View(context) {
     }
 
     /** A connection that begins to write does it without the composition or the batch that the one before left open (H-1). */
-    private val turno = TurnoDelTeclado {
-        lote.olvida()
-        campo?.logica?.terminar()
-    }
+    private val turno = TurnoDelTeclado(lote) { campo?.logica?.terminar() }
 
     private fun cambiado(c: Cambio) {
         invalidate()

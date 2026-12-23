@@ -129,7 +129,7 @@ class CampoDePantallaTest {
     fun loQueArregloLaRevision() {
         val crea = vista.substringAfter("override fun onCreateInputConnection(").substringBefore("\n    }\n")
         for (cambia in listOf("terminar", "olvida", "retira", "cierra", "turno.")) assertFalse("asking for a connection changes nothing: $cambia", cambia in crea.replace("lote, turno, ", ""))
-        assertTrue("H-1", "TurnoDelTeclado {\n        lote.olvida()\n        campo?.logica?.terminar()\n    }" in vista)
+        assertTrue("H-1", "TurnoDelTeclado(lote) { campo?.logica?.terminar() }" in vista)
         val foco = vista.substringAfter("override fun onFocusChanged(").substringBefore("\n    }\n")
         assertTrue("H-2", "if (gainFocus && turno.seQuedoSin) teclado.restartInput(this)" in foco)
         assertTrue("H-3", "KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> return true" in vista.replace(Regex("\\s+"), " "))
