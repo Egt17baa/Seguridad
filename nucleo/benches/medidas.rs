@@ -434,9 +434,10 @@ fn por_el_flujo(alg: Alg, total: usize, registros: usize, java: &std::cell::RefC
     }
 }
 
+/// Con uno, que es lo que hace la app (`REGISTROS_POR_LLAMADA`), y con más, para comparar.
 fn medir_flujo() {
     println!("\n## Un `.sgenc` por lotes, sin el puente (V3: el pico nativo, como mucho 1 MiB)");
-    for registros in [4, 16] {
+    for registros in [1, 4, 16] {
         let java = std::cell::RefCell::new(datos(registros * (REGISTRO + 48)));
         for (nombre, alg) in CIFRADOS {
             // 1 GB, solo con los rápidos: el pico es el del primer lote.

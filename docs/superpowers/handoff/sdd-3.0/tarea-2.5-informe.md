@@ -2,6 +2,8 @@
 
 23-12-2026. Encargo: plan de la parte 2, «Tarea 2.5», con R14-8, R16 y R18-2. No cambia ningún formato ni ningún mensaje. `CaracterizacionTest`, `EfectosDeFlujoTest` y `DatosFijosTest` no se han tocado. Commit del código: `bf36f4c6`.
 
+> **Actualizado con la ronda de R23** (última sección). Desde `d92f0eaf` va **un registro por llamada**: lo que dice abajo de lotes de cuatro, de la salida a medias por lotes, de las cifras de «Medidas» y de los dos fallos en el mismo lote describe `bf36f4c6`, y ya no vale.
+
 ## Qué se ha hecho
 
 - **`prim/aead.rs`:** `Preparado`, con la interfaz del plan (`nuevo`, `sellar_en`, `abrir_en`). Expande las claves una vez por archivo. Las funciones de un solo uso no cambian.
@@ -112,3 +114,24 @@ Ninguno nuevo. Los mensajes son los de la 2.1.2.
 ## Archivos comunes tocados
 
 `nucleo/src/lib.rs`, `nucleo/src/formato/mod.rs`, `nucleo/src/jni/mod.rs`, `nucleo/src/prim/aead.rs`, `nucleo/benches/medidas.rs`, `CryptoInventarioTest.kt`, `KdfLock.kt` (un comentario), `Medidas.kt` y el plan general.
+
+## La ronda de R23
+
+Encargo: `director-2.5-un-registro.md` (R23-1 a R23-3) y `tarea-2.4-2.5-revision.md`. Repaso, aprobado: `tarea-2.5-R23-repaso.md`.
+
+| Commit | Qué |
+|---|---|
+| `3594baf5` | B-2 de la revisión: `REGISTRO` de 1 KiB con Miri, y `--lib flujo` en la CI y en `WorkflowHardeningTest` |
+| `d92f0eaf` | Un registro por llamada, el test estricto, la salida exacta en `CaracterizacionTest` y los planes |
+| El de este texto | V1 a V4 con un registro, y las frases viejas (B-2 del repaso) |
+
+- **`REGISTROS_POR_LLAMADA = 1`** (`app/src/main/java/app/seguridad/crypto/FileCrypto.kt:29`). El código por lotes sigue, y sus tests de Rust también.
+- **`unoDosYTresFallos`:** 900 vueltas con semilla fija, con uno, dos y tres fallos: mismo error, misma salida a medias, mismo `flush`.
+- **Rojo con 4:** fallan 7 de 87 tests. El estricto encuentra 200 salidas a medias distintas y 40 errores distintos. **Verde con 1:** los 87.
+- **Miri:** los siete tests de `flujo`, en 126 s. Queda sin pasar por Miri `preparado_igual_que_sellar`, que no tiene `unsafe`.
+- **V1 a V4, con uno, sobre `b43f74f8` y con el reloj** (`medidas-parte-2.md`): V1, de 0,56 a 0,98 veces la parte 1. V2, mediana de diez parejas: 1,02 al cifrar y 1,35 al abrir (de 1,18 a 1,57), así que no vuelve al director. V3, 70 042 bytes (la Cascada, 78 970), sin contar el puente. V4, 5 MiB. Sin medir en un móvil ni en arm64.
+- **Condición 4 de R18-2:** los cuatro sitios que borran la salida no han cambiado.
+- **Retirado:** la diferencia admitida 2, y con ella el límite de los dos fallos en el mismo lote.
+- **La suite entera** no se ha repetido en este árbol: es la del carril de la bóveda sobre `b43f74f8`, que lleva `d92f0eaf`: `:app` 3 217 tests y jvm-check 3 081, 0 fallos (cuentas del coordinador). La repite la CI. El commit de este texto va detrás: solo cambia un comentario de `EfectosDeFlujoTest`, el banco `medidas.rs` y documentos.
+
+La revisión de seguridad, la de móvil y la de Rust de arriba siguen valiendo con un registro; los números de línea son los de `bf36f4c6`.
