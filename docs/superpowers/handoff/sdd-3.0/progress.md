@@ -663,3 +663,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
   - Medidas corregidas: el 0,34/0,32 de la bóveda en x86_64 no vale (AES de la JVM en frío); valen 1,10 y 1,13, en arm64.
 - *Fuzzing* de la parte 2, sobre `cfc4fa39`: ocho objetivos, 30 min cada uno, 0 fallos. El plan (paso 2 bis) lo pide otra vez sobre el último código, tras la ronda.
 - La frase de R25-2 «actualiza Clavero y vuelve a firmar» no sirve a quien se quede en Android 8 a 12: se ajusta con el Abogado, junto al commit de `minSdk = 33`.
+- El componente único de los campos, probado sobre la punta con la parte 2 (`ba758afe`): 228 tests, 0 fallos.
