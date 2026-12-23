@@ -500,3 +500,10 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **Paso obligatorio del dueño antes de la primera etiqueta:** crear el entorno `publicacion` (él como revisor, solo `v*`, sin secretos). Si no existe, GitHub lo crea sin protección.
 - **El Abogado, textos de P.10 y de la clave (23-12-2026, sobre `9a957901`): bien, con cambios.** O-1: el porqué del cambio de clave, en el README y en las notas de `v3.0.0`, solo cuando estén apuntadas las ejecuciones que firmaron y quién tuvo permiso de escritura. O-2: los secretos antiguos, en pasado (README, dos sitios más la frase sobre la lista; `PUBLICAR.md` §1). O-3: tres pendientes nuevos en `PUBLICAR.md` §9 (las ejecuciones, las notas de `v2.1.2`, y la web y el manual). O-4: el `applicationId` nuevo en la cabecera de `PUBLICAR-PLAY.md`, en el commit de R28-4. R-1 a R-4: distinguir las apps por la versión, la lista de ajustes, la fila de **comprobar-firma** y la frase del cifrado, que ahora está en `PUBLICAR-PLAY.md:44`. Sin cambios: `SECURITY.md`, `bloque-notas.md` y la ficha. Si se aplican tal cual, no hace falta que vuelvan al Abogado antes de la revisión final; las notas de `v3.0.0` sí.
 - O-3 del Abogado: apuntadas las ejecuciones que pudieron usar la clave antigua (`ejecuciones-firma-antigua.md`): las 247 conservadas son de la cuenta del dueño. Falta que él confirme quién ha tenido permiso de escritura.
+- P.8: ronda revisada. P8-1, P8-3 a P8-7 y RO-2 cerrados; P8-2 parcial. **H-1 (Medio), antes de cerrar la parte P:** `puerta.sh` lee los entornos `firma` y `publicacion` por la API y se niega si no existen o no piden aprobación. También en la ejecución desde `main`.
+- P.9: aprobada. Excepción de GHSA-cggx-vw4r-j93f confirmada, solo compilación, hasta el 21-6-2027.
+- P.10: aprobada con H-3 a H-6 (Bajos).
+- Huella: aprobada en el código. Al unir, el coordinador corrige `CLAUDE.md:97` y `:180` (H-2).
+- R24-1: falta que la CI #191 acabe en verde.
+- El texto de la mudanza no se publica antes del cambio de `applicationId` (R28).
+- Los cambios sin commit del autor no están en esta revisión.
