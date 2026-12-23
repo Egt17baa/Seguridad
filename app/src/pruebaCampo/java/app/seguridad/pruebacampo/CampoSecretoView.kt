@@ -303,6 +303,10 @@ class CampoSecretoView(context: Context) : View(context) {
      *
      * B11 (R39-3): if nobody has it and the window does, the keyboard goes. Android would leave it there, still serving this view, and
      * what is typed would be lost in silence. The field never takes the focus back by itself: that is for a tap.
+     *
+     * Two losses are left out, and nothing is said of them here: with the window without the focus, where Android asks for a new
+     * connection when it comes back (read in its code, not measured), and when a view that is not an editor takes the focus, as
+     * Compose's own: it counts as another view and the keyboard stays, writing to nobody.
      */
     private fun trasPerderElFoco() {
         rastro.apunta()

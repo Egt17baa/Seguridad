@@ -22,6 +22,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowInputMethodManager
 
 /** As Android hands [ic] to the keyboard: a write is always answered with true, done or not, and only a read tells. */
 private class ComoLaDaAndroid(ic: InputConnection) : InputConnectionWrapper(ic, false) {
@@ -31,9 +35,21 @@ private class ComoLaDaAndroid(ic: InputConnection) : InputConnectionWrapper(ic, 
     }
 }
 
+/** Android's own, that says for whom it was asked to begin again: the counter of the field only says that it meant to. */
+@Implements(InputMethodManager::class)
+class TecladoQueCuentaReinicios : ShadowInputMethodManager() {
+    val reiniciadas = mutableListOf<View>()
+
+    @Implementation
+    override fun restartInput(view: View) {
+        reiniciadas += view
+        super.restartInput(view)
+    }
+}
+
 /** What our field does when it loses the focus or its connection (R39-3), with the real views of Android and the real core. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(application = Application::class, shadows = [TecladoQueCuentaReinicios::class])
 abstract class CampoConFocoTest {
     private val campo = CampoSecreto(BuferNativo())
     private lateinit var raiz: View
@@ -58,6 +74,8 @@ abstract class CampoConFocoTest {
     }
 
     private fun seVe() = shadowOf(teclado).isSoftInputVisible
+
+    private fun reiniciadas() = Shadow.extract<TecladoQueCuentaReinicios>(teclado).reiniciadas
 
     private fun conexion() = checkNotNull(vista.onCreateInputConnection(EditorInfo()))
 
@@ -129,18 +147,31 @@ abstract class CampoConFocoTest {
 
     @Test
     fun alTocarloConFocoYSinConexionPideOtra() {
-        fun reinicios() = contadores.leer().split(" ")[Contador.REINICIOS.ordinal].toInt()
         val ic = conexion()
-        var antes = reinicios()
+        reiniciadas().clear()
         vista.performClick()
-        assertEquals("it has one", antes, reinicios())
+        assertEquals("it has one", emptyList<View>(), reiniciadas())
         ic.closeConnection()
-        antes = reinicios()
         vista.performClick()
-        assertEquals(antes + 1, reinicios())
+        assertEquals("Android is asked for another one, for this view", listOf<View>(vista), reiniciadas())
         conexion()
         vista.performClick()
-        assertEquals("and only once", antes + 1, reinicios())
+        assertEquals("and only once", listOf<View>(vista), reiniciadas())
+    }
+
+    /** With no other view in between, Android goes on serving this one with the connection that no longer writes. */
+    @Test
+    fun alRecuperarElFocoPideOtra() {
+        conexion()
+        reiniciadas().clear()
+        vista.clearFocus()
+        espera()
+        assertEquals("nothing is asked for without the focus", emptyList<View>(), reiniciadas())
+        vista.requestFocus()
+        espera()
+        assertEquals(listOf<View>(vista), reiniciadas())
+        assertEquals("hecho", escribe("confirma", "a", 1, ComoLaDaAndroid(conexion())))
+        assertEquals("a", texto())
     }
 }
 

@@ -11,6 +11,11 @@ package app.seguridad.pruebacampo
  * would write no more. Android 16 leaves that one before the keyboard can have it; other versions, and a maker's Android, are
  * not measured: row 18 of campo-contrato.sh is the one that sees it.
  *
+ * And it has a limit, still open (M-1 of the review of stage 2): Android does not say that it threw one away. If it never closes it, there
+ * is always one that could write, [seQuedoSin] stays false and a tap does not ask for another. If an order also comes through the one
+ * thrown away, the good one is withdrawn and the field hears nothing until it loses the focus and gets it back. No way of Android that
+ * does it has been found.
+ *
  * The batch that the one before left open in [lote] goes with it, however it goes (S-3 of the review of task 0b.8), and
  * [alRelevar] ends what it was composing. Only for the main thread. [cuentas] only counts: nothing here looks at it (R37-2).
  */
