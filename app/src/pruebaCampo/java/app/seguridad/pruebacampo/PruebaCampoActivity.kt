@@ -126,6 +126,8 @@ class PruebaCampoActivity : ComponentActivity() {
             if (currentFocus is CampoSecretoView) "sigue" else HECHO
         }
         "nodo" -> (currentFocus as? CampoSecretoView)?.let(::nodo) ?: SIN_CAMPO
+        // Which field of ours has the focus, by its place among them: the node does not say whose it is.
+        "foco" -> (currentFocus as? CampoSecretoView)?.let { "${NUESTROS.indexOf(it.nombre) + 1}" } ?: SIN_CAMPO
         "orientacion" -> "${resources.configuration.orientation}"
         "accesibilidad" -> if (getSystemService(AccessibilityManager::class.java).isEnabled) "encendida" else "apagada"
         "mide" -> {
@@ -339,7 +341,7 @@ class PruebaCampoActivity : ComponentActivity() {
 
 /** For each field, a line with its name, how many units it has and their SHA-256 in UTF-16LE. */
 private fun resumenes(campos: CamposViewModel, propios: List<CampoSecreto>): String {
-    val nuestros = listOf(PROPIO, PROPIO_2, PROPIO_NUMERICO, PROPIO_DEL_DIALOGO).zip(propios) { nombre, c ->
+    val nuestros = NUESTROS.zip(propios) { nombre, c ->
         val huella = c.logica.resumen()
         if (huella == null) "$nombre: $CERRADO" else "$nombre: ${c.logica.largo()} ${hex(huella)}"
     }
@@ -363,6 +365,7 @@ private const val PROPIO = "Propio"
 private const val PROPIO_2 = "Propio 2"
 private const val PROPIO_NUMERICO = "Propio numérico"
 private const val PROPIO_DEL_DIALOGO = "Propio del diálogo"
+private val NUESTROS = listOf(PROPIO, PROPIO_2, PROPIO_NUMERICO, PROPIO_DEL_DIALOGO)
 private const val DE_HOY = "De hoy"
 private const val DE_HOY_SIN_MARCA = "De hoy sin marca"
 private const val BUSCAR = "Buscar"

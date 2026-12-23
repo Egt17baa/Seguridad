@@ -19,6 +19,8 @@ CUANTOS=6
 # The two of the dialog, which are the only ones on the screen then.
 SITIO["Propio del diálogo"]=1 SITIO["De Android"]=2
 EN_DIALOGO=2
+# The number that the screen gives each field of ours (its order «foco», PruebaCampoActivity.kt).
+declare -A PROPIOS=(["Propio"]=1 ["Propio 2"]=2 ["Propio numérico"]=3 ["Propio del diálogo"]=4)
 cuantos_con() { case "$1" in "Propio del diálogo" | "De Android") echo "$EN_DIALOGO" ;; *) echo "$CUANTOS" ;; esac; }
 # «Clavero-93», what row 1 writes.
 CLAVE=0043006c0061007600650072006f002d00390033
@@ -124,10 +126,13 @@ sitio_de() {
     motivo="no se ve entre los $(cuantos_con "$1") campos de texto ($(py cuantos "$trabajo/ui.xml" "$paquete" 2> /dev/null || echo 0) nodos de la app)"
     return 1
 }
-# toca_campo <field>: touches it in its place, and waits until the test keyboard has it.
+tocado=""
+# toca_campo <field>: touches it in its place, and waits until the test keyboard has it. $tocado, if it got to touch it.
 toca_campo() {
     local antes
+    tocado=""
     sitio_de "$1" || return 1
+    tocado=1
     editor || true
     antes="${arranques:-0}"
     # shellcheck disable=SC2086
@@ -151,13 +156,14 @@ recibe() {
 }
 # enfoca <field>: touched, empty and proved to be the one that gets what is typed. If touching it is not enough, another field
 # is touched before, which makes Android give it a new connection; $recuperado says that it was needed. In a field of ours that
-# is a failure: it had gone deaf, as in row 18, and that must not end in green because the script brought it back.
+# is a failure: it had gone deaf, as in row 18, and that must not end in green because the script brought it back. One that could
+# not be touched, because the screen could not be read, has not gone deaf: nobody has tried it (CI #190).
 enfoca() {
-    local intento otro="De hoy"
+    local intento otro="De hoy" probado=""
     case "$1" in "De hoy") otro="Buscar" ;; "Propio del diálogo") otro="De Android" ;; esac
     motivo="" recuperado=""
     for intento in 1 2 3; do
-        if [ "$intento" = 2 ]; then toca_campo "$otro" || true; recuperado=1; fi
+        if [ "$intento" -gt 1 ]; then toca_campo "$otro" || true; recuperado="$probado"; fi
         pantalla_dice vacia || true
         if toca_campo "$1"; then
             if escribe confirma 0037; then
@@ -174,6 +180,7 @@ enfoca() {
                 motivo="al escribir una letra, el teclado dice: $dicho"
             fi
         fi
+        if [ -n "$tocado" ]; then probado=1; fi
         sleep 1
     done
     return 1

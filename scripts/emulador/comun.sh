@@ -222,6 +222,10 @@ prepara_gboard() {
 
 segundos_encendido() { adb_ shell cat /proc/uptime 2> /dev/null | tr -d '\r' | sed -n 's/^\([0-9]*\)\..*/\1/p' || true; }
 
+# calla_eventos: ends `uiautomator events`. While it listens, no screen can be read (UiAutomation admits one client). Its class is
+# not in its command line: it changes its own name to «uiautomator» (Launcher.java, setArgV0; CI #190).
+calla_eventos() { adb_ shell 'pkill -f "^uiautomator"' > /dev/null 2>&1 || true; }
+
 talkback="com.google.android.marvin.talkback"
 # vuelca <service>: a dumpsys into $trabajo/dumpsys.txt, never into the log.
 vuelca() { adb_ shell dumpsys "$1" > "$trabajo/dumpsys.txt" 2> /dev/null; }

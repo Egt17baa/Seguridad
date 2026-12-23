@@ -109,7 +109,8 @@ b9_dialogo_y_b8_eventos() {
         adb_ shell input tap $android > /dev/null 2>&1 || true
         espera_editor "$antes" && escribe letras "$CLAVE" || fallo "B8, el control de los eventos" "no se puede escribir en «De Android»: $dicho"
         sleep 1
-        adb_ shell 'pkill -f "[u]iautomator.Launcher"' > /dev/null 2>&1 || true
+        calla_eventos
+        espera_que accesibilidad apagada 20 || fallo "$que" "la escucha no se cierra, y sin eso no se puede leer la pantalla: $motivo"
         adb_ exec-out cat "$en_el_emulador" > "$trabajo/eventos.txt" 2> /dev/null || true
         read -r cambios malos largo elige otros con elige_android < <(py eventos "$trabajo/eventos.txt" "$paquete" "$TEXTO" 2> /dev/null || echo 0 0 0 0 0 0 0)
         [ "$cambios" -ge 1 ] || fallo "$que" "«Propio del diálogo» no manda ninguno"
@@ -118,7 +119,7 @@ b9_dialogo_y_b8_eventos() {
         [ "$con" -ge 1 ] || fallo "B8, el control de los eventos" "«De Android» manda $otros y ninguno lleva el texto: no verlo en el propio no prueba nada"
         apunta "Eventos al escribir 10 letras, y en el propio borrar una" "del propio, $cambios de texto y $elige de selección; de un campo de Android, $otros y $elige_android"
     else
-        adb_ shell 'pkill -f "[u]iautomator.Launcher"' > /dev/null 2>&1 || true
+        calla_eventos
         fallo "$que" "sin medir: $motivo"
     fi
     adb_ shell "rm -f $en_el_emulador" > /dev/null 2>&1 || true
@@ -214,14 +215,17 @@ giro() {
         escribe accion - 5 || true
         espera_editor "$n" || true
         escribe confirma 0037 || true
+        # The letter goes only once the focus is there. On the way it is on «Ver», which is inside today's field, and Compose gives
+        # a key also to what has the focus inside (FocusOwnerImpl.dispatchKeyEvent): it would be written in «De hoy» (CI #190).
         for n in 1 2 3; do
             teclas 61 || true
             sleep 0.5
-            teclas 52 || true
-            sleep 0.5
-            hay_texto
-            if [[ "$quien" == *"Propio 2"* ]]; then break; fi
+            if pide foco && [ "$dicho" != "sin campo" ]; then break; fi
         done
+        [ "$dicho" = "${PROPIOS["Propio 2"]}" ] || fallo "$que" "tras $n tabuladores, el foco lo tiene: $dicho"
+        teclas 52 || true
+        sleep 0.5
+        hay_texto
         if [ "$quien" = "Propio 1, Propio 2 1, De hoy 1" ]; then apunta "Tabuladores de «De hoy» a «Propio 2»" "$n"
         else fallo "$que" "hay texto en $quien; tenía que ser: Propio 1, Propio 2 1, De hoy 1"; fi
     fi
@@ -314,17 +318,35 @@ con_talkback() {
         if ! espera_lector conectado; then fallo "$que" "sin medir: no se conecta ($estado)"; continue; fi
         reabre
         if ! espera_foco "$paquete"; then fallo "$que" "sin medir: $motivo"; continue; fi
-        for n in 1 2 3 4; do
+        # If the last thing used was a key and not a finger, Android gives the focus to the first field as the screen opens
+        # (ViewRootImpl.performTraversals), and a Tab would take it away: it is asked before pressing any (CI #190).
+        sleep 1
+        n=0
+        while pide foco && [ "$dicho" = "sin campo" ] && [ "$n" -lt 4 ]; do
             teclas 61 || true
+            n=$((n + 1))
             sleep 1
-            if pide nodo && [ "$dicho" != "sin campo" ]; then break; fi
         done
-        if [ "$dicho" != "clave editable enfocable nombre pegar poner 0" ]; then fallo "$que, llegar con Tabulador" "la vista da: $dicho"; continue; fi
+        [ "$dicho" = "${PROPIOS["Propio"]}" ] || { fallo "$que, llegar a «Propio»" "tras $n tabuladores, el foco lo tiene: $dicho"; continue; }
+        apunta "Con TalkBack, tabuladores hasta «Propio» al abrir la pantalla" "$n"
+        pide nodo || true
+        [ "$dicho" = "clave editable enfocable nombre pegar poner 0" ] || fallo "$que, el nodo" "la vista da: $dicho"
         espera_editor ninguno && escribe letras "$CLAVE" || fallo "$que, escribir" "$dicho"
         if exige "$que, escribir" "Propio" "bien=$TEXTO" vacío=; then
             escribe borra - 3 || fallo "$que, borrar" "$dicho"
             exige "$que, borrar" "Propio" bien=Clavero "no borra=$TEXTO" vacío= || true
         fi
+        # And with Tab, to the next one of ours: what is typed goes to the one that has the focus, and only there.
+        limpia || true
+        for n in 1 2 3; do
+            teclas 61 || true
+            sleep 1
+            if pide foco && [ "$dicho" != "sin campo" ]; then break; fi
+        done
+        if [ "$dicho" = "${PROPIOS["Propio 2"]}" ]; then
+            espera_editor ninguno && escribe letras "$CLAVE" || fallo "$que, escribir en «Propio 2»" "$dicho"
+            exige "$que, escribir en «Propio 2»" "Propio 2" "bien=$TEXTO" vacío= || true
+        else fallo "$que, llegar a «Propio 2»" "tras $n tabuladores, el foco lo tiene: $dicho"; fi
         sigue_viva "$que"
         estado="$(lector_esta)"
         [ "$estado" = conectado ] || fallo "$que" "al acabar, TalkBack no sigue conectado ($estado)"

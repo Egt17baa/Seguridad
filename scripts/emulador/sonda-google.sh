@@ -226,7 +226,7 @@ wait
 echo "$(grep -c "EventType: " $f) $(grep "EventType: " $f | grep -c "PackageName: com.android.settings;")"
 rm -f $f' 2> /dev/null | tr -d '\r' | tail -n 1)" || cuentas=""
     # One left behind would keep every later dump from connecting.
-    adb_ shell 'pkill -f "[u]iautomator.Launcher"' > /dev/null 2>&1 || true
+    calla_eventos
     if ! [[ "$cuentas" =~ ^([0-9]+)\ ([0-9]+)$ ]]; then responde S6 no "no se pueden contar los eventos"; return; fi
     todos="${BASH_REMATCH[1]}"
     suyos="${BASH_REMATCH[2]}"
