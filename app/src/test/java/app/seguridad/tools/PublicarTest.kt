@@ -150,6 +150,22 @@ class PublicarTest {
         for (doc in documents) assertEquals(doc, if (doc == "docs/PUBLICAR.md" || doc == "README.md") 2 else 1, flat(read(doc)).split(clue).size)
     }
 
+    /** N-2 and N-5 of the review of P.11: the four secrets, not one, and never inside the script that runs. */
+    @Test
+    fun theProofThatNoSecretIsLeftLooksAtTheFour() {
+        val readme = read("README.md")
+        says(
+            "README.md", readme,
+            "en una rama huérfana `claude/prueba-secretos`",
+            "(docs/superpowers/handoff/sdd-3.0/tarea-P.11-informe.md#p11), que mira los cuatro secretos y debe decir `VACIO`",
+            "con ese nombre exacto), antes del paso 4.",
+        )
+        assertTrue("README.md: a secret inside a script", "{{ secrets." !in readme)
+        val flow = read("docs/superpowers/handoff/sdd-3.0/tarea-P.11-informe.md").substringAfter("```yaml\n").substringBefore("```")
+        for (name in listOf("KEYSTORE_BASE64", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")) assertTrue(name, "secrets.SEGURIDAD_$name != ''" in flow)
+        assertTrue("run", "secrets." !in flow.substringAfter("run: "))
+    }
+
     @Test
     fun nothingSaysThatThe30GoesOnTopOfTheOldOne() { // R28-5, point 5: beside it, and the copies are imported.
         says(
@@ -309,7 +325,7 @@ class PublicarTest {
         says(
             "PUBLICAR-PLAY.md", play,
             "solo con algoritmos publicados: estándar (AES, ChaCha20-Poly1305, Twofish, Serpent, Camellia, Argon2id y, desde la 1.2.0, " +
-                "Ed25519, HPKE y HKDF) y el KEM híbrido X-Wing, publicado como borrador en el IETF para proteger",
+                "Ed25519, HPKE y HKDF) y el KEM híbrido X-Wing, publicado como borrador en el IETF, para proteger",
             "y esta app usa únicamente criptografía publicada (",
         )
         // I-5 of the review of P.10: a cancelled run does not look at what it published.

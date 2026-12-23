@@ -317,6 +317,24 @@ def el_entorno_protegido(e):
     for ramas in (None, {"protected_branches": True, "custom_branch_policies": False}, {}):
         con(deployment_branch_policy=ramas)
         mira(1, "el entorno publicacion no limita sus ramas y etiquetas")
+    # N-1 of the review of P.11: a list with something in it is not a list with a reviewer in it.
+    bien = {"type": "User", "reviewer": {"login": "quien-aprueba"}}
+    raros = [[None], [{}], "x", True, {"a": 1}, [bien, None], [{"type": "User", "reviewer": None}], [{"type": "User", "reviewer": {}}], [{"type": "User"}],
+             [{"reviewer": {"login": "quien-aprueba"}}], [{**bien, "type": "Otro"}], [{**bien, "type": ["User"]}]]
+    for revisores in raros:
+        con(protection_rules=[{"id": 1, "type": "required_reviewers", "reviewers": revisores}])
+        mira(1, "lo que GitHub dice de los revisores del entorno publicacion no se entiende")
+    con(protection_rules=[{"id": 1, "type": "required_reviewers", "reviewers": [{"type": "Team", "reviewer": {"slug": "quien-aprueba"}}]}])
+    mira(0)
+    for nombre in ("firma", None, ["publicacion"]):
+        con(name=nombre)
+        mira(1, "GitHub ha respondido con otro entorno, y no con publicacion")
+    # The same key twice: which one counts depends on who reads it.
+    con()
+    repetida = json.dumps(bueno)[:-1] + ', "name": "publicacion"}'
+    e.falla(("GET", r"/environments/"), vez=0, antes=lambda m: responde_bytes(repetida.encode()))
+    mira(1, "no se ha podido leer el entorno publicacion")
+    e.s.fallos.clear()
     # GitHub's description does not list either among what always comes.
     for falta in ("protection_rules", "deployment_branch_policy"):
         e.s.entornos["publicacion"] = {k: v for k, v in bueno.items() if k != falta}
@@ -1284,8 +1302,11 @@ CONTROLES = [
     ("no mira si sobra un archivo publicado", "ya_publicada", [("    if sorted(nombres) != sorted(esperados):", "    if set(esperados) - set(nombres):")]),
     ("no mira la etiqueta de lo ya publicado", "ya_publicada", [("        comprueba_etiqueta(gh, etiqueta, commit)\n    except FalloHttp:", "        pass\n    except FalloHttp:")]),
     ("dice que está publicada sin estarlo", "ya_publicada", [("        raise NoPublicada(", "        raise PublicadaMal(")]),
-    ("no mira si hay revisor", "el_entorno_protegido", [("    if not any(", "    if False and not any(")]),
-    ("le vale una lista de revisores vacía", "el_entorno_protegido", [(' and r.get("reviewers") for r in reglas', " for r in reglas")]),
+    ("no mira si hay revisor", "el_entorno_protegido", [("    if not any(listas):", "    if False:")]),
+    ("le vale una lista de revisores vacía", "el_entorno_protegido", [("    if not any(listas):", "    if not listas:")]),
+    ("no mira cada revisor", "el_entorno_protegido", [("any(not all(es_revisor(x) for x in revisores) for revisores in listas)", "False")]),
+    ("no mira qué entorno es", "el_entorno_protegido", [('    if entorno.get("name") != nombre:', "    if False:")]),
+    ("lee una clave repetida", "el_entorno_protegido", [(", object_pairs_hook=sin_repetidas", "")]),
     ("no mira las ramas del entorno", "el_entorno_protegido", [('    if not ramas or ramas.get("custom_branch_policies") is not True:', "    if False:")]),
     ("no tapa el testigo", "github_repite_el_testigo", [('texto = texto.replace(testigo, "***")', "pass")]),
 ]

@@ -154,7 +154,7 @@ class GitHub:
         if len(cuerpo) > TOPE_RESPUESTA:
             raise FalloHttp(f"{que}: respuesta demasiado grande")
         try:
-            valor = json.loads(cuerpo) if cuerpo else None
+            valor = json.loads(cuerpo, object_pairs_hook=sin_repetidas) if cuerpo else None
             entendida = True
         except (ValueError, RecursionError):
             valor, entendida = None, False
@@ -275,6 +275,17 @@ def que_nombres(nombres, esperados):
     return None
 
 
+def sin_repetidas(pares):
+    """The same key twice in an answer: json would keep the last one without a word."""
+    if len(dict(pares)) != len(pares):
+        raise ValueError("clave repetida")
+    return dict(pares)
+
+
+def es_revisor(x):
+    return isinstance(x, dict) and x.get("type") in ("User", "Team") and isinstance(x.get("reviewer"), dict) and x["reviewer"] != {}
+
+
 def mira_entorno(gh, nombre):
     """--mirar-entorno. Who approves is not printed."""
     try:
@@ -288,7 +299,12 @@ def mira_entorno(gh, nombre):
     ramas = entorno.get("deployment_branch_policy", "") if isinstance(entorno, dict) else ""
     if not isinstance(reglas, list) or not all(isinstance(r, dict) for r in reglas) or not (ramas is None or isinstance(ramas, dict)):
         raise Fallo(f"lo que GitHub dice del entorno {nombre} no se entiende")
-    if not any(r.get("type") == "required_reviewers" and r.get("reviewers") for r in reglas):
+    if entorno.get("name") != nombre:
+        raise Fallo(f"GitHub ha respondido con otro entorno, y no con {nombre}")
+    listas = [r["reviewers"] for r in reglas if r.get("type") == "required_reviewers" and r.get("reviewers") is not None]
+    if not all(isinstance(revisores, list) for revisores in listas) or any(not all(es_revisor(x) for x in revisores) for revisores in listas):
+        raise Fallo(f"lo que GitHub dice de los revisores del entorno {nombre} no se entiende")
+    if not any(listas):
         raise Fallo(f"el entorno {nombre} no pide ningún revisor, así que nadie tendría que aprobarlo: ponlo (README, «Entorno de firma»)")
     if not ramas or ramas.get("custom_branch_policies") is not True:
         raise Fallo(f"el entorno {nombre} no limita sus ramas y etiquetas: elige Selected branches and tags (README, «Entorno de firma»)")

@@ -32,13 +32,14 @@ Cuatro commits sobre `24bd75a0`: `5a358b27`, los textos de `abogado-P.10.md`; `3
 - `publicar.py` no usa el proxy de esta sesión, así que se ejecutó con un envoltorio de fuera del repositorio que solo cambia la conexión. Antes de eso, sus cuatro primeras peticiones, solo de lectura, fueron directas y dieron 401.
 - `gh release verify` existe, y también `verify-asset`. No llega a terminar aquí: empieza por `GET /meta`, y el proxy de la sesión no lo deja. La atestación de `v2.1.3` sí está: `GET /attestations/sha1:<commit>` da una, y la de `v2.1.2`, 404. Los permisos que pide `gh` siguen sin probarse; el trabajo tiene `attestations: read`.
 
-**La prueba de `VACIO`**, para la rama `claude/prueba-secretos`, sin subir ni lanzar. Mira los cuatro secretos, y el runner solo recibe `true` o `false`, nunca un valor:
+**La prueba de `VACIO`**, para la rama `claude/prueba-secretos`, sin subir ni lanzar. Mira los cuatro secretos. El guion solo recibe `true` o `false`, y nada escribe un valor; el valor, si lo hubiera, sí llega al runner, que es quien calcula la condición (N-3 de la revisión):
 
 ```yaml
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
-# Whether the repository still has any of the four signing secrets. It says PRESENTE or VACIO and nothing else: GitHub only
-# hands the runner true or false, never a value. In a branch of its own (claude/prueba-secretos), which is deleted afterwards.
+# Whether the repository still has any of the four signing secrets. It says PRESENTE or VACIO and nothing else: the
+# step only gets true or false, and nothing prints a value. The runner does work the condition out with the values, so never
+# run it or re-run it with debug logging. In an orphan branch of its own (claude/prueba-secretos), which is deleted afterwards.
 name: Prueba de secretos
 
 on:
@@ -58,7 +59,7 @@ jobs:
         run: if [ "$HAY" = false ]; then echo VACIO; else echo PRESENTE; fi
 ```
 
-Va en `.github/workflows/prueba-secretos.yml`. La rama tiene que ser huérfana, con ese archivo solo: `build-apk.yml` corre con cada push a `claude/**`. No ve los secretos de los entornos.
+Va en `.github/workflows/prueba-secretos.yml`. La rama tiene que ser huérfana, con ese archivo solo: `build-apk.yml` corre con cada push a `claude/**`. No ve los secretos de los entornos. No se repite con el registro de depuración activado: la traza evalúa la condición, aunque GitHub tape los valores.
 
 ## La ronda
 
@@ -88,6 +89,12 @@ Aparte: `comprobar-publicada.sh` decía «con la firma de siempre», y el coment
 **Lo que `puerta.sh` no mira:** que el revisor sea el dueño, los patrones exactos (`main`, `v*`) y el salto de administradores. Siguen en la lista del dueño.
 
 **Cambia el orden de los ajustes:** la ejecución a mano desde `main` se para si `publicacion` no existe. Hay que crearlo antes de la primera firma de prueba, no solo antes de la etiqueta. El README ya lo pone antes (3 bis y luego 4).
+
+## Los Bajos de la revisión de P.11
+
+- **N-1:** `mira_entorno` exige una lista, que cada revisor sea `User` o `Team` con su objeto y que la respuesta sea la del entorno pedido. Una clave JSON repetida se rechaza en cualquier respuesta de GitHub. 16 respuestas que pasaban, vistas en rojo una a una, y tres controles nuevos: 82 casos y 63 controles.
+- **N-2 y N-5:** el README enlaza el flujo de aquí, con los cuatro secretos y la rama huérfana, y pide `publicacion` antes del paso 4.
+- **N-3 y N-4:** el comentario del flujo y la coma de `PUBLICAR-PLAY.md`.
 
 ## Pruebas
 
@@ -130,4 +137,6 @@ Cambian textos suyos (H-3, H-5 e I-1), y la prueba del README:
 - **README, huellas:** «de la 1.1.1 a la 2.1.2: … Con esa clave no se firma ninguna versión más.»
 - **README, prueba «abrir la bóveda»:** «con el APK firmado desde `main`, después del PR de la 3.0, instalado al lado de la 2.1.2 o la 2.1.3, importa una copia de cada una de tus bóvedas, con los pasos de cómo pasar a la 3.0. Cada una se abre con su contraseña maestra y, al activarla en la 3.0, con la huella; las entradas, los 2FA y los adjuntos están completos. La antigua sigue instalada y abre las suyas. No la desinstales hasta terminar.»
 
-O-1 va tal cual lo escribió. Siguen pendientes O-1 en las notas de `v3.0.0`, O-4, y la web y el manual.
+O-1 va tal cual lo escribió. En R-4 se añade una coma: «publicado como borrador en el IETF, para proteger datos del propio usuario» (N-4).
+
+Siguen pendientes O-1 en las notas de `v3.0.0`, O-4, y la web y el manual.
