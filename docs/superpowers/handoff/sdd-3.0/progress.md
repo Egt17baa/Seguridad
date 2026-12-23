@@ -525,3 +525,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **T-3 y T-4 (Info):** si `n_revividos` no es 0 en la #192, mirarlo antes de cerrar B9; en `tarde`, exigir `hecho` si la #192 lo da en las seis.
 - La causa 2 (recuperado sin haberlo tocado) sigue siendo deducida: se confirma con T-1 arreglado y una ejecución en verde. Si vuelve «Propio: no recibía…», es del campo y va al director.
 - Sin ejecutar por el revisor: los tests de Gradle (cola larga) y el emulador.
+- Ruling del controlador (23-12-2026): las suites enteras de `:app` y jvm-check de la parte P y de la 0 bis las pasa la CI de su rama, y no también esta máquina; la del carril A es la del carril B (`b43f74f8`, que lo lleva dentro). En local quedan los tests dirigidos — son los mismos tests, en máquinas aparte, y aquí cada suite esperaba horas — si es un error, un rojo se ve en la CI, antes de cerrar la tarea y nunca en `main`. `b43f74f8`: los carriles A y B, unidos.
