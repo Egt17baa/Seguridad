@@ -32,7 +32,7 @@ Encargo: `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-P.md`, «Tarea P.1
 ## Pruebas
 
 - **Rojo antes:** con los tests nuevos y los documentos de antes, 12 fallos de 41 (`PublicarTest`, 10; `FinalLegalReviewTest` y `PublishedTextsTest`, uno cada uno). `movingToThe30KeepsTheOldAppUntilTheEnd` se añadió después y no se vio en rojo.
-- **Verde:** `PublicarTest`, 13 de 13, dentro de la suite.
+- **Verde:** `PublicarTest`, 12 de 12, dentro de la suite.
 - **`firmar.sh` con un almacén PKCS12 RSA de 4096 bits** (como el que pide R27-1, con otro alias) de usar y tirar: firma, se comprueba con su huella (salida 0) y con la de hoy se rechaza (salida 1).
 - **La suite entera, con la ronda de P.8 y P.10 (23-12-2026):** jvm-check, 3 083 tests y 0 fallos; `:app`, 3 220 tests y **1 fallo**, `RedTeam20Recheck2Test.resistsALongTagOrTitleCostsTheListLinearly`. Mide que un trabajo el doble de largo tarde como mucho 4 veces más, y salió 4,24 con otra compilación a la vez en la máquina. Ese test y lo que prueba no los toca la parte P. Repetida la clase sola: 14 de 14. En jvm-check pasó a la primera.
 - **`assembleDebug`, lint, licencias, assets, crates y el manifiesto del APK de depuración:** bien.
