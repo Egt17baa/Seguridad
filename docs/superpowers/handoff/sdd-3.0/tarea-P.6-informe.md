@@ -6,7 +6,7 @@ Encargo: `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-P.md`, «Tarea P.6
 
 | Archivo | Qué hace |
 |---|---|
-| `scripts/publicar/fuentes.sh` | De un commit saca `Clavero-X.Y.Z-source.tar.gz`, su `.sha256`, `LICENSE.txt` y `NOTICE.txt`. Antes de darlo lo vuelve a leer: los archivos del commit y ninguno más, cada uno con su contenido y sus permisos, a nombre de `root` y con la fecha del commit. Si algo no cuadra, no da nada. `--control` prueba 21 casos |
+| `scripts/publicar/fuentes.sh` | De un commit saca `Clavero-X.Y.Z-source.tar.gz`, su `.sha256`, `LICENSE.txt` y `NOTICE.txt`. Antes de darlo lo vuelve a leer: los archivos del commit y ninguno más, cada uno con su contenido y sus permisos, a nombre de `root` y con la fecha del commit. Si algo no cuadra, no da nada. `--control` prueba 21 casos (23 desde la ronda) |
 | `scripts/publicar/comparar-apk.py` | Dice si dos APK son el mismo archivo. Si no: qué entradas faltan, sobran, cambian de orden o de contenido; en qué byte y en qué parte de la `.so` o del `.dex` empieza el cambio; los bytes de alrededor, y los textos que solo lleva uno, con las rutas primero. `--control` prueba 8 casos |
 | `scripts/publicar/reproducir.sh` | Descomprime el archivo de fuentes en otra carpeta, compila con `CARGO_HOME` y `GRADLE_USER_HOME` vacíos y sin caché de compilación, y compara. Después mira las rutas en las tres `.so` y ejecuta los dos controles que tienen que fallar |
 | `scripts/nucleo/comprobar-so.sh` | Rechaza además una `.so` con la ruta de `$HOME`, `$CARGO_HOME`, `$RUSTUP_HOME`, `$GITHUB_WORKSPACE` o `$RUNNER_TEMP`, estén donde estén. Antes solo miraba `/home/`, `/root/` y `/Users/` |
@@ -55,8 +55,9 @@ Encargo: `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-P.md`, «Tarea P.6
 
 ## Lo que solo puede decir la CI
 
-- Que sale igual entre **dos máquinas distintas**: `build` y `reproducible` corren cada uno en la suya. Aquí se ha visto en una sola.
-- Que el trabajo cabe en sus 60 minutos con las cachés vacías.
+- Que sale igual entre **dos máquinas distintas**: **visto en la CI #187** (23-12-2026), con `build` y `reproducible` en verde, cada uno en la suya.
+- Que el trabajo cabe en sus 60 minutos con las cachés vacías: en la #187 tardó 9 minutos.
+- Con el JDK exacto de la ronda, las dos cosas están por ver en la CI siguiente.
 - Que `firma` sigue saltándose en la rama.
 
 ## Lo que deja para P.8
