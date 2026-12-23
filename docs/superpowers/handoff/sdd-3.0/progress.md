@@ -693,3 +693,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - 608 604 comparaciones aleatorias con la 2.1.2: 569 diferencias, todas la I-2 aceptada. 37 alteraciones: las 21 de Rust, cazadas; de las 16 de Kotlin, 9 cazadas, 4 son Z1-1, 1 es Z1-3 y 2 son equivalentes.
 - Sin comprobar por esta auditoría: Android, arm64, armv7, Miri y el *fuzzing* con cobertura.
 - Ruling: Z1-1 y Z1-3 van a la ronda de la parte 2, que ya tiene todos los hallazgos: CR-1 a CR-6, U+180E, el inventario de la plataforma, Z1-1, Z1-3 y Z2-1 a Z2-5. Coste si me equivoco: ninguno, son tests y un borrado.
+- **CI #200, acabada** (`51353719009`, `35f63e44`): todo en verde menos `emulador`, por U+180E (esperado, arreglo en la ronda de la parte 2). `emulador-subida`, en verde. `emulador-campo` (Android 16), en verde, con la fila 18 bien 3 de 3: suma 18 sin fallo en Android 16, contando las 15 que cita la R37. No cambia la suspensión del veredicto.
