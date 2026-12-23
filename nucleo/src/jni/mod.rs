@@ -138,13 +138,24 @@ fn copiar_bytes_con_sitio(
     Ok(copia)
 }
 
-/// Copia los `n` bytes de `array` detrás de lo que ya hay en `copia`, que tiene que tener sitio: aquí no se reserva.
+/// Comprueba que en `copia` caben `n` bytes más sin volver a reservar. Si no, quien la reservó se equivocó
+/// ([`Codigo::Interno`]): un `Vec` crece solo y, sin memoria, cierra el proceso.
+fn hay_sitio(copia: &Vec<u8>, n: usize) -> Result<(), Codigo> {
+    if copia.capacity() - copia.len() < n {
+        return Err(Codigo::Interno);
+    }
+    Ok(())
+}
+
+/// Copia los `n` bytes de `array` detrás de lo que ya hay en `copia`, que tiene que tener sitio ([`hay_sitio`]): aquí no se
+/// reserva.
 fn anadir_bytes(
     env: &Env<'_>,
     array: &JByteArray<'_>,
     n: usize,
     copia: &mut Vec<u8>,
 ) -> Result<(), Codigo> {
+    hay_sitio(copia, n)?;
     let mut trozo = Zeroizing::new([0i8; TROZO]);
     let mut leidos = 0;
     while leidos < n {
@@ -587,6 +598,17 @@ mod prueba {
         });
     }
 
+    /// Tarea 2.6 (B-3): los bytes que el asignador ha puesto a cero en este hilo. La diferencia entre dos llamadas es lo
+    /// que se ha reservado y soltado entre ellas.
+    pub(super) extern "system" fn probar_borrados<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+    ) -> jlong {
+        entrada(&mut env, |_: &mut Env<'local>| {
+            jlong::try_from(crate::asignador::cuenta::borrados()).map_err(|_| Codigo::Interno)
+        })
+    }
+
     /// Tarea 1.2: la contraseña de `chars` en UTF-8 para `uso` (0, nueva; 1, existente; 2, reemplazando), para
     /// el test diferencial con el oráculo (`ContrasenaDiferencialTest`). En el APK la codificación nunca sale de
     /// Rust: solo esta entrada de prueba la devuelve.
@@ -662,7 +684,7 @@ mod prueba {
     }
 
     /// Las entradas de prueba, que `registrar` añade solo con `test-rng`.
-    pub(super) fn metodos() -> [NativeMethod<'static>; 9] {
+    pub(super) fn metodos() -> [NativeMethod<'static>; 10] {
         [
             // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
             unsafe {
@@ -710,6 +732,14 @@ mod prueba {
                     jni_str!("probarReservaFalla"),
                     jni_str!("(I)V"),
                     probar_reserva_falla as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass) -> jlong, estático `()J`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarBorrados"),
+                    jni_str!("()J"),
+                    probar_borrados as *mut c_void,
                 )
             },
             // SAFETY: (EnvUnowned, JClass, jint ×3, jlong) -> jint, estático `(IIIJ)I`.
@@ -886,7 +916,7 @@ pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut c_void) -> 
 mod tests {
     use zeroize::Zeroizing;
 
-    use super::aead_y_entregar;
+    use super::{aead_y_entregar, hay_sitio};
     use crate::asignador::pruebas::borrados;
     use crate::error::Codigo;
     use crate::prim::aead::{Alg, sellar};
@@ -919,6 +949,18 @@ mod tests {
                 "cifrar={cifrar}: al entregar, {soltados} bytes soltados (la entrada mide {largo})"
             );
         }
+    }
+
+    /// B-1 de la revisión de la 2.8: lo que no cabe en lo reservado es un fallo del núcleo, no un `Vec` que crece.
+    #[test]
+    fn anadir_no_reserva() {
+        let mut copia = Vec::with_capacity(10);
+        copia.extend([0u8; 4]);
+        let cabe = copia.capacity() - 4;
+        assert_eq!(hay_sitio(&copia, 0), Ok(()));
+        assert_eq!(hay_sitio(&copia, cabe), Ok(()));
+        assert_eq!(hay_sitio(&copia, cabe + 1), Err(Codigo::Interno));
+        assert_eq!(hay_sitio(&Vec::new(), 1), Err(Codigo::Interno));
     }
 
     /// Un fallo de `entregar` llega tal cual.

@@ -420,6 +420,24 @@ class NucleoFuenteTest {
             assertTrue(mal, mira(mal).isNotEmpty())
     }
 
+    /**
+     * B-2 of the review of task 2.8: the seed of an identity never goes through the heap, so the count of wiped bytes does not
+     * see it. The entry copies it with `copiar_fijo`, whose two arrays wipe themselves, and nothing in the carrils keeps a
+     * value from being dropped.
+     */
+    @Test
+    fun laSemillaSeBorra() {
+        val pk = repoFile("nucleo/src/jni/pk.rs").readText()
+        val nueva = pk.substringAfter("fn identidad_nueva<'local>(").substringBefore("\n}\n")
+        assertEquals(listOf("semilla: JByteArray<'local>,", "let semilla = copiar_fijo(env, &semilla)?;", "let identidad = Identidad::desde_semilla(&semilla)?;", "drop(semilla);"), nueva.lines().map { it.trim() }.filter { "semilla" in it })
+        val fijo = repoFile("nucleo/src/jni/mod.rs").readText().substringAfter("fn copiar_fijo<").substringBefore("\n}\n")
+        for (l in listOf(") -> Result<Zeroizing<[u8; N]>, Codigo> {", "let mut leido = Zeroizing::new([0i8; N]);", "let mut copia = Zeroizing::new([0u8; N]);")) assertTrue(l, l in fijo)
+        val guarda = Regex("""\bforget\b|\bManuallyDrop\b|\bleak\b""")
+        val carriles = repoFile("nucleo/src/jni").listFiles().orEmpty().filter { it.name != "mod.rs" }
+        assertTrue(carriles.any { it.name == "pk.rs" })
+        for (f in carriles) assertEquals(f.name, null, guarda.find(f.readText())?.value)
+    }
+
     /** DD-1 (R17-4): only pk/firma.rs checks a signature, with the strict functions of the crate. */
     @Test
     fun soloUnArchivoVerificaFirmas() {

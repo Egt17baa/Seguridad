@@ -10,6 +10,7 @@ import app.seguridad.crypto.pk.verify
 import app.seguridad.nucleo.Codigo
 import app.seguridad.nucleo.Nucleo
 import app.seguridad.nucleo.NucleoException
+import app.seguridad.nucleo.NucleoNativo
 import app.seguridad.nucleo.NucleoPk
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -71,6 +72,18 @@ class IdentidadRustTest {
             }
             assertArrayEquals("$i, la semilla es de quien llama", antes, semilla)
         }
+    }
+
+    /** B-2 de la revisión de la 2.8: la copia del mensaje se borra al firmar y al comprobar, y es una sola. */
+    @Test fun elMensajeSeBorra() = Identity(ByteArray(32) { 5 }).use { yo ->
+        val datos = ByteArray(1024 * 1024) { 7 }
+        lateinit var firma: ByteArray
+        fun borrados(f: () -> Unit): Long = NucleoNativo.probarBorrados().let { antes ->
+            f()
+            NucleoNativo.probarBorrados() - antes
+        }
+        for ((que, n) in listOf("firmar" to borrados { firma = yo.sign(etiqueta, datos) }, "comprobar" to borrados { assertTrue(verify(yo.edPublic, etiqueta, datos, firma)) }))
+            assertTrue("$que: $n bytes", n in datos.size..datos.size * 3L / 2)
     }
 
     /** La huella es la misma con claves cualesquiera, que no tienen por qué ser puntos. */
