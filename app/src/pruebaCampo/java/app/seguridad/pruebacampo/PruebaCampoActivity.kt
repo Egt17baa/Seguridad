@@ -9,12 +9,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
+import android.os.PersistableBundle
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,11 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -71,24 +69,43 @@ import java.util.Locale
 class PruebaCampoActivity : ComponentActivity() {
     private val campos: CamposViewModel by viewModels()
 
-    /** The scripts ask for the summary dozens of times: this does what three of the buttons do, and restarts the input, without reading the screen. */
+    /** H-8, on this side of Android: a connection of our field that is used again when it is no longer the one in use. */
+    private var guardada: InputConnection? = null
+
+    /** What the scripts ask for dozens of times: what some of the buttons do, and a few things only for them, without reading the screen. */
     private val ordenes = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val propios = if ((application as SeguridadApp).nucleoListo) campos.propios else null
             resultCode = RESULT_OK
-            resultData = when {
-                propios == null -> SIN_CAMPOS
-                intent.getStringExtra("orden") == "resumen" -> resumenes(campos, propios)
-                intent.getStringExtra("orden") == "vacia" -> vaciaTodo(propios)
-                intent.getStringExtra("orden") == "pon" -> ponPrueba()
-                // As Android itself does it: the focused field gets a new connection while the keyboard is writing.
-                intent.getStringExtra("orden") == "reinicia" -> currentFocus?.let {
-                    getSystemService(InputMethodManager::class.java).restartInput(it)
-                    HECHO
-                } ?: SIN_CAMPO
-                else -> "orden desconocida"
-            }
+            resultData = if (propios == null) SIN_CAMPOS else responde(propios, intent.getStringExtra("orden"), intent.getStringExtra("u"), intent.getIntExtra("n", 0))
         }
+    }
+
+    private fun responde(propios: List<CampoSecreto>, orden: String?, u: String?, n: Int): String = when (orden) {
+        "resumen" -> resumenes(campos, propios)
+        "vacia" -> vaciaTodo(propios)
+        "pon" -> unidadesDeHex(u ?: "")?.let { pon(it.ifEmpty { PRUEBA }) } ?: "hexadecimal no válido"
+        "portapapeles" -> portapapeles()
+        "ver", "oculta" -> {
+            campos.ver = orden == "ver"
+            HECHO
+        }
+        "cuentas" -> propios[0].logica.cuentas().joinToString(" ")
+        // As Android itself does it: the focused field gets a new connection while the keyboard is writing.
+        "reinicia" -> currentFocus?.let {
+            getSystemService(InputMethodManager::class.java).restartInput(it)
+            HECHO
+        } ?: SIN_CAMPO
+        "guarda" -> (currentFocus as? CampoSecretoView)?.onCreateInputConnection(EditorInfo())?.let {
+            guardada = it
+            HECHO
+        } ?: SIN_CAMPO
+        // What it returns says nothing (the base class always returns false): the text of the fields does.
+        "vieja" -> guardada?.let {
+            tecla(n, 0, it)
+            HECHO
+        } ?: SIN_CAMPO
+        else -> "orden desconocida"
     }
 
     override fun onDestroy() {
@@ -127,7 +144,7 @@ class PruebaCampoActivity : ComponentActivity() {
             NoLearningInput {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CampoPropio(campos, propios[0], PROPIO, ver = campos.ver)
-                    ConIntro { PasswordField(campos.deHoy, { campos.deHoy = it }, label = DE_HOY) }
+                    PasswordField(campos.deHoy, { campos.deHoy = it }, label = DE_HOY)
                     CampoPropio(campos, propios[1], PROPIO_2)
                     CampoPropio(campos, propios[2], PROPIO_NUMERICO, numerico = true, siguiente = false)
                     // The options of the search of the vault, letter by letter (VaultList.kt).
@@ -157,7 +174,7 @@ class PruebaCampoActivity : ComponentActivity() {
             Boton(DIALOGO) { campos.dialogo = true }
             Boton(RESUMEN) { campos.resultado = resumenes(campos, propios) }
             Boton(PORTAPAPELES) { campos.resultado = portapapeles() }
-            Boton(PONER_PRUEBA) { campos.resultado = ponPrueba() }
+            Boton(PONER_PRUEBA) { campos.resultado = pon(PRUEBA) }
             Boton(BASURA) { campos.resultado = basura() }
             Boton(VACIAR_TODO) { campos.resultado = vaciaTodo(propios) }
             // The views and their connections stay: the late orders of the keyboard are the test (B10).
@@ -179,19 +196,6 @@ class PruebaCampoActivity : ComponentActivity() {
     /** The control of B2: today's field where nobody asks the keyboard not to learn. */
     @Composable
     private fun FueraDeLaMarca(campos: CamposViewModel) = PasswordField(campos.deHoySinMarca, { campos.deHoySinMarca = it }, label = DE_HOY_SIN_MARCA)
-
-    /** Enter goes to the next field, as in ours. The app's [PasswordField] has no way to ask for it. */
-    @Composable
-    private fun ConIntro(contenido: @Composable () -> Unit) {
-        val foco = LocalFocusManager.current
-        Box(
-            Modifier.onPreviewKeyEvent {
-                if (it.key != Key.Enter && it.key != Key.NumPadEnter) return@onPreviewKeyEvent false
-                if (it.type == KeyEventType.KeyDown) foco.moveFocus(FocusDirection.Next)
-                true
-            },
-        ) { contenido() }
-    }
 
     @Composable
     private fun CampoPropio(
@@ -232,8 +236,11 @@ class PruebaCampoActivity : ComponentActivity() {
     @Composable
     private fun Boton(texto: String, alPulsar: () -> Unit) = Button(onClick = alPulsar, modifier = Modifier.fillMaxWidth()) { Text(texto) }
 
-    private fun ponPrueba(): String {
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, PRUEBA))
+    /** Without the notice that Android shows over the screen, which could cover a field: an emulator lets any app ask for that. */
+    private fun pon(texto: String): String {
+        val clip = ClipData.newPlainText(null, texto)
+        clip.description.extras = PersistableBundle().apply { putBoolean("com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY", true) }
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
         return HECHO
     }
 

@@ -2,9 +2,12 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.pruebacampo
 
+import android.view.KeyEvent
 import android.view.inputmethod.InputConnection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
 
@@ -67,6 +70,19 @@ class TecladoDePruebaTest {
         assertEquals(listOf("setSelection(2,2)"), pide("selecciona", n = 2))
         assertEquals("the script goes on after a refusal, and only then", "hecho", escribe("selecciona", "", 2, conexion(vale = false)))
         assertEquals("rechazado", escribe("lote", "ef", 1, conexion(vale = false)))
+    }
+
+    /** A key goes to the window of the app and not through the text: down and up, and nothing else (task 0b.7). */
+    @Test
+    fun unaTeclaBajaYSube() {
+        val acciones = mutableListOf<Int>()
+        assertTrue(bajaYSube { acciones += it; true })
+        assertEquals(listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP), acciones)
+        for (falla in acciones.toList()) assertFalse(bajaYSube { it != falla })
+        // A key is never left down.
+        acciones.clear()
+        bajaYSube { acciones += it; false }
+        assertEquals(2, acciones.size)
     }
 
     /** The answer is what tells the script which step failed, and why. */

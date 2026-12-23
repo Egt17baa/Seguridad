@@ -17,134 +17,13 @@
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
+# shellcheck source=scripts/emulador/campo.sh
+source "$(dirname "${BASH_SOURCE[0]}")/campo.sh"
 apk="${1:?uso: campo-contrato.sh <apk de prueba-campo>}"
-paquete="io.github.egt17baa.seguridad.pruebacampo"
-teclado="$paquete/app.seguridad.pruebacampo.TecladoDePrueba"
-fuente="app/src/pruebaCampo/java/app/seguridad/pruebacampo/OrdenesDePrueba.kt"
-al_teclado="$(texto_de ORDEN_AL_TECLADO "$fuente")"
-a_la_pantalla="$(texto_de ORDEN_A_LA_PANTALLA "$fuente")"
-ESPERA="${EMULADOR_ESPERA:-45}"
-export ADB_TOPE="${ADB_TOPE:-60}"
-# The text fields of the screen, from the top (PruebaCampoActivity.kt).
-declare -A SITIO=(["Propio"]=1 ["De hoy"]=2 ["Propio 2"]=3 ["Propio numérico"]=4 ["Buscar"]=5 ["De hoy sin marca"]=6)
-CUANTOS=6
-# «Clavero-93», what row 1 writes.
-CLAVE=0043006c0061007600650072006f002d00390033
-
 titulo "El contrato del campo con el teclado (B1, B2 y B3)"
-py autoprueba
-comprobar_apk "$apk" "$paquete"
-instala "$apk" "$paquete"
+comienza "$apk"
 py secuencias > "$trabajo/secuencias.txt"
-
-n_ordenes=0 n_resumenes=0 n_pantallas=0 n_tarde=0
-declare -A fallos=() mala=() apuntado=() avisos_al_elegir=()
-orden_de_fallos=()
-# fallo <row, or the measure> <text>: said at once the first time; all of them again at the end.
-fallo() {
-    local que="$1: $2"
-    mala[$1]=1
-    if [ -z "${fallos[$que]:-}" ]; then orden_de_fallos+=("$que"); echo "FALLA (vez $vez) $que"; fi
-    fallos[$que]=$((${fallos[$que]:-0} + 1))
-}
-
-# What an answer of the test app may be, so that nothing else reaches the log.
-dato() { tr -d '\r' < "$1" | sed -n 's/^Broadcast completed: result=-1, data="\([0-9a-zñóíá -]*\)"$/\1/p'; }
-# ordena <order> [hex] [n]: to the keyboard; its answer in $dicho. Not in a $(…): it counts.
-ordena() {
-    local args=(--es orden "$1")
-    if [ -n "${2:-}" ] && [ "$2" != - ]; then args+=(--es u "$2"); fi
-    if [ -n "${3:-}" ]; then args+=(--ei n "$3"); fi
-    n_ordenes=$((n_ordenes + 1))
-    if ! adb_ shell am broadcast -p "$paquete" -a "$al_teclado" "${args[@]}" > "$trabajo/teclado.txt" 2>&1; then dicho="adb no responde"; return 1; fi
-    dicho="$(dato "$trabajo/teclado.txt")"
-    if [ -z "$dicho" ]; then dicho="nada (el teclado no está en marcha o su respuesta no se entiende)"; return 1; fi
-}
-escribe() { ordena "$@" && [ "$dicho" = hecho ]; }
-# To the screen: resumen, vacia, reinicia, pon.
-pantalla_dice() {
-    if [ "$1" = resumen ]; then n_resumenes=$((n_resumenes + 1)); fi
-    adb_ shell am broadcast -p "$paquete" -a "$a_la_pantalla" --es orden "$1" > "$trabajo/resumen.txt" 2>&1
-}
-hay_texto() { pantalla_dice resumen && quien="$(py quien "$trabajo/resumen.txt")" || quien="la pantalla no responde"; }
-# mira <field> <row> <step> [alterada]: the judgement in $juicio. A second look, a second later, and it says so if it was late.
-mira() {
-    pantalla_dice resumen || true
-    juicio="$(py juzga "$trabajo/resumen.txt" "$@")"
-    if [ -n "${4:-}" ] || [[ "$juicio" != distinto:* ]]; then return 0; fi
-    sleep 1
-    pantalla_dice resumen || true
-    juicio="$(py juzga "$trabajo/resumen.txt" "$@")"
-    if [[ "$juicio" != distinto:* ]]; then n_tarde=$((n_tarde + 1)); fi
-}
-
-# How many times Android has given the keyboard a field, and what that field asks for: $arranques, $tipo, $opciones and $inicial.
-editor() {
-    ordena editor || return 1
-    read -r arranques tipo opciones inicial <<< "$dicho"
-    [[ "$arranques" =~ ^[0-9]+$ ]]
-}
-# espera_editor <starts before>: until the keyboard has a field given to it after that and nothing more comes for a while. If
-# it had it already, Android may not give it again: then the last one is good, after waiting.
-espera_editor() {
-    local fin=$((SECONDS + 12)) antes=""
-    while [ "$SECONDS" -lt "$fin" ]; do
-        if editor && [ "$tipo" != - ] && [ "$arranques" != "$1" ] && [ "$arranques" = "$antes" ]; then return 0; fi
-        antes="${arranques:-}"
-        sleep 0.5
-    done
-    editor && [ "$tipo" != - ]
-}
-
-# toca_campo <field>: touches it in its place, and waits until the keyboard has it.
-toca_campo() {
-    local xy="" antes intento
-    for intento in 1 2 3 4 5 6; do
-        n_pantallas=$((n_pantallas + 1))
-        if pantalla && xy="$(py campo "$trabajo/ui.xml" "$paquete" "${SITIO[$1]}" "$CUANTOS" 2> /dev/null)"; then break; fi
-        xy=""
-        # The page may be scrolled down.
-        if [ "$intento" -gt 1 ]; then adb_ shell input swipe 1000 600 1000 1100 200 > /dev/null 2>&1 || true; fi
-        sleep 1
-    done
-    if [ -z "$xy" ]; then
-        motivo="no se ven sus $CUANTOS campos de texto a la vez ($(py cuantos "$trabajo/ui.xml" "$paquete" 2> /dev/null || echo 0) nodos de la app)"
-        return 1
-    fi
-    editor || true
-    antes="${arranques:-0}"
-    # shellcheck disable=SC2086
-    adb_ shell input tap $xy > /dev/null 2>&1 || { motivo="no se puede tocar la pantalla"; return 1; }
-    espera_editor "$antes" || { motivo="tras tocarlo, el teclado no tiene ningún campo ($dicho)"; return 1; }
-}
-
-# limpia: the keyboard itself deletes everything; if it cannot, the screen does, and the field has to be touched again.
-limpia() {
-    if escribe termina && escribe borra - 5000; then
-        hay_texto
-        if [ "$quien" = nadie ]; then return 0; fi
-    fi
-    return 1
-}
-# enfoca <field>: touched, empty and proved to be the one that gets what is typed.
-enfoca() {
-    local intento
-    motivo=""
-    for intento in 1 2 3; do
-        pantalla_dice vacia || true
-        if toca_campo "$1"; then
-            if escribe confirma 0037; then
-                hay_texto
-                if [ "$quien" = "$1 1" ] && limpia; then return 0; fi
-                motivo="al escribir una letra tiene texto: $quien"
-            else
-                motivo="al escribir una letra, el teclado dice: $dicho"
-            fi
-        fi
-        sleep 1
-    done
-    return 1
-}
+declare -A apuntado=() avisos_al_elegir=()
 
 # cambia_de_teclado: to another one and back, as from its button. The new session has its own count of starts.
 cambia_de_teclado() {
@@ -153,7 +32,8 @@ cambia_de_teclado() {
     [ -n "$otro" ] || { dicho="no hay otro teclado"; return 1; }
     adb_ shell ime set "$otro" > /dev/null 2>&1 || { dicho="no se puede poner el otro teclado"; return 1; }
     sleep 2
-    adb_ shell ime set "$teclado" > /dev/null 2>&1 || { dicho="no se puede volver al teclado de prueba"; return 1; }
+    [ "$(teclado_en_uso)" = "$otro" ] || { dicho="Android no pone el otro teclado"; return 1; }
+    pon_teclado "$paquete" 20 > /dev/null || { dicho="no se puede volver al teclado de prueba: $motivo"; return 1; }
     sleep 1
     espera_editor ninguno || { dicho="el teclado, al volver, no tiene campo"; return 1; }
     dicho=hecho
@@ -186,15 +66,25 @@ paso() {
     esac
 }
 
+como_vuelve() { if [ -n "$recuperado" ]; then echo "vuelve al tocar otro campo"; else echo "vuelve al tocarlo"; fi; }
+# retoma <field>: after a row that failed, for the next one.
+retoma() {
+    if enfoca "$1"; then echo "«$1» $(como_vuelve)."; else echo "«$1» no vuelve: $motivo."; fi
+}
+
 # una_fila <field> <row>: its steps, one by one, with the field looked at after each one. 1 if the field cannot be used at all.
 una_fila() {
     local campo="$1" fila="$2" n_paso de orden hex n nombre
     nombre="Fila $fila en «$campo»"
-    if ! limpia && ! enfoca "$campo"; then fallo "«$campo»" "se deja en la fila $fila, que no puede empezar con el campo vacío: $motivo"; return 1; fi
+    # Each row begins with a field that writes, whatever the one before did to it.
+    if ! recibe "$campo"; then
+        if ! enfoca "$campo"; then fallo "«$campo»" "se deja en la fila $fila, que no puede empezar: $motivo"; return 1; fi
+        fallo "«$campo»" "al empezar la fila $fila no recibía lo que se escribe; $(como_vuelve)"
+    fi
     while read -r n_paso de orden hex n <&3; do
         if ! paso "$orden" "$hex" "$n"; then
             fallo "$nombre" "paso $n_paso de $de ($orden): $dicho"
-            enfoca "$campo" || true
+            retoma "$campo"
             return 0
         fi
         if [ "$orden" = lote ] && [ "$campo" = Propio ] && [ "$avisos" != 1 ]; then fallo "$nombre" "paso $n_paso de $de (lote): el teclado recibe $avisos avisos y tenía que recibir 1"; fi
@@ -207,7 +97,7 @@ una_fila() {
                 ;;
             *)
                 fallo "$nombre" "paso $n_paso de $de ($orden): ${juicio#distinto: }"
-                enfoca "$campo" || true
+                retoma "$campo"
                 return 0
                 ;;
         esac
@@ -240,15 +130,7 @@ b3_y_b2() {
     [ "$quien" = "$1 9" ] || fallo "Editor de «$1»" "el editor leído es de otro campo (tras borrar, tiene texto: $quien)"
 }
 
-adb_ shell settings put secure show_ime_with_hard_keyboard 1 > /dev/null 2>&1 || falla "No se puede poner el ajuste del teclado en pantalla."
-adb_ shell "ime enable '$teclado' && ime set '$teclado'" > "$trabajo/ime.txt" 2>&1 || falla "Android no acepta el teclado de prueba."
-adb_ shell am start -W -n "$paquete/app.seguridad.pruebacampo.PruebaCampoActivity" > /dev/null 2>&1 || falla "No se abre la app de prueba."
-fin=$((SECONDS + ESPERA))
-until pantalla_dice resumen && py quien "$trabajo/resumen.txt" > /dev/null 2>&1; do
-    [ "$SECONDS" -lt "$fin" ] || falla "La pantalla de prueba no responde (¿sin núcleo, o cerrada? proceso: $(pid_de "$paquete"))."
-    sleep 1
-done
-pid="$(pid_de "$paquete")"
+abre_la_prueba
 
 vez=0
 enfoca "De hoy" || falla "Control: no se puede escribir en «De hoy»: $motivo."
@@ -304,8 +186,5 @@ for nombre in "Fila 14 en «De hoy»" "Fila 17 en «De hoy»" "Fila 18 en «De h
 done
 di "Se apunta. Avisos al teclado tras elegir un sitio que no es el final: «De hoy», ${avisos_al_elegir["De hoy"]:-sin medir}; «Propio», ${avisos_al_elegir["Propio"]:-sin medir}."
 di "Lecturas: $n_ordenes órdenes al teclado, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s."
-if [ "${#orden_de_fallos[@]}" -gt 0 ]; then
-    for que in "${orden_de_fallos[@]}"; do di "$que (${fallos[$que]} de 3 veces)."; done
-    falla "El contrato no se cumple: fallos distintos, ${#orden_de_fallos[@]}, arriba."
-fi
+cuenta_fallos "El contrato no se cumple"
 echo "El contrato se cumple."

@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.pruebacampo
 
+import android.os.SystemClock
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import android.view.inputmethod.InputConnection
 
 /** The orders of the scripts: [ORDEN_AL_TECLADO] for the test keyboard and [ORDEN_A_LA_PANTALLA] for the screen. */
@@ -29,10 +32,11 @@ internal fun unidadesDeHex(hex: String?): String? {
  *
  * `letras` ([u], [n] times, one letter at a time), `confirma` ([u] at once), `compone` ([u], growing one letter at a time),
  * `termina`, `borra` ([n] units), `borraPuntos` ([n] code points), `accion` and `menu` ([n], the id),
+ * `tecla` ([n], with the modifiers [m]: a key, which goes to the window of the app and not through the text),
  * `lote` (what was being composed ends, and [u] is composed and confirmed, all in one batch) and `selecciona` ([n], the place of
  * the cursor; whether the field took it, a keyboard is not told).
  */
-internal fun escribe(orden: String, u: String, n: Int, ic: InputConnection?): String {
+internal fun escribe(orden: String, u: String, n: Int, ic: InputConnection?, m: Int = 0): String {
     if (ic == null) return SIN_CAMPO
     val bien = when (orden) {
         "letras" -> letras(u, n, ic) ?: return SIN_RESPUESTA
@@ -44,6 +48,7 @@ internal fun escribe(orden: String, u: String, n: Int, ic: InputConnection?): St
         "accion" -> ic.performEditorAction(n)
         "menu" -> ic.performContextMenuAction(n)
         "lote" -> lote(u, ic)
+        "tecla" -> tecla(n, m, ic)
         "selecciona" -> {
             ic.setSelection(n, n)
             true
@@ -72,6 +77,15 @@ private fun letras(u: String, n: Int, ic: InputConnection): Boolean? {
     }
     return true
 }
+
+/** A key as a keyboard sends it: down and up, with the modifiers [m] (KeyEvent.META_*). */
+internal fun tecla(n: Int, m: Int, ic: InputConnection): Boolean = bajaYSube { accion ->
+    val ahora = SystemClock.uptimeMillis()
+    ic.sendKeyEvent(KeyEvent(ahora, ahora, accion, n, 0, m, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_SOFT_KEYBOARD))
+}
+
+/** Both, also if the first one is refused. */
+internal fun bajaYSube(manda: (Int) -> Boolean): Boolean = manda(KeyEvent.ACTION_DOWN) and manda(KeyEvent.ACTION_UP)
 
 private fun lote(u: String, ic: InputConnection): Boolean {
     ic.beginBatchEdit()

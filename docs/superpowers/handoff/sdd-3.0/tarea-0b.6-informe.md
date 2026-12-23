@@ -97,3 +97,25 @@ Una vez, al final, con la ronda de la revisión y esta tarea juntas. Confirmado:
 
 - «Teclado de prueba de Clavero (no usar)», el nombre del teclado en los ajustes de Android. Solo en la app de prueba, que no se publica.
 - README, la línea nueva de **emulador-campo** y las dos menciones en las listas de trabajos.
+
+## Después de la CI #184: el campo se quedaba sin teclado (fila 18)
+
+**El fallo es del campo**, no del guion. Tras cambiar de teclado, «Propio» no recibía nada más, y tocarlo otra vez no lo arreglaba.
+
+**La causa.** El código está leído en AOSP (`InputMethodManager` y `RemoteInputConnectionImpl`, `android-16.0.0_r1`) y la secuencia, reproducida en un test sin Android; que Android la siga así lo confirmará la CI:
+
+1. Al irse el teclado viejo, Android cierra la conexión y pide otra, la A, que es la que recibe el teclado nuevo (`MSG_UNBIND`).
+2. Cuando el teclado nuevo queda unido, Android **pide otra más, la B, y la tira**: sigue con la A (`startInputInner` con `BOUND_TO_IMMS`; «finished by someone else»).
+3. Nuestra vista retiraba la anterior cada vez que Android pedía una. Retiró la A, la buena. La B, que nadie usa, parecía viva, así que tampoco actuaba el arreglo de H-2.
+
+La fila 17 iba bien porque `restartInput` sí se queda con la nueva. No hace falta cambiar de teclado para verlo: por el código, también puede pasar con el primer campo que se toca, si el teclado aún no estaba unido.
+
+**El arreglo** (`TurnoDelTeclado.kt`): pedir una conexión no cambia nada. Toma el turno la primera orden que llega por ella; entonces se retira la anterior y se cierra lo que dejó abierto, composición y lote (H-1). Sin foco se retiran todas, también las que no se han usado (H-8).
+
+**Rojo antes.** Con las reglas de antes, `TurnoDelTecladoTest` fallaba en 3 de 5: `laQueAndroidPideYTiraNoDejaSinTeclado`, `pedirUnaNoTocaLaComposicion` y `cerrarUnaSinUsarNoTocaNada`. Los de H-1 y de H-2 con H-8 ya pasaban y siguen pasando.
+
+**El guion.** Cada fila empieza escribiendo una letra para comprobar que el campo la recibe: que esté vacío no lo demuestra. Si no la recibe, lo toca; si no basta, toca antes otro campo, y dice cuál de las dos hizo falta. Con el fallo provocado en el doble, falla solo la fila 18 y se miden las demás. Lo esperado no ha cambiado.
+
+**Avisos tras elegir un sitio que no es el final (H-4).** «De hoy» mueve el cursor y avisa: 1. «Propio» lo rechaza y no avisa: 0. El riesgo es que el teclado crea que el cursor sí se movió. Android no deja repetirle el mismo sitio con `updateSelection` (solo pasa los cambios), así que el único remedio es `restartInput`. **No hace falta con Gboard** (CI #185, 3 de 3): tras deslizar sobre el espacio o sobre borrar, la letra siguiente va al final y un borrado quita justo una. No se añade.
+
+**La fila 17 en «De hoy».** Quedan 3 unidades y no 5: tras el reinicio, la letra nueva sustituye a lo que se estaba componiendo (sería `abe`, deducido del largo). Es el defecto H-1, que hoy tiene el campo de Compose y el propio no.
