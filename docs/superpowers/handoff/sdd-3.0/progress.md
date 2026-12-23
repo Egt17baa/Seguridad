@@ -611,3 +611,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **V-1 (Menor):** un trozo de 4 es lo normal por azar, no de 3. Comparar con un patrón que no se escribe, o avisar desde 5, y corregir `0bis-medidas.md:63`.
 - **V-2 (Info):** en la 0b.10, el 0 del campo propio solo vale con el control en 1 o más. **V-3 (Info):** cabecera de `campo-memoria.sh:11`.
 - CI #195 (`51316963955`, `c20112d4`): acabada; todos los trabajos que corren, en verde, también `emulador-campo`. El cierre de P queda completo.
+- Android 9 (0b.10, paso 1): CI #197 (`51332705223`, `e3d8e344`), lanzada en paralelo con la #196; el commit del flujo, deshecho en `5862bb4a`. V-1 y V-3 del repaso de la 0b.9, hechos (`ecc05639`).
