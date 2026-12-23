@@ -134,7 +134,7 @@ fn copiar_bytes_con_sitio(
     let n = array.len(env)?;
     let mut copia = Zeroizing::new(Vec::new());
     reservar(&mut copia, n.checked_add(sitio).ok_or(Codigo::SinMemoria)?)?;
-    anadir_bytes(env, array, n, &mut copia)?;
+    anadir_tramo(env, array, 0, n, &mut copia)?;
     Ok(copia)
 }
 
@@ -147,23 +147,42 @@ fn hay_sitio(copia: &Vec<u8>, n: usize) -> Result<(), Codigo> {
     Ok(())
 }
 
-/// Copia los `n` bytes de `array` detrás de lo que ya hay en `copia`, que tiene que tener sitio ([`hay_sitio`]): aquí no se
-/// reserva.
-fn anadir_bytes(
+/// Añade a `copia` los `n` bytes de `array` que hay desde `en`, por trozos. `copia` ya trae el sitio ([`hay_sitio`]):
+/// aquí no se reserva.
+fn anadir_tramo(
     env: &Env<'_>,
     array: &JByteArray<'_>,
+    en: usize,
     n: usize,
     copia: &mut Vec<u8>,
 ) -> Result<(), Codigo> {
     hay_sitio(copia, n)?;
     let mut trozo = Zeroizing::new([0i8; TROZO]);
-    let mut leidos = 0;
-    while leidos < n {
-        let k = (n - leidos).min(TROZO);
-        let inicio = jsize::try_from(leidos).map_err(|_| Codigo::ArgumentoInvalido)?;
+    let mut hechos = 0;
+    while hechos < n {
+        let k = (n - hechos).min(TROZO);
+        let inicio = jsize::try_from(en + hechos).map_err(|_| Codigo::ArgumentoInvalido)?;
         array.get_region(env, inicio, &mut trozo[..k])?;
         copia.extend(trozo[..k].iter().map(|b| b.cast_unsigned()));
-        leidos += k;
+        hechos += k;
+    }
+    Ok(())
+}
+
+/// Deja `datos` en `array` desde `en`, por trozos y sin `unsafe`, como [`anadir_tramo`].
+fn escribir_tramo(
+    env: &Env<'_>,
+    array: &JByteArray<'_>,
+    en: usize,
+    datos: &[u8],
+) -> Result<(), Codigo> {
+    let mut trozo = Zeroizing::new([0i8; TROZO]);
+    for (i, parte) in datos.chunks(TROZO).enumerate() {
+        for (d, s) in trozo.iter_mut().zip(parte) {
+            *d = s.cast_signed();
+        }
+        let inicio = jsize::try_from(en + i * TROZO).map_err(|_| Codigo::ArgumentoInvalido)?;
+        array.set_region(env, inicio, &trozo[..parte.len()])?;
     }
     Ok(())
 }

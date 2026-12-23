@@ -50,7 +50,7 @@ fun <T> prestada(contrasena: String, f: (CharArray) -> T): T {
  * Lo que un lado ha escrito en una salida que quien llama borra si falla. Apunta cuándo se vacía y si se cierra, y con
  * [lanza] falla al llegar al byte [fallaEn], después de quedarse con los de antes, como un disco lleno.
  */
-class Salida(private val fallaEn: Int = Int.MAX_VALUE, private val lanza: Exception? = null) : ByteArrayOutputStream() {
+open class Salida(private val fallaEn: Int = Int.MAX_VALUE, private val lanza: Exception? = null) : ByteArrayOutputStream() {
     /** Cuántos bytes había en cada `flush`. */
     val vaciada = mutableListOf<Int>()
     var cerrada = 0

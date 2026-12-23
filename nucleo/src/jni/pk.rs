@@ -11,7 +11,7 @@ use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 use zeroize::Zeroizing;
 
-use super::{anadir_bytes, copiar_bytes, copiar_fijo, copiar_utf16, entrada};
+use super::{anadir_tramo, copiar_bytes, copiar_fijo, copiar_utf16, entrada};
 use crate::error::Codigo;
 use crate::manejador::Tabla;
 use crate::pk::FIRMA_SUELTA;
@@ -38,8 +38,8 @@ fn copiar_etiquetado(
     let (n, m) = (etiqueta.len(env)?, datos.len(env)?);
     let mut mensaje = Zeroizing::new(Vec::new());
     reservar(&mut mensaje, n.checked_add(m).ok_or(Codigo::SinMemoria)?)?;
-    anadir_bytes(env, etiqueta, n, &mut mensaje)?;
-    anadir_bytes(env, datos, m, &mut mensaje)?;
+    anadir_tramo(env, etiqueta, 0, n, &mut mensaje)?;
+    anadir_tramo(env, datos, 0, m, &mut mensaje)?;
     Ok(mensaje)
 }
 
@@ -193,7 +193,7 @@ extern "system" fn firma_archivo_datos<'local>(
         }
         let mut datos = Zeroizing::new(Vec::new());
         reservar(&mut datos, n)?;
-        anadir_bytes(env, &bytes, n, &mut datos)?;
+        anadir_tramo(env, &bytes, 0, n, &mut datos)?;
         FIRMAS_DE_ARCHIVO.con(id, |archivo| archivo.datos(&datos))
     });
 }

@@ -298,7 +298,7 @@ class CryptoTest {
         val secret = Secret.Password(password.toCharArray())
         val header = newHeader(Header.KIND_FILE, Aead.AES_256_GCM, secret, FAST, secureRandom)
         val aad = header.bytes()
-        val key = keyForHeader(secret, header, PasswordUse.NEW)
+        val key = argon2id(secret.chars, header.salt, header.kdf, use = PasswordUse.NEW)
         val out = ByteArrayOutputStream()
         out.write(aad)
         val sealedName = aead(Aead.AES_256_GCM, true, key, streamNonce(header.nonce, 0, false), aad, name.toByteArray(Charsets.UTF_8))
