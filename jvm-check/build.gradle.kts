@@ -59,8 +59,8 @@ tasks.test {
     // SourceTextsTest, PlatformSourcesTest). The same list is in app/build.gradle.kts. Plain files, resolved at
     // configuration time: configuration-cache safe.
     inputs.files(
-        "../README.md", "../NOTICE", "../SECURITY.md",
-        "../docs/privacidad.html", "../docs/ficha-google-play.md", "../docs/PUBLICAR.md",
+        "../README.md", "../NOTICE", "../SECURITY.md", "../.gitignore",
+        "../docs/privacidad.html", "../docs/ficha-google-play.md", "../docs/PUBLICAR.md", "../docs/PUBLICAR-PLAY.md",
         "../docs/superpowers/specs/2026-10-27-seguridad-1.3.0-textos.md",
         "../.github/workflows/build-apk.yml",
         "../app/build.gradle.kts", "../app/src/main/AndroidManifest.xml",

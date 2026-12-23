@@ -115,8 +115,9 @@ class FinalLegalReviewTest {
     }
 
     @Test
-    fun o3ToO8ThePlayConsoleStepsAreInPublicar() {
-        val pub = flat(read("docs/PUBLICAR.md"))
+    fun o3ToO8ThePlayConsoleStepsAreInPublicarPlay() {
+        // 3.0, task P.10: what is of Google Play moved, as it was, to its own document.
+        val pub = flat(read("docs/PUBLICAR-PLAY.md"))
         // O-3, owner's option A.
         assertTrue("Responde **«No»** a «¿Tu app recoge o comparte alguno de los tipos de datos de usuario obligatorios?»" in pub)
         assertFalse("tratamiento efímero" in pub)
@@ -133,13 +134,13 @@ class FinalLegalReviewTest {
         assertTrue("1-2-2027" in pub)
         // O-7.
         assertTrue("actualiza la fecha de la política el día que se publique y publica `docs/privacidad.html` en GitHub Pages antes de enviar la app a revisión" in pub)
-        // The owner sets the publication day (PUBLICAR 3.5): only the format, and never older than the reviewed policy.
+        // The owner sets the publication day (PUBLICAR-PLAY 3.5): only the format, and never older than the reviewed policy.
         val date = policyDate(policy())
         assertFalse("older than the reviewed policy: $date", date.isBefore(LocalDate.of(2026, 10, 31)))
         // O-8: the developer name is the policy's.
         assertTrue("**Nombre de desarrollador:** «Egt17baa»" in pub)
         // The owner's open actions.
-        assertTrue("Acciones pendientes del dueño" in pub)
+        assertTrue("## 9. Acciones pendientes del dueño" in read("docs/PUBLICAR.md"))
     }
 
     @Test

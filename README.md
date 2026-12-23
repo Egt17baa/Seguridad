@@ -1,5 +1,7 @@
 # Clavero
 
+**¿Ya usas Clavero 2.1.2 o anterior?** La 3.0 no se instala encima. No desinstales nada todavía: lee antes [cómo pasar a la 3.0](#si-ya-usas-clavero-cómo-pasar-a-la-30). Si desinstalas sin una copia, pierdes lo guardado.
+
 **Clavero, antes «Seguridad».** Hasta la 1.2.2 la app se llamaba «Seguridad»; desde la 1.3.0 solo cambia el nombre visible. Es la misma app, con el mismo identificador (`io.github.egt17baa.seguridad`) y los mismos formatos: se instala encima de la 1.2.2 y abre la bóveda, las copias y los archivos de antes. El repositorio y la dirección de la política de privacidad siguen siendo los de siempre.
 
 App Android de seguridad y criptografía, sin cuentas, sin nube propia y sin anuncios. La bóveda y los datos cifrados se guardan localmente en el móvil.
@@ -20,7 +22,24 @@ La mayor parte del código de Clavero se escribe con ayuda de un asistente de IA
 
 **Web:** <https://egt17baa.github.io/Seguridad/>
 
-**Identificador:** `io.github.egt17baa.seguridad` desde la 1.1.1 (antes `app.seguridad`). Android lo trata como otra app: para pasar de una versión anterior hay que exportar la bóveda en la antigua e importarla en la nueva (pasos en [`docs/PUBLICAR.md`](docs/PUBLICAR.md#2-descargar-el-apk-instalación-directa)).
+**Identificador:** `io.github.egt17baa.seguridad` desde la 1.1.1 (antes `app.seguridad`). Android lo trata como otra app: para pasar de una versión anterior hay que exportar la bóveda en la antigua e importarla en la nueva (pasos en [`docs/PUBLICAR.md`](docs/PUBLICAR.md#2-descargar-el-apk-e-instalarlo)).
+
+## Si ya usas Clavero: cómo pasar a la 3.0
+
+La 3.0 se instala como una app aparte y empieza vacía. **No borres la antigua hasta terminar.**
+
+1. Si tu Clavero es anterior a la 2.1.2, actualízalo antes a la 2.1.2.
+2. En la app antigua, abre una bóveda y ve a Ajustes → «Exportar bóveda». Hazlo **con cada bóveda** y apunta qué archivo es de cuál.
+3. Instala la 3.0 y pulsa «Importar una copia exportada». Te pedirá la contraseña maestra de esa bóveda.
+4. Si tienes más bóvedas, ve a «Bóvedas» → «Importar como bóveda nueva» con cada copia. No uses «Importar copia»: reemplaza la bóveda abierta.
+5. Mira en la 3.0 que está todo: contraseñas, códigos 2FA y adjuntos.
+6. Solo entonces, desinstala la antigua. Se borrará lo que quede en ella.
+
+Desde que importes, usa solo la nueva: lo que cambies en la antigua no pasa a la 3.0. Tendrás que volver a poner los ajustes (aspecto, bloqueo, portapapeles, modo sencillo y nivel de Argon2id), la huella y la copia automática, y dar otra vez el permiso de la cámara. Guarda las copias y sus contraseñas: sin la contraseña maestra, una copia no se puede abrir.
+
+Las dos apps tienen el mismo nombre y el mismo icono. La nueva es la que empieza vacía; también puedes mirar la versión en la información de la app, en los ajustes de Android.
+
+Para la copia automática de la 3.0, elige otra carpeta, distinta de la que usa la antigua.
 
 ## Funciones
 
@@ -187,7 +206,7 @@ Si sale igual, el código publicado da el APK publicado. No dice nada más: ni q
 - **medidas-arm64** (a mano, fuera de `main`): los tests y las medidas del núcleo en un servidor ARM. Las cifras salen en el resumen; no deja ningún artefacto.
 - **prueba-abort** (a mano, también desde `main`): la app de prueba de cómo se cierra el núcleo cuando falla. Deja el artefacto `Clavero-prueba-abort`, con otro identificador y firmado con la clave de prueba pública. No usa los secretos y no se publica.
 - **prueba-campo** (a mano, también desde `main`): la app de prueba de un campo de contraseña propio. Deja el artefacto `Clavero-prueba-campo`, con las mismas reglas que **prueba-abort**.
-- **emulador** y **emulador-16k** (a mano, fuera de `main`, después de **build**; **emulador**, además, después de **prueba-abort**): prueban en un emulador de Android el APK de **build** y, el primero, también la app de prueba: que el núcleo carga, que pasa su autoprueba y que un cierre suyo no deja un informe del sistema. El segundo, con páginas de memoria de 16 KB. Como en `main` no corren, se lanzan sobre el último commit de la rama antes de fusionar una versión ([docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 3.7).
+- **emulador** y **emulador-16k** (a mano, fuera de `main`, después de **build**; **emulador**, además, después de **prueba-abort**): prueban en un emulador de Android el APK de **build** y, el primero, también la app de prueba: que el núcleo carga, que pasa su autoprueba y que un cierre suyo no deja un informe del sistema. El segundo, con páginas de memoria de 16 KB. Como en `main` no corren, se lanzan sobre el último commit de la rama antes de fusionar una versión ([docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 9).
 - **emulador-campo** (a mano, fuera de `main`, después de **build** y **prueba-campo**): prueba la app del campo de contraseña con un teclado de prueba, con teclas y con el teclado de la imagen en español, en un emulador con la imagen de Google, y comprueba qué más se puede probar en él. No deja ningún artefacto.
 - **ensayo-publicar** (siempre, después de **build**): publica unos archivos inventados en un servidor local que hace de GitHub, con los fallos que puede dar (`scripts/publicar/ensayo-publicar.py`). No habla con GitHub.
 - **puerta** (etiquetas `v*` empujadas y ejecuciones a mano desde `main`): antes de pedirte nada, comprueba que el commit ya está en `main` y, con una etiqueta, que es una `vX.Y.Z` mayor que la anterior y sobre un descendiente del commit de todas las anteriores (`scripts/check-tag-order.sh`), que es el `versionName`, que tiene sus notas en `docs/versiones/` y que no hay ya una *release* con ese nombre (`scripts/publicar/puerta.sh`). Escribe en el resumen qué hace cada aprobación. **firma** y **publicar** la repiten al empezar, por si se aprueban tarde y ya ha salido otra versión.
@@ -202,13 +221,15 @@ Si sale igual, el código publicado da el APK publicado. No dice nada más: ni q
 | A mano desde `main` | **reproducible**, **ensayo-firma**, **puerta**, **firma**, **comprobar-firma**, **prueba-abort** y **prueba-campo** | de subida; con *Required reviewers* (paso 3), una aprobación. **prueba-abort** y **prueba-campo**, de prueba y sin aprobación |
 | A mano desde otra rama o desde una etiqueta | **reproducible**, **ensayo-firma**, **prueba-abort**, **prueba-campo**, **emulador**, **emulador-16k**, **emulador-campo** y **medidas-arm64** | de prueba (a mano sobre una etiqueta no se firma) |
 
-`.github/workflows/avisos.yml` es otro flujo, solo de lectura: una vez por semana, y a mano, busca avisos de seguridad de los crates del núcleo con las mismas órdenes que **nucleo**. Su trabajo **osv** (`scripts/avisos-osv.py`) pregunta además a OSV por los módulos de Gradle y por las acciones de los flujos: solo envía sus nombres y versiones, que son públicos. Los avisos aceptados están en `config/avisos-aceptados.txt`, cada uno con su motivo y una caducidad de 180 días como mucho; uno nuevo, caducado o que ya no existe pone el trabajo en rojo, y también si no se pudo preguntar. Los programados solo corren desde la rama por defecto, así que no hace nada hasta que la 3.0 esté en `main` ([docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 3.7).
+`.github/workflows/avisos.yml` es otro flujo, solo de lectura: una vez por semana, y a mano, busca avisos de seguridad de los crates del núcleo con las mismas órdenes que **nucleo**. Su trabajo **osv** (`scripts/avisos-osv.py`) pregunta además a OSV por los módulos de Gradle y por las acciones de los flujos: solo envía sus nombres y versiones, que son públicos. Los avisos aceptados están en `config/avisos-aceptados.txt`, cada uno con su motivo y una caducidad de 180 días como mucho; uno nuevo, caducado o que ya no existe pone el trabajo en rojo, y también si no se pudo preguntar. Los programados solo corren desde la rama por defecto, así que no hace nada hasta que la 3.0 esté en `main` ([docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 9).
 
 En los pull requests corren **build**, **jvm-check** y **nucleo**, que son las comprobaciones obligatorias de `main` (paso 1 de [Entorno de firma](#entorno-de-firma)).
 
-Todas las acciones están fijadas por SHA y los permisos son de solo lectura salvo en **publicar**, que puede escribir *releases* pero no ve los secretos. Ningún trabajo que compila recibe los secretos de firma: solo **firma**, que corre con una etiqueta `v*` empujada o una ejecución a mano desde `main` (su condición `if`). Así se firma solo al publicar (decisión del dueño, 31-10-2026): fusionar en `main` no pide ninguna aprobación: solo la piden una etiqueta `v*` o una ejecución a mano desde `main`. Si te llega una que no has lanzado tú, recházala: una sesión de agente con tu cuenta puede empujar una etiqueta o lanzar una ejecución. Cuando los secretos estén en el entorno `firma` y se hayan borrado del repositorio (ver [Entorno de firma](#entorno-de-firma)), solo los podrá leer el trabajo de ese entorno (**firma**), con las reglas que le pongas en GitHub. Hasta entonces son secretos del repositorio.
+Todas las acciones están fijadas por SHA y los permisos son de solo lectura salvo en **publicar**, que puede escribir *releases* pero no ve los secretos. Ningún trabajo que compila recibe los secretos de firma: solo **firma**, que corre con una etiqueta `v*` empujada o una ejecución a mano desde `main` (su condición `if`). Así se firma solo al publicar (decisión del dueño, 31-10-2026): fusionar en `main` no pide ninguna aprobación: solo la piden una etiqueta `v*` o una ejecución a mano desde `main`. Si te llega una que no has lanzado tú, recházala: una sesión de agente con tu cuenta puede empujar una etiqueta o lanzar una ejecución. Con los secretos solo en el entorno `firma` (ver [Entorno de firma](#entorno-de-firma)), solo los puede leer el trabajo de ese entorno (**firma**), con las reglas que le pongas en GitHub.
 
 La clave solo entra en un trabajo que no ejecuta Gradle, ni sus plugins, ni código de los crates: hasta la 2.1.3 firmaba el mismo Gradle que compilaba. Las comprobaciones de `main` y de la huella paran un error honrado (una etiqueta en otra rama, otro secreto), no a quien pueda cambiar `build-apk.yml` en `main` o meter código en `main`, porque cambiaría también esas comprobaciones. Lo que protege la clave son los ajustes de GitHub de [Entorno de firma](#entorno-de-firma).
+
+**Lo que ninguna comprobación ve.** Un complemento de Gradle o una dependencia ya fijados con su suma pueden cambiar el código del APK antes de firmarlo. Las comprobaciones de **build** corren en su misma máquina, y la compilación reproducible da lo mismo dos veces si las dos usan el mismo complemento. Lo reducen las sumas, que cada cambio en ellas se revisa como un cambio de seguridad, y que cualquiera puede recompilar y comparar.
 
 Las versiones publicadas hasta la 2.1.3 llevaban en el `versionCode` el número de ejecución de la CI. Desde la 3.0 está escrito en `app/build.gradle.kts`: mayor × 10000 + menor × 100 + parche (30000 para la 3.0.0). No renombres ni muevas `build-apk.yml`: los tests y los documentos lo citan.
 
@@ -268,11 +289,11 @@ Las macros procedurales y lo que solo usan ellas (`thiserror-impl`, `jni-macros`
 
 ## Firma
 
-Gradle no conoce la clave de subida: `assembleRelease` deja el APK sin firmar, y lo firma después `scripts/publicar/firmar.sh`, el mismo guion de la CI. Solo usa el esquema v2, como en todo lo publicado. Las contraseñas van en el entorno, nunca en los argumentos. Para firmar en local, con tu `.jks` fuera del repositorio:
+Gradle no conoce la clave de subida: `assembleRelease` deja el APK sin firmar, y lo firma después `scripts/publicar/firmar.sh`, el mismo guion de la CI. Solo usa el esquema v2, como en todo lo publicado. Las contraseñas van en el entorno, nunca en los argumentos. Para firmar en local, con tu almacén fuera del repositorio:
 
 ```bash
 export ANDROID_HOME=/ruta/al/android-sdk
-export CLAVE_BASE64="$(base64 -w0 /ruta/a/tu.jks)" CLAVE_ALIAS=tu-alias
+export CLAVE_BASE64="$(base64 -w0 /ruta/a/tu-almacen)" CLAVE_ALIAS=tu-alias
 read -rs -p 'Contraseña del almacén: ' CLAVE_ALMACEN; echo
 read -rs -p 'Contraseña de la clave: ' CLAVE_ENTRADA; echo
 export CLAVE_ALMACEN CLAVE_ENTRADA
@@ -282,41 +303,41 @@ python3 -I scripts/publicar/comprobar-firma.py --sin-firmar app/build/outputs/ap
 unset CLAVE_BASE64 CLAVE_ALMACEN CLAVE_ALIAS CLAVE_ENTRADA
 ```
 
-Secretos de firma (en el entorno `firma` o, mientras no los muevas allí, en *Settings → Secrets and variables → Actions*):
+Secretos de firma, solo en el entorno `firma`:
 
 | Secreto | Valor |
 |---|---|
-| `SEGURIDAD_KEYSTORE_BASE64` | el almacén en base64: `base64 -w0 tu.jks` |
+| `SEGURIDAD_KEYSTORE_BASE64` | el almacén en base64: `base64 -w0 tu-almacen` |
 | `SEGURIDAD_KEYSTORE_PASSWORD` | contraseña del almacén |
 | `SEGURIDAD_KEY_ALIAS` | alias de la clave |
 | `SEGURIDAD_KEY_PASSWORD` | contraseña de la clave |
 
-La CI, solo en el paso que firma, decodifica el almacén en una carpeta temporal del runner (`$RUNNER_TEMP`) que solo puede leer su usuario, y la borra al acabar; el paso siguiente la vuelve a borrar aunque la firma falle o se cancele. Huella esperada del certificado: [docs/PUBLICAR.md](docs/PUBLICAR.md).
+La CI, solo en el paso que firma, decodifica el almacén en una carpeta temporal del runner (`$RUNNER_TEMP`) que solo puede leer su usuario, y la borra al acabar; el paso siguiente la vuelve a borrar aunque la firma falle o se cancele. Huella esperada del certificado: [docs/PUBLICAR.md](docs/PUBLICAR.md), apartado 1.
 
 ### Entorno de firma
 
-El trabajo que firma (**firma**) declara el entorno `firma` de GitHub. Si el entorno no existe, GitHub lo crea en la primera ejecución sin reglas ni secretos, y el trabajo sigue leyendo los secretos del repositorio: no se rompe nada. Si el mismo secreto está en el entorno y en el repositorio, vale el del entorno. Así el flujo funciona igual antes de mover los secretos (en el repositorio) y después (en el entorno), sin cambiar el YAML.
+El trabajo que firma (**firma**) declara el entorno `firma` de GitHub. Si el entorno no existe, GitHub lo crea en la primera ejecución sin reglas ni secretos, y la firma falla porque faltan. Un secreto del mismo nombre en el repositorio también le valdría, y lo leería cualquier otro trabajo: por eso no tiene que haber ninguno.
 
 **Qué protege la clave.** Quien consiga que se firme su código (meterlo en `main` y lanzar el workflow a mano, o crear una etiqueta `v*`) obtiene un APK firmado con la clave de subida, y para quien instala desde *Releases* esa es la clave de la app: Android instala ese APK encima y hereda la bóveda y la huella. Las comprobaciones de la CI (commit en `main`, huella) solo paran errores honrados. Lo que lo impide son estos ajustes de GitHub, que no se ven desde el repositorio y que hay que comprobar a mano, y sobre todo tu aprobación del paso 3: **no apruebes nunca una ejecución de firma que no hayas lanzado tú.**
 
-**Los secretos del repositorio no se borran todavía.** No se borran hasta que una copia que tengas tú (el `.jks` y sus contraseñas) haya hecho una firma de verdad con la huella de siempre, `746398ea…9df9e`. GitHub no deja leer ni copiar un secreto: si se borran sin una copia probada, Clavero se queda sin su clave, y la versión siguiente no se podría instalar encima de la anterior.
+**La clave cambia con la 3.0** (decisión del dueño, 23-12-2026). Los cuatro `SEGURIDAD_*` del repositorio son los de la clave antigua y se borran ya. Los nuevos van solo al entorno `firma`, nunca al repositorio, y justo antes de la primera firma ([docs/PUBLICAR.md](docs/PUBLICAR.md#la-clave-nueva), apartado 1).
 
-**Lista de ajustes**, en este orden. Desde el paso 3, el trabajo que firma usa los secretos del entorno; los del repositorio siguen ahí, al alcance de cualquier trabajo, hasta que se puedan borrar (regla de arriba y paso 5).
+**Lista de ajustes**, en este orden. El paso 5 no espera a los demás.
 
 - [ ] 1. **Proteger `main`** (*Settings → Rules → Rulesets → New ruleset → New branch ruleset*): *Enforcement status* activo, *Target branches* `main` (*Include default branch*) y la lista de omisión (*Bypass list*) **vacía**. Reglas: *Restrict deletions*, *Block force pushes*, *Require a pull request before merging* (0 aprobaciones; en *Allowed merge methods*, solo *Merge*) y *Require status checks to pass* con `build`, `jvm-check` y `nucleo`, y en cada una la fuente *GitHub Actions* (con «cualquier fuente», un estado `build` publicado por la API con un token de tu cuenta bastaría). Sin *Require linear history* ni *Require signed commits*. Con la lista vacía nadie empuja directamente a `main`, tampoco tú ni una sesión de agente que use tu cuenta. Todo entra por un PR, pero con 0 aprobaciones una sesión con tu cuenta también puede abrirlo y fusionarlo por la API: lo que frena que ese código se firme es la aprobación del paso 3.
 - [ ] 2. **Revisar el ruleset de las etiquetas `v*`** (*Settings → Rules → Rulesets*, «Etiquetas de la Versión»): activo, para `refs/tags/v*`, con *Restrict creations*, *Restrict updates*, *Restrict deletions* y *Block force pushes*. Mira su lista de omisión: hoy tiene el rol *Admin* en *Always*, así que tú, y cualquier sesión o token que use tu cuenta, podéis crear, mover y borrar etiquetas `v*`. No la vacíes, porque entonces nadie podría crear la etiqueta de una versión, tampoco tú. Lo que frena una etiqueta que no has creado tú es la aprobación del paso 3.
 - [ ] 3. **Entorno `firma`** (*Settings → Environments*; si no existe, *New environment* con ese nombre exacto):
   - *Deployment branches and tags*: *Selected branches and tags*, con dos reglas: una de tipo *Branch* con el patrón `main` y otra de tipo *Tag* con el patrón `v*`;
   - *Required reviewers*: tú, **sin** *Prevent self-review* (con esa casilla no podrías aprobar tus propias ejecuciones). Si aparece *Allow administrators to bypass configured protection rules*, desmárcala si está marcada. Desde entonces cada ejecución de **firma** espera a que la apruebes (*Review deployments → Approve and deploy*): solo las etiquetas `v*` y las ejecuciones a mano desde `main`, nunca una fusión. Aprobar **firma** firma y no publica nada. El trabajo que la pide se llama **firma**: si se llama **build-firma** o **play-bundle**, es el flujo de antes de la 3.0, que compila junto a la clave y publica sin otra pregunta: recházalo. Aprueba solo las que hayas lanzado tú y rechaza (*Reject*) cualquier otra. *Required reviewers* no frena a un token de tu cuenta que pueda llamar a la API que aprueba despliegues; no se ha probado si una sesión de agente puede hacerlo;
-  - *Environment secrets*: los cuatro secretos de la tabla de arriba, con los mismos nombres y valores. Necesitas el `.jks` y sus contraseñas.
+  - *Environment secrets*: los cuatro secretos de la tabla de arriba, con esos nombres exactos y los valores de la clave nueva. Es lo último: se ponen justo antes de la primera firma, y solo aquí.
 - [ ] 3 bis. **Entorno `publicacion`** (*Settings → Environments → New environment*, con ese nombre exacto), antes de la primera etiqueta de la 3.0. Si no existe, GitHub lo crea sin protección en la primera ejecución, y **publicar** publicaría sin preguntar:
   - *Deployment branches and tags*: *Selected branches and tags*, con una sola regla, de tipo *Tag*, con el patrón `v*`;
   - *Required reviewers*: tú, igual que en el paso 3, y sin salto de administradores;
   - ningún secreto.
 
   Con una etiqueta, la segunda aprobación es la de **publicar**, y **no tiene vuelta atrás**: la *release* es inmutable y su etiqueta queda gastada. Antes de aprobarla, mira que **comprobar-firma** está en verde. Si mientras una versión espera una aprobación sale otra más nueva, cancela la ejecución de la anterior (*Cancel workflow*): solo se publica una a la vez, y la que espera puede parar a la otra. Si la apruebas por error, **puerta** la rechaza al empezar.
-- [ ] 4. **Probar la firma desde el entorno,** solo cuando la 3.0 esté en `main`: hasta entonces, `main` firma con el flujo anterior, que compila junto a la clave. Antes de lanzarla, abre *Environments → firma → Environment secrets*: tienen que verse los cuatro nombres de la tabla, escritos igual. Si falta alguno o está mal escrito, la firma usa el del repositorio, sin avisar, y no prueba tu copia. Con los cuatro a la vista, lanza una ejecución desde `main` (*Actions → Build APK → Run workflow*). Cuando todo lo demás está en verde, **firma** pide una aprobación. Apruébala y comprueba en el resumen de **comprobar-firma** que la huella es la de [docs/PUBLICAR.md](docs/PUBLICAR.md) (si es otra, la CI ya falla).
-- [ ] 5. **Borrar los secretos del repositorio,** solo cuando se cumpla la regla de arriba: los cuatro `SEGURIDAD_*` de *Settings → Secrets and variables → Actions → Repository secrets*. Antes, comprueba otra vez que los cuatro nombres se ven, escritos igual, en *Environments → firma → Environment secrets*, y que ya se veían así cuando hiciste la firma del paso 4: si no, esa firma pudo salir con los del repositorio y no prueba tu copia. Si se quedan allí, cualquier trabajo sin entorno los puede leer, también el de una rama o un PR con el YAML cambiado. Mira también en la pestaña *Actions* si hay alguna ejecución que no reconozcas: si la hay, para y pregunta antes de borrar. Comprueba también que el `.jks` y sus contraseñas siguen guardados fuera de GitHub, en dos sitios: después de borrar, los del entorno tampoco se pueden leer.
+- [ ] 4. **Probar la firma desde el entorno,** solo cuando la 3.0 esté en `main`: hasta entonces, `main` firma con el flujo anterior, que compila junto a la clave. Lanza una ejecución desde `main` (*Actions → Build APK → Run workflow*). Cuando todo lo demás está en verde, **firma** pide una aprobación. Apruébala y comprueba en el resumen de **comprobar-firma** que la huella es la de [docs/PUBLICAR.md](docs/PUBLICAR.md) (si es otra, la CI ya falla). Si falta un secreto o su nombre está mal escrito, **firma** falla y dice cuál.
+- [ ] 5. **Borrar los secretos del repositorio, ya:** los cuatro `SEGURIDAD_*` de *Settings → Secrets and variables → Actions → Repository secrets*. Son los de la clave antigua y no se vuelven a usar. Mientras sigan allí, cualquier trabajo sin entorno los puede leer, también el de una rama o un PR con el YAML cambiado. Es irreversible: después, nadie puede firmar con esa clave.
 - [ ] 6. **Permisos de Actions** (*Settings → Actions → General*): *Workflow permissions* = *Read repository contents and packages permissions*, sin *Allow GitHub Actions to create and approve pull requests*; y, en la aprobación de los workflows de pull requests desde forks, la opción más estricta (pedir aprobación a todos los colaboradores externos).
 - [ ] 7. **Comprobar que funciona**, y después borrar la rama y la etiqueta de prueba:
   - en una rama `claude/prueba-secretos`, un workflow con `test -n "${{ secrets.SEGURIDAD_KEY_ALIAS }}" && echo PRESENTE || echo VACIO` (no imprime el valor) debe decir `VACIO`;

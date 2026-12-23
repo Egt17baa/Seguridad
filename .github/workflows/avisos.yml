@@ -8,7 +8,7 @@ name: Security advisories
 # on every push (WorkflowHardeningTest compares both). Limits, from GitHub's documentation («Events that trigger
 # workflows», schedule): a scheduled workflow only runs on the default branch, so this one does nothing until 3.0 is on
 # main; in a public repository it is disabled after 60 days with no activity, and it has to be turned on again by hand;
-# and it can be late, or dropped, under high load, above all at the start of an hour (docs/PUBLICAR.md, 3.7).
+# and it can be late, or dropped, under high load, above all at the start of an hour (docs/PUBLICAR.md, section 9).
 on:
   schedule:
     - cron: "43 4 * * 3"

@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
+package app.seguridad.tools
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * 3.0, task P.10: docs/PUBLICAR.md is what the owner follows to publish, so what it must say is fixed here: its sections in
+ * order, the texts of the Abogado Digital word for word, where the signing key is and is not, and links and commands
+ * that lead to something that exists.
+ */
+class PublicarTest {
+    private val repo: File = generateSequence(File(".").absoluteFile) { it.parentFile }
+        .first { File(it, ".github/workflows/build-apk.yml").isFile }
+
+    private fun read(path: String) = File(repo, path).readText()
+
+    /** One line, without the marks of a quote, so a sentence wrapped or quoted still matches. */
+    private fun flat(text: String) = text.replace(Regex("(?m)^\\s*> ?"), "").replace(Regex("\\s+"), " ")
+
+    private val publicar = read("docs/PUBLICAR.md")
+
+    private fun section(number: Int): String {
+        val start = Regex("(?m)^## $number\\. ").find(publicar)
+        assertNotNull("no section $number", start)
+        val rest = publicar.substring(start!!.range.first)
+        return rest.substring(0, Regex("(?m)^## ").findAll(rest).drop(1).firstOrNull()?.range?.first ?: rest.length)
+    }
+
+    private fun says(where: String, text: String, vararg sentences: String) {
+        for (s in sentences) assertTrue("$where: $s", s in flat(text))
+    }
+
+    @Test
+    fun theSectionsAreTheTenOfThePlanInOrder() {
+        assertEquals(
+            listOf(
+                "1. La clave y su huella", "2. Descargar el APK e instalarlo", "3. Publicar en GitHub, paso a paso", "4. Si algo falla",
+                "5. Ajustes de GitHub", "6. Comprobar una versión", "7. Cambiar la clave y firmar en local",
+                "8. La web, la política y la compilación local", "9. Acciones pendientes del dueño", "10. F-Droid y Google Play",
+            ),
+            Regex("(?m)^## (.+)$").findAll(publicar).map { it.groupValues[1] }.toList(),
+        )
+    }
+
+    /** Opinion of the Abogado Digital for part P (O-2, O-4, O-5 and R-2), word for word. */
+    @Test
+    fun theTextsOfTheAbogadoAreWordForWord() {
+        says(
+            "section 2", section(2),
+            "**Verificación de desarrolladores de Android.** Desde el 30-9-2026, Android la exige en Brasil, Indonesia, Singapur y " +
+                "Tailandia a las apps que se instalan desde tiendas participantes. Google anuncia que en 2027 la extenderá a todas " +
+                "las apps en los móviles certificados de todo el mundo. Quien publica solo fuera de Google Play se registra en " +
+                "Android Developer Console. Antes de 2027, el dueño decide si se registra y mira qué datos personales pide y " +
+                "cuáles se ven.",
+            "Si algún día Clavero se publica en otra tienda que firme con su propia clave, su APK y el de GitHub no se podrán " +
+                "actualizar entre sí: habrá que exportar la bóveda, desinstalar e importarla.",
+        )
+        says(
+            "section 3", section(3),
+            "**Países.** GitHub no permite limitar las descargas por país. Las exclusiones de Francia (con ultramar), Rusia y " +
+                "Bielorrusia son solo para Google Play, si algún día se publica allí. En Francia, la norma exime a quien importa " +
+                "un medio de cifrado para su propio uso (decreto 2007-663, anexo 1, categoría 12.a); no hemos encontrado una " +
+                "exención igual para quien lo publica. Es un riesgo conocido, aceptado por el dueño, y no se presenta como resuelto.",
+        )
+        says(
+            "section 6", section(6),
+            "La CI compila dos veces el APK sin firmar, la segunda desde el archivo de fuentes y en otra carpeta, y no sigue si no " +
+                "salen idénticos. El APK publicado es ese, con la firma añadida. Para repetirlo, compila el archivo de fuentes y " +
+                "compáralo con `scripts/publicar/comprobar-firma.py`.",
+            "GitHub genera una atestación de cada *release* inmutable, con su etiqueta, su commit y sus archivos. Dice qué se " +
+                "publicó y que no ha cambiado; no dice que la app no tenga fallos.",
+        )
+    }
+
+    /** O-2: what the comparison and the attestation do not give, never said. */
+    @Test
+    fun nothingSaysMoreThanWhatIsChecked() {
+        val never = listOf(
+            "compilación verificada", "verificada por github", "verificado por github", "certificada por", "compilación garantizada",
+            "por terceros", "auditoría independiente de la compilación", "verificación independiente", "el apk es seguro",
+            "está exento en francia", "cumple en francia",
+        )
+        fun found(text: String) = flat(text).lowercase().let { t -> never.filter { it in t } }
+        for (doc in listOf("docs/PUBLICAR.md", "SECURITY.md", "docs/versiones/README.md", "scripts/publicar/bloque-notas.md")) {
+            assertEquals(doc, emptyList<String>(), found(read(doc)))
+        }
+        assertEquals(listOf("compilación verificada", "verificada por github"), found("Una *release* con\n> compilación verificada, Verificada por GitHub."))
+    }
+
+    /** Decisions R27-1 and R27-2 of the director: the old secrets go now, and the new ones only to the environment, at the end. */
+    @Test
+    fun theNewKeyIsOnlyInItsEnvironment() {
+        says(
+            "section 1", section(1),
+            "**La clave de firma cambia con la 3.0**", "**Los cuatro `SEGURIDAD_*` del repositorio se borran ya.**",
+            "**Los nuevos van solo al entorno `firma`,** nunca al repositorio,", "**La contraseña se apunta antes de crear la clave,**",
+        )
+        says("section 5", section(5), "**Tu copia de la clave se abre,** antes de cada versión:")
+        val readme = flat(read("README.md"))
+        says("README.md", readme, "**Borrar los secretos del repositorio, ya:**", "Secretos de firma, solo en el entorno `firma`:")
+        // The rule that these decisions took back.
+        for (doc in listOf(readme, flat(publicar))) assertFalse("haya hecho una firma de verdad" in doc || "no se borran hasta" in doc)
+        // The new store is a .p12, and no store goes into the repository.
+        val ignored = read(".gitignore").lines()
+        for (kind in listOf("*.p12", "*.jks", "*.keystore")) assertTrue(kind, kind in ignored)
+        // No command carries a password: keytool and firmar.sh would leave it in the history of the shell.
+        for (doc in documents) assertFalse(doc, Regex("-(?:store|key)pass\\b|--ks-pass pass:").containsMatchIn(read(doc)))
+    }
+
+    /** Decision R28 and O-2 of the Abogado (variant A): the ways out that lose data are said before any step, and by name. */
+    @Test
+    fun movingToThe30KeepsTheOldAppUntilTheEnd() {
+        val readme = read("README.md")
+        val first = readme.lines().first { it.isNotBlank() && !it.startsWith("#") }
+        assertTrue(first, first.startsWith("**¿Ya usas Clavero 2.1.2 o anterior?** La 3.0 no se instala encima. No desinstales nada todavía:"))
+        val steps = readme.substringAfter("## Si ya usas Clavero: cómo pasar a la 3.0\n").substringBefore("\n## ")
+        says(
+            "README.md", steps,
+            "La 3.0 se instala como una app aparte y empieza vacía. **No borres la antigua hasta terminar.**",
+            "Hazlo **con cada bóveda** y apunta qué archivo es de cuál.",
+            "No uses «Importar copia»: reemplaza la bóveda abierta.",
+            "6. Solo entonces, desinstala la antigua. Se borrará lo que quede en ella.",
+            "elige otra carpeta, distinta de la que usa la antigua",
+        )
+        // The names of the buttons are the ones of the app.
+        val app = File(repo, "app/src/main/java").walkTopDown().filter { it.extension == "kt" }.joinToString("\n") { it.readText() }
+        for (button in listOf("Exportar bóveda", "Importar una copia exportada", "Bóvedas", "Importar como bóveda nueva", "Importar copia")) {
+            assertTrue(button, "«$button»" in steps && "\"$button\"" in app)
+        }
+    }
+
+    /** v2.1.3, and decisions R24-2 and R24-3: nobody touches *Releases*, and each approval says what it does. */
+    @Test
+    fun theStepsSayWhatEachApprovalDoes() {
+        val steps = flat(section(3))
+        says(
+            "section 3", steps,
+            "**No abras *Releases* ni crees nada en la web:**", "**Aprueba `firma`:** firma el APK y no publica nada.",
+            "aprueba `publicacion`: publica, y no tiene vuelta atrás.**", "cancela la ejecución de la anterior",
+            "no fusiones en `main` nada que cambie `.github/workflows`", "git push origin vX.Y.Z",
+        )
+        val order = listOf("el SHA-256 del APK **sin firmar** es el que apuntaste", "**Aprueba `firma`:**", "aprueba `publicacion`:", "**Espera a comprobar-publicada,**")
+            .map { steps.indexOf(it) }
+        assertTrue("$order", order.all { it >= 0 } && order == order.sorted())
+        says(
+            "section 5", section(5),
+            "**Entorno `publicacion`, creado a mano:** tú como revisor, solo las etiquetas `v*`, sin salto de administradores y sin secretos.",
+            "*Enable release immutability*", "`apache-2.0-final`", "*push protection*",
+        )
+        // Both environments of the document are the ones of the workflow.
+        val used = Regex("(?m)^ {4}environment: (\\S+)$").findAll(read(".github/workflows/build-apk.yml")).map { it.groupValues[1] }.toSet()
+        assertEquals(setOf("firma", "publicacion"), used)
+    }
+
+    /** O-3: the fingerprint of SECURITY.md is the one the CI asks for. */
+    @Test
+    fun securityMdGivesTheFingerprintTheCiAsksFor() {
+        val security = read("SECURITY.md")
+        says(
+            "SECURITY.md", security,
+            "## Claves de firma Los APK de Clavero que se publican en *Releases* están firmados con un certificado cuya huella SHA-256 es:",
+            "Para comprobarla: `apksigner verify --print-certs Clavero-vX.Y.Z.apk`. Si sale otra, no lo instales. Los APK de prueba de " +
+                "*Actions* llevan una clave de prueba pública: no son versiones de Clavero para usar.",
+            "Si se supiera que la clave está comprometida, se avisaría en el README y en los avisos de seguridad de este repositorio " +
+                "en GitHub, con lo que hay que hacer. No se promete un plazo.",
+        )
+        for (doc in listOf("SECURITY.md", "docs/PUBLICAR.md")) {
+            val found = Regex("(?:[0-9A-F]{2}:){31}[0-9A-F]{2}").findAll(read(doc)).map { it.value.replace(":", "").lowercase() }.toList()
+            assertEquals(doc, listOf(upload()), found)
+        }
+    }
+
+    private fun upload() = Regex("(?m)^\\s*UPLOAD_CERT_SHA256:\\s*([0-9A-Fa-f]{64})\\s*$").find(read(".github/workflows/build-apk.yml"))!!.groupValues[1].lowercase()
+
+    private val documents = listOf("README.md", "SECURITY.md", "docs/PUBLICAR.md", "docs/PUBLICAR-PLAY.md", "docs/ficha-google-play.md", "docs/versiones/README.md")
+
+    /** The anchor GitHub gives to a heading: lower case, only letters, digits, hyphens and spaces, and each space a hyphen. */
+    private fun anchor(heading: String) = heading.trim().lowercase()
+        .filter { it.isLetterOrDigit() || it == '-' || it == '_' || it == ' ' }.replace(' ', '-')
+
+    private fun anchors(text: String) = Regex("(?m)^#{1,6} (.+)$").findAll(text.replace(Regex("(?ms)^\\s*```.*?^\\s*```"), ""))
+        .map { anchor(it.groupValues[1]) }.toSet()
+
+    private fun brokenLinks(doc: String, text: String): List<String> {
+        val from = File(repo, doc)
+        return Regex("]\\(([^)\\s]+)\\)").findAll(text).map { it.groupValues[1] }.filter { !Regex("^(https?|mailto):").containsMatchIn(it) }
+            .filter { link ->
+                val (path, hash) = link.split('#', limit = 2).let { it[0] to it.getOrNull(1) }
+                val target = if (path.isEmpty()) from else File(from.parentFile, path)
+                !target.exists() || (hash != null && hash !in anchors(if (target.canonicalFile == from.canonicalFile) text else target.readText()))
+            }.toList()
+    }
+
+    /** R-3: README.md linked to a heading of PUBLICAR.md that would have gone. */
+    @Test
+    fun everyLinkLeadsToAFileAndAHeadingThatExist() {
+        for (doc in documents) assertEquals(doc, emptyList<String>(), brokenLinks(doc, read(doc)))
+        val old = "[a](docs/PUBLICAR.md#2-descargar-el-apk-instalación-directa) [b](docs/NO.md) [c](#firma)\n## Firma\n"
+        assertEquals(listOf("docs/PUBLICAR.md#2-descargar-el-apk-instalación-directa", "docs/NO.md"), brokenLinks("README.md", old))
+    }
+
+    @Test
+    fun everyScriptNamedExists() {
+        for (doc in documents) {
+            val gone = Regex("\\bscripts/[\\w./-]+\\.(?:sh|py|md)\\b").findAll(read(doc)).map { it.value }.toSet().filterNot { File(repo, it).isFile }
+            assertEquals(doc, emptyList<String>(), gone)
+        }
+    }
+
+    /** «apartado 3.7» of PUBLICAR.md does not exist any more, and a wrong number sends the owner to another section. */
+    @Test
+    fun theSectionsNamedInTheReadmeExist() {
+        val named = Regex("PUBLICAR\\.md\\)?[^.;\\n]{0,4}apartados? ([\\d.]+\\d|\\d)").findAll(read("README.md")).map { it.groupValues[1] }.toList()
+        assertTrue("$named", named.isNotEmpty())
+        assertEquals(emptyList<String>(), named.filter { it.contains('.') || it.toInt() !in 1..10 })
+    }
+
+    /** P.4 and P.5 took these out; what is left of them is history or a warning. */
+    @Test
+    fun whatTheFlowNoLongerHasIsNotGivenAsCurrent() {
+        val old = Regex("build-firma|play-bundle|release-apk|PversionCode|número de ejecución|dos secretos|JDK 17")
+        val left = publicar.lines().filter { old.containsMatchIn(it) }
+        assertEquals("$left", 1, left.size)
+        assertTrue(left.single(), left.single().endsWith("es el flujo de antes de la 3.0: recházalo."))
+        val play = read("docs/PUBLICAR-PLAY.md")
+        says("PUBLICAR-PLAY.md", play.substringBefore("### 3.1"), "ya no existen", "sin reescribirlos", "se rehacen desde el historial")
+        assertFalse("docs/PUBLICAR.md still has the steps of Google Play", "Play App Signing" in publicar)
+    }
+
+    /** The two compilations of one version have the same versionCode: Android does not warn of the older one. */
+    @Test
+    fun theRiskOfAnOlderBuildOfTheSameVersionIsSaid() = says(
+        "section 2", section(2),
+        "dos compilaciones de la misma versión llevan el mismo, y entonces instala la más vieja encima de la nueva sin avisar si la clave es la misma",
+    )
+}

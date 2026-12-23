@@ -46,7 +46,7 @@ class PublishedTextsTest {
         for (f in java.walkTopDown().filter { it.isFile && it.extension == "kt" }) {
             for ((line, lit) in kotlinLiterals(f.readText())) claimsIn(lit).forEach { bad += "${f.name}:$line «$it»" }
         }
-        for (doc in listOf("docs/privacidad.html", "docs/ficha-google-play.md", "docs/PUBLICAR.md", "README.md")) {
+        for (doc in listOf("docs/privacidad.html", "docs/ficha-google-play.md", "docs/PUBLICAR.md", "docs/PUBLICAR-PLAY.md", "README.md")) {
             claimsIn(read(doc)).forEach { bad += "$doc «$it»" }
         }
         assertTrue("Absolute «only on this phone» claims:\n" + bad.joinToString("\n"), bad.isEmpty())

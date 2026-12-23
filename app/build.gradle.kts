@@ -270,8 +270,8 @@ tasks.withType<Test>().configureEach {
     // test JVM only; the app's own memory limits are the named risks of rows 51, 55 and 58 of pendientes.md.
     maxHeapSize = "1g"
     inputs.files(
-        "../README.md", "../NOTICE", "../SECURITY.md",
-        "../docs/privacidad.html", "../docs/ficha-google-play.md", "../docs/PUBLICAR.md",
+        "../README.md", "../NOTICE", "../SECURITY.md", "../.gitignore",
+        "../docs/privacidad.html", "../docs/ficha-google-play.md", "../docs/PUBLICAR.md", "../docs/PUBLICAR-PLAY.md",
         "../docs/superpowers/specs/2026-10-27-seguridad-1.3.0-textos.md",
         "../.github/workflows/build-apk.yml",
         "build.gradle.kts", "src/main/AndroidManifest.xml",
