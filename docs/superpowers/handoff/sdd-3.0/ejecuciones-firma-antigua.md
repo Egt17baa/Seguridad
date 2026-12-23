@@ -1,21 +1,83 @@
 # Las ejecuciones que pudieron usar la clave de firma antigua (O-3 del Abogado)
 
-Leído por la API de GitHub el 23-12-2026. GitHub conserva todas las de `build-apk.yml`, de la #1 a la #191, sin huecos, y las demás: 247 en total. **Todas las lanzó la cuenta Egt17baa**, sin ninguna de otra cuenta ni de una copia (*fork*).
+Leído por la API de GitHub el 23-12-2026. GitHub conserva todas las de `build-apk.yml`, de la #1 (23-10-2026) a la #191, sin huecos, y las demás: 247 en total. **Todas las lanzó la cuenta Egt17baa**, sin ninguna de otra cuenta ni de una copia (*fork*).
 
-La tabla lleva las 125 que tuvieron un paso con el almacén de la clave: `build` con «Delete the keystore», o `build-firma` y `play-bundle`. Es una cuenta por exceso: en las que no tenían los secretos, ese paso no encontró nada que borrar.
+La firma con los secretos entró con el propio flujo (`8432f2d1`, 23-10-2026), y no hay una forma fiable de separar por los pasos las que usaron la clave de las que no. Por eso la tabla lleva **las 191**, que es una cuenta por exceso: muchas solo usaron la clave de prueba. Las otras 56 (la web y sus publicaciones) no firman nada; con los secretos en el repositorio también habrían podido leerlos, y son de la misma cuenta.
 
-**Lo que no dice esto:** no demuestra que nadie copiara la clave, solo que en las ejecuciones conservadas no hay ninguna de otra cuenta. **Falta** que el dueño confirme quién ha tenido permiso de escritura en el repositorio.
+**Lo que no dice esto:** no demuestra que nadie copiara la clave, solo que en las ejecuciones conservadas no hay ninguna de otra cuenta. Una ejecución borrada a mano dejaría un hueco en la numeración, y no hay ninguno en `build-apk.yml`; en las otras no se ha mirado. **Falta** que el dueño confirme quién ha tenido permiso de escritura en el repositorio.
 
 | Ejecución | Causa | Rama o etiqueta | Commit | Fecha |
 |---|---|---|---|---|
+| #1 | push | \`claude/seguridad-1.0.0\` | \`9f5c8e6f\` | 2026-10-23 |
+| #2 | push | \`claude/seguridad-1.0.0\` | \`23c2dd5d\` | 2026-10-23 |
+| #3 | push | \`claude/seguridad-1.0.0\` | \`d65c38d1\` | 2026-10-23 |
+| #4 | pull_request | \`claude/seguridad-1.0.0\` | \`d65c38d1\` | 2026-10-23 |
+| #5 | push | \`claude/seguridad-1.0.0\` | \`280b1c7e\` | 2026-10-23 |
+| #6 | pull_request | \`claude/seguridad-1.0.0\` | \`280b1c7e\` | 2026-10-23 |
+| #7 | push | \`main\` | \`40f75dc6\` | 2026-10-23 |
+| #8 | push | \`claude/seguridad-1.0.1\` | \`808bc298\` | 2026-10-24 |
+| #9 | push | \`claude/seguridad-1.0.1\` | \`b34ca447\` | 2026-10-24 |
+| #10 | pull_request | \`claude/seguridad-1.0.1\` | \`b34ca447\` | 2026-10-24 |
+| #11 | push | \`main\` | \`3a1ac58d\` | 2026-10-24 |
+| #12 | push | \`claude/seguridad-1.1.0\` | \`71f02892\` | 2026-10-24 |
+| #13 | push | \`claude/seguridad-1.1.0\` | \`4381b426\` | 2026-10-24 |
+| #14 | push | \`claude/seguridad-1.1.0\` | \`ccf5b3be\` | 2026-10-24 |
+| #15 | push | \`claude/seguridad-1.1.0\` | \`98c0e050\` | 2026-10-24 |
+| #16 | push | \`claude/seguridad-1.1.0\` | \`b5bbe567\` | 2026-10-24 |
+| #17 | push | \`main\` | \`e713427c\` | 2026-10-25 |
+| #18 | push | \`main\` | \`36e0b773\` | 2026-10-25 |
+| #19 | push | \`main\` | \`2793c2ff\` | 2026-10-25 |
+| #20 | push | \`main\` | \`bc97b749\` | 2026-10-25 |
+| #21 | push | \`main\` | \`9b196c0d\` | 2026-10-25 |
+| #22 | push | \`main\` | \`db0f87fa\` | 2026-10-25 |
+| #23 | push | \`main\` | \`b95b6494\` | 2026-10-25 |
+| #24 | push | \`main\` | \`bdaa018b\` | 2026-10-25 |
+| #25 | push | \`main\` | \`7ea224ea\` | 2026-10-25 |
+| #26 | push | \`main\` | \`98964c83\` | 2026-10-25 |
+| #27 | push | \`main\` | \`fb7f4d13\` | 2026-10-25 |
+| #28 | push | \`main\` | \`9c44d62a\` | 2026-10-25 |
+| #29 | push | \`main\` | \`0b80a9a9\` | 2026-10-25 |
+| #30 | push | \`main\` | \`9f9bedb0\` | 2026-10-25 |
+| #31 | push | \`main\` | \`a6489150\` | 2026-10-25 |
+| #32 | push | \`main\` | \`4cac2a03\` | 2026-10-25 |
+| #33 | push | \`main\` | \`50ee9ee6\` | 2026-10-25 |
+| #34 | push | \`main\` | \`3e099df9\` | 2026-10-25 |
+| #35 | push | \`main\` | \`939a6f45\` | 2026-10-25 |
+| #36 | push | \`main\` | \`03e72460\` | 2026-10-25 |
+| #37 | push | \`main\` | \`cc72bc8b\` | 2026-10-25 |
+| #38 | push | \`main\` | \`32c678c0\` | 2026-10-25 |
+| #39 | push | \`main\` | \`3b8ef1bf\` | 2026-10-25 |
+| #40 | push | \`main\` | \`980dd657\` | 2026-10-25 |
+| #41 | pull_request | \`ccr-c77bf4e5-j0o1nk\` | \`0e62b7b9\` | 2026-10-26 |
+| #42 | push | \`main\` | \`704b62ce\` | 2026-10-26 |
+| #43 | pull_request | \`ccr-c77bf4e5-j0o1nk\` | \`d8daec41\` | 2026-10-26 |
 | #44 | push | \`v1.0.2\` | \`704b62ce\` | 2026-10-26 |
+| #45 | push | \`main\` | \`6ee511b5\` | 2026-10-26 |
 | #46 | push | \`v1.1.0\` | \`6ee511b5\` | 2026-10-26 |
+| #47 | pull_request | \`ccr-c77bf4e5-j0o1nk\` | \`25df2c5d\` | 2026-10-26 |
+| #48 | pull_request | \`ccr-c77bf4e5-j0o1nk\` | \`f79542ba\` | 2026-10-26 |
+| #49 | push | \`main\` | \`5d7ee837\` | 2026-10-26 |
+| #50 | pull_request | \`ccr-c77bf4e5-j0o1nk\` | \`821bc747\` | 2026-10-26 |
+| #51 | push | \`main\` | \`7aa554e7\` | 2026-10-26 |
+| #52 | pull_request | \`ccr-c77bf4e5-j0o1nk\` | \`3920529d\` | 2026-10-26 |
+| #53 | push | \`main\` | \`cfaa97c3\` | 2026-10-26 |
 | #54 | push | \`v1.1.1\` | \`7aa554e7\` | 2026-10-26 |
+| #55 | push | \`main\` | \`bb4ffe4e\` | 2026-10-26 |
+| #56 | push | \`claude/seguridad-1.0.0\` | \`fae64eab\` | 2026-10-26 |
+| #57 | push | \`claude/seguridad-1.0.1\` | \`f959b86c\` | 2026-10-26 |
+| #58 | push | \`claude/seguridad-1.1.0\` | \`1f01e95b\` | 2026-10-26 |
 | #59 | push | \`v1.0.2\` | \`b765b2e9\` | 2026-10-26 |
 | #60 | push | \`v1.1.1\` | \`9bfc2b91\` | 2026-10-26 |
 | #61 | push | \`v1.1.0\` | \`15753f5b\` | 2026-10-26 |
+| #62 | pull_request | \`ccr-a1a6eabb-765f9g\` | \`358dfed9\` | 2026-10-26 |
+| #63 | pull_request | \`ccr-a1a6eabb-765f9g\` | \`fc396cee\` | 2026-10-26 |
+| #64 | push | \`main\` | \`fa3c92c4\` | 2026-10-26 |
+| #65 | push | \`main\` | \`638215e4\` | 2026-10-26 |
+| #66 | push | \`main\` | \`5d6c3180\` | 2026-10-27 |
 | #67 | push | \`v1.2.0\` | \`5d6c3180\` | 2026-10-27 |
+| #68 | push | \`main\` | \`78b23690\` | 2026-10-27 |
 | #69 | push | \`v1.2.1\` | \`78b23690\` | 2026-10-27 |
+| #70 | push | \`main\` | \`71c9964f\` | 2026-10-27 |
 | #71 | push | \`v1.2.2\` | \`71c9964f\` | 2026-10-27 |
 | #72 | push | \`main\` | \`6e3542d1\` | 2026-10-31 |
 | #73 | push | \`main\` | \`78e8e2e6\` | 2026-10-31 |
@@ -131,5 +193,9 @@ La tabla lleva las 125 que tuvieron un paso con el almacén de la clave: `build`
 | #183 | workflow_dispatch | \`ccr-ad702c64-hbv0n0\` | \`3c6552a8\` | 2026-12-22 |
 | #184 | workflow_dispatch | \`ccr-ad702c64-hbv0n0-publicacion\` | \`26c242ee\` | 2026-12-22 |
 | #185 | workflow_dispatch | \`ccr-ad702c64-hbv0n0\` | \`a8312273\` | 2026-12-22 |
+| #186 | workflow_dispatch | \`ccr-ad702c64-hbv0n0-publicacion\` | \`0a2bea1c\` | 2026-12-23 |
+| #187 | workflow_dispatch | \`ccr-ad702c64-hbv0n0-publicacion\` | \`2f467dc7\` | 2026-12-23 |
 | #188 | workflow_dispatch | \`ccr-ad702c64-hbv0n0\` | \`5181f81f\` | 2026-12-23 |
+| #189 | workflow_dispatch | \`ccr-ad702c64-hbv0n0-publicacion\` | \`5b6b2680\` | 2026-12-23 |
 | #190 | workflow_dispatch | \`ccr-ad702c64-hbv0n0\` | \`2e834ecb\` | 2026-12-23 |
+| #191 | workflow_dispatch | \`ccr-ad702c64-hbv0n0-publicacion\` | \`24bd75a0\` | 2026-12-23 |
