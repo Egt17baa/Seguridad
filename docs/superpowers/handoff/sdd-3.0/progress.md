@@ -610,3 +610,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - El APK publicado no cambia, y `ControlActivity` no puede llegar a él.
 - **V-1 (Menor):** un trozo de 4 es lo normal por azar, no de 3. Comparar con un patrón que no se escribe, o avisar desde 5, y corregir `0bis-medidas.md:63`.
 - **V-2 (Info):** en la 0b.10, el 0 del campo propio solo vale con el control en 1 o más. **V-3 (Info):** cabecera de `campo-memoria.sh:11`.
+- CI #195 (`51316963955`, `c20112d4`): acabada; todos los trabajos que corren, en verde, también `emulador-campo`. El cierre de P queda completo.
