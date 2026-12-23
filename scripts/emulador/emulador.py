@@ -25,6 +25,11 @@
 #   emulador.py menu <ui.xml>                    the names in the floating menu, only those on the list MENU («otra opción» if not)
 #   emulador.py espacio <ui.xml> <package>       centre «x y» of the space bar; exit 1 if none
 #   emulador.py tira <ui.xml> <package> <start>  how many texts of the keyboard have two letters or more and start so: words it suggests
+#   emulador.py nodo <ui.xml> <package> <n> <of> <name> <text>  what accessibility is given of the n-th text field: «password», «focusable», its name, and «n puntos», «el texto», «vacío» or «otra cosa»
+#   emulador.py eventos <uiautomator events> <package> <text>  seven counts. Of passwords: text changes, those with anything but dots, length of the last one, selections. Of the others: text changes, those with that text, selections
+#   emulador.py fotogramas <dumpsys gfxinfo> <package>  «frames p50 p90 p99 slow» of its main process, in ms; exit 1 if none
+#   emulador.py tapado <ui.xml> <package>        whether the text field with the focus is whole and above the test keyboard
+#   emulador.py permisos <dumpsys package>       its permissions of the kind that is asked for and that it does not have, one per line
 #   emulador.py elf <apk>                        LOAD alignment of every 64-bit .so of the APK (16 KB); exit 1 if less
 import hashlib
 import re
@@ -190,14 +195,84 @@ def juicio(respuesta, campo, fila, paso, alterada=False):
     return f"distinto: {medido[0]} unidades y tenían que ser {len(espera)}" + (f" ({pista})" if pista else "")
 
 
-def busca_campo(raiz, paquete, n, cuantos_):
+def nodo_de_campo(raiz, paquete, n, cuantos_):
     """By its place: how Compose names a field for accessibility is not fixed. With all of them on the screen, or with the first
     line of the page, which says that nothing above is missing: a tall keyboard hides the last ones."""
-    campos = sorted((medio(x)[1], medio(x)[0]) for x in raiz.iter("node") if x.get("package") == paquete and x.get("class") == "android.widget.EditText" and medio(x))
+    campos = sorted((x for x in raiz.iter("node") if x.get("package") == paquete and x.get("class") == "android.widget.EditText" and medio(x)), key=lambda x: medio(x)[::-1])
     arriba = any(x.get("package") == paquete and (x.get("text") or "").startswith("App de prueba de un campo") and medio(x) for x in raiz.iter("node"))
     if len(campos) != cuantos_ and not (arriba and n <= len(campos) < cuantos_):
         return None
-    return campos[n - 1][1], campos[n - 1][0]
+    return campos[n - 1]
+
+
+def busca_campo(raiz, paquete, n, cuantos_):
+    x = nodo_de_campo(raiz, paquete, n, cuantos_)
+    return None if x is None else medio(x)
+
+
+def solo_puntos(texto):
+    return not texto.strip("•")
+
+
+def describe(raiz, paquete, n, cuantos_, nombre, texto):
+    x = nodo_de_campo(raiz, paquete, n, cuantos_)
+    if x is None:
+        return None
+    suyo = x.get("text") or ""
+    que = "vacío" if not suyo else "el texto" if suyo == texto else f"{len(suyo)} puntos" if solo_puntos(suyo) else "otra cosa"
+    return ", ".join([de for de in ("password", "focusable") if x.get(de) == "true"] + ["con su nombre" if x.get("hint") == nombre else "sin su nombre", que])
+
+
+def cuenta_eventos(eventos_, paquete, texto):
+    claves, otros = [0, 0, 0, 0], [0, 0, 0]
+    for linea in eventos_.splitlines():
+        m = re.search(r"EventType: TYPE_VIEW_TEXT_(SELECTION_)?CHANGED; .*PackageName: ([^;]*); .*?; Text: \[(.*?)\]; ContentDescription: ", linea)
+        if not m or m[2] != paquete:
+            continue
+        clave = "; Password: true" in linea
+        if m[1]:
+            (claves if clave else otros)[-1] += 1
+            continue
+        antes = re.search(r"; BeforeText: (.*?); FromIndex: ", linea)
+        antes = antes[1] if antes and antes[1] != "null" else ""
+        if clave:
+            claves[0] += 1
+            claves[1] += not (solo_puntos(m[3]) and solo_puntos(antes))
+            claves[2] = len(m[3])
+        else:
+            otros[0] += 1
+            otros[1] += texto in m[3]
+    return (*claves, *otros)
+
+
+def lee_fotogramas(volcado, paquete):
+    _, hay, suyo = volcado.partition(f" [{paquete}] **")
+    suyo = suyo.partition("** Graphics info")[0]
+    n = [re.search(rf"^{que}: (\d+)", suyo, re.M) for que in ("Total frames rendered", "50th percentile", "90th percentile", "99th percentile", "Janky frames")]
+    return tuple(int(m[1]) for m in n) if hay and all(n) else None
+
+
+# 56 dp in the emulator (420 dpi) are 147 px: with less, a part of the field is out of the screen.
+ENTERO = 140
+
+
+def mira_tapado(raiz, paquete):
+    suyos = [x for x in raiz.iter("node") if x.get("package") == paquete and medio(x)]
+    def borde(x, i):
+        return int(re.findall(r"-?\d+", x.get("bounds"))[i])
+    campo_ = next((x for x in suyos if x.get("class") == "android.widget.EditText" and x.get("focused") == "true"), None)
+    teclado = next((x for x in suyos if (x.get("text") or "").startswith("Teclado de prueba")), None)
+    if campo_ is None:
+        return "ningún campo tiene el foco"
+    if teclado is None:
+        return "no se ve el teclado"
+    if borde(campo_, 3) > borde(teclado, 1):
+        return "tapado"
+    return "a la vista" if borde(campo_, 3) - borde(campo_, 1) >= ENTERO else "cortado"
+
+
+def lee_permisos(volcado):
+    return sorted(set(re.findall(r"^\s*([A-Za-z0-9_.]+): granted=false\b", volcado, re.M)))
 
 
 def con_escapes(texto):
@@ -264,6 +339,39 @@ FILA_DE_ABAJO = """<hierarchy><node content-desc="Eliminar" clickable="true" pac
 <node text="Casa" package="app.teclas" bounds="[0,1500][90,1590]" /><node text="c" package="app.teclas" bounds="[100,1500][190,1590]" />
 <node content-desc="?" clickable="true" package="app.teclas" bounds="[200,1850][800,1950]" /><node content-desc="%s" clickable="true" package="app.teclas" bounds="[850,1850][950,1950]" /></hierarchy>"""
 
+# As View and Compose give them to accessibility, in the dump: ours hidden, and «Buscar».
+NODOS = """<hierarchy><node text="App de prueba de un campo de contraseña." package="app.prueba" bounds="[0,0][400,40]" />
+<node class="android.widget.EditText" text="••" hint="Propio" password="true" focusable="true" focused="true" package="app.prueba" bounds="[0,300][400,447]" />
+<node class="android.widget.EditText" text="Clavero-93" password="false" focusable="true" focused="false" package="app.prueba" bounds="[0,500][400,600]" />
+<node text="Teclado de prueba de Clavero" package="app.prueba" bounds="[0,%d][400,900]" /></hierarchy>"""
+# AccessibilityEvent.toString.
+EVENTO = ("12-22 10:00:00.000 EventType: TYPE_VIEW_TEXT_%s; EventTime: 1; PackageName: %s; MovementGranularity: 0; Action: 0; ContentChangeTypes: []; WindowChangeTypes: [] "
+          "[ ClassName: android.widget.EditText; Text: [%s]; ContentDescription: null; ItemCount: -1; CurrentItemIndex: -1; Enabled: true; Password: %s; Checked: false; "
+          "BeforeText: %s; FromIndex: 0; ToIndex: -1; AddedCount: 1 ]; recordCount: 0\n")
+EVENTOS = (EVENTO % ("CHANGED", "app.prueba", "•••", "true", "••") + EVENTO % ("CHANGED", "app.prueba", "Clavero-93", "false", "Clavero-9")
+           + EVENTO % ("SELECTION_CHANGED", "app.prueba", "Clavero-93", "false", "null") + EVENTO % ("CHANGED", "app.otra", "Clavero-93", "false", "null"))
+GFX = """** Graphics info for pid 12 [app.prueba:teclado] **
+Total frames rendered: 7
+50th percentile: 1ms
+** Graphics info for pid 11 [app.prueba] **
+
+Stats since: 1ns
+Total frames rendered: 61
+Janky frames: 3 (4.92%)
+Janky frames (legacy): 9 (14.75%)
+50th percentile: 9ms
+90th percentile: 13ms
+95th percentile: 14ms
+99th percentile: 20ms
+"""
+PERMISOS = """    requested permissions:
+      android.permission.INTERNET
+    runtime permissions:
+      android.permission.READ_PHONE_STATE: granted=true, flags=[ USER_SET ]
+      android.permission.POST_NOTIFICATIONS: granted=false, flags=[ USER_SENSITIVE ]
+      android.permission.POST_NOTIFICATIONS: granted=false, flags=[ USER_SENSITIVE ]
+"""
+
 
 def autoprueba_del_contrato():
     # Fixed by hand: printf Año | iconv -f UTF-8 -t UTF-16LE | sha256sum.
@@ -303,6 +411,22 @@ def autoprueba_del_contrato():
         ("menú, escrito dos veces", lee_menu(ET.fromstring(MENU_REPETIDO % ((VENTANA_DEL_MENU % 9,) * 2))), ["Pegar", "otra opción"]),
         ("menú, dos de verdad", lee_menu(ET.fromstring(MENU_REPETIDO % (VENTANA_DEL_MENU % 9, VENTANA_DEL_MENU % 10))), ["Pegar", "otra opción"] * 2),
         ("menú, si no hay", lee_menu(ET.fromstring(PAGINA_ARRIBA)), []),
+        ("nodo, el propio", describe(ET.fromstring(NODOS % 500), "app.prueba", 1, 2, "Propio", "x"), "password, focusable, con su nombre, 2 puntos"),
+        ("nodo, el de comparar", describe(ET.fromstring(NODOS % 500), "app.prueba", 2, 2, "Buscar", "Clavero-93"), "focusable, sin su nombre, el texto"),
+        ("nodo, si enseña una letra", describe(ET.fromstring((NODOS % 500).replace("••", "•3")), "app.prueba", 1, 2, "Propio", "Clavero-93"), "password, focusable, con su nombre, otra cosa"),
+        ("nodo, si no está", describe(ET.fromstring(NODOS % 500), "app.prueba", 3, 3, "Propio", "x"), None),
+        ("eventos", cuenta_eventos(EVENTOS, "app.prueba", "Clavero-93"), (1, 0, 3, 0, 1, 1, 1)),
+        ("eventos, con la última letra", cuenta_eventos(EVENTOS.replace("•••", "••3"), "app.prueba", "Clavero-93"), (1, 1, 3, 0, 1, 1, 1)),
+        ("eventos, con lo que había antes", cuenta_eventos(EVENTOS.replace("BeforeText: ••;", "BeforeText: C•;"), "app.prueba", "Clavero-93"), (1, 1, 3, 0, 1, 1, 1)),
+        ("eventos, ninguno", cuenta_eventos("", "app.prueba", "x"), (0, 0, 0, 0, 0, 0, 0)),
+        ("fotogramas", lee_fotogramas(GFX, "app.prueba"), (61, 9, 13, 20, 3)),
+        ("fotogramas, otra app", lee_fotogramas(GFX, "app"), None),
+        ("tapado, no", mira_tapado(ET.fromstring(NODOS % 447), "app.prueba"), "a la vista"),
+        ("tapado, por un punto", mira_tapado(ET.fromstring(NODOS % 446), "app.prueba"), "tapado"),
+        ("tapado, a medias", mira_tapado(ET.fromstring((NODOS % 500).replace("[400,447]", "[400,420]")), "app.prueba"), "cortado"),
+        ("tapado, sin teclado", mira_tapado(ET.fromstring((NODOS % 500).replace("Teclado", "Otro")), "app.prueba"), "no se ve el teclado"),
+        ("tapado, sin foco", mira_tapado(ET.fromstring((NODOS % 500).replace('focused="true"', "")), "app.prueba"), "ningún campo tiene el foco"),
+        ("permisos", lee_permisos(PERMISOS), ["android.permission.POST_NOTIFICATIONS"]),
         ("espacio, por su ancho", busca_espacio(ET.fromstring(FILA_DE_ABAJO % "raro"), "app.teclas"), (500, 1900)),
         ("espacio, por su nombre", busca_espacio(ET.fromstring(FILA_DE_ABAJO % "Espacio"), "app.teclas"), (900, 1900)),
         ("espacio, sin teclado", busca_espacio(ET.fromstring(PAGINA_ARRIBA), "app.teclas"), None),
@@ -598,6 +722,26 @@ def espacio(ruta, paquete):
     imprime(busca_espacio(ET.parse(ruta).getroot(), paquete))
 
 
+def nodo(ruta, paquete, n, cuantos_, nombre, texto):
+    imprime(describe(ET.parse(ruta).getroot(), paquete, int(n), int(cuantos_), nombre, texto))
+
+
+def eventos(ruta, paquete, texto):
+    imprime(cuenta_eventos(lee(ruta), paquete, texto))
+
+
+def fotogramas(ruta, paquete):
+    imprime(lee_fotogramas(lee(ruta), paquete))
+
+
+def tapado(ruta, paquete):
+    print(mira_tapado(ET.parse(ruta).getroot(), paquete))
+
+
+def permisos(ruta):
+    print("\n".join(lee_permisos(lee(ruta))))
+
+
 def tira(ruta, paquete, principio):
     print(cuenta_tira(ET.parse(ruta).getroot(), paquete, principio))
 
@@ -664,7 +808,7 @@ def elf(apk):
 ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "mapeado": (mapeado, 2), "elf": (elf, 1), "constante": (constante, 2),
            "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "editor": (editor, 2), "lector": (lector, 2),
            "resumen": (resumen, 1), "secuencias": (secuencias, 0), "quien": (quien, 1), "campo": (campo, 4), "menu": (menu, 1),
-           "espacio": (espacio, 2), "tira": (tira, 3)}
+           "espacio": (espacio, 2), "tira": (tira, 3), "nodo": (nodo, 6), "eventos": (eventos, 3), "fotogramas": (fotogramas, 2), "tapado": (tapado, 2), "permisos": (permisos, 1)}
 
 
 def main(args):
@@ -680,7 +824,7 @@ def main(args):
         print(cual_es(lee(args[1]), args[2], [tuple(con_escapes(x).split("=", 1)) for x in args[3:]]))
         return
     if not args or args[0] not in ORDENES or len(args) - 1 != ORDENES[args[0]][1]:
-        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|elf … (véase la cabecera)")
+        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|nodo|eventos|fotogramas|tapado|permisos|elf … (véase la cabecera)")
     ORDENES[args[0]][0](*args[1:])
 
 

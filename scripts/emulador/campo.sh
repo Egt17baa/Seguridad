@@ -16,6 +16,10 @@ export ADB_TOPE="${ADB_TOPE:-60}"
 # The text fields of the screen, from the top (PruebaCampoActivity.kt).
 declare -A SITIO=(["Propio"]=1 ["De hoy"]=2 ["Propio 2"]=3 ["Propio numérico"]=4 ["Buscar"]=5 ["De hoy sin marca"]=6)
 CUANTOS=6
+# The two of the dialog, which are the only ones on the screen then.
+SITIO["Propio del diálogo"]=1 SITIO["De Android"]=2
+EN_DIALOGO=2
+cuantos_con() { case "$1" in "Propio del diálogo" | "De Android") echo "$EN_DIALOGO" ;; *) echo "$CUANTOS" ;; esac; }
 # «Clavero-93», what row 1 writes.
 CLAVE=0043006c0061007600650072006f002d00390033
 
@@ -88,17 +92,20 @@ espera_editor() {
     editor && [ "$tipo" != - ]
 }
 
+# From where to where the finger goes to see what is above; in a horizontal screen there is less room.
+BAJA="1000 600 1000 1100"
 # sitio_de <field>: its centre in $xy, from the page at its top.
 sitio_de() {
     local intento
     for intento in 1 2 3 4 5 6; do
         n_pantallas=$((n_pantallas + 1))
-        if pantalla && xy="$(py campo "$trabajo/ui.xml" "$paquete" "${SITIO[$1]}" "$CUANTOS" 2> /dev/null)"; then return 0; fi
-        # The page may be scrolled down.
-        if [ "$intento" -gt 1 ]; then adb_ shell input swipe 1000 600 1000 1100 200 > /dev/null 2>&1 || true; fi
+        if pantalla && xy="$(py campo "$trabajo/ui.xml" "$paquete" "${SITIO[$1]}" "$(cuantos_con "$1")" 2> /dev/null)"; then return 0; fi
+        # The page may be scrolled down. Outside a dialog, that would close it.
+        # shellcheck disable=SC2086
+        if [ "$intento" -gt 1 ] && [ "$(cuantos_con "$1")" = "$CUANTOS" ]; then adb_ shell input swipe $BAJA 200 > /dev/null 2>&1 || true; fi
         sleep 1
     done
-    motivo="no se ve entre los $CUANTOS campos de texto ($(py cuantos "$trabajo/ui.xml" "$paquete" 2> /dev/null || echo 0) nodos de la app)"
+    motivo="no se ve entre los $(cuantos_con "$1") campos de texto ($(py cuantos "$trabajo/ui.xml" "$paquete" 2> /dev/null || echo 0) nodos de la app)"
     return 1
 }
 # toca_campo <field>: touches it in its place, and waits until the test keyboard has it.
@@ -130,7 +137,7 @@ recibe() {
 # is touched before, which makes Android give it a new connection; $recuperado says that it was needed.
 enfoca() {
     local intento otro="De hoy"
-    if [ "$1" = "$otro" ]; then otro="Buscar"; fi
+    case "$1" in "De hoy") otro="Buscar" ;; "Propio del diálogo") otro="De Android" ;; esac
     motivo="" recuperado=""
     for intento in 1 2 3; do
         if [ "$intento" = 2 ]; then toca_campo "$otro" || true; recuperado=1; fi
@@ -161,6 +168,7 @@ comienza() {
     done
     instala "$1" "$paquete"
 }
+teclas() { adb_ shell input keyevent "$@" > /dev/null 2>&1; }
 # abre_la_prueba: the test keyboard in use and the test screen open and answering.
 abre_la_prueba() {
     adb_ shell settings put secure show_ime_with_hard_keyboard 1 > /dev/null 2>&1 || falla "No se puede poner el ajuste del teclado en pantalla."
@@ -180,6 +188,69 @@ abre_la_pantalla() {
         sleep 1
     done
     pid="$(pid_de "$paquete")"
+}
+
+# --- What is measured, and what is only written down ---
+
+cual=""
+declare -A apuntes=()
+orden_de_apuntes=()
+# apunta <measure> <answer>: written down, with no right answer. At the end, the different ones it gave, each with its times.
+apunta() {
+    if [ -z "${apuntes[$1]:-}" ]; then orden_de_apuntes+=("$1"); fi
+    apuntes[$1]+="$2"$'\n'
+}
+di_apuntes() {
+    local que
+    for que in "${orden_de_apuntes[@]}"; do
+        di "Se apunta. $que: $(printf '%s' "${apuntes[$que]}" | awk '{ if (!($0 in n)) orden[++k] = $0; n[$0]++ } END { for (i = 1; i <= k; i++) printf "%s%s (%d)", (i > 1 ? "; " : ""), orden[i], n[orden[i]] }')."
+    done
+}
+# mide <field> <name=text>…: in $cual, the name of what the field has (emulador.py cual). It looks up to three times until it
+# is the first name: a key takes a moment.
+mide() {
+    local intento primero="${2%%=*}"
+    for intento in 1 2 3; do
+        sleep 0.5
+        pantalla_dice resumen || true
+        cual="$(py cual "$trabajo/resumen.txt" "$@")" || cual="sin respuesta"
+        if [ "$cual" = "$primero" ]; then
+            if [ "$intento" -gt 1 ]; then n_tarde=$((n_tarde + 1)); fi
+            return 0
+        fi
+        sleep 1
+    done
+}
+# exige <measure> <field> bien=<text> <name=text>…: a failure if it is not the first one.
+exige() {
+    local que="$1"
+    shift
+    mide "$@"
+    [ "$cual" = bien ] || { fallo "$que" "$cual"; return 1; }
+}
+# listo <measure> <field>: empty, and the one that gets what is typed. Touched again only if it is not.
+listo() {
+    if limpia && escribe confirma 0037; then
+        hay_texto
+        if [ "$quien" = "$2 1" ] && limpia; then return 0; fi
+    fi
+    enfoca "$2" || { fallo "$1" "no se puede escribir en «$2»: $motivo"; return 1; }
+}
+# bien_en <start of the measure>: «bien» or not, for the three criteria.
+bien_en() { local que; for que in "${orden_de_fallos[@]}"; do if [[ "$que" == "$1"* ]]; then echo "MAL"; return; fi; done; echo "bien, 3 de 3 veces"; }
+
+# mira_cierres: whether Android has on record any crash or ANR of the test app since it was installed (ApplicationExitInfo: 4, 5
+# and 6). Its control is the close that this very function asks for, which has to be there.
+mira_cierres() {
+    local malos todos
+    adb_ shell am force-stop "$paquete" > /dev/null 2>&1 || true
+    sleep 2
+    adb_ shell dumpsys activity exit-info "$paquete" > "$trabajo/dumpsys.txt" 2> /dev/null || true
+    todos="$(grep -c 'ApplicationExitInfo #' "$trabajo/dumpsys.txt" || true)"
+    malos="$(grep -Ec ' reason=[456] ' "$trabajo/dumpsys.txt" || true)"
+    rm -f "$trabajo/dumpsys.txt"
+    if [ "$todos" -eq 0 ]; then fallo "B10, cierres" "Android no apunta ni el que acaba de pedir el guion: no ver ninguno no prueba nada"
+    elif [ "$malos" -gt 0 ]; then fallo "B10, cierres" "Android apunta $malos cierres por un fallo o por no responder"; fi
 }
 
 # cuenta_fallos <text>: each failure and how many times; red if there is any.

@@ -10,9 +10,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
 import android.os.PersistableBundle
+import android.text.InputType
+import android.view.View
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -39,18 +44,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import app.seguridad.SeguridadApp
 import app.seguridad.android.FilterObscuredTouches
 import app.seguridad.android.secureWindow
@@ -105,7 +109,73 @@ class PruebaCampoActivity : ComponentActivity() {
             tecla(n, 0, it)
             HECHO
         } ?: SIN_CAMPO
+        // Task 0b.8.
+        "dialogo" -> {
+            campos.dialogo = true
+            HECHO
+        }
+        "cierra" -> if (campos.dialogo) {
+            campos.dialogo = false
+            HECHO
+        } else {
+            NO_ESTABA
+        }
+        "ventana" -> if (hasWindowFocus()) "con foco" else "sin foco"
+        "quita" -> {
+            currentFocus?.clearFocus()
+            if (currentFocus is CampoSecretoView) "sigue" else HECHO
+        }
+        "nodo" -> (currentFocus as? CampoSecretoView)?.let(::nodo) ?: SIN_CAMPO
+        "orientacion" -> "${resources.configuration.orientation}"
+        "accesibilidad" -> if (getSystemService(AccessibilityManager::class.java).isEnabled) "encendida" else "apagada"
+        "mide" -> {
+            mide(propios)
+            HECHO
+        }
+        "medida" -> campos.medida
+        "suelta" -> {
+            suelta()
+            HECHO
+        }
+        "acaba" -> {
+            finish()
+            HECHO
+        }
         else -> "orden desconocida"
+    }
+
+    /** What accessibility is given of [campo], which `uiautomator` does not say whole: it leaves the actions out. Never its text. */
+    private fun nodo(campo: CampoSecretoView): String {
+        val n = campo.createAccessibilityNodeInfo()
+        val acciones = n.actionList.map { it.id }
+        val texto = n.text ?: ""
+        return listOfNotNull(
+            "clave".takeIf { n.isPassword },
+            "editable".takeIf { n.isEditable },
+            "enfocable".takeIf { n.isFocusable },
+            "nombre".takeIf { !n.hintText.isNullOrEmpty() },
+            "pegar".takeIf { AccessibilityNodeInfo.ACTION_PASTE in acciones },
+            "poner".takeIf { AccessibilityNodeInfo.ACTION_SET_TEXT in acciones },
+            "copiar".takeIf { AccessibilityNodeInfo.ACTION_COPY in acciones },
+            "cortar".takeIf { AccessibilityNodeInfo.ACTION_CUT in acciones },
+            if (texto.all { it == '•' }) "${texto.length}" else "otro texto",
+        ).joinToString(" ")
+    }
+
+    /** The views and their connections stay: the late orders of the keyboard are the test (B10). */
+    private fun suelta() {
+        campos.soltar()
+        campos.resultado = HECHO
+    }
+
+    private fun mide(propios: List<CampoSecreto>) {
+        campos.resultado = MIDIENDO
+        campos.medida = MIDIENDO
+        lifecycleScope.launch {
+            val tiempos = medirEnTandas(propios[0].logica, TANDAS, VECES) { delay(50) }
+            campos.medida = tiempos?.let(::enMicros) ?: NO_SE_PUEDE
+            campos.resultado = tiempos?.let { "p50 ${ms(percentil(it, 50))}, p99 ${ms(percentil(it, 99))}" } ?: NO_SE_PUEDE
+        }
     }
 
     override fun onDestroy() {
@@ -135,7 +205,6 @@ class PruebaCampoActivity : ComponentActivity() {
 
     @Composable
     private fun Pantalla(campos: CamposViewModel, propios: List<CampoSecreto>) {
-        val alcance = rememberCoroutineScope()
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -163,6 +232,7 @@ class PruebaCampoActivity : ComponentActivity() {
                         Surface(shape = MaterialTheme.shapes.large) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 CampoPropio(campos, propios[3], PROPIO_DEL_DIALOGO, siguiente = false)
+                                DeAndroid()
                                 Boton(CERRAR) { campos.dialogo = false }
                             }
                         }
@@ -177,18 +247,8 @@ class PruebaCampoActivity : ComponentActivity() {
             Boton(PONER_PRUEBA) { campos.resultado = pon(PRUEBA) }
             Boton(BASURA) { campos.resultado = basura() }
             Boton(VACIAR_TODO) { campos.resultado = vaciaTodo(propios) }
-            // The views and their connections stay: the late orders of the keyboard are the test (B10).
-            Boton(SOLTAR) {
-                campos.soltar()
-                campos.resultado = HECHO
-            }
-            Boton(MEDIR) {
-                campos.resultado = MIDIENDO
-                alcance.launch {
-                    campos.resultado = medirEnTandas(propios[0].logica, TANDAS, VECES) { delay(50) }
-                        ?.let { "p50 ${ms(percentil(it, 50))}, p99 ${ms(percentil(it, 99))}" } ?: NO_SE_PUEDE
-                }
-            }
+            Boton(SOLTAR) { suelta() }
+            Boton(MEDIR) { mide(propios) }
             Text("Resultado: ${campos.resultado}")
         }
     }
@@ -196,6 +256,18 @@ class PruebaCampoActivity : ComponentActivity() {
     /** The control of B2: today's field where nobody asks the keyboard not to learn. */
     @Composable
     private fun FueraDeLaMarca(campos: CamposViewModel) = PasswordField(campos.deHoySinMarca, { campos.deHoySinMarca = it }, label = DE_HOY_SIN_MARCA)
+
+    /** The control of the events of accessibility: with only `uiautomator` listening, Compose's fields send none. Nobody keeps its text. */
+    @Composable
+    private fun DeAndroid() = AndroidView(modifier = Modifier.fillMaxWidth(), factory = {
+        EditText(it).apply {
+            hint = DE_ANDROID
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_FULLSCREEN
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+    })
 
     @Composable
     private fun CampoPropio(
@@ -294,6 +366,8 @@ private const val PROPIO_DEL_DIALOGO = "Propio del diálogo"
 private const val DE_HOY = "De hoy"
 private const val DE_HOY_SIN_MARCA = "De hoy sin marca"
 private const val BUSCAR = "Buscar"
+private const val DE_ANDROID = "De Android"
+private const val NO_ESTABA = "no estaba"
 private const val VER_PROPIO = "Ver «Propio»"
 private const val OCULTAR_PROPIO = "Ocultar «Propio»"
 private const val DIALOGO = "Diálogo"

@@ -20,7 +20,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
 apk="${1:?uso: sonda-google.sh <apk de release>}"
 paquete="io.github.egt17baa.seguridad"
 gboard="com.google.android.inputmethod.latin"
-talkback="com.google.android.marvin.talkback"
 importar="Importar una copia exportada"
 # Seven answers must fit in the 30 minutes of the step even if many things never come.
 ESPERA="${EMULADOR_ESPERA:-45}"
@@ -47,10 +46,6 @@ sin_primera=""
 fin_en() { fin=$((SECONDS + ESPERA)); }
 queda() { [ "$SECONDS" -lt "$fin" ]; }
 nodos_de() { py cuantos "$trabajo/ui.xml" "$1" 2> /dev/null || echo 0; }
-# vuelca <service>: a dumpsys into $trabajo/dumpsys.txt, never into the log.
-vuelca() { adb_ shell dumpsys "$1" > "$trabajo/dumpsys.txt" 2> /dev/null; }
-# The package of the window with the focus, from dumpsys (no uiautomator).
-con_foco() { adb_ shell dumpsys window 2> /dev/null | tr -d '\r' | sed -n 's/.*mCurrentFocus=Window{[^ ]* u[0-9]* \([A-Za-z0-9_.]*\)[/}].*/\1/p' | tail -n 1 || true; }
 a_inicio() { adb_ shell input keyevent KEYCODE_HOME > /dev/null 2>&1 || true; }
 
 # Clavero in a new process, at «Crea tu bóveda», with no keyboard on the screen.
@@ -240,7 +235,6 @@ rm -f $f' 2> /dev/null | tr -d '\r' | tail -n 1)" || cuentas=""
     else responde S6 no "«uiautomator events» no escribe ningún evento"; fi
 }
 
-lector_esta() { if vuelca accessibility; then py lector "$trabajo/dumpsys.txt" "$talkback"; else echo ilegible; fi; }
 s5() {
     local servicio="$talkback/$talkback.TalkBackService" estado antes encima="" foco despues
     a_inicio

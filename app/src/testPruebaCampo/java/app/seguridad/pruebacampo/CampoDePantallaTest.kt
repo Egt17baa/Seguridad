@@ -98,6 +98,10 @@ class CampoDePantallaTest {
         assertTrue("import app.seguridad.ui.theme.PasswordField" in pantalla)
         assertFalse("fun PasswordField" in pantalla)
         assertFalse("today's field as it is, with nothing of its own for Enter", "onPreviewKeyEvent" in pantalla)
+        // The control of the events is a field of Android that is no password, and it learns nothing either.
+        val deAndroid = pantalla.substringAfter("EditText(it).apply {", "").substringBefore("\n    }\n")
+        for (pide in listOf("isSaveEnabled = false", "IME_FLAG_NO_PERSONALIZED_LEARNING")) assertTrue(pide, pide in deAndroid)
+        assertFalse("PASSWORD" in deAndroid)
         // The control of B2 is the only field outside of NoLearningInput.
         val dentro = pantalla.substringAfter("\n            NoLearningInput {\n").substringBefore("\n            }\n")
         assertTrue("PROPIO_DEL_DIALOGO" in dentro && "Text(BUSCAR)" in dentro && "label = DE_HOY)" in dentro)
@@ -105,6 +109,12 @@ class CampoDePantallaTest {
         assertTrue("\n            FueraDeLaMarca(campos)\n" in pantalla)
         assertTrue("secureWindow()" in pantalla.substringAfter("super.onCreate(savedInstanceState)").substringBefore("setContent"))
         assertTrue("the dialog's window too", "FilterObscuredTouches()" in pantalla.substringAfter("Dialog("))
+    }
+
+    /** B10: the script reads whole microseconds, rounded up: p50 and p99. */
+    @Test
+    fun laMedidaVaEnMicrosegundos() {
+        assertEquals("2 100", enMicros(LongArray(100) { if (it < 50) 1_001 else 99_999 }))
     }
 
     /** The review of tasks 0b.4 and 0b.5, and R19-1. What each one gives in a real Android, the emulator says. */

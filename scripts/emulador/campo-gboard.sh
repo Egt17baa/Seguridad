@@ -29,52 +29,7 @@ titulo "El campo con teclas y con Gboard (B4, B5, B7 y R-24)"
 comienza "$apk"
 abre_la_prueba
 
-declare -A apuntes=()
-orden_de_apuntes=()
-# apunta <measure> <answer>: written down, with no right answer. At the end, the different ones it gave, each with its times.
-apunta() {
-    if [ -z "${apuntes[$1]:-}" ]; then orden_de_apuntes+=("$1"); fi
-    apuntes[$1]+="$2"$'\n'
-}
-di_apuntes() {
-    local que
-    for que in "${orden_de_apuntes[@]}"; do
-        di "Se apunta. $que: $(printf '%s' "${apuntes[$que]}" | awk '{ if (!($0 in n)) orden[++k] = $0; n[$0]++ } END { for (i = 1; i <= k; i++) printf "%s%s (%d)", (i > 1 ? "; " : ""), orden[i], n[orden[i]] }')."
-    done
-}
-teclas() { adb_ shell input keyevent "$@" > /dev/null 2>&1; }
 combina() { adb_ shell input keycombination "$@" > /dev/null 2>&1; }
-
-# mide <field> <name=text>…: in $cual, the name of what the field has (emulador.py cual). It looks up to three times until it
-# is the first name: a key takes a moment.
-mide() {
-    local intento primero="${2%%=*}"
-    for intento in 1 2 3; do
-        sleep 0.5
-        pantalla_dice resumen || true
-        cual="$(py cual "$trabajo/resumen.txt" "$@")" || cual="sin respuesta"
-        if [ "$cual" = "$primero" ]; then
-            if [ "$intento" -gt 1 ]; then n_tarde=$((n_tarde + 1)); fi
-            return 0
-        fi
-        sleep 1
-    done
-}
-# exige <measure> <field> bien=<text> <name=text>…: a failure if it is not the first one.
-exige() {
-    local que="$1"
-    shift
-    mide "$@"
-    [ "$cual" = bien ] || { fallo "$que" "$cual"; return 1; }
-}
-# listo <measure> <field>: empty, and the one that gets what is typed. Touched again only if it is not.
-listo() {
-    if limpia && escribe confirma 0037; then
-        hay_texto
-        if [ "$quien" = "$2 1" ] && limpia; then return 0; fi
-    fi
-    enfoca "$2" || { fallo "$1" "no se puede escribir en «$2»: $motivo"; return 1; }
-}
 
 # --- B4: copy and cut ---
 
@@ -392,6 +347,17 @@ deslizamientos() {
         fi
     done
 }
+# R22-1: with the slide refused, holding the key is what is left to whoever deletes with Gboard. Written down, never red.
+mantiene() {
+    local x y que="Mantener pulsada 3 s la tecla de borrar en «$1», con 60 letras"
+    if ! { limpia_g && pide pon "$(printf '0061%.0s' {1..60})" && teclas 279 && sleep 1; }; then apunta "$que" "sin medir"; return; fi
+    hay_texto
+    if [ "$quien" != "$1 60" ] || ! read -r x y < <(py tecla "$trabajo/gboard.xml" "$gboard" borrar 2> /dev/null); then apunta "$que" "sin medir"; return; fi
+    adb_ shell input swipe "$x" "$y" "$x" "$y" 3000 > /dev/null 2>&1 || true
+    sleep 1
+    hay_texto
+    case "$quien" in nadie) apunta "$que" "quedan 0" ;; "$1 "*) apunta "$que" "quedan ${quien##* }" ;; *) apunta "$que" "hay texto en $quien" ;; esac
+}
 # R-24, the app's part: what Android has written down that this field asks Gboard for.
 r24() {
     local pares="" tipo opciones que="R-24, lo que el campo pide a Gboard" n=""
@@ -411,7 +377,7 @@ palabras() {
     if [ "$cual" = bien ] && pantalla_ventanas; then apunta "$que" "$(py tira "$trabajo/ui.xml" "$gboard" cas)"; else apunta "$que" "sin medir"; fi
 }
 
-xy="" cual="" motivo="" opciones_del_menu="" lo_que_pide=""
+xy="" motivo="" opciones_del_menu="" lo_que_pide=""
 vez=0
 if [ "$modo" = todo ]; then
     control_b4
@@ -455,6 +421,7 @@ if [ "$modo" = todo ]; then
                 b5 "$campo"
                 b5_emoji "$campo"
                 deslizamientos "$campo"
+                mantiene "$campo"
                 if [ "$campo" = Propio ]; then suma_cuentas; fi
                 palabras "$campo"
             done
@@ -464,12 +431,11 @@ if [ "$modo" = todo ]; then
         [ "$(pid_de "$paquete")" = "$pid" ] || fallo "La app de prueba" "se ha cerrado con Gboard"
     else fallo "Gboard" "no se puede usar: $motivo"; fi
 fi
+mira_cierres
 adb_ shell "ime reset" > /dev/null 2>&1 || true
 adb_ uninstall "$paquete" > /dev/null 2>&1 || true
 rm -f "$trabajo/ui.xml" "$trabajo/gboard.xml" "$trabajo/resumen.txt" "$trabajo/teclado.txt" "$trabajo/dumpsys.txt"
 
-# bien_en <start of the measure>: «bien» or not, for the three criteria.
-bien_en() { local que; for que in "${orden_de_fallos[@]}"; do if [[ "$que" == "$1"* ]]; then echo "MAL"; return; fi; done; echo "bien, 3 de 3 veces"; }
 di "B7, las teclas de adb: $(bien_en B7)."
 if [ "$modo" = todo ]; then
     di "B4, copiar y cortar: $(bien_en B4)."
@@ -484,6 +450,7 @@ if [ "$modo" = todo ]; then
     else di "B5, Gboard: SIN MEDIR."; fi
     di "H-8, una tecla por una conexión vieja: $(bien_en H-8)."
 fi
+di "B10, ningún cierre: $(bien_en B10 | cut -d , -f 1)."
 di_apuntes
 di "Lecturas: $n_ordenes órdenes al teclado de prueba, $n_resumenes resúmenes (de ellos, $n_tarde llegaron tarde) y $n_pantallas pantallas, en $SECONDS s."
 cuenta_fallos "El campo no se porta como se espera"

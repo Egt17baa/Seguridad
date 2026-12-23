@@ -72,6 +72,14 @@ class TecladoDePruebaTest {
         assertEquals("rechazado", escribe("lote", "ef", 1, conexion(vale = false)))
     }
 
+    /** For the measure of the painting: each change waits for the app, so that each one is a frame (task 0b.8). */
+    @Test
+    fun elVaivenEscribeYBorra() {
+        assertEquals(List(2) { listOf("commitText(0062,1)", "deleteSurroundingText(1,0)") }.flatten(), pide("vaiven", "b", 2))
+        assertEquals("rechazado", escribe("vaiven", "b", 2, conexion(vale = false)))
+        assertEquals("rechazado", escribe("vaiven", "b", 2, conexion(lectura = { null })))
+    }
+
     /** A key goes to the window of the app and not through the text: down and up, and nothing else (task 0b.7). */
     @Test
     fun unaTeclaBajaYSube() {
