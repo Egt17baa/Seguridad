@@ -42,3 +42,8 @@ google-services.json
 *.orig
 *.rej
 nucleo/target/
+
+# Lo que escribe el fuzzing: los corpus y los fallos no se suben (O-8 del Abogado)
+nucleo/fuzz/target/
+nucleo/fuzz/corpus/
+nucleo/fuzz/artifacts/

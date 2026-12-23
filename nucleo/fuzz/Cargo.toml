@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
+# El *fuzzing* de los analizadores del núcleo (3.0, parte 2, tarea 2.13; R16-7). Se lanza a mano con scripts/nucleo/fuzz.sh, nunca en
+# la CI ni en la app. `libfuzzer-sys` solo entra aquí, con su propio Cargo.lock: su NCSA no va en nucleo/deny.toml (DA-4).
+[package]
+name = "clavero_fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# No es parte de nucleo/.
+[workspace]
+
+# Las mismas líneas que en nucleo/Cargo.toml, menos `jni` y `log`; fuzz.sh comprueba que no han cambiado, ni las versiones de Cargo.lock.
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+zeroize = "1.9"
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+poly1305 = { version = "0.9.1", default-features = false, features = ["zeroize"] }
+twofish_tablas = { package = "twofish-tablas", path = "../terceros/twofish-tablas", version = "0.8.0", features = ["zeroize"] }
+serpent = { version = "0.6.0", features = ["zeroize"] }
+camellia = { version = "0.2.1", features = ["zeroize"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+scrypt = { version = "0.12.0", default-features = false }
+pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
+hkdf = "0.13.0"
+hmac = { version = "0.13.0", features = ["zeroize"] }
+sha1 = { version = "0.11.0", default-features = false, features = ["zeroize"] }
+sha2 = { version = "0.11.3", default-features = false, features = ["zeroize"] }
+sha3 = { version = "0.12.0", default-features = false, features = ["zeroize"] }
+blake2 = { version = "0.11.0", default-features = false, features = ["zeroize"] }
+blake3 = { version = "1.8.9", default-features = false, features = ["pure", "zeroize"] }
+hpke = { version = "0.15.3", default-features = false, features = ["mlkem", "x25519", "chacha", "alloc"] }
+ml-kem = { version = "=0.3.7", default-features = false, features = ["zeroize"] }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize", "digest"] }
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
+curve25519-dalek = { version = "5.1.0", default-features = false, features = ["zeroize"] }
+unicode-normalization = { version = "0.1.26", default-features = false }
+rand_core = { version = "0.10.1", default-features = false }
+
+# Las *features* del núcleo que nombra su código y aquí no existen.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("canario", "test-rng"))'] }
+
+[lib]
+path = "src/lib.rs"
+test = false
+doctest = false
+
+# Un desbordamiento es un *panic*, como en la app.
+[profile.release]
+panic = "unwind"
+overflow-checks = true
+debug = 1
+
+[[bin]]
+name = "cabecera"
+path = "fuzz_targets/cabecera.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "texto_sg1"
+path = "fuzz_targets/texto_sg1.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "flujo_abrir"
+path = "fuzz_targets/flujo_abrir.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tarjeta"
+path = "fuzz_targets/tarjeta.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mensaje"
+path = "fuzz_targets/mensaje.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "texto_firmado"
+path = "fuzz_targets/texto_firmado.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "archivo_contacto"
+path = "fuzz_targets/archivo_contacto.rs"
+test = false
+doc = false
+bench = false

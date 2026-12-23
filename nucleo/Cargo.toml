@@ -114,3 +114,8 @@ harness = false
 [[bench]]
 name = "medidas"
 harness = false
+
+# Las semillas del *fuzzing* (tarea 2.13): sin el arnés, para tener su asignador y no repetir los tests de src/.
+[[test]]
+name = "semillas"
+harness = false

@@ -32,6 +32,7 @@ cargo +nightly-2026-11-15 miri test --locked --lib prim::resumen
 cargo +nightly-2026-11-15 miri test --locked --features prueba-campo --lib campo
 cargo +nightly-2026-11-15 miri test --locked --features prueba-campo --lib secreto
 bash ../scripts/nucleo/comprobar-twofish.sh --tests   # la copia de twofish: el crate publicado más el parche, y sus tests
+bash ../scripts/nucleo/fuzz.sh todos 1800        # el *fuzzing* de los analizadores, a mano (`fuzz/`); sus semillas pasan en cada `cargo test`
 cargo deny --locked check                       # licencias, fuentes y crates prohibidos
 ```
 
