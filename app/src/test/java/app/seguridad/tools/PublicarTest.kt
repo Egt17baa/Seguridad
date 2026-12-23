@@ -104,7 +104,10 @@ class PublicarTest {
             "**La clave cambió el 23-12-2026, para la 3.0**", "- **Los cuatro `SEGURIDAD_*` del repositorio ya están borrados** (23-12-2026). Eran los de la clave antigua: no se recuperan, y no hace falta.",
             "**Los nuevos van solo al entorno `firma`,** nunca al repositorio,", "**La contraseña se apunta antes de crear la clave,**",
         )
-        says("section 5", section(5), "**Tu copia de la clave se abre,** antes de cada versión:")
+        says(
+            "section 5", section(5), "**Tu copia de la clave se abre,** al cerrar cada parte de la 3.0 y antes de cada versión:",
+            "- [ ] **Nadie más puede escribir en el repositorio:** mira *Settings → Deploy keys* y *Settings → Integrations → GitHub Apps*,",
+        )
         val readme = flat(read("README.md"))
         says(
             "README.md", readme,
@@ -166,6 +169,13 @@ class PublicarTest {
         assertTrue("run", "secrets." !in flow.substringAfter("run: "))
     }
 
+    /** R-1 of the Abogado on P.11. It goes away the day the 3.0 is published. */
+    @Test
+    fun theReadmeSaysThatThe30IsNotOutYet() {
+        val line = read("README.md").lines().single { it.startsWith("**Mientras se hace la 3.0:**") }
+        assertTrue(line, line.endsWith(" La 3.0 aún no está publicada: los pasos para pasar a ella son para cuando salga."))
+    }
+
     @Test
     fun nothingSaysThatThe30GoesOnTopOfTheOldOne() { // R28-5, point 5: beside it, and the copies are imported.
         says(
@@ -192,7 +202,7 @@ class PublicarTest {
                 "1. Si tu Clavero es anterior a la 2.1.2, actualízalo antes a la 2.1.2. Si es la 1.1.0 o anterior, sigue antes " +
                 "[estos pasos](docs/PUBLICAR.md#desde-la-110-o-anterior): la 2.1.2 se instala al lado, vacía. " +
                 "2. En la app antigua, abre una bóveda y ve a Ajustes → «Exportar bóveda». Hazlo **con cada bóveda** y apunta qué " +
-                "archivo es de cuál. Guarda cada copia con un nombre distinto: la app propone el mismo para todas. " +
+                "archivo es de cuál. Guarda cada copia con un nombre distinto: la app propone el mismo para todas las que hagas en un día. " +
                 "3. Instala la 3.0 y pulsa «Importar una copia exportada». Te pedirá la contraseña maestra de esa bóveda. " +
                 "4. Si tienes más bóvedas, ve a «Bóvedas» → «Importar como bóveda nueva» con cada copia. No uses «Importar copia»: " +
                 "reemplaza la bóveda abierta. " +

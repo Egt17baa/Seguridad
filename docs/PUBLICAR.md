@@ -122,7 +122,8 @@ No borres una *release* inmutable: su etiqueta tampoco se podría volver a usar.
 
 Los pasos, uno a uno, están en el README, [Entorno de firma](../README.md#entorno-de-firma). Repásalos antes de la primera etiqueta de la 3.0 y después de cambiar cualquier ajuste. No se ven desde el repositorio: solo los puedes comprobar tú.
 
-- [ ] **Tu copia de la clave se abre,** antes de cada versión: abre el almacén con la contraseña del apunte y mira que la huella es la del apartado 1.
+- [ ] **Tu copia de la clave se abre,** al cerrar cada parte de la 3.0 y antes de cada versión: abre el almacén con la contraseña del apunte y mira que la huella es la del apartado 1.
+- [ ] **Nadie más puede escribir en el repositorio:** mira *Settings → Deploy keys* y *Settings → Integrations → GitHub Apps*, y apunta el resultado antes de publicar la 3.0. Si hay algo que no reconoces, no publiques: el texto de por qué cambia la clave tiene que volver antes al Abogado Digital.
 - [ ] **Entorno `firma`:** tú como revisor, solo la rama `main` y las etiquetas `v*`, sin salto de administradores y con los cuatro `SEGURIDAD_*`.
 - [ ] **Entorno `publicacion`, creado a mano:** tú como revisor, solo las etiquetas `v*`, sin salto de administradores y sin secretos. Si no existe, GitHub lo crea sin protección; por eso **puerta** se para si falta uno de los dos entornos, si no pide revisor o si no limita sus ramas y etiquetas.
 - [ ] ***Releases* inmutables:** *Enable release immutability*, activado (*Settings → General → Releases*).

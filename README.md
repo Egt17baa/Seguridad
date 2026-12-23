@@ -8,7 +8,7 @@ App Android de seguridad y criptografía, sin cuentas, sin nube propia y sin anu
 
 **Licencia: [GPL-3.0-only](LICENSE)** (Licencia Pública General de GNU, versión 3 únicamente). Se permite usar, estudiar, modificar y redistribuir el código según esa licencia, sin ninguna garantía (secciones 15 a 17). Los términos adicionales de su sección 7 y los avisos de terceros están en [NOTICE](NOTICE). El código fuente de cada versión publicada es el de su etiqueta `vX.Y.Z` y el archivo de fuentes adjunto a su *release*. Las versiones hasta la 2.1.3 (hasta la etiqueta `apache-2.0-final`) se publicaron con la licencia Apache-2.0 y siguen disponibles con ella. Las dependencias conservan sus propias licencias. Copyright (C) 2026 Egt17baa.
 
-**Mientras se hace la 3.0:** esta rama es GPL-3.0-only y la rama `main` sigue con Apache-2.0 hasta que se fusione. GitHub enseña en la portada la licencia de `main`; la que vale para cada rama es la de su archivo `LICENSE`.
+**Mientras se hace la 3.0:** esta rama es GPL-3.0-only y la rama `main` sigue con Apache-2.0 hasta que se fusione. GitHub enseña en la portada la licencia de `main`; la que vale para cada rama es la de su archivo `LICENSE`. La 3.0 aún no está publicada: los pasos para pasar a ella son para cuando salga.
 
 **Nombre.** La GPL no da derechos sobre el nombre «Clavero» ni sobre sus logos (término (e) de `NOTICE`), que incluyen el icono de la app, el actual y los anteriores. Los archivos del icono se publican con la GPL-3.0-only, pero su dibujo identifica a Clavero. Las letras «C» y «L» del icono son contornos de Liberation Serif Bold (SIL Open Font License 1.1); la app no incluye la fuente. Si publicas una versión modificada, márcala como distinta y usa otro nombre y otro icono, y mejor también otro identificador de paquete, para que nadie la confunda con esta.
 
@@ -29,7 +29,7 @@ La mayor parte del código de Clavero se escribe con ayuda de un asistente de IA
 La 3.0 se instala como una app aparte y empieza vacía. **No borres la antigua hasta terminar.**
 
 1. Si tu Clavero es anterior a la 2.1.2, actualízalo antes a la 2.1.2. Si es la 1.1.0 o anterior, sigue antes [estos pasos](docs/PUBLICAR.md#desde-la-110-o-anterior): la 2.1.2 se instala al lado, vacía.
-2. En la app antigua, abre una bóveda y ve a Ajustes → «Exportar bóveda». Hazlo **con cada bóveda** y apunta qué archivo es de cuál. Guarda cada copia con un nombre distinto: la app propone el mismo para todas.
+2. En la app antigua, abre una bóveda y ve a Ajustes → «Exportar bóveda». Hazlo **con cada bóveda** y apunta qué archivo es de cuál. Guarda cada copia con un nombre distinto: la app propone el mismo para todas las que hagas en un día.
 3. Instala la 3.0 y pulsa «Importar una copia exportada». Te pedirá la contraseña maestra de esa bóveda.
 4. Si tienes más bóvedas, ve a «Bóvedas» → «Importar como bóveda nueva» con cada copia. No uses «Importar copia»: reemplaza la bóveda abierta.
 5. Mira en la 3.0, **en cada bóveda**, que está todo: contraseñas, códigos 2FA y adjuntos.
