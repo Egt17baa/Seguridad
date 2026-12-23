@@ -355,7 +355,20 @@ pub fn mensaje(datos: &[u8]) -> bool {
     match m {
         0 => mensaje::abrir(&YO, &mut resto.to_vec()).is_ok(),
         // Un interior cualquiera, bien sellado.
-        1 => mensaje::abrir(&YO, &mut mensaje_a_mano(resto)).is_ok(),
+        1 => {
+            let mut sellado = mensaje_a_mano(resto);
+            let Ok(abierto) = mensaje::abrir(&YO, &mut sellado) else {
+                return false;
+            };
+            // Quien firma es el de dentro, y sin firma no hay nadie (Z2-5).
+            let (firmante, texto) = match resto[0] {
+                0 => (None, &resto[1..]),
+                _ => (resto[1..].first_chunk().copied(), &resto[97..]),
+            };
+            assert_eq!(abierto.firmante, firmante);
+            assert_eq!(abierto.texto.as_bytes(), texto);
+            true
+        }
         _ => mensaje_de_vuelta(resto, m == 3),
     }
 }
@@ -466,7 +479,14 @@ pub fn archivo_contacto(datos: &[u8]) -> bool {
             let (cero, resto) = resto.split_at(resto.len().min(usize::from(largo)));
             let (medio, resto) = resto.split_at(resto.len().min(usize::from(medio)));
             let fin = &resto[..resto.len().min(usize::from(fin))];
-            abrir_archivo(&archivo_a_mano(cero, medio, fin)).is_ok()
+            let Ok((dentro, sale)) = abrir_archivo(&archivo_a_mano(cero, medio, fin)) else {
+                return false;
+            };
+            // La marca, quien firma y el nombre son los de dentro, y con la marca hay una firma (Z2-5).
+            assert_eq!(dentro, cero);
+            assert_eq!(sale, medio);
+            assert_eq!(fin.len(), 64 * usize::from(cero[0]));
+            true
         }
         _ => archivo_de_vuelta(resto),
     }
@@ -647,6 +667,33 @@ fn clave_de_vuelta(mut campos: Campos<'_>, resto: &[u8]) -> bool {
     true
 }
 
+/// El interior de un mensaje firmado de verdad: el *fuzzing* no puede acertar una firma, y sin él nunca comprobaría quién firma en el
+/// modo «a mano». Vale allí porque la encapsulación es la misma: sale del mismo aleatorio.
+fn interior_firmado() -> Vec<u8> {
+    let (ed, kem) = (YO.ed(), YO.kem());
+    let para = Destinatario::leer(&ed, &kem).expect("vale");
+    let token = mensaje::cifrar(b"hola", &para, Some(&*YO), &IKM).expect("se cifra");
+    let mut bytes = Vec::new();
+    crate::formato::base64::leer_canonico(
+        token[5..].iter().copied().map(u16::from),
+        token.len() - 5,
+        &mut bytes,
+    )
+    .expect("se decodifica");
+    // Se abre en el propio búfer.
+    mensaje::abrir(&YO, &mut bytes).expect("se abre");
+    bytes[5 + 1120..bytes.len() - ETIQUETA].to_vec()
+}
+
+/// La firma de un archivo con ese nombre y esos datos, con la cabeza de siempre.
+fn firma_de_archivo(nombre: &[u8], datos: &[u8]) -> [u8; 64] {
+    let (_, mut f) = nuevo(true);
+    archivo::nombre(&mut f, nombre).expect("cabe");
+    lote(&mut f, datos, true, &mut Vec::new()).expect("sella");
+    let falta = archivo::por_firmar(&mut f).expect("toca").expect("firma");
+    falta.firmar(&YO).expect("es quien dice")
+}
+
 /// Unas semillas de cada objetivo, con su nombre. Las que empiezan por `vale` se aceptan.
 pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
     let con = |m: u8, datos: &[u8]| [&[m][..], datos].concat();
@@ -683,6 +730,8 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
     let campos = |version: u8| [&[3, 4, version][..], &[1; 28], b"abcQUJD"].concat();
     let ed_y_nombre = [&[1][..], &YO.ed(), b"a.txt"].concat();
     let uno = u8::try_from(ed_y_nombre.len()).expect("cabe");
+    let interior_firmado = interior_firmado();
+    let firma = firma_de_archivo(b"a.txt", b"hola");
     vec![
         (
             "cabecera",
@@ -739,6 +788,11 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             con(0, &mensaje_a_mano(b"\0hola")),
         ),
         ("mensaje", "vale-interior", con(1, b"\0hola")),
+        (
+            "mensaje",
+            "vale-interior-firmado",
+            con(1, &interior_firmado),
+        ),
         ("mensaje", "mal-firma", con(1, &[1; 120])),
         ("mensaje", "vale-vuelta", con(2, b"\x10\0\0\0h\0o\0")),
         (
@@ -763,6 +817,14 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             "archivo_contacto",
             "vale-a-mano",
             con(1, b"\x02\x04\0\0ahola"),
+        ),
+        (
+            "archivo_contacto",
+            "vale-a-mano-firmado",
+            con(
+                1,
+                &[&[uno, 4, 64][..], &ed_y_nombre, b"hola", &firma].concat(),
+            ),
         ),
         (
             "archivo_contacto",
