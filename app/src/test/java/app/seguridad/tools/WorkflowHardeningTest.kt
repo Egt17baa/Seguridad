@@ -29,6 +29,9 @@ class WorkflowHardeningTest {
     private val trust = "((startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || " +
         "(github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))"
 
+    /** By hand and off main. */
+    private val offMain = "github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'"
+
     /** The lines that are not comments, with their job (null outside `jobs:`) and without a trailing ` # comment`. */
     private fun lines(y: String): List<Pair<String?, String>> {
         var inJobs = false
@@ -82,7 +85,7 @@ class WorkflowHardeningTest {
         |    if: TRUST
         |    environment: firma
         |    needs: [build, nucleo, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
-        |    runs-on: ubuntu-latest
+        |    runs-on: ubuntu-26.04
         |    timeout-minutes: 15
         |    permissions:
         |      actions: read
@@ -113,13 +116,14 @@ class WorkflowHardeningTest {
         |          name: Clavero-apk
         |          path: ¤{{ runner.temp }}/Clavero.apk
         |          if-no-files-found: error
+        |          retention-days: 35
     """
 
     /** The one that signs does not approve itself: another job, with no secret, looks at what came out and says its SHA-256. */
     private val comprobarFirmaJob = """
         |  comprobar-firma:
         |    needs: [build, reproducible, firma]
-        |    runs-on: ubuntu-latest
+        |    runs-on: ubuntu-26.04
         |    timeout-minutes: 15
         |    permissions:
         |      contents: read
@@ -165,7 +169,7 @@ class WorkflowHardeningTest {
         |  ensayo-firma:
         |    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         |    needs: [build]
-        |    runs-on: ubuntu-latest
+        |    runs-on: ubuntu-26.04
         |    timeout-minutes: 20
         |    permissions:
         |      contents: read
@@ -187,7 +191,7 @@ class WorkflowHardeningTest {
         |  reproducible:
         |    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         |    needs: [build]
-        |    runs-on: ubuntu-latest
+        |    runs-on: ubuntu-26.04
         |    timeout-minutes: 60
         |    permissions:
         |      contents: read
@@ -251,7 +255,7 @@ class WorkflowHardeningTest {
     private val puertaJob = """
         |  puerta:
         |    if: TRUST
-        |    runs-on: ubuntu-latest
+        |    runs-on: ubuntu-26.04
         |    timeout-minutes: 10
         |    permissions:
         |      actions: read
@@ -271,7 +275,7 @@ class WorkflowHardeningTest {
     private val ensayoPublicarJob = """
         |  ensayo-publicar:
         |    needs: [build]
-        |    runs-on: ubuntu-latest
+        |    runs-on: ubuntu-26.04
         |    timeout-minutes: 15
         |    permissions:
         |      contents: read
@@ -301,7 +305,7 @@ class WorkflowHardeningTest {
         |    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         |    environment: publicacion
         |    needs: [build, reproducible, puerta, firma, comprobar-firma]
-        |    runs-on: ubuntu-latest
+        |    runs-on: ubuntu-26.04
         |    timeout-minutes: 30
         |    concurrency:
         |      group: publicar
@@ -357,7 +361,7 @@ class WorkflowHardeningTest {
         |  comprobar-publicada:
         |    if: ¤{{ !cancelled() && needs.comprobar-firma.result == 'success' && needs.publicar.result != 'skipped' }}
         |    needs: [build, reproducible, comprobar-firma, publicar]
-        |    runs-on: ubuntu-latest
+        |    runs-on: ubuntu-26.04
         |    timeout-minutes: 20
         |    permissions:
         |      contents: read
@@ -426,7 +430,7 @@ class WorkflowHardeningTest {
         if (code.any { (_, l) -> "bundleRelease" in l || ".aab" in l || "play-" in l }) problems += "a job of Google Play"
         // build runs always, so the signing never waits for a job that was skipped, and what it gives is the sum of its APK.
         val build = code.filter { it.first == "build" }.map { it.second }.takeWhile { it != "    steps:" }
-        if (build != listOf("  build:", "    runs-on: ubuntu-latest", "    timeout-minutes: 45", "    outputs:", "      sha256: \${{ steps.sin-firmar.outputs.sha256 }}")) problems += "build: $build"
+        if (build != listOf("  build:", "    runs-on: ubuntu-26.04", "    timeout-minutes: 45", "    outputs:", "      sha256: \${{ steps.sin-firmar.outputs.sha256 }}")) problems += "build: $build"
         // Task P.8: the token of the run is given by name only to the steps that need it, and only one of them can write.
         val tokens = code.filter { (_, l) -> Regex("""github\s*(\.\s*token|\[)|toJSON\(\s*github\s*\)""", RegexOption.IGNORE_CASE).containsMatchIn(l) }.map { it.first }
         if (tokens != listOf("puerta", "firma", "publicar", "publicar", "comprobar-publicada")) problems += "github.token: $tokens"
@@ -587,7 +591,7 @@ class WorkflowHardeningTest {
             // Final review, B2-1: the commit descends from the commit of every earlier vX.Y.Z, not only the newest one, so
             // a wrong tag left in the repository (its own run refused it) cannot be the only reference.
             "for t in \$earlier; do",
-            "git merge-base --is-ancestor \"\$t^{commit}\" \"\$sha\"",
+            "git merge-base --is-ancestor \"refs/tags/\$t^{commit}\" \"\$sha\"",
             "no desciende del de \$t: no se firma.",
             "exit 1",
         )) if (needed !in code) problems += "check-tag-order.sh without: $needed"
@@ -1001,7 +1005,7 @@ class WorkflowHardeningTest {
         val code = lines(y).filter { it.first == "prueba-campo" }.map { it.second.trimEnd() }
         if (code.isEmpty()) return listOf("no prueba-campo job")
         val problems = mutableListOf<String>()
-        for ((key, expected) in listOf("if" to "github.event_name == 'workflow_dispatch'", "needs" to "[nucleo]", "runs-on" to "ubuntu-latest")) {
+        for ((key, expected) in listOf("if" to offMain, "needs" to "[nucleo]", "runs-on" to "ubuntu-latest")) {
             val found = code.filter { it.startsWith("    $key:") }.map { it.trim() }
             if (found != listOf("$key: $expected")) problems += "$key: $found"
         }
@@ -1040,7 +1044,7 @@ class WorkflowHardeningTest {
         assertEquals(emptyList<String>(), fieldVariantJob(yaml))
         val job = yaml.substring(yaml.indexOf("  prueba-campo:\n"))
         for ((from, to) in listOf(
-            "    if: github.event_name == 'workflow_dispatch'\n" to "",
+            "    if: $offMain\n" to "",
             "    needs: [nucleo]\n" to "    needs: [nucleo]\n    environment: firma\n",
             "scripts/check-manifest.sh --release" to "scripts/check-manifest.sh",
             "carries CLAVERO_FEATURE_PRUEBA_CAMPO" to "carries",
@@ -1945,6 +1949,56 @@ class WorkflowHardeningTest {
         for (bad in listOf("", sum(apk), "${sum(byteArrayOf())}  /dev/null\n#", "${sum(source)}\n")) assertTrue("source: $bad", run(sources = bad).first != 0)
     }
 
+    /** The jobs that [names] wait for, and what those wait for, with themselves. */
+    private fun chain(y: String, vararg names: String): Set<String> {
+        val needs = lines(y).mapNotNull { (job, l) -> if (l.startsWith("    needs: [")) job!! to l.trim().removeSurrounding("needs: [", "]").split(", ") else null }.toMap()
+        val found = mutableSetOf<String>()
+        fun add(job: String) { if (found.add(job)) needs[job].orEmpty().forEach(::add) }
+        names.forEach(::add)
+        return found
+    }
+
+    /**
+     * AP-6 and AP-7 of the audit of part P. Days can go by between two jobs of the chain, waiting for an approval: with ubuntu-latest
+     * the second could have another image, and another gzip, and comprobar-firma would refuse the source archive after the signing.
+     * GitHub gives a run 35 days, with 30 at most for an approval: no artifact goes away before. AP-2: the test apps, which look like
+     * the real one, are not made on main, and nothing that signs or publishes waits for them.
+     */
+    private fun acrossTheApproval(y: String): List<String> {
+        val code = lines(y)
+        val jobs = chain(y, "publicar", "comprobar-publicada")
+        val problems = mutableListOf<String>()
+        for (job in jobs) {
+            val image = code.filter { it.first == job && it.second.startsWith("    runs-on:") }.map { it.second.trim() }
+            if (image != listOf("runs-on: ubuntu-26.04")) problems += "$job: $image"
+        }
+        for ((job, l) in code) Regex("""retention-days:\s*(.*)""").find(l)?.let { if ((it.groupValues[1].trim().toIntOrNull() ?: 0) < 35) problems += "$job: ${l.trim()}" }
+        for (job in listOf("prueba-abort", "prueba-campo")) {
+            if (code.filter { it.first == job && it.second.startsWith("    if:") }.map { it.second.trim() } != listOf("if: $offMain")) problems += "$job on main"
+            if (job in jobs) problems += "the chain waits for $job"
+        }
+        return problems
+    }
+
+    @Test fun nothingOfTheChainChangesOrGoesAwayWhileItWaits() {
+        assertEquals(
+            setOf("build", "nucleo", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta", "firma", "comprobar-firma", "publicar", "comprobar-publicada"),
+            chain(yaml, "publicar", "comprobar-publicada"),
+        )
+        assertEquals(emptyList<String>(), acrossTheApproval(yaml))
+        fun altered(job: String, from: String, to: String): String {
+            val at = yaml.indexOf("\n  $job:\n")
+            return yaml.substring(0, at) + yaml.substring(at).also { assertTrue("$job: $from", from in it) }.replaceFirst(from, to)
+        }
+        for (job in chain(yaml, "publicar", "comprobar-publicada")) assertTrue(job, acrossTheApproval(altered(job, "runs-on: ubuntu-26.04", "runs-on: ubuntu-latest")).isNotEmpty())
+        for (days in listOf("7", "34", "0", "\${{ vars.X }}")) assertTrue(days, acrossTheApproval(altered("firma", "retention-days: 35", "retention-days: $days")).isNotEmpty())
+        assertTrue(acrossTheApproval(altered("build", "          if-no-files-found: error\n", "          if-no-files-found: error\n          retention-days: 5\n")).isNotEmpty())
+        for (job in listOf("prueba-abort", "prueba-campo")) {
+            assertTrue(job, acrossTheApproval(altered(job, " && github.ref != 'refs/heads/main'", "")).isNotEmpty())
+            assertTrue(job, acrossTheApproval(altered("firma", "ensayo-publicar, puerta]", "ensayo-publicar, puerta, $job]")).isNotEmpty())
+        }
+    }
+
     /** Task P.8: a job that hangs does not wait for the six hours of GitHub. prueba-campo belongs to part 0 bis, which adds its own. */
     private fun withoutLimit(y: String): List<String?> {
         val code = lines(y)
@@ -2026,7 +2080,7 @@ class WorkflowHardeningTest {
         refused("reproducible", "          path: \${{ runner.temp }}/sin-firmar\n", "")
         // Task P.8. The chain: nothing in it may fail unseen, and only publicar writes.
         for (job in signingJobs.keys) {
-            refused(job, "    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    continue-on-error: true\n")
+            refused(job, "    runs-on: ubuntu-26.04\n", "    runs-on: ubuntu-26.04\n    continue-on-error: true\n")
             refused(job, "      - ", "      - continue-on-error: true\n        ")
         }
         refused("firma", "      contents: read\n", "      contents: write\n")

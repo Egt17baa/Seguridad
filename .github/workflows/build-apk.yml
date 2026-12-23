@@ -36,7 +36,9 @@ jobs:
   # Always, and with no secret: tests, compiles the release APK without a signature and checks it. That very APK is the one
   # firma signs. Its SHA-256 is an output of the job, so what is signed is what was checked here.
   build:
-    runs-on: ubuntu-latest
+    # The jobs that firma, publicar and comprobar-publicada wait for have a fixed image: days can go by between two of them, waiting
+    # for an approval, and another image could have another gzip (AP-6 of the audit of part P). It changes in all of them at once.
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     outputs:
       sha256: ${{ steps.sin-firmar.outputs.sha256 }}
@@ -175,7 +177,7 @@ jobs:
   reproducible:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -261,7 +263,7 @@ jobs:
   ensayo-firma:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -296,7 +298,7 @@ jobs:
   # breaks it is seen in its own PR and not on the day of the tag. No environment, no secret, and it never talks to GitHub.
   ensayo-publicar:
     needs: [build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -341,7 +343,7 @@ jobs:
   # skipped by hand from main, firma would be too. Its token only reads, and does not see drafts.
   puerta:
     if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       actions: read
@@ -365,7 +367,7 @@ jobs:
     if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
     environment: firma
     needs: [build, nucleo, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       actions: read
@@ -420,12 +422,14 @@ jobs:
           name: Clavero-apk
           path: ${{ runner.temp }}/Clavero.apk
           if-no-files-found: error
+          # It has the real signature and is not published yet. 35 days is all GitHub gives a run, its approvals included.
+          retention-days: 35
 
   # The job that signs does not approve itself: this one, with no secret, checks that the signed APK is the unsigned one plus
   # one v2 signature of the upload key, and writes its SHA-256.
   comprobar-firma:
     needs: [build, reproducible, firma]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -502,7 +506,7 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     environment: publicacion
     needs: [build, reproducible, puerta, firma, comprobar-firma]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     concurrency:
       group: publicar
@@ -564,7 +568,7 @@ jobs:
   comprobar-publicada:
     if: ${{ !cancelled() && needs.comprobar-firma.result == 'success' && needs.publicar.result != 'skipped' }}
     needs: [build, reproducible, comprobar-firma, publicar]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -658,7 +662,7 @@ jobs:
 
   # Platform-independent sources and unit tests on a plain JVM (toolchain 21), with no Android SDK. No secrets.
   jvm-check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -713,7 +717,7 @@ jobs:
   # the check catches a test feature (review focus 3), and the Cargo.lock changes against the base (M-13). No secrets;
   # every tool pinned.
   nucleo:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1086,13 +1090,14 @@ jobs:
           ./gradlew -p jvm-check medidas -q --no-daemon -Porg.gradle.java.installations.auto-download=false | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-  # 3.0, part 1, task 1.6 (the FA0-10 gate): the test app pruebaAbort, only in a manual run (Actions → Build APK → Run
-  # workflow, on the branch to test). It is never published: its own applicationId (….pruebaabort), not debuggable, signed
-  # with the public debug key, its core built with the feature prueba-abort, and its only screen makes the core abort with
-  # invented data and reads Android's crash report (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). No environment
-  # and no secret: it never sees the upload key. The artifact Clavero-prueba-abort is for the owner's phone only.
+  # 3.0, part 1, task 1.6 (the FA0-10 gate): the test app pruebaAbort, only in a manual run off main (Actions → Build
+  # APK → Run workflow, on the branch to test; AP-2 of the audit of part P). It is never published: its own
+  # applicationId (….pruebaabort), not debuggable, signed with the public debug key, its core built with the feature
+  # prueba-abort, and its only screen makes the core abort with invented data and reads Android's crash report
+  # (docs/superpowers/handoff/sdd-3.0/fa0-10-abort.md). No environment and no secret: it never sees the upload key. The
+  # artifact Clavero-prueba-abort is for the owner's phone only.
   prueba-abort:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     needs: [nucleo]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -1354,11 +1359,11 @@ jobs:
         timeout-minutes: 30
         run: bash scripts/emulador/sonda-google.sh Clavero.apk
 
-  # 3.0, part 0 bis (DD-3): the test app pruebaCampo, the prototype of the password field, only in a manual run. The same rules
+  # 3.0, part 0 bis (DD-3): the test app pruebaCampo, the prototype of the password field, only in a manual run off main. The same rules
   # as prueba-abort: never published, its own applicationId (….pruebacampo), not debuggable, signed with the public debug key, its
   # core built with the feature prueba-campo, no environment and no secret. Its artifact is for the emulator jobs of part 0 bis.
   prueba-campo:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     needs: [nucleo]
     runs-on: ubuntu-latest
     steps:

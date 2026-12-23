@@ -25,8 +25,9 @@ sha="${GITHUB_SHA:-}"
 ref="${GITHUB_REF:-}"
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || falla "GITHUB_SHA no es un commit entero"
 [ "$(git rev-parse HEAD)" = "$sha" ] || falla "el código descargado no es el commit $sha"
-# With no origin/main it fails too.
-git merge-base --is-ancestor "$sha" origin/main || falla "el commit $sha no está en main: solo se firma lo que ya está en main"
+# The whole name (AP-1 of the audit of part P): git reads the short origin/main as a tag of that name first. With no such branch it
+# fails too.
+git merge-base --is-ancestor "$sha" refs/remotes/origin/main || falla "el commit $sha no está en main: solo se firma lo que ya está en main"
 
 # H-1 of the review of P.10: approving firma must not publish. Before the exit of main, so it is seen by hand and not on the day
 # of the tag.
@@ -57,7 +58,7 @@ notas="docs/versiones/$tag.md"
 
 # The documentation of the API: a token without the permission of the workflows (the one of a run never has it) may not make a
 # release of a commit whose .github/workflows is not that of the main branch.
-if ! git diff --quiet "$sha" origin/main -- .github/workflows; then
+if ! git diff --quiet "$sha" refs/remotes/origin/main -- .github/workflows; then
     echo "::warning::puerta: main ha cambiado .github/workflows después de $sha. GitHub podría no dejar crear la release: si pasa, no se publica nada."
 fi
 

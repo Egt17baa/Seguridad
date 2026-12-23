@@ -5,8 +5,8 @@
 #
 #   ANDROID_HOME=… bash scripts/publicar/firmar.sh <unsigned.apk> <signed.apk>
 #
-# In the environment, never in the arguments: CLAVE_BASE64 (the keystore in base64), CLAVE_ALMACEN (its password), CLAVE_ALIAS
-# and CLAVE_ENTRADA (the password of the key). Only v2, as everything published so far (DP-3): apksigner adds v3 by itself, so
+# In the environment: CLAVE_BASE64 (the keystore in base64), CLAVE_ALMACEN (its password), CLAVE_ALIAS and CLAVE_ENTRADA (the
+# password of the key). The arguments of apksigner have only the alias, which is not a secret by itself. Only v2, as everything published so far (DP-3): apksigner adds v3 by itself, so
 # the others are turned off by name. With --alignment-preserved, what the signed APK has outside the signing zone is byte for
 # byte the unsigned one: comprobar-firma.py asks for that. Exits 1, with no APK and without any of the values, if it cannot sign.
 set -euo pipefail

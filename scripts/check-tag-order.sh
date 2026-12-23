@@ -47,7 +47,7 @@ fi
 # wrong tag that its own run refused stays in the repository; with only the newest as reference, a second wrong tag on
 # an old commit of main would pass. The tags match $re, so splitting $earlier on blanks is safe (no blank, no glob).
 for t in $earlier; do
-  if ! git merge-base --is-ancestor "$t^{commit}" "$sha"; then
+  if ! git merge-base --is-ancestor "refs/tags/$t^{commit}" "$sha"; then
     echo "::error::El commit $sha de $tag no desciende del de $t: no se firma."
     exit 1
   fi

@@ -26,6 +26,6 @@ Las versiones de la 1.1.1 a la 2.1.2 llevan la anterior, que ya no se usa:
 
 `74:63:98:EA:37:06:5C:F0:F3:B2:AC:A2:23:FB:8C:DB:79:16:7C:B4:C5:3B:8D:21:EF:E3:C0:71:17:93:DF:9E`
 
-Para comprobarla: `apksigner verify --print-certs Clavero-vX.Y.Z.apk`. Si no sale la que le toca a esa versión, no lo instales. Los APK de prueba de *Actions* llevan una clave de prueba pública: no son versiones de Clavero para usar.
+Para comprobarla: `apksigner verify --print-certs Clavero-vX.Y.Z.apk`. Si no sale la que le toca a esa versión, no lo instales. Los APK de prueba de *Actions* llevan una clave de prueba pública: no son versiones de Clavero para usar. El artefacto `Clavero-apk` lleva la firma real, pero no es una versión publicada: tampoco es para usar.
 
 Si se supiera que la clave está comprometida, se avisaría en el README y en los avisos de seguridad de este repositorio en GitHub, con lo que hay que hacer. No se promete un plazo.

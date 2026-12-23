@@ -78,13 +78,13 @@ El flujo publica él solo, al final, y pide dos aprobaciones. **No abras *Releas
 
 1. **Las notas:** `docs/versiones/vX.Y.Z.md`, en la rama ([cómo se escriben](versiones/README.md)). El `versionName` y el `versionCode`, en `app/build.gradle.kts`.
 2. **La fusión en `main`,** con un PR en verde. No firma ni publica nada.
-3. **Una firma de prueba, sin etiqueta:** *Actions → Build APK → Run workflow*, desde `main`. Aprueba **firma** cuando te lo pida. Descarga el artefacto `Clavero-apk`, instálalo en el móvil y pruébalo. Apunta los dos SHA-256: el del APK **sin firmar** (resumen de **build**) y el del firmado (resumen de **comprobar-firma**). Si algo falla, se arregla con otro PR y se repite.
-4. **La etiqueta,** sobre ese mismo commit, desde tu ordenador:
+3. **Una firma de prueba, sin etiqueta:** *Actions → Build APK → Run workflow*, desde `main`. Aprueba **firma** cuando te lo pida. Apunta los dos SHA-256: el del APK **sin firmar** (resumen de **build**) y el del firmado (resumen de **comprobar-firma**). Descarga el artefacto `Clavero-apk` y descomprímelo. Antes de instalarlo, calcula el SHA-256 del `Clavero.apk` descargado: tiene que ser el del resumen de **comprobar-firma**. El artefacto es `Clavero-apk`, no `Clavero-apk-prueba`. En el móvil sirve el «Laboratorio de hashes» de la 2.x, o `sha256sum` en Termux. Si no coincide, no lo instales. Después, instálalo en el móvil y pruébalo. Si algo falla, se arregla con otro PR y se repite.
+4. **La etiqueta,** sobre ese mismo commit, desde un ordenador que ya tenga el repositorio. [Desde el móvil](#la-etiqueta-desde-el-móvil), con Termux. Desde la web no: ahí una etiqueta solo se crea con una *release*, que es lo que dejó vacía la `v2.1.3`. Si no tienes ordenador ni Termux, no sigas.
 
    ```bash
    git fetch origin
    git tag vX.Y.Z <commit>
-   git push origin vX.Y.Z
+   git push origin refs/tags/vX.Y.Z
    ```
 
    Solo vale `vX.Y.Z`, mayor que todas las anteriores y sobre un descendiente de sus commits. No pongas etiquetas de prueba ni `-rc`. Desde aquí y hasta que esté publicada, no fusiones en `main` nada que cambie `.github/workflows`: GitHub puede no dejar crear la *release*.
@@ -98,6 +98,52 @@ Aprueba solo lo que hayas lanzado tú. Si el trabajo que pide la aprobación se 
 Si mientras una versión espera una aprobación sale otra más nueva, cancela la ejecución de la anterior.
 
 > **Países.** GitHub no permite limitar las descargas por país. Las exclusiones de Francia (con ultramar), Rusia y Bielorrusia son solo para Google Play, si algún día se publica allí. En Francia, la norma exime a quien importa un medio de cifrado para su propio uso (decreto 2007-663, anexo 1, categoría 12.a); no hemos encontrado una exención igual para quien lo publica. Es un riesgo conocido, aceptado por el dueño, y no se presenta como resuelto.
+
+### La etiqueta, desde el móvil
+
+Con Termux, una terminal para Android. Cambia `<commit>` por el commit entero del paso 3 y `vX.Y.Z` por la versión. Ve de una en una y no sigas si algo no sale como dice aquí.
+
+1. **Un testigo de GitHub para esto,** en la web: *Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*. En *Expiration*, un día. En *Repository access*, *Only select repositories* y solo `Seguridad`. En *Permissions*, *Contents*: *Read and write*, y nada más. No cierres la página: el testigo solo se enseña una vez.
+2. **Descargar el repositorio,** sin testigo, que es público:
+
+   ```bash
+   pkg install git
+   git clone --no-checkout https://github.com/Egt17baa/Seguridad.git clavero-etiqueta
+   cd clavero-etiqueta
+   ```
+
+3. **Mirar el commit.** La primera orden enseña el commit y su título. La segunda dice «está en main»; si no dice nada, para:
+
+   ```bash
+   git --no-pager log -1 --format='%H %s' <commit>
+   git merge-base --is-ancestor <commit> refs/remotes/origin/main && echo "está en main"
+   ```
+
+4. **Poner la etiqueta,** que todavía está solo en el móvil. La segunda orden tiene que enseñar el mismo commit:
+
+   ```bash
+   git tag vX.Y.Z <commit>
+   git rev-parse 'refs/tags/vX.Y.Z^{commit}'
+   ```
+
+5. **Enviarla.** En *Username*, `Egt17baa`. En *Password*, pega el testigo: no se ve nada al pegarlo, y es normal. No lo escribas en una orden ni en la dirección, porque quedaría en el historial. `-c credential.helper=` hace que Git no lo guarde.
+
+   ```bash
+   git -c credential.helper= push origin refs/tags/vX.Y.Z
+   ```
+
+   Si GitHub la rechaza y habla de `workflow`, al testigo le falta el permiso *Workflows*: *Read and write*. Añádelo y repite solo esta orden.
+6. **Comprobar y recoger.** La primera orden enseña la etiqueta con su commit:
+
+   ```bash
+   git ls-remote origin refs/tags/vX.Y.Z
+   cd ..
+   rm -rf clavero-etiqueta
+   ```
+
+7. **Borra el testigo** en la misma página de GitHub (*Delete*), aunque caduque solo.
+
+Sigue en el paso 5 de arriba.
 
 ## 4. Si algo falla
 

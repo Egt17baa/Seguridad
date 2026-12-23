@@ -230,7 +230,7 @@ class PublicarTest {
             "section 3", steps,
             "**No abras *Releases* ni crees nada en la web:**", "**Aprueba `firma`:** firma el APK y no publica nada.",
             "aprueba `publicacion`: publica, y no tiene vuelta atrás.**", "cancela la ejecución de la anterior",
-            "no fusiones en `main` nada que cambie `.github/workflows`", "git push origin vX.Y.Z",
+            "no fusiones en `main` nada que cambie `.github/workflows`", "git push origin refs/tags/vX.Y.Z",
         )
         val order = listOf("el SHA-256 del APK **sin firmar** es el que apuntaste", "**Aprueba `firma`:**", "aprueba `publicacion`:", "**Espera a comprobar-publicada,**")
             .map { steps.indexOf(it) }
@@ -243,6 +243,64 @@ class PublicarTest {
         // Both environments of the document are the ones of the workflow.
         val used = Regex("(?m)^ {4}environment: (\\S+)$").findAll(read(".github/workflows/build-apk.yml")).map { it.groupValues[1] }.toSet()
         assertEquals(setOf("firma", "publicacion"), used)
+    }
+
+    /** AP-2, AP-4, AP-5, AP-6, AP-7 and AP-8 of the audit of part P. */
+    @Test
+    fun whatIsInstalledIsWhatWasCheckedAndNothingSaysMoreThanItIs() {
+        val steps = flat(section(3))
+        val sum = "Antes de instalarlo, calcula el SHA-256 del `Clavero.apk` descargado: tiene que ser el del resumen de **comprobar-firma**. " +
+            "El artefacto es `Clavero-apk`, no `Clavero-apk-prueba`."
+        says("section 3", steps, sum, "«Laboratorio de hashes»", "`sha256sum`")
+        assertTrue("before it is installed", steps.indexOf(sum) < steps.indexOf("Después, instálalo en el móvil y pruébalo."))
+        says("README.md, step 4", read("README.md").substringAfter("- [ ] 4. **Probar la firma").substringBefore("\n- ["), sum)
+        says("the template", read(".github/pull_request_template.md"), "solo existen en el entorno `firma`, solo los lee el paso que ejecuta `firmar.sh` y nunca un trabajo que compila")
+        assertFalse("mientras sigan en el repositorio" in read(".github/pull_request_template.md"))
+        val signs = read("scripts/publicar/firmar.sh")
+        assertFalse("the alias is in the arguments", "never in the arguments" in signs)
+        assertTrue("--ks-key-alias \"\$CLAVE_ALIAS\"" in signs && "the alias, which is not a secret by itself" in signs)
+        val image = Regex("(?s)\n  reproducible:\n.*?runs-on: (\\S+)").find(read(".github/workflows/build-apk.yml"))!!.groupValues[1]
+        says("README.md", read("README.md"), "Temurin 21.0.13.1+2. La CI lo hace en la imagen `$image` de GitHub.")
+        says("SECURITY.md", read("SECURITY.md"), "El artefacto `Clavero-apk` lleva la firma real, pero no es una versión publicada")
+        says(
+            "README.md, step 3 bis", read("README.md").substringAfter("- [ ] 3 bis.").substringBefore("\n- ["),
+            "Este entorno protege de los errores del flujo, no de quien ya puede escribir en el repositorio",
+        )
+        // AP-2: neither app that is only for tests is made on main.
+        assertFalse("también desde `main`" in read("README.md"))
+        val byHand = read("README.md").lines().single { it.startsWith("| A mano desde `main` |") }
+        assertFalse(byHand, "prueba-abort" in byHand || "prueba-campo" in byHand)
+    }
+
+    /** AP-3: the tag, from a phone. The commands are these because they were run one by one (report of the task, «La etiqueta desde Termux»). */
+    @Test
+    fun theTagCanBePutFromAPhoneWithoutLeavingTheTokenWritten() {
+        val phone = section(3).substringAfter("### La etiqueta, desde el móvil\n")
+        says(
+            "section 3", section(3),
+            "Desde la web no: ahí una etiqueta solo se crea con una *release*, que es lo que dejó vacía la `v2.1.3`.", "[Desde el móvil](#la-etiqueta-desde-el-móvil)",
+        )
+        says(
+            "from the phone", phone,
+            "*Only select repositories*", "*Contents*: *Read and write*", "*Expiration*", "**Borra el testigo**", "No lo escribas en una orden ni en la dirección",
+        )
+        val orders = Regex("(?s)```bash\n(.*?)```").findAll(phone).flatMap { it.groupValues[1].lines() }.map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        assertEquals(
+            listOf(
+                "pkg install git",
+                "git clone --no-checkout https://github.com/Egt17baa/Seguridad.git clavero-etiqueta",
+                "cd clavero-etiqueta",
+                "git --no-pager log -1 --format='%H %s' <commit>",
+                "git merge-base --is-ancestor <commit> refs/remotes/origin/main && echo \"está en main\"",
+                "git tag vX.Y.Z <commit>",
+                "git rev-parse 'refs/tags/vX.Y.Z^{commit}'",
+                "git -c credential.helper= push origin refs/tags/vX.Y.Z",
+                "git ls-remote origin refs/tags/vX.Y.Z",
+                "cd ..",
+                "rm -rf clavero-etiqueta",
+            ),
+            orders,
+        )
     }
 
     /** O-4 of the Abogado on the new key, and decision R27-3: the new fingerprint is the one the CI asks for, and the old one is named as such. */

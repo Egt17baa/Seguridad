@@ -98,6 +98,9 @@ class PuertaTest {
 
         fun tag(tag: String) { git(dir, "tag", tag); git(dir, "push", "-q", "origin", tag) }
 
+        /** AP-1 of the audit of part P: git reads the short name origin/main as this tag before the branch of the remote. */
+        fun tagNamedAsMain(commit: String) { git(dir, "tag", "origin/main", commit); git(dir, "push", "-q", "origin", "refs/tags/origin/main") }
+
         fun run(ref: String, api: String, sha: String = git(dir, "rev-parse", "HEAD"), token: String? = "testigo-de-mentira-que-solo-lee", vararg args: String): Pair<Int, String> = bash(
             tmp.root,
             listOfNotNull(
@@ -120,6 +123,9 @@ class PuertaTest {
         Triple("an old one", "no es mayor que v2.1.3") { c -> c.version("2.1.0", notes = "v2.1.0"); c.tag("v2.1.0"); "refs/tags/v2.1.0" to server() },
         Triple("not vX.Y.Z", "no es de la forma vX.Y.Z") { c -> c.version("3.0.0-rc1", notes = "v3.0.0-rc1"); c.tag("v3.0.0-rc1"); "refs/tags/v3.0.0-rc1" to server() },
         Triple("out of main", "no está en main") { c -> c.commit(); c.tag("v3.0.0"); "refs/tags/v3.0.0" to server() },
+        Triple("out of main, with a tag named origin/main on it", "no está en main") { c ->
+            c.commit(); c.tag("v3.0.0"); c.tagNamedAsMain("HEAD"); "refs/tags/v3.0.0" to server()
+        },
         Triple("without notes", "falta docs/versiones/v3.0.0.md") { c ->
             File(c.dir, "docs/versiones/v3.0.0.md").delete(); c.version("3.0.0"); c.tag("v3.0.0"); "refs/tags/v3.0.0" to server()
         },
@@ -176,6 +182,18 @@ class PuertaTest {
         assertEquals(text, 0, code)
     }
 
+    /** AP-1: a tag named origin/main on an old commit does not stop a good version, and gives no warning. */
+    @Test fun aTagNamedAsMainDoesNotStopAGoodVersion() {
+        val c = Clone("hostile")
+        c.tag("v3.0.0")
+        c.tagNamedAsMain("refs/tags/v2.1.3")
+        for (ref in listOf("refs/tags/v3.0.0", "refs/heads/main")) {
+            val (code, text) = c.run(ref, server())
+            assertEquals(text, 0, code)
+            assertTrue(text, "::warning::" !in text)
+        }
+    }
+
     /**
      * R24-2 of the director: the page with the button says what each approval does. Only for what passes the gate, and only in the
      * job puerta: firma and publicar run it too.
@@ -227,7 +245,8 @@ class PuertaTest {
             Triple("left behind by a newer one", "bash scripts/check-tag-order.sh", "true"),
             Triple("with notes that are a link", "[[ \"\$(git ls-tree \"\$sha\" -- \"\$notas\")\" == 100644\\ blob\\ * ]]", "true"),
             Triple("another version, and the right one only in the folder", "git cat-file blob \"\$sha:app/build.gradle.kts\"", "cat app/build.gradle.kts"),
-            Triple("out of main", "git merge-base --is-ancestor \"\$sha\" origin/main", "true"),
+            Triple("out of main", "git merge-base --is-ancestor \"\$sha\" refs/remotes/origin/main", "true"),
+            Triple("out of main, with a tag named origin/main on it", "\"\$sha\" refs/remotes/origin/main ||", "\"\$sha\" origin/main ||"),
             Triple("with an empty release", "python3 -I scripts/publicar/publicar.py --solo-mirar", "echo"),
             Triple("without the environment publicacion", "for entorno in firma publicacion", "for entorno in firma"),
             Triple("by hand, without the environment publicacion", "for entorno in firma publicacion", "for entorno in firma"),
@@ -251,16 +270,25 @@ class PuertaTest {
      * said before the approval, but nothing is refused, because GitHub does not say it for sure.
      */
     @Test fun mainMovingOnWithAnotherWorkflowIsSaid() {
-        val c = Clone("moved-on")
+        val (code, text) = movedOn(Clone("moved-on"))
+        assertEquals(text, 0, code)
+        assertTrue(text, "::warning::" in text)
+        // AP-1: nor does a tag named origin/main, on the commit of the version, hide it.
+        val hostile = movedOn(Clone("moved-on-hostile"), hostile = true)
+        assertTrue(hostile.second, hostile.first == 0 && "::warning::" in hostile.second)
+        val short = movedOn(Clone("moved-on-altered", puerta.replaceFirst("\"\$sha\" refs/remotes/origin/main -- .github", "\"\$sha\" origin/main -- .github")), hostile = true)
+        assertTrue(short.second, short.first == 0 && "::warning::" !in short.second)
+    }
+
+    private fun movedOn(c: Clone, hostile: Boolean = false): Pair<Int, String> {
         c.tag("v3.0.0")
+        if (hostile) c.tagNamedAsMain("HEAD")
         val sha = git(c.dir, "rev-parse", "HEAD")
         File(c.dir, ".github/workflows/x.yml").apply { parentFile!!.mkdirs(); writeText("x") }
         c.commit()
         git(c.dir, "push", "-q", "origin", "HEAD:main")
         git(c.dir, "checkout", "-q", "v3.0.0")
-        val (code, text) = c.run("refs/tags/v3.0.0", server(), sha)
-        assertEquals(text, 0, code)
-        assertTrue(text, "::warning::" in text)
+        return c.run("refs/tags/v3.0.0", server(), sha)
     }
 
     // ---- comprobar-publicada.sh ----

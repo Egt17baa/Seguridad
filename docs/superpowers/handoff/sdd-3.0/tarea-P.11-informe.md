@@ -96,8 +96,28 @@ Aparte: `comprobar-publicada.sh` decía «con la firma de siempre», y el coment
 - **N-2 y N-5:** el README enlaza el flujo de aquí, con los cuatro secretos y la rama huérfana, y pide `publicacion` antes del paso 4.
 - **N-3 y N-4:** el comentario del flujo y la coma de `PUBLICAR-PLAY.md`.
 
+## La auditoría de la parte (AP-1 a AP-8)
+
+De `final-audit-parte-P.md`: tres Bajos y cinco Info, todos arreglados.
+
+- **AP-1:** `puerta.sh` usa `refs/remotes/origin/main` en sus dos líneas. `PuertaTest` prueba la etiqueta hostil `origin/main` en los dos sentidos (un commit fuera de `main` se rechaza, una versión buena pasa) y que no esconde el aviso de los flujos cambiados. De la búsqueda en los demás guiones: `check-tag-order.sh` usa ya `refs/tags/…`. `copiar-oraculo.sh` y el `git describe` de **dependency-metadata** se quedan con el nombre corto de una etiqueta, que Git busca antes que una rama y no decide ninguna firma.
+- **AP-2:** el paso 3 y el README piden comparar la suma antes de instalar y dicen el nombre del artefacto. **prueba-abort** y **prueba-campo** ya no corren en `main`. Solo los esperan **emulador** y **emulador-campo**, que tampoco corren ahí; ninguno que firme o publique depende de ellos.
+- **AP-3:** `docs/PUBLICAR.md`, «La etiqueta, desde el móvil», y la frase de que la web no sirve.
+- **AP-4, AP-5 y AP-8:** la plantilla, el comentario de `firmar.sh` y el límite del entorno `publicacion` en el README.
+- **AP-6:** `ubuntu-26.04` en los once trabajos de los que depende publicar, también **nucleo** y **jvm-check**, que **firma** espera. Es la imagen que usó la CI sobre `d4591231` (visto en el registro de **build** y **reproducible**). Un test calcula la lista desde los `needs`.
+- **AP-7:** `Clavero-apk` se guarda 35 días: es lo que GitHub deja durar una ejecución entera, con sus aprobaciones (30 días como mucho cada una). Con 30 podría caducar justo mientras espera la segunda. Los demás siguen en los 90 del repositorio (visto en la API), y el test rechaza cualquier plazo menor de 35.
+
+### La etiqueta desde Termux
+
+Las órdenes de `docs/PUBLICAR.md` se ejecutaron aquí de una en una en una terminal de verdad (un *pty*, con `bash` y Git 2.43), contra un repositorio local servido por HTTP con `git http-backend`, que pide usuario y testigo para escribir. Solo cambian la dirección, el commit y la versión; `pkg install git` no se ha ejecutado.
+
+- La etiqueta queda en el servidor sobre el commit pedido, y no se envía nada más.
+- El testigo no sale en la pantalla ni queda en ningún archivo de la carpeta personal, tampoco en el historial.
+- Con un ayudante `store` puesto de antes, general y de esa dirección, tampoco queda. Control: sin `-c credential.helper=`, queda en `~/.git-credentials`.
+
 ## Pruebas
 
+- **AP-1 a AP-8, en rojo antes:** 4 fallos de 11 en `PuertaTest`, 3 de 18 en `PublicarTest` y 5 de 28 en `WorkflowHardeningTest`. Después, en verde: 11, 18 y 28. `check-cabeceras.sh`, bien. Sin suites enteras: las pasa la CI.
 - **Rojo, con los tests nuevos sobre `24bd75a0`:** 9 fallos de 50 en `PublicarTest`, `PuertaTest` y `WorkflowHardeningTest`. Después, la prueba de «al lado» y la de O-1, cada una en rojo antes de cambiar el texto.
 - **Verde:** esas tres clases, 50 de 50; `PublicarTest`, otra vez sobre el último texto, 14 de 14. En `3bba68d1`, por separado, `WorkflowHardeningTest` 27 y `PublicarTest` 13. Compiladas y pasadas con el compilador de Kotlin y JUnit directamente, sin Gradle, por la cola.
 - **Guiones, en `fc7dc894`:** los del paso 1, la cadena con los archivos reales, los tests de `avisos-osv.py` y `check-cabeceras.sh`, bien. `ensayo-firma.sh` y la cadena usaron el APK sin firmar que ya había compilado en el árbol, no uno nuevo.
@@ -110,21 +130,26 @@ Aparte: `comprobar-publicada.sh` decía «con la firma de siempre», y el coment
 - Los ajustes reales de los entornos y que los secretos estén borrados (lo dirá `VACIO`).
 - El trabajo `ensayo-publicar` con sus pasos nuevos, en la CI.
 
+- **De la ronda de la auditoría:** las órdenes en un Termux de verdad y contra GitHub. Que un testigo con solo *Contents* pueda crear la etiqueta: la documentación no dice cuándo pide además *Workflows* para una etiqueta sobre un commit que ya está en `main`; el texto dice qué hacer si lo pide. Que el *ruleset* deje pasar ese testigo por ser de una cuenta *Admin*.
+
 ## Revisión experto-seguridad-cripto
 
 - **Falla cerrado:** no saber cómo está un entorno impide firmar (`publicar.py`, `mira_entorno`; `puerta.sh`, el bucle de los dos entornos). El registro no dice quién aprueba.
 - **La clave del ensayo** se crea en una carpeta temporal, su contraseña va por el entorno y todo se borra al acabar (`ensayo-publicar.py`, `firma_desechable`). La cadena comprueba también lo contrario: que esa clave no pasa por la de subida.
 - **`actions: read`** en `firma` y `publicar` no da ninguna escritura. El paso con los secretos no cambia.
+- **Ronda de la auditoría:** la puerta ya no depende de una etiqueta que puede crear cualquiera que escriba (`scripts/publicar/puerta.sh:30`, `:61`; CWE-706). La suma se compara antes de instalar la app en la que se van a importar las copias. El testigo del móvil: un repositorio, un permiso, un día, sin quedar escrito, y se borra.
 
 ## Revisión Ingeniero Móvil Senior
 
 - El APK del ensayo es el que compiló `build`, con su suma comprobada antes.
 - La mudanza dice ya lo que faltaba para no confundir ni pisar copias, y la 1.1.0 o anterior tiene su camino.
 - La mudanza sigue sin probarse (caso D), y el texto no puede salir antes del cambio de `applicationId` (R28).
+- **Ronda de la auditoría:** `Clavero-apk-prueba` lleva la clave de prueba; quien metiera sus copias en ese APK tendría que desinstalarlo, y perder esa bóveda, para poner el publicado. Por eso el nombre exacto del artefacto está en el paso 3 y en el README.
 
 ## Revisión Doctor Rust PhD
 
 No toca `nucleo/` ni el puente. Sin hallazgos.
+- **Ronda de la auditoría:** no toca `nucleo/` ni el puente. **nucleo** solo cambia de `ubuntu-latest` a la misma imagen con su número.
 
 ## Textos para el Abogado Digital (revisión final)
 
@@ -140,3 +165,14 @@ Cambian textos suyos (H-3, H-5 e I-1), y la prueba del README:
 O-1 va tal cual lo escribió. En R-4 se añade una coma: «publicado como borrador en el IETF, para proteger datos del propio usuario» (N-4).
 
 Siguen pendientes O-1 en las notas de `v3.0.0`, O-4, y la web y el manual.
+
+De la ronda de la auditoría (AP-1 a AP-8), sin revisar todavía:
+
+- **`SECURITY.md`, «Claves de firma»:** «El artefacto `Clavero-apk` lleva la firma real, pero no es una versión publicada: tampoco es para usar.»
+- **`docs/PUBLICAR.md`, apartado 3, paso 3, y README, «Entorno de firma», paso 4:** «Antes de instalarlo, calcula el SHA-256 del `Clavero.apk` descargado: tiene que ser el del resumen de **comprobar-firma**. El artefacto es `Clavero-apk`, no `Clavero-apk-prueba`.» En el paso 3 sigue: «En el móvil sirve el «Laboratorio de hashes» de la 2.x, o `sha256sum` en Termux. Si no coincide, no lo instales. Después, instálalo en el móvil y pruébalo.»
+- **`docs/PUBLICAR.md`, apartado 3, paso 4:** «sobre ese mismo commit, desde un ordenador que ya tenga el repositorio. Desde el móvil, con Termux. Desde la web no: ahí una etiqueta solo se crea con una *release*, que es lo que dejó vacía la `v2.1.3`. Si no tienes ordenador ni Termux, no sigas.»
+- **`docs/PUBLICAR.md`, apartado 3, «La etiqueta, desde el móvil»:** nuevo entero.
+- **README, «Entorno de firma», paso 3 bis:** «Este entorno protege de los errores del flujo, no de quien ya puede escribir en el repositorio: con su propio flujo podría crear una *release* sobre una etiqueta que ya exista y gastar ese nombre. Sin la clave, no puede firmar un APK como los de Clavero.»
+- **README, «Repetir el APK publicado»:** «La CI lo hace en la imagen `ubuntu-26.04` de GitHub.»
+- **README, lista de trabajos y tabla:** **prueba-abort** y **prueba-campo**, «a mano, fuera de `main`».
+- **`.github/pull_request_template.md`:** «los secretos de firma solo existen en el entorno `firma`, solo los lee el paso que ejecuta `firmar.sh` y nunca un trabajo que compila».
