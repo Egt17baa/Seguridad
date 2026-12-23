@@ -566,3 +566,8 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - Ajustes leídos por la API (23-12-2026): `main` y `v*`, como dice el README; falta el *ruleset* de `apache-2.0-final` (dueño).
 - En la parte 7, esta zona se audita solo por diferencia desde `d4591231`.
 - Ruling del controlador: vale el criterio de `security-review` aplicado a mano en la zona de P — faltaba `origin/HEAD` en el clon, ya puesto — si es un error, la skill la repasa entera en la parte 7, con la diferencia.
+- Revisión de la 2.11 y la 2.12, con la ronda de la 2.9 y la 2.10: **aprobadas**, solo con cuatro Info.
+- Diferencial propio contra la 2.1.2: 37 800 casos y 0 diferencias. Con uno, dos y tres fallos a la vez, con y sin firma: 44 400 rondas y 0 diferencias en el error, la salida, el `flush`, el cierre y lo leído. Unir `d92f0eaf` (`a29d77ae`) no cambia nada.
+- Alteraciones: 52, vistas 47. Las otras cinco son tres defensivas (I-2), la semilla gastada (I-3) y una equivalente.
+- Cerrados: B-1 e I-1 a I-4 de la 2.9/2.10, e I-4 e I-5 de la 2.8 (las notas, en la parte 7). Abierto: I-1 de la 2.8, en la parte 3.
+- Pendientes: no llevar `pk::archivo` entero a Miri; los tres tests de I-2 y los bytes leídos en `variosFallos`; el texto del plan (I-4); y la suite entera de Gradle sobre el último commit.
