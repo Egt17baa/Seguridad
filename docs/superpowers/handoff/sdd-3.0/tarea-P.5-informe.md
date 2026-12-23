@@ -44,12 +44,33 @@ Plan: `docs/superpowers/plans/2026-12-22-clavero-3.0-parte-P.md`, «Tarea P.5» 
 - **Ocho cambios a propósito** en `firmar.sh` y `comprobar-firma.py`: el ensayo los caza todos.
 - La firma con la clave de verdad **no se ha ejecutado**: todo se ha firmado con claves creadas en el ensayo.
 
+## Ronda de la revisión (`tarea-P.5-revision.md` y `director-P.5-firma.md`)
+
+| Hallazgo | Qué se ha hecho | Qué lo prueba |
+|---|---|---|
+| M-1 | `secrets` y `SEGURIDAD_` se buscan sin distinguir mayúsculas, y `\u`, `\U` y `\x` se rechazan en el flujo | Cinco copias con el secreto escrito de otra forma |
+| M-2 | Todo lo que va fuera de `jobs:` está fijado línea a línea | `BASH_ENV`, `JAVA_TOOL_OPTIONS`, otro disparador y un `defaults` al final |
+| B-1 | `comprobar-firma.py` recorre el bloque v2: un firmante, un resumen, un certificado, una firma, sin atributos y sin un byte de más | Aceptaba los datos añadidos; dos casos más en el ensayo, que `apksigner` da por buenos |
+| B-2 | `FirmarTest` exige que la salida buena sea esa línea y nada más, y que no quede nada en `TMPDIR` ni en `HOME`. El `apksigner` de mentira escribe el alias y las contraseñas | Los cuatro cambios de la revisión, cazados |
+| B-4 | `ComprobarFirmaTest`, con APK inventados, corre en cada CI. En el ensayo, tres casos más: `byte`, `entrada` y `desalineado` | 18 cambios a propósito en `comprobar-firma.py`, cazados |
+| B-5 | Un test rechaza apagar las sumas de Gradle en los flujos, los guiones, los `gradle.properties` y los archivos de compilación: opciones, propiedad y `disableDependencyVerification`. Solo `regenerar-metadatos.sh` puede escribirlas | Ocho formas de hacerlo |
+| B-6 | `\|\| true`, `\|\| :` y `set +e` se rechazan en `build`, `nucleo`, `jvm-check` y `release-apk`, con una sola excepción escrita (la etiqueta del oráculo, que el guion siguiente exige). Los comentarios al final de una orden ya no se recortan, y uno en medio de una orden partida se rechaza | Copias alteradas de cada uno |
+| I-1 | La suma se exige de 64 cifras y una línea antes de usarla, en los cuatro trabajos que la reciben. El test ejecuta el paso | La suma de tres líneas pasaba |
+| B-3, I-3 | En el plan de P.8, como puerta de su cierre | — |
+| R20-2 | README, «Entorno de firma»: la regla de no borrar los secretos, y los pasos 4 y 5 dejan de contradecirla | — |
+
+**El rojo.** Con el flujo y los guiones anteriores fallaban los tests de I-1 y B-1. En M-1, M-2 y B-6 lo que cambia es el propio test, así que he vuelto a poner cada regla antigua con las copias nuevas: falla en todas. La copia del comentario de B-6 no fallaba al principio, porque estaba en la última línea de la orden; ya está donde debe. B-2, B-4 y B-5 no tenían un fallo que arreglar: se prueban con los cambios a propósito y con las formas escritas de la tabla.
+
+**Pruebas.** `ensayo-firma.sh`, 15 casos de 15 con el APK de esta versión. Suite entera, 23-12-2026: `:app`, 3 185 tests, y `jvm-check`, 3 048, sin fallos. Después solo ha cambiado esa copia del comentario en `WorkflowHardeningTest`; las cinco clases que tocan la firma y el flujo se han repetido, sin Gradle: 41 tests, bien.
+
+**Límite con nombre (I-2, R20-3): P.5 protege la clave, no el contenido.** Un complemento de Gradle hostil puede cambiar el APK antes de que se firme, y las comprobaciones de `build` corren en su misma máquina. P.6 ve una alteración que no se repite, pero no la de un complemento que esté en las dos compilaciones. Lo reducen las sumas de cada dependencia, el SHA-256 del APK sin firmar y que cualquiera puede recompilar.
+
 ## Para el dueño
 
 Nada que hacer ahora, y **ninguna aprobación del entorno `firma` hasta que P esté cerrada** (RP-22). Para entonces:
-- los cuatro secretos `SEGURIDAD_*` conservan su nombre y su valor: no hay que tocarlos;
+- los cuatro secretos `SEGURIDAD_*` conservan su nombre y su valor: no hay que tocarlos **ni borrarlos** (README, «Entorno de firma»);
 - una publicación pide **una** aprobación, no dos;
-- mientras los secretos sigan también en el repositorio (C-3), una rama con el flujo cambiado los puede leer. Este test no lo impide: solo lo impide borrarlos de ahí.
+- mientras los secretos sigan también en el repositorio (C-3), una rama con el flujo cambiado los puede leer. El test no lo impide: solo lo impide borrarlos de ahí, y eso no se hace hasta que una copia del dueño haya firmado de verdad con la huella de siempre (R20-2).
 
 ## Lo que solo puede decir la CI
 

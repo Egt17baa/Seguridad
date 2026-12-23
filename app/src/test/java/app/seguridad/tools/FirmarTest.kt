@@ -26,6 +26,9 @@ class FirmarTest {
         "CLAVE_ALIAS" to "alias-91bc", "CLAVE_ENTRADA" to "entrada-c04d",
     )
 
+    /** B-2 of the review of P.5: what firmar.sh and everything it starts leave outside RUNNER_TEMP, and what it says when it goes well. */
+    private val elsewhere get() = File(tmp.root, "elsewhere")
+
     /** Its code, all it wrote, and whether the output is there. [fake]: what apksigner does at the end. */
     private fun sign(env: Map<String, String>, fake: String = "echo firmado > \"\$salida\""): Triple<Int, String, Boolean> {
         val version = Regex("(?m)^buildTools=(.+)$").find(File(repo, "sdk-versions.properties").readText())!!.groupValues[1]
@@ -39,19 +42,23 @@ class FirmarTest {
                 stat -c %a "¤almacen" > "¤VISTO.modo"
                 sha256sum < "¤almacen" > "¤VISTO.suma"
                 env > "¤VISTO.env"
+                echo "IOException: ¤CLAVE_ALMACEN ¤CLAVE_ENTRADA ¤CLAVE_ALIAS ¤(tr '\n' ' ' < "¤VISTO.args")" | tee /dev/stderr
                 """.trimIndent().replace('¤', '$') + "\n$fake\n",
             )
             assertTrue(setExecutable(true))
         }
+        elsewhere.apply { deleteRecursively(); mkdirs() }
         val input = File(tmp.root, "sin.apk").apply { writeText("apk") }
         val output = File(tmp.root, "out.apk").apply { delete() }
         val log = File(tmp.root, "log.txt")
         val p = ProcessBuilder("bash", File(repo, "scripts/publicar/firmar.sh").path, input.path, output.path).redirectErrorStream(true).redirectOutput(log).apply {
             environment().keys.removeAll(key.keys)
-            environment() += env + mapOf("RUNNER_TEMP" to temp.path, "ANDROID_HOME" to File(tmp.root, "sdk").path, "VISTO" to File(tmp.root, "visto").path)
+            environment() += env + mapOf("RUNNER_TEMP" to temp.path, "ANDROID_HOME" to File(tmp.root, "sdk").path, "VISTO" to File(tmp.root, "visto").path, "TMPDIR" to elsewhere.path, "HOME" to elsewhere.path)
         }.start()
         assertTrue("it does not end", p.waitFor(60, TimeUnit.SECONDS))
         assertEquals("nothing is left of the keystore", emptyList<String>(), temp.list()!!.toList())
+        assertEquals("nothing is left anywhere else", emptyList<String>(), elsewhere.list()!!.toList())
+        assertEquals("nothing is left next to the APK", setOf("sin.apk", "out.apk").intersect(tmp.root.list()!!.toSet()), tmp.root.list()!!.filter { it.endsWith(".apk") }.toSet())
         return Triple(p.exitValue(), log.readText(), output.isFile)
     }
 
@@ -61,6 +68,8 @@ class FirmarTest {
         val (code, text, signed) = sign(key)
         assertEquals(text, 0, code)
         assertTrue(signed)
+        // That line and nothing else: no password, no keystore, whatever its form.
+        assertEquals("firmar: ${File(tmp.root, "out.apk").path}, solo con v2\n", text)
         val args = seen("args").lines()
         for (secret in listOf("CLAVE_BASE64", "CLAVE_ALMACEN", "CLAVE_ENTRADA")) assertTrue(secret, key.getValue(secret).lines().none { it in seen("args") })
         for ((option, value) in listOf(

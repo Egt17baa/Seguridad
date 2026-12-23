@@ -173,7 +173,7 @@ Guarda el `.jks` y sus contraseñas en un gestor de contraseñas y en una copia 
 - [ ] Ruleset de las etiquetas `v*` activo (crear, mover y borrar), con su lista de omisión revisada: con el rol *Admin* en *Always*, tu cuenta y cualquier sesión que la use crean etiquetas, y las frena la aprobación del entorno.
 - [ ] Entorno `firma` con las reglas *Branch* `main` y *Tag* `v*`, *Required reviewers* (tú, sin *Prevent self-review* y sin la omisión de administradores) y los cuatro `SEGURIDAD_*`. Solo apruebas las ejecuciones que has lanzado tú.
 - [ ] Una ejecución a mano desde `main` (pone en marcha **build-firma** y **play-bundle**, dos aprobaciones) con la huella del apartado 1 en el resumen de **build-firma** y en el de **play-bundle**, que deja un AAB como artefacto. La huella coincide con la del APK de la 1.2.2 de *Releases* (apartado 1).
-- [ ] Ningún `SEGURIDAD_*` en los secretos del repositorio.
+- [ ] Ningún `SEGURIDAD_*` en los secretos del repositorio, pero solo si ya se cumple la regla del README, «Entorno de firma»: antes, una copia tuya de la clave tiene que haber hecho una firma con la huella de siempre.
 - [ ] *Workflow permissions* de Actions en solo lectura, sin crear ni aprobar PR.
 - [ ] La prueba de una rama con `PRESENTE`/`VACIO` da `VACIO`, y un push directo a `main` se rechaza.
 

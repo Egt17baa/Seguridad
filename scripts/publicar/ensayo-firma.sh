@@ -59,8 +59,8 @@ rechaza clave_de_prueba "no es la clave de subida" "$t/prueba.apk" "$subida"
 
 "$apksigner" sign --ks "$t/ensayo.p12" --ks-pass env:CLAVE_ALMACEN --ks-key-alias ensayo --v1-signing-enabled false --v2-signing-enabled true \
     --v3-signing-enabled true --v4-signing-enabled false --alignment-preserved true --out "$t/v3.apk" "$sin" 2> /dev/null
-# Two reasons, its scheme and its block in the signing zone, and no other.
-rechaza con_v3 "solo con v2, y lo está con: v2, v3" "$t/v3.apk" "$huella" 2
+# Three reasons: its scheme, its block in the signing zone and what its v2 block says of v3. No other.
+rechaza con_v3 "solo con v2, y lo está con: v2, v3" "$t/v3.apk" "$huella" 3
 
 # Another classes.dex with one more byte, signed as it should: the signature is good, and the APK is not the one that was checked.
 python3 -I - "$sin" "$t/cambiado.apk" << 'PY'
@@ -94,6 +94,58 @@ PY
 "$apksigner" verify "$t/bloque.apk" > /dev/null 2>&1 || falla bloque_de_mas "apksigner ya lo rechaza: el caso no prueba nada"
 rechaza bloque_de_mas "0x504b4453" "$t/bloque.apk" "$huella"
 rechaza datos_en_el_relleno "el relleno de la zona de firma lleva datos" "$t/relleno.apk" "$huella"
+
+# The same inside the v2 block (B-1 of the review of P.5): after its signer, and inside it after its three fields.
+python3 -I - "$t/firmado.apk" "$t/tras-firmante.apk" "$t/en-firmante.apk" << 'PY'
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+en = struct.unpack("<I", d[-6:-2])[0]
+zona = struct.unpack("<Q", d[en - 24:en - 16])[0]
+i = inicio = en - zona - 8
+i += 8
+while struct.unpack("<I", d[i + 8:i + 12])[0] != 0x7109871A:
+    i += 8 + struct.unpack("<Q", d[i:i + 8])[0]
+largo = struct.unpack("<Q", d[i:i + 8])[0]
+v2, fin = d[i + 12:i + 8 + largo], i + 8 + largo
+mas = b"\x08\0\0\0nofirmado"[:12]
+todos, uno = struct.unpack("<II", v2[:8])
+for salida, nuevo in ((sys.argv[2], v2 + mas), (sys.argv[3], struct.pack("<II", todos + len(mas), uno + len(mas)) + v2[8:] + mas)):
+    k = len(mas)
+    with open(salida, "wb") as f:
+        f.write(d[:inicio] + struct.pack("<Q", zona + k) + d[inicio + 8:i] + struct.pack("<QI", largo + k, 0x7109871A) + nuevo
+                + d[fin:en - 24] + struct.pack("<Q", zona + k) + d[en - 16:-6] + struct.pack("<I", en + k) + d[-2:])
+PY
+for caso in tras-firmante en-firmante; do
+    "$apksigner" verify "$t/$caso.apk" > /dev/null 2>&1 || falla "datos_$caso" "apksigner ya lo rechaza: el caso no prueba nada"
+    rechaza "datos_$caso" "el bloque v2 lleva algo más que una firma" "$t/$caso.apk" "$huella"
+done
+
+# B-4: APKs well signed with that key whose content is not the one that was checked: one byte where no list of the entries looks
+# (the date in a local header), one more entry, and the same entries with none of them aligned.
+python3 -I - "$sin" "$t" << 'PY'
+import struct, sys, zipfile
+sin, t = sys.argv[1:]
+d = bytearray(open(sin, "rb").read())
+d[10] ^= 1
+open(f"{t}/byte.apk", "wb").write(d)
+with zipfile.ZipFile(sin) as a, zipfile.ZipFile(f"{t}/entrada.apk", "w") as b, zipfile.ZipFile(f"{t}/desalineado.apk", "w") as c:
+    for e in a.infolist():
+        datos = a.read(e)
+        b.writestr(e, datos)
+        n = zipfile.ZipInfo(e.filename, e.date_time)
+        n.compress_type = e.compress_type
+        if e.compress_type == zipfile.ZIP_STORED and c.fp.tell() % 2 == (30 + len(e.filename.encode())) % 2:
+            n.extra = struct.pack("<HHB", 0xFFFF, 1, 0)
+        c.writestr(n, datos)
+    b.writestr("assets/de-mas.txt", "x")
+PY
+for caso in byte:"bytes distintos fuera de la zona de firma" entrada:"no tienen las mismas entradas" desalineado:"no está alineado a 16 KB"; do
+    nombre="${caso%%:*}"
+    firma "$t/$nombre.apk" "$t/$nombre-firmado.apk" > /dev/null
+    codigo=0
+    salida="$(comprueba "$sin" "$t/$nombre-firmado.apk" "$huella" 2>&1)" || codigo=$?
+    if [ "$codigo" = 1 ] && [[ "$salida" == *"${caso#*:}"* && "$salida" != *"clave de subida"* && "$salida" != *"no da por buena"* ]]; then bien "$nombre"; else falla "$nombre" "salida $codigo: $salida"; fi
+done
 
 firma "$sin" "$t/segundo.apk" > /dev/null
 if cmp -s "$t/firmado.apk" "$t/segundo.apk"; then bien dos_veces; else falla dos_veces "los dos APK no son idénticos"; fi

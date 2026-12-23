@@ -60,6 +60,32 @@ def entradas(ruta, que):
         raise Ilegible(f"{que} no se puede leer como ZIP") from e
 
 
+def trozos(d, cuantos=None):
+    """The pieces of d, each one after its size, and nothing after the last; None if it is not that (or not that many)."""
+    lista = []
+    while d:
+        n = int.from_bytes(d[:4], "little")
+        if len(d) < 4 or len(d) < 4 + n:
+            return None
+        lista.append(d[4:4 + n])
+        d = d[4 + n:]
+    return lista if cuantos in (None, len(lista)) else None
+
+
+def una_firma(bloque):
+    """Whether a v2 block is what apksigner writes for one signer and one algorithm: its fields, and not one byte more. What
+    goes after the signed data, inside the block, is signed by nobody, and apksigner takes it without a word."""
+    def solo(d):
+        return (trozos(d, 1) or [b""])[0]
+
+    campos = trozos(solo(solo(bloque)), 3)
+    datos = trozos(campos[0], 4) if campos else None
+    if not datos or not all(campos) or datos[2] or datos[3] or not solo(datos[1]):
+        return False
+    resumen, firma = solo(datos[0]), solo(campos[1])
+    return resumen[:4] == firma[:4] != b"" and bool(solo(resumen[4:])) and bool(solo(firma[4:]))
+
+
 def contenido(sin_firmar, firmado):
     """The problems of what the two files carry, the signature aside."""
     males = []
@@ -84,6 +110,8 @@ def contenido(sin_firmar, firmado):
     claves = [c for c, _ in pares_f or []]
     if claves not in ([V2], [V2, RELLENO]):
         males.append("la zona de firma no es solo v2 y el relleno: " + (", ".join(f"{c:#010x}" for c in claves) or "no hay"))
+    if not all(una_firma(v) for c, v in pares_f or [] if c == V2):
+        males.append("el bloque v2 lleva algo más que una firma")
     if any(c == RELLENO and v.strip(b"\0") for c, v in pares_f or []):
         males.append("el relleno de la zona de firma lleva datos")
     return males

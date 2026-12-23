@@ -230,7 +230,9 @@ jobs:
       - name: The unsigned APK is the one build checked
         env:
           SUMA: ${{ needs.build.outputs.sha256 }}
-        run: echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
 
       - name: The same APK from the source archive, in another path
         run: bash scripts/publicar/reproducir.sh "$RUNNER_TEMP"/fuentes/Clavero-*-source.tar.gz "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" "$RUNNER_TEMP/otra-carpeta-para-compilar"
@@ -278,7 +280,9 @@ jobs:
       - name: The unsigned APK is the one build checked
         env:
           SUMA: ${{ needs.build.outputs.sha256 }}
-        run: echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
 
       - name: Rehearse the signing with a throwaway key
         run: bash scripts/publicar/ensayo-firma.sh "$RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk"
@@ -336,7 +340,9 @@ jobs:
       - name: The unsigned APK is the one build checked
         env:
           SUMA: ${{ needs.build.outputs.sha256 }}
-        run: echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
 
       # Only this step has the secrets, and it only runs firmar.sh.
       - name: Sign
@@ -386,7 +392,9 @@ jobs:
       - name: The unsigned APK is the one build checked
         env:
           SUMA: ${{ needs.build.outputs.sha256 }}
-        run: echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
+        run: |
+          [[ "$SUMA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::build no ha dado una suma SHA-256."; exit 1; }
+          echo "$SUMA  $RUNNER_TEMP/sin-firmar/Clavero-sin-firmar.apk" | sha256sum --check --strict
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
