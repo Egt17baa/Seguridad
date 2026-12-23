@@ -60,7 +60,7 @@ El trozo más largo de los 24 caracteres escritos y, entre paréntesis, cuántas
 **Lo que valen estas cifras:**
 - **Valen para lo que sigue referenciado.** El guion de la #194 pedía «Basura» después de escribir (U-1), así que las columnas de antes de recolectar no prueban que no se soltara una copia mientras se escribía.
 - **No dicen nada de las letras sueltas**, que el teclado entrega una a una (U-2). La #194 no las contaba.
-- **Los trozos de 4 no llegan a la puerta** (8 o más), y por azar se esperan de 3. Están fuera de «letra a letra», que no pasa de 3. La pasada nueva los avisa.
+- **Los trozos de 4 no llegan a la puerta** (8 o más), y **un trozo de 4 es lo normal por azar**: en 60 MB de contenido de *jars*, 40 de 50 patrones que nadie escribió dan 4 como máximo (V-1 de `tarea-0b.9-repaso.md`). Encajan con el azar, pero esta pasada no lo comprobaba. Desde la ejecución siguiente a la #196, otro patrón que no se escribe da esa cifra al lado.
 - **La #194 no comprobaba qué había escrito** en «Propio», solo que eran 24 unidades (U-5).
 
 La pasada nueva repite la tabla con los cuatro cambios.

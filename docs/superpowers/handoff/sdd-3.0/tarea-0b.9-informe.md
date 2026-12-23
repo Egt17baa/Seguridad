@@ -49,7 +49,7 @@ El `adb` falso no es Android: solo dice que el guion juzga bien. Los tests de `W
 | Hallazgo | Qué se ha hecho |
 |---|---|
 | **U-1** | «Basura» se pide antes de la primera letra, y el primer volcado sin recolectar busca esa. El guion da su cuenta aparte |
-| **U-2** | «No lo dice esta medida» nombra las letras sueltas. Una columna nueva dice cuántas salen seguidas y en su orden, sin ser puerta. Un trozo de 4 a 7 en «Propio» sale como aviso: «MIRAR ANTES DEL VEREDICTO» |
+| **U-2** | «No lo dice esta medida» nombra las letras sueltas. Una columna nueva dice cuántas salen seguidas y en su orden, sin ser puerta. Un trozo de 4 a 7 en «Propio» sale como aviso, «MIRAR ANTES DEL VEREDICTO», si es más largo que por azar (V-1, abajo) |
 | **U-4** | Se cuentan las sesiones de autorrelleno nuevas, por su `id=`, en un proceso nuevo y tocando el campo. «Propio» tiene que dar 0. El control es un `EditText` normal en una pantalla propia de la app de prueba, `ControlActivity`: si no da 1 o más, el guion dice que no prueba nada |
 | **U-5** | Tras los volcados de «escrito», se comprueba que «Propio» tiene el patrón exacto. En «letra a letra» es puerta; en lo demás, esa fila se apunta como «sin medir» |
 | **U-6** | `vuelca_memoria`. Lo de R8, abajo |
@@ -58,6 +58,11 @@ El `adb` falso no es Android: solo dice que el guion juzga bien. Los tests de `W
 
 - **R8 no quita la cadena de «Basura».** La variante `pruebaCampo` parte de `debug` (`app/build.gradle.kts`, `initWith`), que no activa la reducción, y tampoco la activa ella. Es lo que dice la configuración; que la cadena aparece lo dice la CI.
 - **El buscador de letras sueltas cuenta también `char[]` de una letra**, y dos copias seguidas de la misma como una. Por eso el patrón ya no repite letra seguida.
+
+**El repaso (`tarea-0b.9-repaso.md`):**
+- **V-1:** en cada volcado se busca también un patrón al azar que nadie escribe, y su trozo máximo sale en la columna «Por azar». El aviso solo salta si el de «Propio» supera al más largo de todos los volcados. Comparado volcado a volcado, un 4 contra un 3 por puro azar lo haría saltar casi siempre.
+- **V-2:** el 0 de «Propio» en el autorrelleno solo vale con el control en 1 o más, las tres veces. Lo lee quien dé el veredicto.
+- **V-3:** la cabecera de `campo-memoria.sh`, corregida.
 
 **T-4 de la 0b.8, cerrado:** el guion exige `hecho` a las seis órdenes tardías.
 
@@ -69,6 +74,7 @@ El `adb` falso no es Android: solo dice que el guion juzga bien. Los tests de `W
 | El recolector pasa mientras se escribe | Salida 0 y aviso: 3 de 6, «no prueba nada» |
 | Una tecla equivocada que deja 24 unidades | Salida 1, «no es el patrón» |
 | Un trozo de 7 en «Propio» | Salida 0 y los avisos |
+| Un montón con 600 000 letras y cifras al azar | Ningún aviso; antes del cambio de V-1, 17 |
 | «Propio» abre una sesión de autorrelleno | Salida 1 |
 | El control no abre ninguna | Salida 0 y «no prueba nada» |
 | La pantalla del control no se abre | Salida 0 y «sin medir» |
@@ -97,11 +103,11 @@ Ni las letras sueltas, que el teclado entrega una a una (solo se apuntan), ni la
 
 ## Revisión experto-seguridad-cripto
 
-- El patrón es nuevo en cada medida, sale de `secrets` y no se imprime (`emulador.py`, `al_azar`). Si una tecla de Gboard no se ve, el motivo no dice cuál (`campo-memoria.sh:121`).
-- Los volcados se borran del emulador y del *runner* en cuanto se buscan, también si algo falla (`campo-memoria.sh:28` y `:55`). No van a ningún artefacto.
-- El resumen que compara el patrón se pide después de los volcados, y el del propio es una huella hecha en Rust (`campo-memoria.sh:152`).
+- El patrón es nuevo en cada medida, sale de `secrets` y no se imprime (`emulador.py`, `al_azar`). Si una tecla de Gboard no se ve, el motivo no dice cuál (`campo-memoria.sh:125`).
+- Los volcados se borran del emulador y del *runner* en cuanto se buscan, también si algo falla (`campo-memoria.sh:28` y `:56`). No van a ningún artefacto.
+- El resumen que compara el patrón se pide después de los volcados, y el del propio es una huella hecha en Rust (`campo-memoria.sh:156`).
 - Ningún secreto real: todo lo escrito es inventado, y la app de prueba no se publica.
-- B6 no permite decir «no deja la contraseña en la memoria» (R-8 del Abogado): el guion escribe al lado lo que no ve (`campo-memoria.sh:189`).
+- B6 no permite decir «no deja la contraseña en la memoria» (R-8 del Abogado): el guion escribe al lado lo que no ve (`campo-memoria.sh:196`).
 
 ## Revisión Ingeniero Móvil Senior
 
