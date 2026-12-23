@@ -491,3 +491,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **Info:** I-1, cerrar la identidad a mitad de un archivo da ahora un error (la app no llega). I-2, el comentario «ni se borra» es falso. I-3, un test de que las claves no se escriben tras un error. I-4, textos menores.
 - **De la 2.8:** B-1 y B-2, cerrados. I-1, a la parte 3, nombrando también la tabla de archivos firmados. I-4 e I-5, abiertos hasta la 2.12 y la 2.15.
 - **Sin comprobar por el revisor:** Gradle, la CI, Android, Java 17, ARM y Miri.
+- Tarea 0b.8 (`af319226`), con la medida de R22-1, y la ronda de la 0b.6 y la 0b.7 (`490f5f9e`), hechas: app 3 146, `pruebaAbort` 15, `pruebaCampo` 59, `jvm-check` 3 010, 0 fallos. B8, B9 y B10, a la espera de la CI #190. A revisión.
