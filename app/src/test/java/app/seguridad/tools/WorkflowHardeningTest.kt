@@ -787,6 +787,36 @@ class WorkflowHardeningTest {
                 ),
             ) + stepsThatGoOn(y)
 
+    private val stepId = Regex("""^ {6}(?:- | {2})id: *["']?([A-Za-z0-9_-]+)["']? *$""")
+
+    /**
+     * Every `steps.X.` of a job, in a condition or not, has its step with `id: X` in the same job, and a condition has it before.
+     * Without it GitHub gives an empty text: a condition is false, its step is skipped and the job stays green.
+     */
+    private fun stepsWithoutId(y: String): List<String> {
+        val ids = mutableSetOf<Pair<String?, String>>()
+        val code = lines(y)
+        for ((job, l) in code) stepId.find(l)?.let { ids += job to it.groupValues[1] }
+        val before = mutableSetOf<Pair<String?, String>>()
+        return code.flatMap { (job, l) ->
+            stepId.find(l)?.let { before += job to it.groupValues[1] }
+            val known = if (Regex("""^\s*(?:- )?if:""").containsMatchIn(l)) before else ids
+            Regex("""\bsteps(?:\.([A-Za-z0-9_-]+)|\[ *'([^']+)' *])""").findAll(l).map { it.groupValues[1] + it.groupValues[2] }
+                .filter { job to it !in known }.map { "$job: steps.$it, and no step with that id" }.toList()
+        }
+    }
+
+    @Test fun everyStepThatIsNamedHasItsId() {
+        assertEquals(emptyList<String>(), stepsWithoutId(yaml))
+        val ids = Regex("""(?m)^        id: .*\n""").findAll(yaml).map { it.range }.toList()
+        assertTrue("$ids", ids.size >= 6)
+        for (id in ids) assertTrue(yaml.substring(id), stepsWithoutId(yaml.removeRange(id)).isNotEmpty())
+        // In another job, or after the condition, it is as if it were not there.
+        val listo = "        id: listo\n"
+        assertTrue(stepsWithoutId(yaml.replace(listo, "").replace("        id: arranque\n", "        id: arranque\n$listo")).isNotEmpty())
+        assertTrue(stepsWithoutId(yaml.replace(listo, "").replace("  prueba-campo:\n", "      - run: true\n$listo  prueba-campo:\n")).isNotEmpty())
+    }
+
     /**
      * Task 0b.7: in emulador-campo a red step does not hide what the next ones say, as one run costs an hour; the job is still
      * red. Only those four steps, only once the emulator is ready, and no other condition.
@@ -1184,7 +1214,22 @@ class WorkflowHardeningTest {
             "\n    estrena\n", "|| falla \"La app de prueba no se cierra", "[ \"\$trozo\" -lt 8 ] || fallo", "[ \"\$veces\" -ge 1 ] || fallo \"B6, el control: ",
             "else pide basura && ", "**El control de la basura no sale siempre", "\n    rm -f \"\$volcado\"\n    adb_ shell rm -f \"\$en_el_emulador\"", "\ncuenta_fallos \"B6 no se cumple\"\n",
         )
+        // Its review: garbage from before the first letter (U-1), the loose letters said (U-2) and what was typed, looked at only
+        // after the dumps of a full field (U-5).
+        needs(
+            "campo-memoria.sh", "return 1; }\n    ya_hay_basura=1\n", "ni las letras sueltas, que el teclado entrega una a una", "[ \"\$trozo\" -ge 4 ] && [ \"\$trozo\" -le 7 ]",
+            "\n        done\n        if [ \"\$momento\" = escrito ] && [ \"\$campo\" = Propio ]; then\n            mide \"\$campo\" \"bien=\$patron\"\n            [ \"\$cual\" = bien ] || sin_medir ",
+        )
+        // U-4: only what is new in the history counts, a plain field is the control, and the dump goes to no file.
+        needs(
+            "campo-pantalla.sh", "\n    autorrelleno\n", "[ \"\$nuevas\" = 0 ] || fallo", "nuevas_sesiones \"De control\" ControlActivity ||", "nuevas_sesiones \"Propio\" PruebaCampoActivity ||",
+            "el control no sale: no prueba nada", "[ \"\$dicho\" = hecho ] || fallo \"\$que\" \"«\${n%% *}» da", "ids_de_autorrelleno() { adb_ shell dumpsys autofill 2> /dev/null | py autorrelleno \"\$1\"; }",
+        )
+        val sesiones = code.getValue("campo-pantalla.sh").substringAfter("\nnuevas_sesiones() {", "").substringBefore("\nmotivo=")
+        if (Regex("nuevas_sesiones \"([^\"]*)\"").findAll(sesiones).map { it.groupValues[1] }.toList() != listOf("De control", "Propio")) problems += "campo-pantalla.sh, the fields of the measure of autofill"
+        if (code.values.sumOf { Regex("dumpsys autofill|vuelca autofill").findAll(it).count() } != 1) problems += "the history of autofill is read somewhere else"
         val memoria = code.getValue("campo-memoria.sh")
+        if (Regex("(?m)^\\s*mide ").findAll(memoria).count() != 1) problems += "campo-memoria.sh asks for the text of the fields more than once"
         for (bad in listOf("pantalla_dice", "hay_texto", "mira ", "exige ", "listo ")) {
             if (bad in memoria) problems += "campo-memoria.sh asks for the text of the fields: $bad"
         }
@@ -1478,6 +1523,8 @@ class WorkflowHardeningTest {
         for ((from, to) in listOf(
             "for vez in 1 2 3; do\n    b8_nodo" to "for vez in 1; do\n    b8_nodo",
             "[ \"\$malos\" -eq 0 ] || fallo" to "true || fallo",
+            "[ \"\$nuevas\" = 0 ] || fallo" to "true || fallo",
+            "nuevas_sesiones \"De control\" ControlActivity ||" to "nuevas_sesiones \"Buscar\" PruebaCampoActivity ||",
             "-le 16000 ] || fallo" to "-le 16000 ] || di",
             "llega ordena \$n || { fallo" to "ordena \$n || { true",
             "\n        if oye \"De Android\"; then\n" to "\n        if true; then\n",
@@ -1491,6 +1538,8 @@ class WorkflowHardeningTest {
             "[ \"\$trozo\" -lt 8 ] || fallo" to "[ \"\$trozo\" -lt 25 ] || fallo",
             "[ \"\$veces\" -ge 1 ] || fallo" to "true || fallo",
             "else pide basura && " to "else true && ",
+            "\n    ya_hay_basura=1\n" to "\n",
+            "            mide \"\$campo\" \"bien=\$patron\"\n" to "            mide \"\$campo\" \"bien=\$patron\"\n            mide \"\$campo\" \"bien=\$patron\"\n",
             "\ncuenta_fallos " to "\ntrue ",
         )) assertTrue(from, emulatorScripts(without("campo-memoria.sh", from, to)).isNotEmpty())
         // The counter's patterns are the ones the harness writes (InformeDeCierreTest fixes the same bytes).
