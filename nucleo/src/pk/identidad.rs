@@ -5,7 +5,7 @@
 use ed25519_dalek::{Digest, Sha512, Signer, SigningKey};
 use zeroize::Zeroizing;
 
-use super::hpke::Privada;
+use super::hpke::{ENC, Privada, Receptor, recibir};
 use crate::error::Codigo;
 use crate::prim::resumen::hkdf_sha256;
 
@@ -65,6 +65,11 @@ impl Identidad {
             .sign_prehashed(resumen, Some(contexto))
             .map(|firma| firma.to_bytes())
             .map_err(|_| Codigo::ArgumentoInvalido)
+    }
+
+    /// El secreto que alguien ha encapsulado para esta identidad en `enc` ([`recibir`]).
+    pub(super) fn recibir(&self, enc: &[u8; ENC], info: &[u8]) -> Result<Receptor, Codigo> {
+        recibir(&self.kem, enc, info)
     }
 }
 

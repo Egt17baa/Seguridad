@@ -98,9 +98,9 @@ class IdentityTest {
         assertTrue(verifier.verifySignature(v.bytes("ed25519ph-abc.signature")))
     }
 
-    /** draft-ietf-hpke-pq-04, apéndice A.5 (MLKEM768-X25519, HKDF-SHA256, ChaCha20Poly1305, modo base). */
-    @Test fun xWingA5() {
-        val v = vectors("hpke-pq-04-A5.txt")
+    /** draft-ietf-hpke-pq-04 y 05, apéndice A.5 (MLKEM768-X25519, HKDF-SHA256, ChaCha20Poly1305, modo base), con Bouncy Castle. */
+    @Test fun xWingA5() = listOf("04", "05").forEach { version ->
+        val v = vectors("hpke-pq-$version-A5.txt")
         val h = hpkeSuite()
         val skRm = v.bytes("skRm")
         val pkRm = v.bytes("pkRm")

@@ -134,7 +134,7 @@ class TarjetaDiferencialTest {
 
     /**
      * R17-1: los 277 casos «clave» de `xwing-entradas-malas.txt`, sin fiarse de lo que dice. `bc` es si la v2.1.2 cifra para esa
-     * clave; `rust`, si el núcleo la da por buena, en una tarjeta bien firmada. Los bytes que salen al cifrar, en la 2.11.
+     * clave; `rust`, si el núcleo la da por buena, en una tarjeta bien firmada. Los bytes que salen al cifrar, en `MensajeDiferencialTest.entradasMalas`.
      */
     @Test fun clavesDeDestinatario() {
         val lineas = requireNotNull(javaClass.getResource("/vectors/xwing-entradas-malas.txt")).readText().lines().filter { it.isNotBlank() && !it.startsWith("#") }

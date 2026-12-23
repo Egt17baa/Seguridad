@@ -6,7 +6,10 @@ import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.MAX_TEXT_FILE_BYTES
 import app.seguridad.crypto.randomBytes
 import app.seguridad.crypto.secureRandom
-import java.nio.charset.CharacterCodingException
+import app.seguridad.nucleo.Codigo
+import app.seguridad.nucleo.Nucleo
+import app.seguridad.nucleo.NucleoException
+import app.seguridad.nucleo.NucleoPk
 import java.security.SecureRandom
 
 /*
@@ -32,6 +35,9 @@ import java.security.SecureRandom
  *
  * El mensaje no lleva el identificador del destinatario: si HPKE no lo abre se dice [NOT_FOR_ME], sin distinguir
  * «es de otra persona» de «está manipulado».
+ *
+ * El mensaje entero lo cifra y lo abre el núcleo (3.0, tarea 2.11: `nucleo/src/pk/mensaje.rs`). Aquí quedan sus errores, el azar y
+ * buscar el mensaje en lo que se pega.
  */
 
 /** Prefijo del texto de un mensaje cifrado. */
@@ -45,13 +51,9 @@ const val NOT_FOR_ME = "No es para ti o está dañado"
 
 internal const val BAD_MESSAGE_SIGNATURE = "La firma del mensaje no es válida"
 
-private const val MESSAGE_INFO = "seguridad-msg-v1"
-private const val MESSAGE_SIGNATURE_LABEL = "seguridad-msg-sig-v1"
-
 /** Semilla efímera de la encapsulación de X-Wing (`Neseed` de la especificación, 64 bytes): el `ikmE` de [encryptMessage]. */
 internal const val IKM_E_BYTES = 64
 
-private const val MARK_SIGNED = 0x01
 private const val HEADER_BYTES = 5 + ENC_BYTES // cabecera de 5 bytes y `enc`
 private const val SIGNED_PART_BYTES = ED_PUBLIC_BYTES + SIG_BYTES
 private const val AEAD_TAG_BYTES = 16
@@ -78,6 +80,30 @@ private const val CANNOT_ENCRYPT = "No se ha podido cifrar el mensaje para este 
 private const val UNKNOWN_MARKS = "El mensaje usa una función que esta versión no conoce"
 private const val DAMAGED_MESSAGE = "El mensaje está dañado"
 
+/** Lo que falla al cifrar. No hay derivación, y ningún coste que decir. */
+private val ENCRYPTING = Nucleo.Contexto.Formato({ null }) {
+    when (it) {
+        Codigo.TEXTO_NO_VALIDO -> BAD_TEXT
+        Codigo.DEMASIADO_LARGO -> TOO_LONG
+        Codigo.CLAVE_PUBLICA_NO_VALIDA -> CANNOT_ENCRYPT
+        else -> null
+    }
+}
+
+/** Lo que falla al abrir. `NO_ES_PARA_TI` no está: con otra unión de los trozos puede abrirse ([decryptMessage]). */
+private val OPENING = Nucleo.Contexto.Formato({ null }) {
+    when (it) {
+        Codigo.FORMATO_NO_COMPATIBLE -> NOT_COMPATIBLE
+        Codigo.FORMATO_OTRO_TIPO -> OTHER_KIND
+        Codigo.MARCAS_DESCONOCIDAS -> UNKNOWN_MARKS
+        Codigo.DANADO -> DAMAGED_MESSAGE
+        Codigo.DEMASIADO_LARGO -> TOO_LONG
+        Codigo.FIRMA_NO_VALIDA -> BAD_MESSAGE_SIGNATURE
+        Codigo.TEXTO_NO_VALIDO -> BAD_TEXT
+        else -> null
+    }
+}
+
 /** Lo que se ha abierto: el texto y, si venía firmado y la firma es válida, la clave Ed25519 de quien lo firmó. */
 data class OpenedMessage(val text: String, val senderEd: ByteArray?) {
     override fun equals(other: Any?): Boolean =
@@ -92,12 +118,11 @@ data class OpenedMessage(val text: String, val senderEd: ByteArray?) {
 /**
  * Cifra [text] para [recipient] y devuelve `"SGM1:"` y el mensaje en Base64url. Con [sender] va firmado (la firma lleva
  * su clave Ed25519); con `null`, sin firmar. Lanza [CryptoFailure] con un texto de más de [MAX_MESSAGE_BYTES] bytes en
- * UTF-8, con un sustituto suelto, o con una clave del destinatario que Bouncy Castle rechaza (una tarjeta de
- * [parseCard] no la tiene, pero [Card] se puede construir a mano). Toda excepción de Bouncy Castle sale como
- * [CryptoFailure]: nunca una excepción de otro tipo.
+ * UTF-8, con un sustituto suelto, o con una clave del destinatario con la que no se puede cifrar (una tarjeta de
+ * [parseCard] no la tiene, pero [Card] se puede construir a mano), y [IllegalStateException] si [sender] está cerrada.
  *
  * La semilla efímera sale de [random]. El texto en claro de la entrada es un `String`, que no se puede poner a cero;
- * sí se ponen a cero sus bytes en UTF-8 y el `texto_interior` en cuanto se sella.
+ * sí se ponen a cero sus copias, la de aquí y las del núcleo.
  */
 fun encryptMessage(text: String, recipient: Card, sender: Identity?, random: SecureRandom = secureRandom): String {
     val ikmE = randomBytes(IKM_E_BYTES, random)
@@ -115,38 +140,13 @@ fun encryptMessage(text: String, recipient: Card, sender: Identity?, random: Sec
  */
 internal fun encryptMessage(text: String, recipient: Card, sender: Identity?, ikmE: ByteArray): String {
     if (ikmE.size != IKM_E_BYTES) throw CryptoFailure(CANNOT_ENCRYPT)
-    val message = try {
-        strictUtf8(text)
-    } catch (e: CharacterCodingException) {
-        throw CryptoFailure(BAD_TEXT)
-    }
-    var inner: ByteArray? = null
-    var signedData: ByteArray? = null
+    val chars = text.toCharArray()
     try {
-        if (message.size > MAX_MESSAGE_BYTES) throw CryptoFailure(TOO_LONG)
-        val info = asciiLabel(MESSAGE_INFO)
-        val context = bouncy(CANNOT_ENCRYPT) {
-            val suite = hpkeSuite()
-            suite.setupBaseS(suite.deserializePublicKey(recipient.kemPublic), info, ikmE)
-        }
-        val enc = context.encapsulation
-        if (enc.size != ENC_BYTES) throw CryptoFailure(CANNOT_ENCRYPT)
-        val header = pkHeader(PkKind.TEXT_MESSAGE) + enc
-
-        inner = if (sender == null) {
-            byteArrayOf(0) + message
-        } else {
-            // Cabecera, y la identidad entera del destinatario (Ed25519 ‖ X-Wing), y el mensaje: en este orden.
-            signedData = header + recipient.edPublic + recipient.kemPublic + message
-            val signature = sender.sign(MESSAGE_SIGNATURE_LABEL, signedData)
-            byteArrayOf(MARK_SIGNED.toByte()) + sender.edPublic + signature + message
-        }
-        val sealed = bouncy(CANNOT_ENCRYPT) { context.seal(header, inner) }
-        return MESSAGE_PREFIX + base64UrlEncode(header + sealed)
+        val encrypt = { id: Long -> NucleoPk.mensajeCifrar(sender != null, id, chars, recipient.edPublic, recipient.kemPublic, ikmE) }
+        val message = if (sender != null) sender.conSuNumero(ENCRYPTING, encrypt) else Nucleo.llamar(ENCRYPTING) { encrypt(0) }
+        return message.decodeToString()
     } finally {
-        message.fill(0)
-        inner?.fill(0)
-        signedData?.fill(0)
+        chars.fill('\u0000')
     }
 }
 
@@ -173,76 +173,37 @@ internal fun encryptMessage(text: String, recipient: Card, sender: Identity?, ik
  *
  * Cuando hay firma válida, [OpenedMessage.senderEd] es la clave con la que se comprobó, pero **nada dice que esa clave
  * sea de ningún contacto**: quien llama la compara con las que conoce. El texto devuelto es un `String` y no se puede
- * poner a cero; el `texto_interior` descifrado y los bytes del mensaje sí.
+ * poner a cero; sus bytes y los del `texto_interior` descifrado sí. Con [me] cerrada, [IllegalStateException].
  */
 fun decryptMessage(token: String, me: Identity): OpenedMessage {
     if (token.length > MAX_TEXT_FILE_BYTES) throw CryptoFailure(TOO_BIG)
     val start = token.lastIndexOf(MESSAGE_PREFIX)
     if (start < 0) throw CryptoFailure(NOT_A_MESSAGE)
     val runs = base64UrlRuns(token, start + MESSAGE_PREFIX.length, MAX_BODY_CHARS)
-    val keyPair = me.kemKeyPair() // una identidad cerrada es un error de programa, no de datos
-    val info = asciiLabel(MESSAGE_INFO)
-
-    var headerFailure: CryptoFailure? = null
-    var opened: ByteArray? = null
-    var header = ByteArray(0)
-    var attempts = 0
-    for (count in plausibleJoins(runs, MIN_RAW_BYTES, MAX_RAW_BYTES)) {
-        val raw = try {
+    me.exigeAbierta() // aunque no haya nada que abrir
+    val joins = plausibleJoins(runs, MIN_RAW_BYTES, MAX_RAW_BYTES).asSequence().mapNotNull { count ->
+        try {
             base64UrlDecode(runs.subList(0, count).joinToString(""))
         } catch (e: CryptoFailure) {
-            continue
+            null
+        }
+    }
+    for (raw in joins.take(MAX_OPEN_ATTEMPTS)) {
+        val signer = ByteArray(1 + ED_PUBLIC_BYTES)
+        val message = try {
+            me.conSuNumero(OPENING) { id -> NucleoPk.mensajeAbrir(id, raw, signer) }
+        } catch (e: NucleoException) {
+            // Cualquier otro fallo ya lo es del mensaje: la cabecera es la misma en todas las uniones (cada una es el principio de
+            // la más larga), y una equivocada no pasa la etiqueta de autenticación.
+            if (e.codigo == Codigo.NO_ES_PARA_TI) continue else throw e
         }
         try {
-            parsePkHeader(raw, PkKind.TEXT_MESSAGE)
-        } catch (e: CryptoFailure) {
-            // Todas las uniones empiezan igual (cada una es el principio de la más larga) y la cabecera cabe en sus
-            // primeros caracteres: si esta no es de un mensaje de texto, ninguna lo es.
-            headerFailure = e
-            break
+            return OpenedMessage(message.decodeToString(), if (signer[0] == 1.toByte()) signer.copyOfRange(1, signer.size) else null)
+        } finally {
+            message.fill(0)
         }
-        attempts++
-        val h = raw.copyOf(HEADER_BYTES)
-        try {
-            opened = hpkeSuite().setupBaseR(raw.copyOfRange(5, HEADER_BYTES), keyPair, info).open(h, raw.copyOfRange(HEADER_BYTES, raw.size))
-            header = h
-            break
-        } catch (e: Exception) {
-            // InvalidCipherTextException (la etiqueta no cuadra) y cualquier otra de Bouncy Castle: es lo mismo para quien lee.
-        }
-        if (attempts >= MAX_OPEN_ATTEMPTS) break
     }
-    val inner = opened ?: throw (headerFailure ?: CryptoFailure(NOT_FOR_ME))
-    var message: ByteArray? = null
-    var signedData: ByteArray? = null
-    try {
-        if (inner.isEmpty()) throw CryptoFailure(DAMAGED_MESSAGE)
-        val marks = inner[0].toInt() and 0xFF
-        if (marks and MARK_SIGNED.inv() != 0) throw CryptoFailure(UNKNOWN_MARKS)
-        val signed = marks == MARK_SIGNED
-        val messageAt = if (signed) 1 + SIGNED_PART_BYTES else 1
-        if (inner.size < messageAt) throw CryptoFailure(DAMAGED_MESSAGE)
-        if (inner.size - messageAt > MAX_MESSAGE_BYTES) throw CryptoFailure(TOO_LONG)
-        val text = inner.copyOfRange(messageAt, inner.size).also { message = it }
-        var senderEd: ByteArray? = null
-        if (signed) {
-            val ed = inner.copyOfRange(1, 1 + ED_PUBLIC_BYTES)
-            val signature = inner.copyOfRange(1 + ED_PUBLIC_BYTES, messageAt)
-            signedData = header + me.edPublic + me.kemPublic + text
-            if (!verify(ed, MESSAGE_SIGNATURE_LABEL, signedData, signature)) throw CryptoFailure(BAD_MESSAGE_SIGNATURE)
-            senderEd = ed
-        }
-        val decoded = try {
-            decodeStrictUtf8(text)
-        } catch (e: CharacterCodingException) {
-            throw CryptoFailure(BAD_TEXT)
-        }
-        return OpenedMessage(decoded, senderEd)
-    } finally {
-        inner.fill(0)
-        message?.fill(0)
-        signedData?.fill(0)
-    }
+    throw CryptoFailure(NOT_FOR_ME)
 }
 
 /**

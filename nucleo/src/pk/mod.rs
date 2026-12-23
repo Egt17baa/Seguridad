@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
-//! Las identidades, las firmas y las tarjetas de Clavero (3.0, parte 2), byte a byte las de `v2.1.2`: de una semilla salen una clave de
+//! Las identidades, los mensajes, las firmas y las tarjetas de Clavero (3.0, parte 2), byte a byte las de `v2.1.2`: de una semilla salen una clave de
 //! Ed25519 (firmar) y una de X-Wing (recibir), y X-Wing es todavía un borrador (`draft-ietf-hpke-pq`).
 
 use crate::error::Codigo;
@@ -9,6 +9,7 @@ pub(crate) mod archivo_firmado;
 pub(crate) mod firma;
 mod hpke;
 pub(crate) mod identidad;
+pub(crate) mod mensaje;
 pub(crate) mod tarjeta;
 pub(crate) mod texto_firmado;
 
@@ -22,11 +23,12 @@ pub(crate) const FIRMA_SUELTA: usize = CABECERA + 32 + 64;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tipo {
     Tarjeta = 1,
+    Mensaje = 2,
     FirmaDeTexto = 4,
     FirmaDeArchivo = 5,
 }
 
-/// Los tipos que existen; el 2 y el 3 son los de los mensajes y los archivos para un contacto.
+/// Los tipos que existen; el 3 es el de los archivos para un contacto.
 const TIPOS: core::ops::RangeInclusive<u8> = Tipo::Tarjeta as u8..=Tipo::FirmaDeArchivo as u8;
 
 const fn cabecera(tipo: Tipo) -> [u8; CABECERA] {

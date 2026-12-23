@@ -18,6 +18,7 @@ use crate::pk::FIRMA_SUELTA;
 use crate::pk::archivo_firmado::{self, ArchivoFirmado};
 use crate::pk::firma::verificar;
 use crate::pk::identidad::{Identidad, huella};
+use crate::pk::mensaje::{self, Destinatario};
 use crate::pk::tarjeta::{self, Nombre};
 use crate::pk::texto_firmado;
 use crate::prim::reservar;
@@ -290,6 +291,84 @@ extern "system" fn huella_entrada<'local>(
     })
 }
 
+/// `NucleoPk.mensajeCifrar(firmado, id, texto, ed, kem, ikmE)`: `texto` cifrado para quien tiene las claves `ed` y `kem`
+/// ([`mensaje::cifrar`]), firmado por la identidad `id` si `firmado`. El texto y las claves se comprueban antes de entrar en la
+/// identidad. `ikmE` es todo el azar y viene de Kotlin (R16-6).
+extern "system" fn mensaje_cifrar<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    firmado: jboolean,
+    id: jlong,
+    texto: JCharArray<'local>,
+    ed: JByteArray<'local>,
+    kem: JByteArray<'local>,
+    ikm_e: JByteArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let texto = mensaje::preparar(copiar_utf16(env, &texto)?.exponer())?;
+        let (ed, kem) = (copiar_bytes(env, &ed)?, copiar_bytes(env, &kem)?);
+        let para = Destinatario::leer(&ed, &kem)?;
+        let ikm_e = copiar_fijo(env, &ikm_e)?;
+        let cifrado = if firmado {
+            IDENTIDADES.con(id, |yo| mensaje::cifrar(&texto, &para, Some(yo), &ikm_e))
+        } else {
+            mensaje::cifrar(&texto, &para, None, &ikm_e)
+        }?;
+        Ok(env.byte_array_from_slice(&cifrado)?)
+    })
+}
+
+/// `NucleoPk.mensajeAbrir(id, datos, firmante)`: el texto (en UTF-8) del mensaje ya decodificado `datos`, que es para la identidad
+/// `id` ([`mensaje::abrir`]). `firmante` son 33 bytes: si va firmado, un 1 y la clave de quien lo firmó; si no, no se tocan.
+extern "system" fn mensaje_abrir<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    id: jlong,
+    datos: JByteArray<'local>,
+    firmante: JByteArray<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        if firmante.len(env)? != 33 {
+            return Err(Codigo::ArgumentoInvalido);
+        }
+        // El tope, antes de copiar.
+        if datos.len(env)? > mensaje::MAXIMO {
+            return Err(Codigo::NoEsParaTi);
+        }
+        let mut datos = copiar_bytes(env, &datos)?;
+        let abierto = IDENTIDADES.con(id, |yo| mensaje::abrir(yo, &mut datos))?;
+        if let Some(ed) = abierto.firmante {
+            firmante.set_region(env, 1, &ed.map(u8::cast_signed))?;
+            firmante.set_region(env, 0, &[1])?;
+        }
+        Ok(env.byte_array_from_slice(abierto.texto.as_bytes())?)
+    })
+}
+
+/// Los de los mensajes para un contacto.
+fn metodos_mensajes() -> [NativeMethod<'static>; 2] {
+    [
+        // SAFETY: (EnvUnowned, JClass, jboolean, jlong, JCharArray, JByteArray ×3) -> JByteArray, estático
+        // `(ZJ[C[B[B[B)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("mensajeCifrar"),
+                jni_str!("(ZJ[C[B[B[B)[B"),
+                mensaje_cifrar as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass, jlong, JByteArray ×2) -> JByteArray, estático
+        // `(J[B[B)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("mensajeAbrir"),
+                jni_str!("(J[B[B)[B"),
+                mensaje_abrir as *mut c_void,
+            )
+        },
+    ]
+}
+
 /// Los de los textos y los archivos firmados.
 fn metodos_firmas() -> [NativeMethod<'static>; 8] {
     [
@@ -436,5 +515,6 @@ pub(super) fn metodos_pk() -> Vec<NativeMethod<'static>> {
         },
     ];
     metodos.extend(metodos_firmas());
+    metodos.extend(metodos_mensajes());
     metodos
 }

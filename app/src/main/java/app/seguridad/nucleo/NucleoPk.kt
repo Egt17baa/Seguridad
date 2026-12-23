@@ -80,6 +80,22 @@ internal object NucleoPk {
      */
     @JvmStatic external fun tarjetaLeer(tarjeta: ByteArray, ed: ByteArray, kem: ByteArray): ByteArray
 
+    /**
+     * Encrypts [texto] for whoever has the keys [ed] and [kem], and gives the whole message in ASCII, `SGM1:` included. If [firmado],
+     * it is signed by the identity [id]; if not, [id] is not looked at. [ikmE] (64 bytes) is all its randomness: new ones for each
+     * message, and the caller wipes them. In order: TEXTO_NO_VALIDO with a lone surrogate, DEMASIADO_LARGO,
+     * CLAVE_PUBLICA_NO_VALIDA (of [kem], or a wrong size of either) and ARGUMENTO_INVALIDO if [id] is closed.
+     */
+    @JvmStatic external fun mensajeCifrar(firmado: Boolean, id: Long, texto: CharArray, ed: ByteArray, kem: ByteArray, ikmE: ByteArray): ByteArray
+
+    /**
+     * Opens for the identity [id] the message [datos], already decoded from Base64url, and gives its text in UTF-8; the caller
+     * wipes it. If it is signed, and the signature is good, [firmante] (33 bytes, zeros) gets a 1 and the key of who signed it; if
+     * not, it is not touched. In order: FORMATO_NO_COMPATIBLE or FORMATO_OTRO_TIPO, NO_ES_PARA_TI, MARCAS_DESCONOCIDAS, DANADO,
+     * DEMASIADO_LARGO, FIRMA_NO_VALIDA and TEXTO_NO_VALIDO. ARGUMENTO_INVALIDO if [id] is closed.
+     */
+    @JvmStatic external fun mensajeAbrir(id: Long, datos: ByteArray, firmante: ByteArray): ByteArray
+
     /** The fingerprint of two public keys (32 and 1216 bytes): 6 groups of 5 digits with a space between them, in ASCII. */
     @JvmStatic external fun huella(ed: ByteArray, kem: ByteArray): ByteArray
 }

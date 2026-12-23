@@ -213,6 +213,8 @@ class CryptoInventarioTest {
         "crypto/pk/Card.kt" to DE_LAS_TARJETAS,
         // The signed texts and files (task 2.9): no cipher and no nonce either.
         "crypto/pk/Signatures.kt" to DE_LAS_FIRMAS,
+        // The messages (task 2.11): their cipher is that of HPKE, which makes its own nonce, and each secret seals once.
+        "crypto/pk/Message.kt" to DE_LOS_MENSAJES,
         // randomBytes(NONCE_BYTES), and the first NONCE_BYTES of a file of at least NONCE_BYTES + TAG_BYTES.
         "vault/Attachments.kt" to listOf(
             "val sealed = nonce + aead(Aead.AES_256_GCM, true, key, nonce, aad(id), plain)",
@@ -323,6 +325,7 @@ class CryptoInventarioTest {
         Derivacion("vault/Vault.kt", SELLAR_DATOS, Guarda.NO_DERIVA),
         *DE_LA_IDENTIDAD.map { Derivacion("crypto/pk/Identity.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         *DE_LAS_TARJETAS.map { Derivacion("crypto/pk/Card.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
+        *DE_LOS_MENSAJES.map { Derivacion("crypto/pk/Message.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         *DE_LAS_FIRMAS.map { Derivacion("crypto/pk/Signatures.kt", it, Guarda.NO_DERIVA) }.toTypedArray(),
         Derivacion("vault/Vault.kt", "): VaultFile = afterMasterUnlockWithData(file, dek, master, now, kdf, random, prepare, derive, onCostKept).file", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("vault/Vault.kt", "): Pair<VaultFile, ByteArray> = createWithData(master, now, kdf, random, name).let { it.file to it.dek }", Guarda.EN_QUIEN_LA_LLAMA),
@@ -623,6 +626,12 @@ class CryptoInventarioTest {
         val DE_LAS_TARJETAS = listOf(
             "return conSuNumero(CARD) { id -> NucleoPk.tarjetaEscribir(id, nameBytes) }",
             "val name = Nucleo.llamar(CARD) { NucleoPk.tarjetaLeer(bytes, edPublic, kemPublic) }",
+        )
+
+        /** Task 2.11: the messages for a contact. Their `CharArray` is the text. */
+        val DE_LOS_MENSAJES = listOf(
+            "val encrypt = { id: Long -> NucleoPk.mensajeCifrar(sender != null, id, chars, recipient.edPublic, recipient.kemPublic, ikmE) }",
+            "me.conSuNumero(OPENING) { id -> NucleoPk.mensajeAbrir(id, raw, signer) }",
         )
 
         /** Task 2.9: the signed texts and files. Their `CharArray` is a text to sign or to check, not a password. */
