@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
+import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -21,8 +22,8 @@ import java.util.Random
 import java.util.concurrent.CancellationException
 
 /**
- * 3.0, parte 2, tarea 2.5: `.sgenc` por lotes en Rust contra el código de la v2.1.2, en los bordes de los registros y de los
- * lotes, y lo que dice el puente por sí mismo. [CaracterizacionTest] y [EfectosDeFlujoTest] siguen siendo la foto de antes.
+ * 3.0, parte 2, tarea 2.5: `.sgenc` por lotes en Rust contra el código de la v2.1.2, en los bordes de los registros
+ * y con varios fallos a la vez, y lo que dice el puente por sí mismo. [CaracterizacionTest] y [EfectosDeFlujoTest] siguen siendo la foto de antes.
  */
 class FlujoDiferencialTest {
     private val clave = ByteArray(32) { (it * 7 + 1).toByte() }
@@ -40,21 +41,23 @@ class FlujoDiferencialTest {
         fun con(orden: List<ByteArray>) = orden.fold(cabeza) { a, b -> a + b }
     }
 
-    /** Lo que da abrir [archivo] en los dos lados: el mismo desenlace, y lo escrito por cada uno. */
-    private fun abrir(que: String, archivo: ByteArray, entrada: () -> InputStream = { Entrada(archivo) }): Triple<Desenlace, ByteArray, ByteArray> {
-        val (vieja, nueva) = Lado.LOS_DOS.sortedBy { it == Hoy }.map { l -> Salida().let { s -> desenlace { l.sgencAbrir(entrada(), s, conClave) } to s } }
+    /** Lo que da abrir [archivo] en los dos lados, que tiene que ser lo mismo, también lo escrito, y un principio de [claro]. */
+    private fun abrir(que: String, archivo: ByteArray, claro: ByteArray? = null, entrada: () -> InputStream = { Entrada(archivo) }): Pair<Desenlace, ByteArray> {
+        val (vieja, nueva) = listOf(DeLa212, Hoy).map { l -> Salida().let { s -> desenlace { l.sgencAbrir(entrada(), s, conClave) } to s } }
         assertEquals(que, vieja.first, nueva.first)
         assertEquals("$que: se vacía", vieja.second.vaciada, nueva.second.vaciada)
-        return Triple(nueva.first, vieja.second.toByteArray(), nueva.second.toByteArray())
+        val escrito = nueva.second.toByteArray()
+        assertEquals("$que: cuánto se escribe", vieja.second.size(), escrito.size)
+        assertTrue("$que: no es lo de la 2.1.2", escrito.contentEquals(vieja.second.toByteArray()))
+        if (claro != null) assertTrue("$que: no son los datos", escrito.size <= claro.size && escrito.contentEquals(claro.copyOf(escrito.size)))
+        return nueva.first to escrito
     }
 
-    /** R18-2: tras un fallo, lo escrito es un principio de [claro], de [lotes] lotes exactos, y nunca más que la 2.1.2. */
-    private fun aMedias(que: String, claro: ByteArray, visto: Triple<Desenlace, ByteArray, ByteArray>, lotes: Int) {
-        val (fin, vieja, nueva) = visto
+    /** Falla, y con [registros] registros escritos. */
+    private fun aMedias(que: String, claro: ByteArray, archivo: ByteArray, registros: Int, entrada: () -> InputStream = { Entrada(archivo) }) {
+        val (fin, escrito) = abrir(que, archivo, claro, entrada)
         assertTrue("$que: $fin", fin is Desenlace.Mal)
-        assertTrue("$que: más que la 2.1.2 (${nueva.size} y ${vieja.size})", nueva.size <= vieja.size)
-        assertEquals(que, lotes * LOTE, nueva.size)
-        assertTrue("$que: no son los datos", nueva.contentEquals(claro.copyOf(nueva.size)))
+        assertEquals(que, registros * REGISTRO, escrito.size)
     }
 
     @Test fun losLimites() {
@@ -79,11 +82,11 @@ class FlujoDiferencialTest {
         assertEquals(10, a.registros.size)
         for ((i, j) in listOf(0 to 1, 2 to 3, 3 to 4, 1 to 6, 4 to 5, 7 to 8, 0 to 8)) {
             val orden = a.registros.toMutableList().also { it[i] = a.registros[j]; it[j] = a.registros[i] }
-            aMedias("$i y $j cambiados", a.claro, abrir("$i y $j", a.con(orden)), i / 4)
+            aMedias("$i y $j cambiados", a.claro, a.con(orden), i)
         }
         for (i in 0..9) {
-            aMedias("sin el $i", a.claro, abrir("sin el $i", a.con(a.registros.filterIndexed { k, _ -> k != i })), i / 4)
-            aMedias("tocado el $i", a.claro, abrir("tocado el $i", a.bytes.con(CABEZA + i * SELLADO + 3 to a.bytes[CABEZA + i * SELLADO + 3] + 1)), i / 4)
+            aMedias("sin el $i", a.claro, a.con(a.registros.filterIndexed { k, _ -> k != i }), minOf(i, 8)) // Sin el último, el 8 no lleva la marca.
+            aMedias("tocado el $i", a.claro, a.bytes.con(CABEZA + i * SELLADO + 3 to a.bytes[CABEZA + i * SELLADO + 3] + 1), i)
         }
     }
 
@@ -91,9 +94,8 @@ class FlujoDiferencialTest {
         val a = Archivo(9 * REGISTRO + 5)
         for (i in 0..9) for (d in listOf(-1, 0, 1, 15, 16, 17)) {
             val n = CABEZA + i * SELLADO + d
-            val visto = abrir("cortado en $n", a.bytes.copyOf(n))
-            // En el borde de un lote justo, o antes, el lote anterior es el último: sin su marca, no abre.
-            aMedias("cortado en el $i, $d", a.claro, visto, maxOf(0, if (d <= 0) (i - 1) / 4 else i / 4))
+            // En el borde justo, o antes, el registro anterior es el último: sin su marca, no abre.
+            aMedias("cortado en el $i, $d", a.claro, a.bytes.copyOf(n), maxOf(0, if (d <= 0) i - 1 else i))
         }
     }
 
@@ -102,9 +104,8 @@ class FlujoDiferencialTest {
             val a = Archivo(n)
             val ultimo = a.registros.last()
             for ((como, mas) in listOf("el último otra vez" to ultimo, "el primero" to a.registros[0], "un byte" to ByteArray(1), "una etiqueta" to ByteArray(16), "un registro a cero" to ByteArray(SELLADO))) {
-                val (fin, vieja, nueva) = abrir("$n y $como", a.bytes + mas)
+                val (fin, _) = abrir("$n y $como", a.bytes + mas, a.claro)
                 assertEquals("$n y $como", Desenlace.Mal("CryptoFailure", GENERICO), fin)
-                assertTrue("$n y $como", nueva.size % LOTE == 0 && nueva.size <= vieja.size && nueva.contentEquals(a.claro.copyOf(nueva.size)))
             }
         }
     }
@@ -120,7 +121,7 @@ class FlujoDiferencialTest {
             val n = NucleoFormatos.flujoLote(id, "x".toByteArray(), 1, true, datos)
             NucleoFormatos.flujoSoltar(id)
             val archivo = cabeza + byteArrayOf((sellado.size shr 8).toByte(), sellado.size.toByte()) + sellado + datos.copyOf(n)
-            val (fin, _, claro) = abrir(que, archivo)
+            val (fin, claro) = abrir(que, archivo)
             assertEquals(que, Desenlace.Bien(b.toString(Charsets.UTF_8)), fin)
             assertArrayEquals(que, "x".toByteArray(), claro)
             // Los bytes salen tal cual: leerlos como texto es de Kotlin.
@@ -149,34 +150,76 @@ class FlujoDiferencialTest {
             }
         }
         val archivo = Foto(".sgenc a sorbos").escribe("cifrar", listOf(16, 7)) { l, azar -> l.sgencCifrar(aSorbos(claro), "a", conClave, 1, barata, azar) }
-        val (fin, _, sale) = abrir("abrir", archivo) { aSorbos(archivo) }
+        val (fin, sale) = abrir("abrir", archivo) { aSorbos(archivo) }
         assertEquals(Desenlace.Bien("a"), fin)
         assertTrue(sale.contentEquals(claro))
     }
 
-    /** R18-2: la entrada falla en el borde de cada registro y dentro. El error es el mismo, y lo escrito, de lotes enteros. */
+    /** La entrada falla en el borde de cada registro y dentro: el mismo error, y escrito lo mismo que con la 2.1.2. */
     @Test fun laEntradaFallaEnCadaBorde() {
         val a = Archivo(9 * REGISTRO + 5)
         for (i in 0..9) for (d in listOf(0, 1, 5)) {
-            val cifrando = Lado.LOS_DOS.sortedBy { it == Hoy }.map { l ->
-                val lanzada = IOException("fuera")
+            // El registro anterior solo sale si ya se había leído algo de este.
+            val (vieja, nueva) = listOf(DeLa212, Hoy).map { l ->
                 val s = Salida()
-                val fin = desenlace { l.sgencCifrar(Entrada(a.claro, i * REGISTRO + d, lanzada), "a.txt", conClave, 1, barata, AleatorioFijo(4), s) }
+                val fin = desenlace { l.sgencCifrar(Entrada(a.claro, i * REGISTRO + d, IOException("fuera")), "a.txt", conClave, 1, barata, AleatorioFijo(4), s) }
                 assertEquals(Desenlace.Mal("IOException", "fuera"), fin)
                 s.toByteArray()
             }
-            val (vieja, nueva) = cifrando
-            // El registro que falla no se ha leído entero: el lote de antes solo está si ya se había leído uno de este.
-            val lotes = maxOf(0, (i - 1) / 4)
-            assertEquals("cifrar, $i, $d", CABEZA + lotes * 4 * SELLADO, nueva.size)
-            assertTrue("cifrar, $i, $d: más que la 2.1.2", nueva.size <= vieja.size && nueva.contentEquals(a.bytes.copyOf(nueva.size)))
-            val visto = abrir("abrir, $i, $d", a.bytes) { Entrada(a.bytes, CABEZA + i * SELLADO + d, IOException("fuera")) }
-            aMedias("abrir, $i, $d", a.claro, visto, if (d == 0) maxOf(0, (i - 1) / 4) else i / 4)
+            assertEquals("cifrar, $i, $d", vieja.size, nueva.size)
+            assertTrue("cifrar, $i, $d", nueva.contentEquals(vieja) && nueva.contentEquals(a.bytes.copyOf(nueva.size)))
+            aMedias("abrir, $i, $d", a.claro, a.bytes, if (d == 0) maxOf(0, i - 1) else i) { Entrada(a.bytes, CABEZA + i * SELLADO + d, IOException("fuera")) }
         }
     }
 
     /**
-     * R18-2, condición 3: la salida falla en el borde de cada lote, al vaciarla o al cerrarla, con el `use` y el búfer de quien
+     * R23-1: con uno, dos y tres fallos a la vez, el mismo error y la misma salida a medias que la 2.1.2. Es la guarda de
+     * `REGISTROS_POR_LLAMADA`: con más de uno, sale otro de los fallos y se escribe menos.
+     */
+    @Test fun unoDosYTresFallos() {
+        val azar = Random(23)
+        val archivos = listOf(5, REGISTRO, 3 * REGISTRO + 1, 5 * REGISTRO, 6 * REGISTRO + 9).map { Archivo(it) }
+        val lanza = listOf<(String) -> Exception>(::IOException, ::EOFException, ::IllegalStateException, ::CancellationException)
+        val distintos = java.util.TreeMap<String, Int>()
+        val conFallo = IntArray(4)
+        for (vuelta in 0 until 900) {
+            val fallos = vuelta % 3 + 1
+            val abre = vuelta % 2 == 0
+            val a = archivos[azar.nextInt(archivos.size)]
+            var entra = if (abre) a.bytes else a.claro
+            var entradaFalla: Pair<Int, Exception>? = null
+            var salidaFalla: Pair<Int, Exception>? = null
+            var alVaciar: Exception? = null
+            fun sitio(n: Int) = if (azar.nextBoolean()) azar.nextInt(n + 1) else (azar.nextInt(n / REGISTRO + 1) * (REGISTRO + 16) + azar.nextInt(80)).coerceAtMost(n)
+            // Cuáles: al cifrar no hay registros que tocar.
+            val cuales = (if (abre) listOf(0, 1, 2, 3, 4) else listOf(0, 1, 2)).shuffled(azar).take(fallos)
+            for (c in cuales.sortedDescending()) when (c) {
+                0 -> entradaFalla = sitio(entra.size) to lanza[azar.nextInt(4)]("la entrada")
+                1 -> salidaFalla = sitio(if (abre) a.claro.size else a.bytes.size) to lanza[azar.nextInt(4)]("la salida")
+                2 -> alVaciar = lanza[azar.nextInt(4)]("al vaciar")
+                3 -> entra = azar.nextInt(CABEZA, entra.size).let { i -> entra.con(i to (entra[i].toInt() xor (1 shl azar.nextInt(8)))) }
+                4 -> entra = if (azar.nextBoolean()) entra.copyOf(azar.nextInt(CABEZA, entra.size)) else entra + ByteArray(1 + azar.nextInt(2 * SELLADO))
+            }
+            val trozo = listOf(1000, 40_000, Int.MAX_VALUE)[azar.nextInt(3)]
+            val (vieja, nueva) = listOf(DeLa212, Hoy).map { l ->
+                val salida = object : Salida(salidaFalla?.first ?: Int.MAX_VALUE, salidaFalla?.second) {
+                    override fun flush() { super.flush(); alVaciar?.let { throw it } }
+                }
+                val entrada = Entrada(entra, entradaFalla?.first ?: Int.MAX_VALUE, entradaFalla?.second, trozo)
+                val fin = desenlace { if (abre) l.sgencAbrir(entrada, salida, conClave) else l.sgencCifrar(entrada, "a.txt", conClave, 1, barata, AleatorioFijo(4), salida) }
+                assertEquals("no se cierra nada", 0 to 0, entrada.cerrada to salida.cerrada)
+                Triple(fin, salida.toByteArray(), salida.vaciada)
+            }
+            if (vieja.first is Desenlace.Mal) conFallo[fallos]++
+            if (vieja.first != nueva.first || vieja.third != nueva.third) distintos.merge("$fallos fallos: otro error", 1, Int::plus)
+            if (!vieja.second.contentEquals(nueva.second)) distintos.merge("$fallos fallos: otra salida a medias", 1, Int::plus)
+        }
+        assertEquals("frente a la 2.1.2", emptyMap<String, Int>(), distintos)
+        assertTrue("fallan de verdad: ${conFallo.toList()}", conFallo.drop(1).all { it > 200 })
+    }
+
+    /**
+     * R18-2, condición 3: la salida falla en el borde de cada registro, al vaciarla o al cerrarla, con el `use` y el búfer de quien
      * llama («Cifrar archivo»). Sale lo mismo que con la 2.1.2: un archivo incompleto nunca acaba bien.
      */
     @Test fun laSalidaFallaEnCadaBordeAlVaciarOAlCerrar() {
@@ -196,8 +239,8 @@ class FlujoDiferencialTest {
             "Archivo cifrado y guardado."
         }
         fun abrir(l: Lado, d: Disco) = desenlace { d.buffered().use { b -> l.sgencAbrir(Entrada(a.bytes), hacia(b), conClave) } }
-        val bordes = (0..2).flatMap { i -> listOf(-1, 0, 1).map { it to i } }
-        val discos = bordes.flatMap { (d, i) -> listOf(CABEZA + i * 4 * SELLADO + d to i * LOTE + d) } + (a.bytes.size - 1 to a.claro.size - 1)
+        val bordes = (0..9).flatMap { i -> listOf(-1, 0, 1).map { it to i } }
+        val discos = bordes.flatMap { (d, i) -> listOf(CABEZA + i * SELLADO + d to i * REGISTRO + d) } + (a.bytes.size - 1 to a.claro.size - 1)
         for ((nombre, hacer, cual) in listOf(
             Triple("cifrar", ::cifrar, { p: Pair<Int, Int> -> p.first }),
             Triple("abrir", ::abrir, { p: Pair<Int, Int> -> p.second }),
@@ -226,10 +269,10 @@ class FlujoDiferencialTest {
     }
 
     /**
-     * El límite de una cancelación: los flujos solo se miran entre lotes, así que lo más que se trabaja sin mirar es un lote. La
+     * El límite de una cancelación: los flujos se miran entre registros, así que lo más que se trabaja sin mirar es uno. La
      * que lanza un flujo sale ella misma, sin nada más leído ni escrito.
      */
-    @Test fun unaCancelacionEsperaUnLoteComoMucho() {
+    @Test fun unaCancelacionEsperaUnRegistroComoMucho() {
         val a = Archivo(9 * REGISTRO + 5)
         for (tras in 0..12) for (alEntrar in listOf(true, false)) for (abre in listOf(true, false)) {
             val lanzada = CancellationException("cancelado")
@@ -255,7 +298,7 @@ class FlujoDiferencialTest {
                 salio = e
             }
             if (pasos > tras) assertTrue("sale ella misma", salio === lanzada) else assertEquals(null, salio)
-            assertTrue("$mayor bytes de una vez", mayor <= 4 * SELLADO)
+            assertTrue("$mayor bytes de una vez", mayor <= SELLADO)
         }
     }
 
@@ -389,7 +432,7 @@ class FlujoDiferencialTest {
         private const val REGISTRO = 64 * 1024
         private const val SELLADO = REGISTRO + 16
 
-        /** Cuatro registros: los de una llamada al núcleo. */
+        /** Cuatro registros: el puente los admite en una llamada, aunque la app los pase de uno en uno. */
         private const val LOTE = 4 * REGISTRO
 
         /** La cabecera, el largo del nombre y «a.txt» sellado con AES. */

@@ -39,9 +39,8 @@ import app.seguridad.oraculo.crypto.pk.Identity as IdentidadDeLa212
  * dos lados: con las de la app no se pueden hacer, y así los datos asociados y las etiquetas quedan escritos también en
  * el test.
  *
- * Estos tests no se tocan al pasar cada formato a Rust. Las diferencias que el diseño admite no se fijan: la salida
- * parcial de un archivo que falla solo tiene que ser un principio del contenido (los registros buenos de un mismo lote
- * pueden no llegar a escribirse), y no hay firmas con claves de orden pequeño o mixto (`frontera-ed25519.txt`, tarea 2.0)
+ * Estos tests no se tocan al pasar cada formato a Rust. La salida parcial de un archivo que falla es la misma, byte a byte
+ * (R23-1 del director). Las diferencias que el diseño admite no se fijan: no hay firmas con claves de orden pequeño o mixto (`frontera-ed25519.txt`, tarea 2.0)
  * ni nombres con caracteres nuevos de Unicode.
  */
 class CaracterizacionTest {
@@ -197,19 +196,28 @@ class CaracterizacionTest {
 
     // ---------------------------------------------------------------- .sgenc
 
-    /** Abre [archivo]; si falla, lo escrito antes tiene que ser un principio de [claro]. Bien: el nombre y el contenido. */
+    /** Abre [archivo]; si falla, lo escrito antes tiene que ser lo de la 2.1.2 ([aMedias]). Bien: el nombre y el contenido. */
     private fun abrirSgenc(l: Lado, archivo: ByteArray, claro: ByteArray, secreto: Secreto = conClave): Any {
         val salida = Salida()
         try {
             return listOf(l.sgencAbrir(ByteArrayInputStream(archivo), salida, secreto), resumen(salida.toByteArray()))
         } catch (e: Exception) {
-            principio(claro, salida.toByteArray())
+            aMedias(l, claro, salida.toByteArray())
             throw e
         }
     }
 
-    private fun principio(claro: ByteArray, escrito: ByteArray) =
+    /** Lo que dejó escrito la 2.1.2 en el último fallo, hasta que se compara. [Foto] la llama siempre antes que al código de hoy. */
+    private var deLa212: ByteArray? = null
+
+    /** Lo escrito antes de un fallo: un principio de [claro], y hoy lo mismo que con la 2.1.2. */
+    private fun aMedias(l: Lado, claro: ByteArray, escrito: ByteArray) {
         assertTrue("lo escrito antes del fallo (${escrito.size} bytes) no es un principio del contenido", escrito.size <= claro.size && escrito.contentEquals(claro.copyOf(escrito.size)))
+        if (l == DeLa212) { deLa212 = escrito; return }
+        val antes = checkNotNull(deLa212) { "falta lo de la 2.1.2" }
+        deLa212 = null
+        assertEquals("lo escrito antes del fallo no mide lo que con la 2.1.2", antes.size, escrito.size)
+    }
 
     /** Un `InputStream` que da los bytes de uno en uno o a trozos: leer no puede depender de cuánto da cada llamada. */
     private class APoquitos(b: ByteArray, private val trozo: Int) : InputStream() {
@@ -1037,7 +1045,7 @@ class CaracterizacionTest {
         try {
             return listOf(l.archivoAbrir(ByteArrayInputStream(archivo), salida, quien), resumen(salida.toByteArray()))
         } catch (e: Exception) {
-            principio(claro, salida.toByteArray())
+            aMedias(l, claro, salida.toByteArray())
             throw e
         }
     }
