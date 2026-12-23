@@ -34,7 +34,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import app.seguridad.android.FilterObscuredTouches
 import app.seguridad.imports.plainReportText
 import app.seguridad.ui.theme.NegativeColor
+import app.seguridad.ui.theme.OutlinedTextField
 import app.seguridad.vault.CANCEL
 import app.seguridad.vault.CLOSE
 import app.seguridad.vault.CONFIRM_DELETE

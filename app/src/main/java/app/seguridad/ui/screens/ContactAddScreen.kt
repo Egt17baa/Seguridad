@@ -15,7 +15,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +39,7 @@ import app.seguridad.tools.qr.QrHandoff
 import app.seguridad.tools.qr.QrTarget
 import app.seguridad.ui.theme.CautionColor
 import app.seguridad.ui.theme.NegativeColor
+import app.seguridad.ui.theme.OutlinedTextField
 import app.seguridad.ui.theme.SectionCard
 import app.seguridad.ui.theme.ScanQrLabel
 import app.seguridad.vault.CardCheck

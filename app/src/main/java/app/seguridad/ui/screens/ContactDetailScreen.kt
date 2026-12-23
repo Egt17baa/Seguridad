@@ -13,7 +13,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +31,7 @@ import app.seguridad.android.FilterObscuredTouches
 import app.seguridad.imports.plainReportText
 import app.seguridad.ui.theme.CautionColor
 import app.seguridad.ui.theme.NegativeColor
+import app.seguridad.ui.theme.OutlinedTextField
 import app.seguridad.vault.ContactName
 import app.seguridad.vault.EntryType
 import app.seguridad.vault.FINGERPRINT_HELP

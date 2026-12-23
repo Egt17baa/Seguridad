@@ -13,7 +13,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -86,6 +85,7 @@ import app.seguridad.tools.classic.indexOfCoincidence
 import app.seguridad.tools.classic.letterCounts
 import app.seguridad.tools.classic.vigenere
 import app.seguridad.ui.theme.NegativeColor
+import app.seguridad.ui.theme.OutlinedTextField
 import app.seguridad.ui.theme.SECRET_TEXT_KEYBOARD
 import app.seguridad.ui.theme.SectionCard
 import app.seguridad.vault.VaultStore

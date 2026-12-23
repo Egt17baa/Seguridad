@@ -21,6 +21,7 @@ import app.seguridad.tools.TwoStepCopy
 import app.seguridad.tools.rowCodeToCopy
 import app.seguridad.ui.theme.AlertDialog
 import app.seguridad.ui.theme.GlassPanel
+import app.seguridad.ui.theme.OutlinedTextField
 import app.seguridad.ui.theme.PanelLevel
 import app.seguridad.vault.CANCEL
 import app.seguridad.vault.lockedSinceText
@@ -83,7 +84,6 @@ import androidx.compose.material3.FilterChip
 import app.seguridad.ui.theme.tagChipContainer
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton

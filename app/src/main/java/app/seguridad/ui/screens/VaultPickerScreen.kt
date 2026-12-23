@@ -29,7 +29,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -61,6 +60,7 @@ import app.seguridad.crypto.newPasswordFailureMessage
 import app.seguridad.ui.theme.BackScaffold
 import app.seguridad.ui.theme.NegativeColor
 import app.seguridad.ui.theme.NoCopy
+import app.seguridad.ui.theme.OutlinedTextField
 import app.seguridad.ui.theme.PasswordField
 import app.seguridad.vault.BACKUP_DAMAGED
 import app.seguridad.vault.BACKUP_HEAD_BYTES

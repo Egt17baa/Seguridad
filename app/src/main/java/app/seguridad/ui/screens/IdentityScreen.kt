@@ -19,7 +19,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +44,7 @@ import app.seguridad.tools.RENEW_IDENTITY
 import app.seguridad.tools.RENEW_IDENTITY_DONE
 import app.seguridad.tools.RENEW_IDENTITY_WARNING
 import app.seguridad.ui.theme.NegativeColor
+import app.seguridad.ui.theme.OutlinedTextField
 import app.seguridad.vault.ContactName
 import app.seguridad.vault.DELETE_IDENTITY_CONFIRMATION
 import app.seguridad.vault.DELETE_IDENTITY_WARNING
