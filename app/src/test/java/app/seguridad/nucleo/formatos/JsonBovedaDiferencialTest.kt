@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
+package app.seguridad.nucleo.formatos
+
+import app.seguridad.oraculo.crypto.Aead
+import app.seguridad.oraculo.crypto.CryptoFailure
+import app.seguridad.oraculo.crypto.aead
+import app.seguridad.oraculo.vault.VaultCrypto
+import app.seguridad.oraculo.vault.VaultFile
+import app.seguridad.oraculo.vault.VaultKdf
+import app.seguridad.oraculo.vault.dataAad
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import java.util.Base64
+
+/**
+ * 3.0, parte 3, tarea 3.8: las reglas del JSON de la bóveda en la v2.1.2 que [CaracterizacionTest.bovedaJson] no fija, clase de
+ * campo por clase de campo. En esta etapa solo corre el oráculo; los mismos casos están en `nucleo/src/boveda/json_leer.rs`, y la
+ * segunda etapa los pasa por los dos lados.
+ */
+class JsonBovedaDiferencialTest {
+    private val clave = ByteArray(32) { 9 }
+
+    /** Lo que la v2.1.2 escribe de lo que lee de [json], o nulo si no lo lee. */
+    private fun vuelta(json: ByteArray, version: Int = 4): String? {
+        val f = VaultFile(format = VaultFile.FORMAT, version = version, kdf = VaultKdf(1024, 1, 1), salt = "", wrappedKey = "", data = "")
+        val nonce = ByteArray(12)
+        val sellado = Base64.getEncoder().encodeToString(nonce + aead(Aead.AES_256_GCM, true, clave, nonce, dataAad(f, version), json))
+        val leida = try {
+            VaultCrypto.read(f.copy(data = sellado), clave)
+        } catch (_: CryptoFailure) {
+            return null
+        }
+        // Se escribe en UTF-8: un sustituto suelto ya no está.
+        return VaultCrypto.readJson(VaultCrypto.write(f.copy(version = 4), clave, leida), clave)
+    }
+
+    private fun vuelta(json: String, version: Int = 4) = vuelta(json.toByteArray(), version)
+
+    private fun uno(campos: String) = """{"entries":[{"id":"a","type":"NOTE","title":"t",$campos}]}"""
+
+    /** Cada caso, con lo que dan sus campos detrás de las dos fechas; nulo si no se lee. */
+    private fun campos(vararg casos: Pair<String, String?>) {
+        for ((entra, sale) in casos) {
+            assertEquals(entra, sale?.let { uno("\"createdAt\":1,\"updatedAt\":2$it") }, vuelta(uno("\"createdAt\":1,\"updatedAt\":2,$entra")))
+        }
+    }
+
+    /**
+     * En cada `Int` y en cada `Long`, de los datos y del archivo, lo mismo: el valor, o que no se lee. Uno que no cabe en un `Int`
+     * se rechaza; nunca se corta.
+     */
+    @Test fun losEnterosDeLaApp() {
+        fun archivo(campo: String, v: String): VaultFile? {
+            val campos = mapOf("version" to "4", "memoryKiB" to "1024", "iterations" to "1", "parallelism" to "1", "masterCheckedAt" to "1", "revision" to "5") + (campo to v)
+            fun c(n: String) = "\"$n\":${campos[n]}"
+            return try {
+                VaultCrypto.decodeFile("""{"format":"seguridad-vault",${c("version")},"kdf":{${c("memoryKiB")},${c("iterations")},${c("parallelism")}},"salt":"","wrappedKey":"","data":"",${c("masterCheckedAt")},${c("revision")}}""")
+            } catch (_: CryptoFailure) {
+                null
+            }
+        }
+        val enElArchivo = listOf<Triple<String, Boolean, (VaultFile) -> Number>>(
+            Triple("version", true) { it.version }, Triple("memoryKiB", true) { it.kdf.memoryKiB }, Triple("iterations", true) { it.kdf.iterations },
+            Triple("parallelism", true) { it.kdf.parallelism }, Triple("masterCheckedAt", false) { it.masterCheckedAt }, Triple("revision", false) { it.revision },
+        )
+        // El sitio del número es «#». Con un valor que no es el de por defecto, se escribe donde estaba.
+        fun entrada(campos: String) = """{"entries":[{"id":"a","type":"NOTE","title":"t",$campos}]}"""
+        val enLosDatos = listOf(
+            true to """{"templatesVersion":#}""", true to """{"folders":[{"id":"","name":"","order":#}]}""", false to """{"lastCheckedBackupAt":#}""", false to """{"lastUnlockAt":#}""",
+            true to entrada(""""createdAt":3,"updatedAt":3,"rotateMonths":#"""), true to """{"entries":[{"id":"a","type":"NOTE","title":"t","totp":{"secret":"","digits":#},"createdAt":3,"updatedAt":3}]}""",
+            true to """{"entries":[{"id":"a","type":"NOTE","title":"t","totp":{"secret":"","period":#},"createdAt":3,"updatedAt":3}]}""",
+            false to entrada(""""createdAt":#,"updatedAt":3"""), false to entrada(""""createdAt":3,"updatedAt":#"""),
+            false to entrada(""""createdAt":3,"updatedAt":3,"passwordHistory":[{"password":"","changedAt":#}]"""),
+            false to entrada(""""createdAt":3,"updatedAt":3,"attachments":[{"id":"","name":"","size":#,"sha256":"","key":""}]"""),
+            false to entrada(""""createdAt":3,"updatedAt":3,"verifiedAt":#"""),
+            false to entrada(""""createdAt":3,"updatedAt":3,"history":[{"savedAt":#,"entry":{"id":"","type":"NOTE","title":"","createdAt":3,"updatedAt":3}}]"""),
+            false to entrada(""""createdAt":3,"updatedAt":3,"deletedAt":#"""), false to entrada(""""createdAt":3,"updatedAt":3,"expiresAt":#"""),
+            false to entrada(""""createdAt":3,"updatedAt":3,"lastUsedAt":#"""), false to entrada(""""createdAt":3,"updatedAt":3,"passwordChangedAt":#"""),
+        )
+        for ((t, vale) in listOf(
+            "2147483648" to (1L shl 31), "2147483647" to Int.MAX_VALUE.toLong(), "-2147483648" to Int.MIN_VALUE.toLong(), "-2147483649" to -2147483649, "4294967301" to 4294967301,
+            "9223372036854775807" to Long.MAX_VALUE, "9223372036854775808" to null, "-9223372036854775808" to Long.MIN_VALUE, "-9223372036854775809" to null,
+            // Con más de 64 bits, a veces da la vuelta y a veces no se lee.
+            "18446744073709551615" to null, "18446744073709551616" to 0L, "18446744073709551621" to 5L, "-18446744073709551621" to -5L, "18446744075857035264" to (1L shl 31), "36893488147419103237" to 5L,
+            "99999999999999999999" to null, "-99999999999999999999" to null,
+            "\"5\"" to 5L, "\"-5\"" to -5L, "\"4e0\"" to 4L, "007" to 7L, "-007" to -7L, "-0" to 0L,
+            "\"\"" to null, "\" 5\"" to null, "\"5 \"" to null, "\"5" to null, "-" to null, "+4" to null, "4.0" to null, "5-" to null, "5x" to null, "5~" to null, "0x4" to null, "true" to null, "null5" to null, "\u0663" to null,
+            // El exponente: 300000e-5 da 3.0000000000000004.
+            "300000e-5" to null, "40e-1" to 4L, "4e1" to 40L, "4E1" to 40L, "4e" to 4L, "4e+" to 4L, "4e-" to 4L, "4e-+1" to 40L, "40e1-" to 4L, "4e1-" to null, "4e1e1" to null, "4e1.0" to null, "e5" to null, "-e" to 0L, "-e5" to 0L,
+            "4e18446744073709551616" to 4L, "4e9223372036854775808" to 0L, "9007199254740993e0" to 9007199254740992, "9223372036854775000e0" to 9223372036854774784, "9223372036854775807e0" to null, "-9223372036854775808e0" to Long.MIN_VALUE,
+            "1e18" to 1_000_000_000_000_000_000, "92e17" to 9_200_000_000_000_000_000, "93e17" to null, "-93e17" to null, "1e19" to null, "-1e19" to null, "0e308" to 0L, "0e309" to null, "0e-400" to 0L,
+            "5e-19" to null, "1e-323" to null, "1e-324" to 0L, "1e-400" to 0L, "123456789e-5" to null,
+        )) {
+            for ((campo, esInt, da) in enElArchivo) {
+                assertEquals("$campo $t", vale?.takeIf { !esInt || it == it.toInt().toLong() }, archivo(campo, t)?.let { da(it).toLong() })
+            }
+            for ((esInt, json) in enLosDatos) {
+                val n = vale?.takeIf { !esInt || it == it.toInt().toLong() }
+                // El de por defecto no se escribe: se compara con lo que da ese número escrito como siempre.
+                assertEquals("$t en $json", n?.let { vuelta(json.replace("#", "$it")) }, vuelta(json.replace("#", t)))
+                if (n != null && n !in 0L..1L) assertEquals("$n en $json", json.replace("#", "$n"), vuelta(json.replace("#", "$n")))
+            }
+        }
+    }
+
+    @Test fun losBooleanos() {
+        val si = ""","favorite":true"""
+        campos(
+            """"favorite":true""" to si, """"favorite":TRUE""" to si, """"favorite":tRuE""" to si, """"favorite":"true"""" to si, """"favorite":"TRUE"""" to si, """"favorite":"false"""" to "", """"favorite":null""" to "",
+            """"favorite":true,"favorite":null""" to si,
+            """"favorite":"true""" to null, """"favorite":true"""" to null, """"favorite":"true """" to null, """"favorite":truex""" to null, """"favorite":"null"""" to null, """"favorite":nullx""" to null, """"favorite":fals""" to null, """"favorite":1""" to null,
+        )
+    }
+
+    /** Un `null` y un enumerado que no se conoce, según el campo tenga valor por defecto, pueda ser `null` o sea obligatorio. */
+    @Test fun elNullYLosEnumerados() {
+        val limitado = ""","notesFormat":"LIMITED""""
+        campos(
+            // Con la clave repetida, el null no quita lo que hubiera.
+            """"tags":["x"],"tags":null""" to ""","tags":["x"]""", """"notesFormat":"LIMITED","notesFormat":null""" to limitado, """"notesFormat":"LIMITED","notesFormat":"ZZ"""" to limitado,
+            """"notesFormat":"LIM\u0049TED"""" to limitado, """"notesFormat":"limited"""" to "", """"notesFormat":7""" to null, """"notesFormat":LIMITED""" to null, """"notesFormat":[]""" to null,
+            // Salvo que el campo pueda ser null.
+            """"folderId":"x","folderId":null""" to "", """"deletedAt":5,"deletedAt":null""" to "", """"folderId":7""" to null, """"totp":null""" to "", """"totp":{}""" to null, """"totp":[]""" to null, """"totp":{"secret":null}""" to null,
+            """"fields":[{"id":"","name":"","kind":"NOPE","value":""}]""" to null, """"fields":[{"id":"","name":"","kind":null,"value":""}]""" to null,
+            """"fields":[{"id":"","name":"","kind":"DATE","value":"","expires":null}]""" to ""","fields":[{"id":"","name":"","kind":"DATE","value":""}]""",
+            """"type":"note"""" to null, """"type":null""" to null, """"title":null""" to null, """"rotateMonths":0,"expiresAt":0""" to ""","expiresAt":0,"rotateMonths":0""",
+        )
+    }
+
+    @Test fun lasComas() {
+        campos(
+            // Entre dos miembros de un objeto puede faltar; en una lista, no. Y no puede sobrar.
+            """"favorite":True"tags":["b"]""" to ""","favorite":true,"tags":["b"]""", """"folderId":null"tags":["b"] "favorite":false""" to ""","tags":["b"]""",
+            """"notes":"",""" to null, """"notes":"",,"url":""""" to null, """"tags":["a","a"]""" to ""","tags":["a","a"]""", """"tags":["a" "b"]""" to null, """"tags":[,"a"]""" to null, """"tags":["a",]""" to null,
+            """"tags":["a",,"b"]""" to null, """"tags":[null]""" to null, """"tags":["a"}""" to null, """"tags":[1]""" to null,
+        )
+        for (mal in listOf("""{,"name":"x"}""", """{"name":"x",}""", """{"name" "x"}""", """{"name":"x"]""")) assertEquals(mal, null, vuelta(mal))
+    }
+
+    /** Lo de una clave que no se conoce: dentro de una lista o de un objeto, casi cualquier cosa. */
+    @Test fun loQueSeSalta() {
+        for (bien in listOf("nada", "1.5e400", "tré", "\"x\" ", "null", "[1 2 3]", "[,,:]", "{\"a\"}", "[a\\b]", "[\u0001]", "[[],{}]", "[a\"b\"]", "[\"]\"]", "{\"\\\"}\":1}")) {
+            for (sigue in listOf(",", " ")) """{"z":$bien$sigue"name":"q"}""".let { assertEquals(it, """{"name":"q"}""", vuelta(it)) }
+        }
+        for (mal in listOf("", "\u0001", "\\", "nada nada", "a\"b\"", "[}", "{]", "[", "[\"", "\"a\\x\"", "\"a\\ud8\"", "{\"a\":\"\\q\"}", "[]]")) {
+            """{"z":$mal,"name":"q"}""".let { assertEquals(it, null, vuelta(it)) }
+        }
+    }
+
+    @Test fun conjuntosYMapas() {
+        fun vista(f: String) = """{"views":[{"id":"v","name":"n","filter":$f}]}"""
+        for ((entra, sale) in listOf(
+            // La posición de la primera y el valor de la última.
+            """{"tagColors":{"a":"RED","b":"BLUE","a":"GREEN","c":"GRAY","b":"TEAL","a":"PURPLE"}}""" to """{"tagColors":{"a":"PURPLE","b":"TEAL","c":"GRAY"}}""",
+            // Se comparan las unidades, no lo que se escribe de ellas.
+            """{"tagColors":{"\ud800":"RED","\ud801":"BLUE","?":"RED"}}""" to """{"tagColors":{"?":"RED","?":"BLUE","?":"RED"}}""",
+            """{"tagColors":{}}""" to "{}", """{"tagColors":{"a":"RED" "b":"BLUE"}}""" to null, """{"tagColors":{"a":"RED",}}""" to null, """{"tagColors":{"a":"NOPE"}}""" to null, """{"tagColors":{"a":null}}""" to null,
+            """{"tagColors":{"a"}}""" to null, """{"tagColors":[]}""" to null,
+            vista("{}") to vista("{}"), vista("null") to null, vista("""{"types":["ZZ"]}""") to null, vista("""{"types":null,"tags":null,"folderId":null,"sort":null}""") to vista("{}"),
+            vista("""{"types":["SEED","NOTE","SEED"],"tags":["b","a","b","c","a"],"sort":"ZZ"}""") to vista("""{"types":["SEED","NOTE"],"tags":["b","a","c"]}"""),
+        )) assertEquals(entra, sale, vuelta(entra))
+    }
+
+    /** Lo que se escribe: los controles, la comilla y la barra con su escape, y un sustituto suelto como «?». */
+    @Test fun loQueSeEscribe() {
+        val controles = (0..0x1F).joinToString("") { "\\u%04x".format(it) }
+        val cortos = mapOf(8 to "\\b", 9 to "\\t", 10 to "\\n", 12 to "\\f", 13 to "\\r")
+        assertEquals("""{"name":"${(0..0x1F).joinToString("") { cortos[it] ?: "\\u%04x".format(it) }}\"\\/${"\u007F\u0080\u2028"}"}""", vuelta("""{"name":"$controles\"\\\/\u007f\u0080\u2028"}"""))
+        assertEquals("""{"name":"?"}""", vuelta("""{"name":"\ud800"}"""))
+        assertEquals("{\"name\":\"\uD800\uDC00??a\"}", vuelta("""{"name":"\ud800\udc00\udc00\ud800a"}"""))
+    }
+
+    /**
+     * El UTF-8 malo que la JVM y Android sustituyen igual. No está lo que en UTF-8 sería un sustituto (`ED A0 80`): ahí Android pone tres
+     * U+FFFD y la JVM uno, y manda Android (R69-7).
+     */
+    @Test fun elUtf8Malo() {
+        for ((hex, sale) in listOf(
+            "e2827cf09f987cf09f" to "\uFFFD|\uFFFD|\uFFFD", "c080fffe" to "\uFFFD\uFFFD\uFFFD\uFFFD", "e1805c6ec3b1c3" to "\uFFFD\\nñ\uFFFD", "f4908080" to "\uFFFD\uFFFD\uFFFD\uFFFD", "e08080" to "\uFFFD\uFFFD\uFFFD",
+        )) assertEquals(hex, "{\"name\":\"$sale\"}", vuelta("{\"name\":\"".toByteArray() + hex.hexToByteArray() + "\"}".toByteArray()))
+    }
+
+    /** Las versiones salen sin historial ni adjuntos, que se leen igual: si están mal, no se lee nada. */
+    @Test fun lasVersionesDeLasVersiones() {
+        fun e(mas: String = "") = """{"id":"a","type":"NOTE","title":"t","createdAt":1,"updatedAt":2$mas}"""
+        fun con(dentro: String) = e(""","history":[{"savedAt":1,"entry":$dentro}]""")
+        fun boveda(e: String) = """{"entries":[$e]}"""
+        val adjunto = ""","attachments":[{"id":"a","name":"n","size":1,"sha256":"s","key":"k"}]"""
+        val limpia = boveda(con(e()))
+        assertEquals(limpia, vuelta(boveda(con(con(con(e(adjunto)))))))
+        assertEquals(limpia, vuelta(boveda(con(e(adjunto)))))
+        assertEquals(null, vuelta(boveda(con(con(e(""","notes":1"""))))))
+        assertEquals(null, vuelta(boveda(con(con("null")))))
+        val version = ""","history":[{"savedAt":1,"entry":${e()}}]"""
+        assertEquals(limpia, vuelta(boveda(e("""$version,"history":null"""))))
+        assertEquals(boveda(e()), vuelta(boveda(e("""$version,"history":[]"""))))
+    }
+
+    /** Los datos de una 2 o una 3 son la lista de entradas, y los de una 4 no. */
+    @Test fun laListaDeAntes() {
+        val e = """{"id":"a","type":"NOTE","title":"t","createdAt":1,"updatedAt":2}"""
+        for (version in 2..3) {
+            assertEquals("""{"entries":[$e,$e]}""", vuelta("[$e,$e]", version))
+            assertEquals("{}", vuelta(" [ ] ", version))
+            for (mal in listOf("{}", "null", "[null]", "[{}]", "[],")) assertEquals(mal, null, vuelta(mal, version))
+        }
+        assertEquals(null, vuelta("[]"))
+    }
+
+    /**
+     * Un número entre comillas en el que se acaban los datos no da un `CryptoFailure` en la v2.1.2, sino la excepción de Java. Solo
+     * puede pasar en unos datos sellados con la clave de la bóveda. El núcleo los rechaza como cualquier otro JSON a medias.
+     */
+    @Test fun elNumeroConComillasQueSeAcaba() {
+        val cortado = """{"lastUnlockAt":"1"""
+        assertThrows(StringIndexOutOfBoundsException::class.java) { vuelta(cortado) }
+        assertEquals(null, vuelta(cortado.dropLast(1)))
+    }
+}
