@@ -249,9 +249,10 @@ Hazlo **como la CI**: con el JDK 21 y con una caché de Gradle vacía para cada 
 export JAVA_HOME=/ruta/al/jdk-21
 rm -rf build app/build jvm-check/build
 GRADLE_USER_HOME=$(mktemp -d) ./gradlew --write-verification-metadata sha256 help :app:assembleRelease :app:lintRelease \
-  :app:testDebugUnitTest :app:checkLicense :app:bundleRelease :app:assembleDebug :app:lintDebug -PfirmaDePrueba=true \
+  :app:testDebugUnitTest --tests 'app.seguridad.tools.AppNameTest' :app:checkLicense :app:bundleRelease :app:assembleDebug :app:lintDebug \
+  :app:testPruebaCampoUnitTest --tests 'app.seguridad.pruebacampo.*' :app:assemblePruebaCampo -PfirmaDePrueba=true \
   --no-daemon --max-workers=1
-GRADLE_USER_HOME=$(mktemp -d) ./gradlew -p jvm-check --write-verification-metadata sha256 help test --no-daemon --max-workers=1
+GRADLE_USER_HOME=$(mktemp -d) ./gradlew -p jvm-check --write-verification-metadata sha256 help test --tests 'app.seguridad.tools.AppNameTest' --no-daemon --max-workers=1
 ```
 
 Después, comprueba con otra caché vacía y **sin** `--write-verification-metadata` que pasan los comandos de la CI.
