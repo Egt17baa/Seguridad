@@ -23,7 +23,7 @@ class JuicioTest {
         assertEquals(2 * Campo.entries.size + 2 + 2, AGUJAS.count { it.clase == Clase.NUNCA_MOSTRADA })
         assertEquals(listOf(Campo.SECRETO_2FA, Campo.BYTES_2FA), Campo.entries.filter { aguja(0, it).clase != Clase.MOSTRADA })
         assertEquals(setOf(KEK, CLAVE_DE_LOS_DATOS, MAESTRA, CLAVE_DEL_ADJUNTO, CLAVE_DEL_ADJUNTO_64), AGUJAS.filter { it.clase == Clase.CLAVE }.toSet())
-        assertEquals(listOf(TESTIGO), AGUJAS.filter { it.clase == Clase.TESTIGO })
+        assertEquals(listOf(9, 40), AGUJAS.filter { it.clase == Clase.TESTIGO }.map { it.numero })
     }
 
     @Test
@@ -89,31 +89,44 @@ class JuicioTest {
         assertEquals(listOf("tras abrir: el anillo del asignador se ha desbordado"), de("leido 9 0 0 7 1\n"))
     }
 
-    /** R68-2: qué es un fallo con la bóveda bloqueada. 1 es la KEK, 7 la semilla, 9 el testigo; 12 la contraseña de la entrada 1 y 16 su 2FA; 22 es de la 2. */
+    /** R68-2: qué es un fallo con la bóveda bloqueada. 1 es la KEK, 7 la semilla, 9 el testigo y 40 el de la ficha; 10 es el título de la entrada 1, 12 la contraseña de la entrada 1 y 16 su 2FA; 22 es de la 2. */
     @Test
     fun loQueSobraBloqueada() {
         fun sobra(vararg lineas: String) = sobraBloqueada("tras copiar", informe(*lineas))
         assertEquals(emptyList<String>(), sobra())
         for (nada in listOf("1", "3", "5", "6", "7", "16", "17", "22")) for (sitio in listOf("n x v", "n x s", "n x -", "p y -")) {
-            assertEquals("$nada $sitio", 1, sobra("9 2 n x - 0 9", "$nada 0 $sitio 0 1").size)
+            assertEquals("$nada $sitio", 1, sobra("9 0 n x - 0 9", "40 0 n x - 0 9", "$nada 0 $sitio 0 1").size)
         }
         // Lo mostrado: tantas como el testigo, sí; una más, no. En una pila o en un bloque vivo, nunca.
-        assertEquals(emptyList<String>(), sobra("9 2 n x - 0 2", "12 2 n x - 0 2", "4 2 n x s 0 1"))
-        assertEquals(listOf("tras copiar, mostrado y con más copias que el testigo (2): 3 (contraseña de la entrada 1 3)"), sobra("9 2 n x - 0 2", "12 2 n x - 0 2", "12 1 n x s 0 1", "4 2 n x - 0 1"))
+        assertEquals(emptyList<String>(), sobra("9 2 n x - 0 2", "10 2 n x - 0 1", "10 2 n x s 0 1", "40 2 n x - 0 1", "12 2 n x - 0 1", "4 2 n x s 0 1"))
+        assertEquals(
+            listOf("tras copiar, mostrado y con más copias que su testigo: título de la entrada 1 3 en UTF-16, y su testigo 2"),
+            sobra("9 2 n x - 0 2", "10 2 n x - 0 2", "10 2 n x s 0 1"),
+        )
         assertEquals(1, sobra("12 2 n x - 0 1").size)
-        assertEquals(listOf("tras copiar, mostrado y en una pila: 1 (contraseña de la entrada 1 1)"), sobra("9 2 n x - 0 9", "12 2 p x - 0 1"))
-        assertEquals(listOf("tras copiar, mostrado y en un bloque vivo del núcleo: 1 (contraseña de la entrada 1 1)"), sobra("9 2 n x - 0 9", "12 2 n x v 0 1"))
+        // N-1: por forma. Las mismas copias en total, con una en una forma que el testigo no deja, son un fallo.
+        assertEquals(
+            listOf("tras copiar, mostrado y con más copias que su testigo: contraseña de la entrada 1 1 en UTF-8, y su testigo 0"),
+            sobra("9 2 n x - 0 2", "40 2 n x - 0 2", "12 2 n x - 0 1", "12 1 n x - 0 1"),
+        )
+        // Lo que solo sale en la ficha se compara con el testigo que solo sale ahí; el título y el usuario, con el otro.
+        assertEquals(1, sobra("9 2 n x - 0 2", "40 2 n x - 0 1", "12 2 n x - 0 2").size)
+        assertEquals(1, sobra("9 2 n x - 0 1", "40 2 n x - 0 2", "11 2 n x - 0 2").size)
+        assertEquals(listOf("tras copiar, mostrado y en una pila: 1 (contraseña de la entrada 1 1)"), sobra("40 2 n x - 0 9", "12 2 p x - 0 1"))
+        assertEquals(listOf("tras copiar, mostrado y en un bloque vivo del núcleo: 1 (contraseña de la entrada 1 1)"), sobra("40 2 n x - 0 9", "12 2 n x v 0 1"))
         // Ni los controles, ni Java, que se juzga en su volcado.
         assertEquals(emptyList<String>(), sobra("1 0 n x v 1 1", "1 0 j x - 0 1"))
         assertEquals(3, enBloquesSoltados(informe("12 2 n x s 0 3", "12 2 n x - 0 4", "9 2 n x s 0 5", "1 0 n x s 0 6")))
     }
 
-    /** R68-3: las cuatro, y no más, no pueden quedar en el montón de Java. */
+    /** R68-3: las cuatro, y no más, no pueden quedar en el montón de Java. La del adjunto en Base64 es del otro veredicto (R70, B2), con lo nunca mostrado. */
     @Test
     fun lasClavesEnJava() {
         assertEquals(setOf(1, 2, 3, 5), CLAVES_EN_JAVA.map { it.numero }.toSet())
-        val i = informe("3 2 h hprof - 0 1", "5 0 h hprof - 0 2", "6 1 h hprof - 0 4", "1 0 j x - 0 8")
+        val i = informe("3 2 h hprof - 0 1", "5 0 h hprof - 0 2", "6 1 h hprof - 0 4", "12 1 h hprof - 0 7", "1 0 j x - 0 8")
         assertEquals("el volcado: 3 (contraseña maestra 1, clave del adjunto, en bytes 2)", contadas("el volcado", i, "h") { it in CLAVES_EN_JAVA })
+        assertEquals("el volcado: 4 (clave del adjunto, en Base64 4)", contadas("el volcado", i, "h", cuales = ::esDelVeredictoJava))
+        assertEquals(AGUJAS.filter { it.clase == Clase.NUNCA_MOSTRADA } + CLAVE_DEL_ADJUNTO_64, AGUJAS.filter(::esDelVeredictoJava).sortedBy { it == CLAVE_DEL_ADJUNTO_64 })
     }
 
     @Test
@@ -123,6 +136,14 @@ class JuicioTest {
         // Que baje en un sitio no tapa que suba en otro.
         assertEquals(listOf("semilla de la identidad, en bytes, pilas: de 0 a 1"), contamina(antes, informe("7 0 p x - 0 1")))
         assertEquals(1, contamina(antes, informe("7 0 j y - 0 2")).size)
+    }
+
+    /** Sin copias de un testigo, comparar con él no dice nada. */
+    @Test
+    fun losTestigosTienenQueVerse() {
+        assertEquals(emptyList<String>(), testigosSinRastro(informe("9 2 n x - 0 1", "40 2 n x s 0 1")))
+        assertEquals(listOf("el texto testigo de la ficha no deja ninguna copia"), testigosSinRastro(informe("9 2 n x - 0 1", "40 2 j x - 0 1")))
+        assertEquals(2, testigosSinRastro(informe()).size)
     }
 
     @Test
@@ -138,5 +159,7 @@ class JuicioTest {
         assertTrue(texto.toString(), "  contraseña maestra: nativas 2 (x, UTF-8, bloque vivo del núcleo)" in texto)
         // Cada forma, por su lado.
         assertTrue("  KEK: nativas 1 (x, bytes); nativas 2 (x, UTF-16); nativas 4 (x, Latin-1)" in lineas("Paso", informe("1 0 n x - 0 1", "1 2 n x - 0 2", "1 3 n x - 0 4")))
+        // N-5: una pila no es un bloque del núcleo, diga lo que diga el anillo de su dirección.
+        assertTrue("  KEK: pilas 3 (y, bytes)" in lineas("Paso", informe("1 0 p y s 0 1", "1 0 p y - 0 2")))
     }
 }

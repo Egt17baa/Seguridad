@@ -30,8 +30,14 @@ internal val CLAVE_DEL_ADJUNTO_64 = Aguja(6, "clave del adjunto, en Base64", Cla
 internal val SEMILLA = Aguja(7, "semilla de la identidad, en bytes", Clase.NUNCA_MOSTRADA)
 internal val SEMILLA_64 = Aguja(8, "semilla de la identidad, en Base64", Clase.NUNCA_MOSTRADA)
 
-/** Un texto que se pinta igual que los de la entrada 1 y no pasa por la bóveda: lo que deja es del dibujo de Android. */
+/**
+ * Un texto que se pinta igual que los de la entrada 1 y no pasa por la bóveda: lo que deja parece del dibujo de Android. Sale en la
+ * lista y en la ficha, como el título y el usuario.
+ */
 internal val TESTIGO = Aguja(9, "texto testigo", Clase.TESTIGO)
+
+/** Otro que solo sale en la ficha, como los demás campos (N-1 del repaso): con el de arriba, pintado dos veces, sobraría una copia. */
+internal val TESTIGO_DE_LA_FICHA = Aguja(40, "texto testigo de la ficha", Clase.TESTIGO)
 
 /** La entrada 0 se busca, se abre y se copia, menos el secreto de su 2FA, del que solo se pinta el código; las otras dos no salen nunca. */
 internal const val ENTRADAS = 3
@@ -44,7 +50,7 @@ internal fun aguja(entrada: Int, campo: Campo) =
 
 /** Todas las que tiene que haber al acabar. */
 internal val AGUJAS: List<Aguja> =
-    listOf(KEK, CLAVE_DE_LOS_DATOS, MAESTRA, ADJUNTO, CLAVE_DEL_ADJUNTO, CLAVE_DEL_ADJUNTO_64, SEMILLA, SEMILLA_64, TESTIGO) +
+    listOf(KEK, CLAVE_DE_LOS_DATOS, MAESTRA, ADJUNTO, CLAVE_DEL_ADJUNTO, CLAVE_DEL_ADJUNTO_64, SEMILLA, SEMILLA_64, TESTIGO, TESTIGO_DE_LA_FICHA) +
         (0 until ENTRADAS).flatMap { e -> Campo.entries.map { aguja(e, it) } }
 
 /** Una línea del informe del núcleo. [zona]: n, nativa; p, pila; j, de Java; h, el volcado. [dueno]: v, vivo; s, ya suelto; -, no se sabe. */
@@ -72,9 +78,12 @@ internal class Informe(
     val desbordado: Boolean,
 ) {
     /** Cuántas hay en [zonas], de esos [duenos], que no son una copia de control. */
-    fun fugas(zonas: String, duenos: String = "vs-", cuales: (Aguja) -> Boolean = { true }): Int {
+    fun fugas(zonas: String, duenos: String = "vs-", cuales: (Aguja) -> Boolean = { true }): Int = porForma(zonas, duenos, cuales).values.sum()
+
+    /** Lo mismo, por la forma en la que están escritas. */
+    fun porForma(zonas: String, duenos: String, cuales: (Aguja) -> Boolean): Map<Int, Int> {
         val numeros = AGUJAS.filter(cuales).map { it.numero }.toSet()
-        return hallazgos.filter { !it.control && it.zona in zonas && it.dueno in duenos && it.aguja in numeros }.sumOf { it.cuenta }
+        return hallazgos.filter { !it.control && it.zona in zonas && it.dueno in duenos && it.aguja in numeros }.groupBy { it.forma }.mapValues { (_, h) -> h.sumOf { it.cuenta } }
     }
 }
 
@@ -151,25 +160,41 @@ internal fun sinCubrir(paso: String, i: Informe): List<String> =
 
 /**
  * Lo que sobra en la memoria nativa y en las pilas con la bóveda bloqueada (R68-2): las claves y lo nunca mostrado, en cualquier
- * sitio; lo mostrado, en una pila o en un bloque vivo del núcleo, y en el resto solo si deja más copias que el texto testigo.
+ * sitio; lo mostrado, en una pila o en un bloque vivo del núcleo, y en el resto solo si deja más copias que su
+ * testigo, forma por forma: una copia nuestra en UTF-8 no se tapa con una del dibujo en UTF-16.
  */
 internal fun sobraBloqueada(paso: String, i: Informe): List<String> {
-    val delTestigo = i.fugas("n", "s-") { it == TESTIGO }
+    val deMas = AGUJAS.filter { it.clase == Clase.MOSTRADA }.flatMap { a ->
+        val suTestigo = i.porForma("n", "s-") { it == testigoDe(a) }
+        i.porForma("n", "s-") { it == a }.filter { (forma, n) -> n > (suTestigo[forma] ?: 0) }
+            .map { (forma, n) -> "${a.nombre} $n en ${FORMAS[forma]}, y su testigo ${suTestigo[forma] ?: 0}" }
+    }
     return listOfNotNull(
         contadas(paso, i, "np") { it.clase == Clase.CLAVE || it.clase == Clase.NUNCA_MOSTRADA },
         contadas("$paso, mostrado y en una pila", i, "p") { it.clase == Clase.MOSTRADA },
         contadas("$paso, mostrado y en un bloque vivo del núcleo", i, "n", "v") { it.clase == Clase.MOSTRADA },
-        contadas("$paso, mostrado y con más copias que el testigo ($delTestigo)", i, "n", "s-") {
-            it.clase == Clase.MOSTRADA && i.fugas("n", "s-") { a -> a == it } > delTestigo
-        },
+        if (deMas.isEmpty()) null else "$paso, mostrado y con más copias que su testigo: ${deMas.joinToString("; ")}",
     )
 }
+
+/** El testigo que se pinta las mismas veces que [mostrada]. */
+private fun testigoDe(mostrada: Aguja) = if (mostrada == aguja(0, Campo.TITULO) || mostrada == aguja(0, Campo.USUARIO)) TESTIGO else TESTIGO_DE_LA_FICHA
+
+/** Los testigos que no han dejado ninguna copia nativa: con lo mostrado ya pintado, la comparación no diría nada (R68-2). */
+internal fun testigosSinRastro(i: Informe): List<String> =
+    listOf(TESTIGO, TESTIGO_DE_LA_FICHA).filter { t -> i.fugas("n", "s-") { it == t } == 0 }.map { "el ${it.nombre} no deja ninguna copia" }
 
 /** De lo mostrado, lo que está en un bloque que el núcleo ya soltó: el núcleo borra al soltar, así que lo ha escrito otro después. */
 internal fun enBloquesSoltados(i: Informe): Int = i.fugas("n", "s") { it.clase == Clase.MOSTRADA }
 
 /** Las que no pueden quedar en el montón de Java con la bóveda bloqueada (R68-3). */
 internal val CLAVES_EN_JAVA = setOf(MAESTRA, KEK, CLAVE_DE_LOS_DATOS, CLAVE_DEL_ADJUNTO)
+
+/**
+ * Lo que juzga el veredicto `java`: lo nunca mostrado y la clave del adjunto en Base64, que es como la tiene la app. Esta no va en
+ * [CLAVES_EN_JAVA] porque viaja en el JSON hasta que la lista esté en Rust (R70, B2).
+ */
+internal fun esDelVeredictoJava(a: Aguja) = a.clase == Clase.NUNCA_MOSTRADA || a == CLAVE_DEL_ADJUNTO_64
 
 internal val ZONAS = mapOf('n' to "nativas", 'p' to "pilas", 'j' to "Java", 'h' to "volcado de Java")
 
@@ -182,7 +207,8 @@ internal fun lineas(titulo: String, i: Informe): List<String> {
     val porAguja = AGUJAS.mapNotNull { a ->
         val suyos = i.hallazgos.filter { it.aguja == a.numero && !it.control }
         if (suyos.isEmpty()) return@mapNotNull null
-        val donde = suyos.groupBy { it.copy(cuenta = 0) }.entries.joinToString("; ") { (k, h) ->
+        // De una pila no se dice de quién es el bloque: puede ocupar el sitio de uno grande que el núcleo soltó, y no es suya.
+        val donde = suyos.groupBy { it.copy(cuenta = 0, dueno = if (it.zona == 'p') '-' else it.dueno) }.entries.joinToString("; ") { (k, h) ->
             val dueno = when (k.dueno) {
                 'v' -> ", bloque vivo del núcleo"
                 's' -> ", bloque que el núcleo ya soltó"

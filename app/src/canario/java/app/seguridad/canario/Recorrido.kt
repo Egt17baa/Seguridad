@@ -53,7 +53,7 @@ private const val LECTURAS_DE_MAS = 8
  * - Cada paso corre en un hilo que acaba con él, para que lo suyo no quede en una pila viva. Solo las llamadas a la bóveda van como
  *   en las pantallas, desde el principal ([enPrincipal]; las que ellas llevan a `Dispatchers.IO`, también): su pila no acaba nunca.
  * - De los datos solo se quedan aquí sus números: cada uno se inventa, se apunta tapado en el núcleo y se borra. La maestra, que
- *   una persona escribiría otra vez para abrir, y el texto testigo, que se pinta más de una vez, se guardan tapados.
+ *   una persona escribiría otra vez para abrir, y los textos testigo, que se pintan, se guardan tapados.
  * - Las líneas del resultado tienen números y nombres de aguja, nunca un dato. El volcado de Java y la copia de la bóveda se
  *   borran aquí mismo.
  */
@@ -65,6 +65,7 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
     private val sinCubrir = mutableListOf<String>()
     private val maestraTapada = Tapado()
     private val testigoTapado = Tapado()
+    private val testigoDeLaFichaTapado = Tapado()
 
     /** Los `id` de las entradas, que no son ningún secreto. */
     private val ids = List(ENTRADAS) { UUID.randomUUID().toString() }
@@ -80,15 +81,14 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         // Lo siguiente reutiliza la memoria que deja abrir, y lo taparía: aquí no hay nada en medio, ni un barrido.
         bloqueada += sobraBloqueada("tras solo abrir", paso("abrir y bloquear sin más") { runBlocking { abrir(); bloquear() } })
         paso("abrir") { runBlocking { abrir() } }
-        paso("buscar") { buscar() }
+        paso("buscar") { runBlocking { buscar() } }
         paso("abrir la ficha") { runBlocking { ficha() } }
         paso("cerrar la ficha") { pinta("") }
         paso("copiar") { runBlocking { copiar() } }
         val ultimo = paso("bloquear otra vez") { runBlocking { bloquear() } }
         bloqueada += sobraBloqueada("tras copiar", ultimo)
         salida += "Mostrado, en bloques que el núcleo ya soltó: ${enBloquesSoltados(ultimo)} copias."
-        // Sin ninguna del testigo, lo que quede de lo mostrado no es del dibujo, y la regla no vale (R68-2).
-        if (ultimo.fugas("n", "s-") { it == TESTIGO } == 0) bloqueada += "el texto testigo no deja ninguna copia"
+        bloqueada += testigosSinRastro(ultimo)
         val java = volcado()
         salida += lineas("El volcado de Java, con la bóveda bloqueada", java)
         controles(java, bloqueada)
@@ -130,9 +130,9 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         salida += veredicto("cobertura", sinCubrir)
         salida += veredicto("claves-java", listOfNotNull(contadas("en el volcado", java, "h") { it in CLAVES_EN_JAVA }))
         salida += veredicto("bloqueada", bloqueada)
-        salida += veredicto("java", listOfNotNull(contadas("lo nunca mostrado", java, "h") { it.clase == Clase.NUNCA_MOSTRADA }))
+        salida += veredicto("java", listOfNotNull(contadas("en el volcado", java, "h", cuales = ::esDelVeredictoJava)))
         // Lo que no se juzga (tarea 3.4, mira 3), dicho aparte.
-        salida += "En el volcado de Java, de lo demás: ${java.fugas("h") { it !in CLAVES_EN_JAVA && it.clase != Clase.NUNCA_MOSTRADA }} copias."
+        salida += "En el volcado de Java, de lo demás: ${java.fugas("h") { it !in CLAVES_EN_JAVA && !esDelVeredictoJava(it) }} copias."
     }
 
     private suspend fun crear() {
@@ -170,15 +170,16 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
             texto.fill('\u0000')
             contenido.fill(0)
         }
-        val identidad = newIdentityEntry(System.currentTimeMillis())
-        check(enPrincipal { store.upsert(identidad) }) { "no se guarda la identidad" }
+        check(enPrincipal { store.upsert(newIdentityEntry(System.currentTimeMillis())) }) { "no se guarda la identidad" }
         lasDeKotlin()
-        val testigo = letras(LETRAS, LARGO)
-        try {
-            apunta(TESTIGO, NucleoCanario.DE_TEXTO, testigo)
-            testigoTapado.guarda(testigo)
-        } finally {
-            testigo.fill('\u0000')
+        for ((aguja, tapado) in listOf(TESTIGO to testigoTapado, TESTIGO_DE_LA_FICHA to testigoDeLaFichaTapado)) {
+            val testigo = letras(LETRAS, LARGO)
+            try {
+                apunta(aguja, NucleoCanario.DE_TEXTO, testigo)
+                tapado.guarda(testigo)
+            } finally {
+                testigo.fill('\u0000')
+            }
         }
     }
 
@@ -239,22 +240,23 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         salida += veredicto("contaminacion", contamina(antes, despues))
     }
 
-    private fun buscar() {
+    private suspend fun buscar() {
         val datos = abierta()
         val titulo = datos.entries.first { it.id == ids[0] }.title
-        val vistas = datos.live.query(EntryFilter(text = titulo), datos, System.currentTimeMillis(), weak = { false })
+        // En el hilo de la lista (VaultList.kt).
+        val vistas = withContext(Dispatchers.Default) { datos.live.query(EntryFilter(text = titulo), datos, System.currentTimeMillis(), weak = { false }) }
         check(vistas.map { it.id } == listOf(ids[0])) { "la búsqueda no da la entrada" }
-        pinta(vistas.joinToString("\n") { "${it.title}\n${testigo()}\n${it.username}" })
+        pinta(vistas.joinToString("\n") { "${it.title}\n${testigoTapado.texto()}\n${it.username}" })
     }
 
     private suspend fun ficha() {
         val e = abierta().entries.first { it.id == ids[0] }
         val adjunto = checkNotNull(enPrincipal { store.openAttachment(e.id, e.attachments.single().id) }) { "no se abre el adjunto" }
         try {
-            val codigo = checkNotNull(totpCode(checkNotNull(e.totp), System.currentTimeMillis())) { "no hay código" }.first
-            // El testigo va en medio, como un campo más: Android reutiliza por párrafos los búferes en los que mide el texto, y en el
+            val codigo = checkNotNull(enPrincipal { totpCode(checkNotNull(e.totp), System.currentTimeMillis()) }) { "no hay código" }.first
+            // Los testigos no se copian nunca y van en medio, como dos campos más: Android reutiliza por párrafos los búferes en los que mide el texto, y en el
             // último se queda otra cosa que en los demás.
-            pinta(listOf(e.title, e.username, e.password, testigo(), e.url, e.notes, e.fields.single().value, codigo, String(adjunto, Charsets.US_ASCII)).joinToString("\n"))
+            pinta(listOf(e.title, e.username, testigoTapado.texto(), e.password, testigoDeLaFichaTapado.texto(), e.url, e.notes, e.fields.single().value, codigo, String(adjunto, Charsets.US_ASCII)).joinToString("\n"))
         } finally {
             adjunto.fill(0)
         }
@@ -342,9 +344,7 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
 
     private fun apunta(aguja: Aguja, como: Int, c: CharArray) = nativo { NucleoCanario.apuntar(aguja.numero, como, c) }
 
-    private fun testigo(): String = testigoTapado.claro().let { c -> String(c).also { c.fill('\u0000') } }
-
-    /** Como llaman las pantallas a la bóveda. */
+    /** Como llaman las pantallas a la bóveda, y donde hacen la identidad nueva y el código del 2FA. */
     private suspend fun <T> enPrincipal(que: suspend CoroutineScope.() -> T): T = withContext(Dispatchers.Main, que)
 
     /** Unas letras guardadas de forma que el buscador no las encuentre. */
@@ -361,6 +361,8 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         }
 
         fun claro() = CharArray(LARGO) { (tapado[it] xor tapa[it]).toInt().toChar() }
+
+        fun texto(): String = claro().let { c -> String(c).also { c.fill('\u0000') } }
     }
 
     private inline fun <T> nativo(f: () -> T): T = Nucleo.llamar(Nucleo.Contexto.OTRA, f)

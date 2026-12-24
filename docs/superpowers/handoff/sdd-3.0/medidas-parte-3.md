@@ -2,7 +2,7 @@
 
 ## Tarea 3.4: el canario sobre la app de hoy (24-12-2026)
 
-Es el **rojo esperado** del paso 2: la bóveda abierta sigue en Kotlin. Diez pasadas de `scripts/emulador/canario.sh`, con el código de la ronda de arreglos. **Sustituyen a las diez primeras** y no se comparan con ellas (R68-7): qué ha cambiado está al final.
+Es el **rojo esperado** del paso 2: la bóveda abierta sigue en Kotlin. Diez pasadas de `scripts/emulador/canario.sh`, con el código de la ronda de arreglos (`a41ba404`). **Sustituyen a las diez primeras** y no se comparan con ellas (R68-7): qué ha cambiado está al final.
 
 **Dónde:** Android 13 (`android-33;aosp_atd;x86_64`), páginas de 4 KB, emulador sin KVM en el contenedor de la nube. De 175 a 230 s por pasada. **Android 16 y arm64, sin medir.**
 
@@ -50,7 +50,7 @@ Copias por paso, de la pasada que menos a la que más, con el texto testigo incl
 | Lo nunca mostrado y la clave del adjunto en Base64 | 1 de cada, en `scudo`: es la copia de abrir | 3 |
 | KEK y maestra | Ninguna | 0 |
 
-- **El hilo principal** no tiene ninguna copia en su pila, en ningún paso.
+- **El hilo principal** no tiene ninguna copia en su pila, en ningún paso. Se mira al menos 3 s después y tras volver a dibujar: lo que hubiera al acabar cada llamada no se sabe.
 - **Lo pintado frente al testigo.** El testigo deja 2 copias nativas, 10 de 10. En siete pasadas ningún campo deja más. En las tres con la copia de abrir, los campos tienen esa de más: 3. La contraseña llega a 4 en la pasada 6, con una en UTF-8 que aparece al copiar; no sé de qué.
 - Ninguna copia de lo mostrado está en una pila ni en un bloque vivo del núcleo.
 
@@ -65,7 +65,7 @@ Copias por paso, de la pasada que menos a la que más, con el texto testigo incl
 ### Qué ha cambiado respecto a las diez primeras
 
 - **La frase «no queda ninguna copia nativa» de lo no mostrado era falsa** salvo para el último bloqueo de aquellas pasadas. En la 2, la 3, la 5 y la 10, tras «abrir», había una copia nativa de 23 agujas, 15 de ellas nunca mostradas.
-- **Las llamadas a la bóveda van en el hilo principal.** Su pila sale limpia.
+- **Las llamadas a la bóveda van en el hilo principal.** En su pila no se ve ninguna copia, mirada al menos 3 s después y tras volver a dibujar, no al acabar la llamada.
 - **El secreto del 2FA de la entrada 1 cuenta como nunca mostrado,** porque solo se pinta su código.
 - **La pasada con dos entradas enteras en el volcado de Java no se ha repetido,** 0 de 10. Sigue sin explicación: es lo que miran las 30 pasadas de R68-5, sin hacer.
 - **La KEK,** que salió en las pilas en 2 de 10, no ha salido.

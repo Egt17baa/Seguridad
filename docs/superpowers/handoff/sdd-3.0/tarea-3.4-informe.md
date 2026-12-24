@@ -4,6 +4,22 @@
 
 **Sobre la app de hoy, lo más importante:** abrir la bóveda deja una copia entera de ella, en UTF-16, en la memoria nativa. Tras abrir y bloquear sin más, sigue ahí en 5 de 10 pasadas (§4).
 
+## 0 bis. Los cinco puntos del repaso corto
+
+| Punto | Qué se ha hecho | Dónde |
+|---|---|---|
+| N-1 | Se compara por forma: una que el testigo no deja es fallo. Hay un segundo testigo que solo sale en la ficha, para los campos que solo salen ahí. El título y el usuario se comparan con el primero | `Juicio.kt`, `sobraBloqueada` y `testigoDe` |
+| N-2 | La clave del adjunto en Base64, en el veredicto `java`, que hoy informa (R70, B2) | `Juicio.kt`, `esDelVeredictoJava` |
+| N-3 | `newIdentityEntry` y `totpCode`, en el principal; `query`, en `Dispatchers.Default`, donde la hace la lista (`VaultList.kt:308`) | `Recorrido.kt` |
+| N-4 | Corregidos los dos textos | §4, `medidas-parte-3.md` |
+| N-5 | De una pila ya no se dice de quién es el bloque | `Juicio.kt`, `lineas` |
+
+**En rojo antes,** con el comportamiento de `a41ba404` y los tests nuevos: 4 de los 11 tests de `JuicioTest` (N-1, N-5 y el rastro de los testigos). Aparte, `loQueSobraBloqueada` cae si todos los campos usan el primer testigo, `cadaAgujaTieneSuNumero` si falta el segundo y `lasClavesEnJava` si `java` no juzga la clave en Base64. N-3 no tiene test: lo ejecuta el recorrido.
+
+**Ejecutado:** `:app:testCanarioUnitTest`, 11 tests, 0 fallos; `:app:testDebugUnitTest` dirigidos, 1 176, 0 fallos; `jvm-check` entero, 3 239, 0 fallos. El Rust no ha cambiado.
+
+**Las cifras de `medidas-parte-3.md` son de antes de estos cinco puntos.** Las tres pasadas con el código final y las 30 de R68-5 van después, en otro *commit*.
+
 Las secciones 1 a 6 son de la primera entrega (`af52eadc`), con las correcciones apuntadas donde tocan. Manda la §0.
 
 ## 0. La ronda de arreglos
@@ -31,7 +47,7 @@ Todos los hallazgos de `tarea-3.4-revision.md` se sostienen en el código. Ningu
 
 1. **El texto testigo va en medio de lo pintado, no al final.** En una pasada previa, al final, dejaba 1 copia nativa y los demás campos 2. En medio deja 2, como ellos. El último texto pintado deja otras 6 en Java, sea el que sea. Parece que Android reutiliza por párrafos los búferes en los que mide el texto.
 2. **`addAttachment` y `exportBackup` salen del hilo principal y pasan a `Dispatchers.IO`,** que es lo que hacen sus pantallas (`VaultAttachments.kt:71`, `VaultBackup.kt:100`). Las demás se quedan en el principal.
-3. **La clave del adjunto en Base64** tiene que dar cero en nativa y pilas, pero en el volcado de Java solo se cuenta: R68 nombra la de bytes. En estas diez pasadas tampoco está.
+3. **La clave del adjunto en Base64** tiene que dar cero en nativa y pilas, pero en el volcado de Java solo se contaba: R68 nombra la de bytes. En estas diez pasadas tampoco está. Desde el repaso la juzga el veredicto `java` (§0 bis).
 
 **Los rojos.** Muchos tests nuevos se escribieron a la vez que su código, no antes. **Todos los nuevos o cambiados, y todos los que quedaban pendientes, se han visto en rojo** devolviendo el código a como estaba o estropeándolo:
 
@@ -130,7 +146,7 @@ Todos los hallazgos de `tarea-3.4-revision.md` se sostienen en el código. Ningu
 1. **La clave de los datos sigue en las pilas tras bloquear.** De 3 a 7 copias en los hilos de `DefaultDispatcher`, 10 de 10; la del adjunto, 1 o 2; la KEK, 2 copias en 2 de 10. No sé qué función las deja.
 2. **`kotlinx.serialization` guarda trozos de la bóveda.** Sus reservas de búferes son estáticas y no se borran. Tras bloquear, ahí sigue la semilla de la identidad, viva y sin cifrar. Es de la app, no del recorrido.
 3. **En 1 de las 10 primeras pasadas, dos entradas enteras nunca mostradas seguían en el volcado de Java** tras bloquear. No sé por qué. En las diez de la ronda no se ha repetido.
-4. **Lo pintado deja copias en la memoria nativa,** las mismas que el texto testigo, que no pasa por la bóveda: 2. Es del dibujo de Android.
+4. **Lo pintado deja copias en la memoria nativa,** las mismas que el texto testigo, que no pasa por la bóveda: 2. Parece del dibujo de Android: el testigo lo indica, no lo prueba.
 5. **Abrir deja la bóveda entera en la memoria nativa,** en una copia en UTF-16 (R68-1). Tras abrir y bloquear sin más, en 5 de 10 pasadas; tras el último bloqueo, en 3 de 10. Lo que se ve encaja con `String(bytes, UTF_8)` en `Vault.kt:469`; no he seguido la llamada dentro de Android.
 
 ## 5. Dudas para el director
