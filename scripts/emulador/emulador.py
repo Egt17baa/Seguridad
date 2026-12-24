@@ -9,6 +9,7 @@
 #   emulador.py empieza <ui.xml> <package> <prefix>  text of the first node of that package starting so; exit 1 if none
 #   emulador.py textos <ui.xml> <package>        what is on the screen of the test app of FA0-10 (fixed texts, no data): the start of each, and the names of the other packages there
 #   emulador.py mapeado <apk> <abi> < maps       whether the core's .so inside the APK is mapped as code; exit 1 if not
+#   emulador.py posicion <apk> <abi>            where the core's .so begins in the APK, in hexadecimal, as ART writes it in «base.apk (offset …)»
 #   emulador.py constante <name> <file.kt>       value of a string `const val`, also one joined with + over lines; exit 1 if none
 #   emulador.py tecla <ui.xml> <package> <key>   centre «x y» of that key: its label, «ñ» or «borrar» (by any name in NOMBRES); 1 if none
 #   emulador.py editable <ui.xml> <package>      centre «x y» of the first text field of that package; exit 1 if none
@@ -1044,8 +1045,8 @@ def textos(ruta, paquete):
     print(ve_textos(ET.parse(ruta).getroot(), paquete))
 
 
-def mapeado(apk, abi):
-    """The .so is stored uncompressed and mapped from base.apk, so its name is not in maps: its offsets are."""
+def sitio_de_la_so(apk, abi):
+    """The first byte of the .so in the APK and the one after its last. Compressed, it has no place there."""
     nombre = f"lib/{abi}/{SO}"
     with zipfile.ZipFile(apk) as z, open(apk, "rb") as f:
         info = z.getinfo(nombre)
@@ -1054,7 +1055,16 @@ def mapeado(apk, abi):
         f.seek(info.header_offset + 26)
         n, extra = struct.unpack("<HH", f.read(4))
         inicio = info.header_offset + 30 + n + extra
-        fin = inicio + info.file_size
+        return nombre, inicio, inicio + info.file_size
+
+
+def posicion(apk, abi):
+    print(f"{sitio_de_la_so(apk, abi)[1]:x}")
+
+
+def mapeado(apk, abi):
+    """The .so is stored uncompressed and mapped from base.apk, so its name is not in maps: its offsets are."""
+    nombre, inicio, fin = sitio_de_la_so(apk, abi)
     for linea in sys.stdin:
         partes = linea.split()
         if len(partes) >= 6 and partes[5].endswith("/base.apk") and "x" in partes[1] and inicio <= int(partes[2], 16) < fin:
@@ -1095,7 +1105,7 @@ def elf(apk):
         sys.exit(f"{malas} de {vistas} .so de 64 bits sin alinear a 16 KB")
 
 
-ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "textos": (textos, 2), "mapeado": (mapeado, 2), "elf": (elf, 1), "constante": (constante, 2),
+ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "textos": (textos, 2), "mapeado": (mapeado, 2), "posicion": (posicion, 2), "elf": (elf, 1), "constante": (constante, 2),
            "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "volcado": (volcado, 1), "editor": (editor, 2), "lector": (lector, 2),
            "resumen": (resumen, 1), "secuencias": (secuencias, 0), "quien": (quien, 1), "campo": (campo, 4), "menu": (menu, 1),
            "espacio": (espacio, 2), "tira": (tira, 3), "nodo": (nodo, 6), "eventos": (eventos, 3), "cierres": (cierres, 1), "fotogramas": (fotogramas, 2), "tapado": (tapado, 2), "permisos": (permisos, 1),
@@ -1115,7 +1125,7 @@ def main(args):
         print(cual_es(lee(args[1]), args[2], [tuple(con_escapes(x).split("=", 1)) for x in args[3:]]))
         return
     if not args or args[0] not in ORDENES or len(args) - 1 != ORDENES[args[0]][1]:
-        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|constante|tecla|editable|borrar|fila|cuantos|volcado|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|nodo|eventos|fotogramas|tapado|permisos|trozo|autorrelleno|destino|servida|azar|basura|elf … (véase la cabecera)")
+        sys.exit("uso: emulador.py autoprueba|patron|centro|empieza|mapeado|posicion|constante|tecla|editable|borrar|fila|cuantos|volcado|editor|lector|resumen|secuencias|juzga|quien|campo|cual|menu|espacio|tira|nodo|eventos|fotogramas|tapado|permisos|trozo|autorrelleno|destino|servida|azar|basura|elf … (véase la cabecera)")
     ORDENES[args[0]][0](*args[1:])
 
 

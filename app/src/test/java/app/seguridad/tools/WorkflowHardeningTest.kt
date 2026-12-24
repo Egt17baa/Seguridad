@@ -1203,7 +1203,7 @@ class WorkflowHardeningTest {
         "en_dropbox() { cuenta \"las entradas de DropBox\" 'f=\"\$(ls /data/system/dropbox/)\" && echo \"\$f\" | grep -c SYSTEM_TOMBSTONE'; }",
         "senales_fatales() { cuenta \"las líneas del registro\" \"logcat -d -b main,crash > /data/local/tmp/registro && [ -s /data/local/tmp/registro ] && " +
             "grep -a -c 'Fatal signal .* pid \$1 ' /data/local/tmp/registro; rm -f /data/local/tmp/registro\"; }",
-        "marcos_del_nucleo() { local m; m=\"\$(adb_ shell \"logcat -d -v threadtime --pid=\$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } match(\\\$0, /native: #[0-9]+/) { k = substr(\\\$0, RSTART + 9, RLENGTH - 9) + 0; if (k <= p[\\\$4]) c(\\\$4); p[\\\$4] = k; if (\\\$0 ~ /\\/base\\.apk/) n[\\\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'\" | tr -d '\\r')\" || m=\"\"; [[ \"\$m\" =~ ^[0-9]+\\ [0-9]+\$ ]] || falla \"El recuento de marcos no son dos cifras.\"; echo \"\$m\"; }",
+        "marcos_del_nucleo() { local m; m=\"\$(adb_ shell \"logcat -d -v threadtime --pid=\$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } match(\\\$0, /native: #[0-9]+/) { k = substr(\\\$0, RSTART + 9, RLENGTH - 9) + 0; if (k <= p[\\\$4]) c(\\\$4); p[\\\$4] = k; if (\\\$0 ~ /\\/base\\.apk \\(offset \$2\\)/) n[\\\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'\" | tr -d '\\r')\" || m=\"\"; [[ \"\$m\" =~ ^[0-9]+\\ [0-9]+\$ ]] || falla \"El recuento de marcos no son dos cifras.\"; echo \"\$m\"; }",
     )
 
     /**
@@ -1220,10 +1220,10 @@ class WorkflowHardeningTest {
         done
     """.trimIndent().replace("@", "${'$'}")
 
-    /** What `marcos_del_nucleo` says of [log], with a false adb that reads it from its input. */
-    private fun framesOf(log: String): String {
+    /** What `marcos_del_nucleo` says of [log] with the .so at [at] in the APK, with a false adb that reads it from its input. */
+    private fun framesOf(log: String, at: String = "1000"): String {
         val line = File(repo, "scripts/emulador/comun.sh").readLines().single { it.startsWith("marcos_del_nucleo() {") }
-        val script = "falla() { exit 1; }\nadb_() { sh -c \"\${2/logcat -d -v threadtime --pid=7/cat}\"; }\n$line\nmarcos_del_nucleo 7\n"
+        val script = "falla() { exit 1; }\nadb_() { sh -c \"\${2/logcat -d -v threadtime --pid=7/cat}\"; }\n$line\nmarcos_del_nucleo 7 '$at'\n"
         val p = ProcessBuilder("bash", "-c", script).redirectErrorStream(true).start()
         p.outputStream.use { it.write(log.toByteArray()) }
         return p.inputStream.bufferedReader().readText().trim().also { assertEquals(it, 0, p.waitFor()) }
@@ -1244,6 +1244,49 @@ class WorkflowHardeningTest {
         assertEquals("4 24", framesOf(stack(4) + stack(9) + stack(24)))
         assertEquals("4 114", framesOf(stack(4) + stack(114)))
         assertEquals("0 0", framesOf(""))
+    }
+
+    /** R65-4: the code of the test app is in base.apk too, and in Android 16 its frames also have an offset, their own. */
+    @Test
+    fun theFramesOfTheAppAreNotOfTheCore() {
+        fun stack(core: Int, app: Int, form: String) = (0 until 4 + core + app).joinToString("") { n ->
+            val place = if (n < 4) "/apex/com.android.art/lib64/libart.so" else "/data/app/x/base.apk " + if (n < 4 + core) "(offset 1000) (???)" else form
+            "12-24 16:23:44.088     7     9 W app_process64:   native: #%02d pc 00107f54  %s\n".format(n, place)
+        }
+        val android13 = "(app.seguridad.X.y+12)"
+        val android16 = "(offset 3000) (app.seguridad.X.y+12)"
+        assertEquals("4 4", framesOf(stack(4, 6, android13)))
+        assertEquals("4 4", framesOf(stack(4, 6, android16)))
+        assertEquals("0 0", framesOf(stack(0, 6, android16)))
+        assertEquals("114 114", framesOf(stack(114, 6, android16)))
+        // A longer number that starts or ends the same is another place.
+        assertEquals("0 0", framesOf(stack(0, 6, "(offset 10000)") + stack(0, 6, "(offset 21000)")))
+        // Without the place it is red, never a count of everything.
+        assertEquals("0 0", framesOf(stack(4, 6, android16), at = ""))
+    }
+
+    /** The place that `emulador.py posicion` gives is where the bytes of the .so begin, in the hexadecimal that ART writes. */
+    @Test
+    fun thePlaceOfTheCoreIsWhereItsBytesBegin() {
+        val so = ByteArray(5000) { (it * 7).toByte() }
+        val apk = File.createTempFile("place", ".apk")
+        try {
+            java.util.zip.ZipOutputStream(apk.outputStream()).use { z ->
+                for ((name, data) in listOf("classes.dex" to ByteArray(12345), "lib/x86_64/libclavero_nucleo.so" to so)) {
+                    z.setMethod(java.util.zip.ZipOutputStream.STORED)
+                    z.putNextEntry(java.util.zip.ZipEntry(name).apply { size = data.size.toLong(); crc = java.util.zip.CRC32().also { it.update(data) }.value })
+                    z.write(data)
+                }
+            }
+            val p = ProcessBuilder("python3", "-I", File(repo, "scripts/emulador/emulador.py").path, "posicion", apk.path, "x86_64").redirectErrorStream(true).start()
+            val says = p.inputStream.bufferedReader().readText().trim()
+            assertEquals(says, 0, p.waitFor())
+            assertTrue(says, Regex("[0-9a-f]+").matches(says))
+            val at = says.toInt(16)
+            assertTrue(so.contentEquals(apk.readBytes().copyOfRange(at, at + so.size)))
+        } finally {
+            apk.delete()
+        }
     }
 
     /**
@@ -1296,11 +1339,11 @@ class WorkflowHardeningTest {
         val loop = File(repo, "scripts/emulador/fa0-10.sh").readText().substringAfter("\nfor checkjni in 0 1; do\n").substringBefore("\ndone\n")
         val script = """
             set -euo pipefail
-            ESPERA=9; pasos=STEPS; bien=GOOD; paso=END; tardado=2; pid=7; checkjni=0
+            ESPERA=9; pasos=STEPS; bien=GOOD; paso=END; tardado=2; pid=7; checkjni=0; so=2598000
             falla() { echo "FALLA @*"; exit 1; }
             di() { echo "@*"; }
             puente_solo() { pid_y_checkjni="7 @checkjni"; salida=@'7 '@checkjni@'\nSTEPS\nGOOD\nsalida 0'; }
-            marcos_del_nucleo() { [ "@1" = 7 ]; echo "0 $frames"; }
+            marcos_del_nucleo() { [ "@1 @2" = "7 2598000" ]; echo "0 $frames"; }
             for checkjni in 0 1; do
         """.trimIndent().replace("@", "${'$'}") + "\n$loop\ndone\n"
         val p = ProcessBuilder("bash").redirectErrorStream(true).start()
@@ -1506,6 +1549,10 @@ class WorkflowHardeningTest {
         if (control.indexOf("detectores_ven ") !in control.indexOf("instala \"\$sin\"") until control.indexOf("instala \"\$apk\"")) problems += "fa0-08.sh trusts detectors that have not seen a report"
         val fa10 = code.getValue("fa0-10.sh")
         if (Regex("""(?m)(^|[;&|]|\bif|\bthen)\s*toca """).findAll(fa10).count() != 1) problems += "fa0-10.sh taps without knowing if the tap arrives"
+        // R65-4: where the core is comes from the APK of that very run, and both counts use it.
+        val place = "\nso=\"\$(py posicion \"\$apk\" x86_64)\"\n[[ \"\$so\" =~ ^[0-9a-f]+\$ ]] || falla "
+        if (fa10.indexOf(place) !in 0 until fa10.indexOf("for checkjni in 0 1; do")) problems += "fa0-10.sh does not know where the core is"
+        if (Regex("marcos_del_nucleo[^\n]*").findAll(fa10).map { it.value }.toList() != List(2) { "marcos_del_nucleo \"\$pid\" \"\$so\")\" || exit 1" }) problems += "fa0-10.sh counts frames that are not of the core"
         if (Regex("for n in 1 2 3; do").findAll(fa10).count() != 2) problems += "fa0-10.sh does not repeat the control and each mode three times"
         if (fa10.indexOf("\"\$control\"") !in 0 until fa10.indexOf("sin_informe ")) problems += "fa0-10.sh runs the guard without its control first"
         return problems
