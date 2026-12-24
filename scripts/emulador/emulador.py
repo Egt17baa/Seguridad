@@ -228,7 +228,10 @@ def describe(raiz, paquete, n, cuantos_, nombre, texto):
         return None
     suyo = x.get("text") or ""
     que = "vacío" if not suyo else "el texto" if suyo == texto else f"{len(suyo)} puntos" if solo_puntos(suyo) else "otra cosa"
-    return ", ".join([de for de in ("password", "focusable") if x.get(de) == "true"] + ["con su nombre" if x.get("hint") == nombre else "sin su nombre", que])
+    # A dump without the attribute is not a node without a name: uiautomator does not write it before a late version of Android 15
+    # (AccessibilityNodeInfoDumper.java: neither android-13.0.0_r83 nor android-15.0.0_r1 has it; android-15.0.0_r36 does).
+    como = "el volcado no dice nombres" if x.get("hint") is None else "con su nombre" if x.get("hint") == nombre else "sin su nombre"
+    return ", ".join([de for de in ("password", "focusable") if x.get(de) == "true"] + [como, que])
 
 
 # What an event may say besides circles: what is written on the screen, in the dialog and in the test keyboard.
@@ -490,7 +493,9 @@ def autoprueba_del_contrato():
         ("menú, dos de verdad", lee_menu(ET.fromstring(MENU_REPETIDO % (VENTANA_DEL_MENU % 9, VENTANA_DEL_MENU % 10))), ["Pegar", "otra opción"] * 2),
         ("menú, si no hay", lee_menu(ET.fromstring(PAGINA_ARRIBA)), []),
         ("nodo, el propio", describe(ET.fromstring(NODOS % 500), "app.prueba", 1, 2, "Propio", "x"), "password, focusable, con su nombre, 2 puntos"),
-        ("nodo, el de comparar", describe(ET.fromstring(NODOS % 500), "app.prueba", 2, 2, "Buscar", "Clavero-93"), "focusable, sin su nombre, el texto"),
+        ("nodo, el de comparar", describe(ET.fromstring(NODOS % 500), "app.prueba", 2, 2, "Buscar", "Clavero-93"), "focusable, el volcado no dice nombres, el texto"),
+        ("nodo, con el nombre vacío", describe(ET.fromstring((NODOS % 500).replace('hint="Propio"', 'hint=""')), "app.prueba", 1, 2, "Propio", "x"), "password, focusable, sin su nombre, 2 puntos"),
+        ("nodo, con el nombre de otro", describe(ET.fromstring((NODOS % 500).replace('hint="Propio"', 'hint="Propio 2"')), "app.prueba", 1, 2, "Propio", "x"), "password, focusable, sin su nombre, 2 puntos"),
         ("nodo, si enseña una letra", describe(ET.fromstring((NODOS % 500).replace("••", "•3")), "app.prueba", 1, 2, "Propio", "Clavero-93"), "password, focusable, con su nombre, otra cosa"),
         ("nodo, si no está", describe(ET.fromstring(NODOS % 500), "app.prueba", 3, 3, "Propio", "x"), None),
         ("eventos, el propio", cuenta_eventos(DEL_PROPIO, "app.prueba", "Clavero-93"), (1, 0, 3, 0, 0, "-")),

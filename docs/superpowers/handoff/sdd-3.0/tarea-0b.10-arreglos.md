@@ -64,6 +64,18 @@ Añadido por mi cuenta, en la línea de I-2: fuera de borde a borde, si la fila 
 
 **Riesgo de la pasada 2:** `asoma` no se ha leído nunca en el diálogo en un Android de verdad. Si esa ventana no recibe el aviso del teclado, el diálogo saldrá «sin medir: antes de la fila no se ve el teclado», en rojo. Sería la medida, no el campo.
 
+## B8 en Android 13 (CI #209)
+
+**Era la medida.** El guion lee el nombre del campo en el atributo `hint` del volcado de `uiautomator`, y Android 13 no lo escribe para ningún campo.
+
+- **Las tres veces, no una.** `FALLA (vez 1)` solo sale la primera vez que se ve cada fallo; el resumen dice «3 de 3 veces».
+- **Dónde se ve:** en `AccessibilityNodeInfoDumper.java`, ni `android-13.0.0_r83` ni `android-15.0.0_r1` tienen el atributo; `android-15.0.0_r36` y `android-16.0.0_r1`, sí.
+- **El campo da su nombre:** en esa misma pasada, el nodo que da la vista llevaba nombre las tres veces. Pero esa comprobación solo pedía que no estuviera vacío.
+- **Ahora:** el volcado sin nombres solo vale en Android 13; en otra versión es rojo. En todas, la vista tiene que dar justo su nombre y ser la de «Propio».
+- **`NombreParaTalkBackTest`** (Android 13 y 16) mira el nombre de cada campo nada más abrir la pantalla, después de pasar por un `Parcel`, como le llega a un lector.
+- **Visto en rojo:** el test, al quitar `info.hintText` de la vista (Android 13 y 16); el guion, con el `adb` simulado, sin `hint` en 16, con el `hint` vacío en 16 y con la vista sin nombre en 13. En verde, 13 sin `hint` y 16 con él.
+- **Límites:** en Android 13 el nombre no se ve desde fuera de la app: lo dicen la propia vista y el test. Y nadie ha oído a TalkBack leerlo; falta en un móvil con Android 13.
+
 ## Límites
 
 - **M-1, para el director antes de la parte 4.** Si Android tira una conexión sin cerrarla, el campo cree que aún tiene una y tocarlo no pide otra. Si además llega una orden por la tirada, la buena queda relevada y el campo no oye nada hasta perder y recuperar el foco. No se conoce un camino de Android que lo provoque. El arreglo sería pedir otra conexión en cada toque con foco, y cortaría la composición en cada uno.
@@ -94,12 +106,14 @@ Añadido por mi cuenta, en la línea de I-2: fuera de borde a borde, si la fila 
 - B11 solo esconde el teclado (`CampoSecretoView.kt:311-320`): no acepta nada sin foco ni lo recupera, así que H-8 y R-1 siguen igual.
 - Las lecturas dan vacío o nulo, nunca texto (`ConexionDelCampo.kt:57`).
 - La orden nueva, `asoma`, contesta 1 o 0 (`PruebaCampoActivity.kt:196`).
+- B8: `nodo` solo dice «nombre» si es el que la pantalla dio a ese campo (`PruebaCampoActivity.kt:232`); contesta la palabra fija, nunca el texto.
 
 ## Revisión Ingeniero Móvil Senior
 
 - El foco se mira cuando Android ha terminado de moverlo, no al perderlo: si lo toma otra vista, o lo recupera el campo, el teclado se queda.
 - Con la ventana sin foco no se hace nada: el teclado es de otra.
 - La app de prueba va como `MainActivity` antes de pintar (`PruebaCampoActivity.kt:265`).
+- El campo da su nombre en `hintText` (`CampoSecretoView.kt:437`), y solo Android 13 puede traer un volcado sin nombres (`campo-pantalla.sh:74-75`).
 
 ## Revisión Doctor Rust PhD
 

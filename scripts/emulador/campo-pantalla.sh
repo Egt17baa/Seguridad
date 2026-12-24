@@ -65,9 +65,16 @@ mira_nodo() {
     [ -n "${5:-}" ] || return 0
     pide nodo || true
     [ "$dicho" = "$5" ] || fallo "$1" "la vista da: $dicho; tenía que dar: $5"
+    # Whose node that was: its «nombre» is this one's, and not that of another field.
+    pide foco || true
+    [ "$dicho" = "${PROPIOS[$2]}" ] || fallo "$1" "la vista que contesta es otra: $dicho"
 }
+# What the dump has to say of the name. On Android 13 it says none (emulador.py, describe), and there it is only the view that answers
+# for it, with the node that Android gives to TalkBack. On any other version, a dump without names is a failure.
+en_el_volcado="con su nombre"
+if [ "$(adb_ shell getprop ro.build.version.sdk | tr -d '\r')" = 33 ]; then en_el_volcado="el volcado no dice nombres"; fi
 b8_nodo() {
-    local modo que suyo="password, focusable, con su nombre" acciones="clave editable enfocable nombre pegar poner"
+    local modo que suyo="password, focusable, $en_el_volcado" acciones="clave editable enfocable nombre pegar poner"
     for modo in oculta ver; do
         que="B8, el nodo de «Propio»$([ "$modo" = oculta ] || echo " con «Ver»")"
         listo "$que" "Propio" || continue
