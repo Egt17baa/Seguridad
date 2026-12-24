@@ -1,6 +1,6 @@
 # 3.0, parte 2, tarea 2.15: los textos y los pendientes (pasos 1, 1 bis y 6 en parte)
 
-23-12-2026. Rama local `local/parte-2-pk`. Faltan los pasos 2 a 5, que van sobre el último código de la parte: la CI entera, la subida en el emulador, las revisiones y el Abogado. El *fuzzing* de cierre está hecho, abajo.
+23-12-2026. Rama local `local/parte-2-pk`. Faltan los pasos 2 a 5, que van sobre el último código de la parte: la CI entera, la subida en el emulador, las revisiones y el Abogado. El *fuzzing* y las medidas de cierre están hechos, abajo.
 
 ## Los textos, comprobados
 
@@ -52,17 +52,32 @@ Cobertura y rasgos son los contadores `cov` y `ft` de libFuzzer. Sirven para com
 
 Se repite antes del PR final (R16-7).
 
+## Las medidas de cierre (R40-3)
+
+El 24-12-2026, sobre `a4b2de6d`, en x86_64, con el cierre de la parte 1 (`cff93244`) medido en la misma sesión y la máquina callada. **V1, V3 y V4 pasan.** El detalle está en la última sección de `medidas-parte-2.md`.
+
+| | Límite | Resultado |
+|---|---|---|
+| V1 | 1,10 veces la parte 1 | De 0,53 a 0,98 en los doce casos |
+| V3 | 1 MiB | 70 042 bytes; la Cascada, 78 970; igual con cualquier tamaño |
+| V4 | 1 MiB más que la parte 1 | 3 MiB, los mismos |
+
+- **Una sesión anterior, con ruido,** dio 1,095 en la Cascada al cifrar. Con la máquina callada, 0,92.
+- **La tabla que no valía:** la bóveda tarda 1,15 veces la `v2.1.2` al guardar y 1,22 al leer; el archivo para un contacto, 0,40 y 0,41.
+- **arm64 (CI #207):** abrir un mensaje, 1,22; el archivo para un contacto, 0,52 y 0,51. V2 queda como cifra: 1,52 y 1,71.
+- **Un límite de `Medidas.kt`:** la búsqueda del montón mínimo no baja de 5 MiB, así que no puede ver una subida por debajo de esa cifra. Aquí se midió con el suelo en 2. El archivo del repositorio no se ha tocado.
+
 ## Revisión experto-seguridad-cripto
 
-El *fuzzing* no encuentra fallos, y no prueba que no los haya. Lo demás son documentos. Ningún texto promete más de lo que hace el código.
+El *fuzzing* no encuentra fallos, y no prueba que no los haya. Las medidas usan claves y datos inventados. Lo demás son documentos. Ningún texto promete más de lo que hace el código.
 
 ## Revisión Ingeniero Móvil Senior
 
-No toca la app ni la CI.
+No toca la app ni la CI. Las medidas son de una JVM de escritorio, no de ART.
 
 ## Revisión Doctor Rust PhD
 
-Las versiones de la §10 del diseño salen de `nucleo/Cargo.lock`.
+Las versiones de la §10 del diseño salen de `nucleo/Cargo.lock`. V3 usa el banco del repositorio sin cambios.
 
 ## Textos para el Abogado Digital (revisión final)
 
