@@ -6,6 +6,9 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -26,6 +29,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import app.seguridad.SeguridadApp
 import app.seguridad.android.secureWindow
@@ -44,12 +50,15 @@ import java.time.format.DateTimeFormatter
  */
 class PruebaAbortActivity : ComponentActivity() {
     private var resultado by mutableStateOf(SIN_PULSAR)
-    private var toques by mutableStateOf(Toques())
+    private val toques = Toques()
+    private var lineas by mutableStateOf(toques.lineas())
+    private val principal = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // As every screen of Clavero: no screenshots, no recording, no taps through an overlay.
         secureWindow()
+        window.decorView.viewTreeObserver.addOnDrawListener { toques.dibuja(SystemClock.uptimeMillis()) }
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -60,24 +69,28 @@ class PruebaAbortActivity : ComponentActivity() {
                         Text(TITULO, style = MaterialTheme.typography.headlineSmall)
                         Text(EXPLICACION)
                         for (modo in Modo.entries) {
-                            Button(onClick = { provocar(modo) }, modifier = Modifier.fillMaxWidth()) { Text(modo.boton) }
+                            Button(onClick = { provocar(modo) }, modifier = medido(modo.valor)) { Text(modo.boton) }
                         }
-                        Button(onClick = ::art, modifier = Modifier.fillMaxWidth()) { Text(COMPROBAR_ART) }
-                        Button(onClick = ::leer, modifier = Modifier.fillMaxWidth()) { Text(LEER) }
+                        Button(onClick = ::art, modifier = medido(BOTON_ART)) { Text(COMPROBAR_ART) }
+                        Button(onClick = ::leer, modifier = medido(BOTON_LEER)) { Text(LEER) }
                         Text(resultado, style = MaterialTheme.typography.bodyLarge)
-                        // The last one: it moves nothing that fa0-10.sh taps or reads.
-                        Text(toques.texto())
+                        // The last ones: they move nothing that fa0-10.sh taps or reads.
+                        Column { for (linea in lineas) Text(linea) }
                     }
                 }
             }
         }
     }
 
-    /** Before anything filters the taps with a window over them (filterTouchesWhenObscured), so those are counted too (R65-6). */
+    /** Before anything filters the taps with a window over them (filterTouchesWhenObscured), so those are counted too (R65-6).
+     * The screen says it a little later, so that nothing is composed again in the middle of the gesture (R67). */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        toques = toques.con(ev.actionMasked, ev.flags)
+        toques.evento(ev.actionMasked, ev.flags, Offset(ev.x, ev.y), ev.eventTime, hasWindowFocus())
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) principal.postDelayed({ lineas = toques.lineas() }, TRAS_EL_TOQUE)
         return super.dispatchTouchEvent(ev)
     }
+
+    private fun medido(boton: Int) = Modifier.fillMaxWidth().onGloballyPositioned { toques.coloca(boton, it.boundsInWindow()) }
 
     private fun provocar(modo: Modo) {
         if (!(application as SeguridadApp).nucleoListo) {
@@ -147,5 +160,14 @@ class PruebaAbortActivity : ComponentActivity() {
         } catch (_: OutOfMemoryError) {
             noSeLee(fecha)
         }
+    }
+
+    private companion object {
+        // After the numbers of Modo.
+        const val BOTON_ART = 100
+        const val BOTON_LEER = 101
+
+        /** In milliseconds. */
+        const val TRAS_EL_TOQUE = 300L
     }
 }

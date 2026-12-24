@@ -3,6 +3,8 @@
 package app.seguridad.pruebaabort
 
 import android.view.MotionEvent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -144,14 +146,72 @@ internal const val NO_SE_CIERRA = "El núcleo no ha cerrado la app: no se ha pod
 internal const val SIN_PULSAR = "Ningún botón pulsado todavía."
 
 /**
- * R65-6: the taps that reach the app, always on the screen, for a tap that fa0-10.sh sees to be lost. [tapados]: with another window
- * over them ([MotionEvent.FLAG_WINDOW_IS_OBSCURED]), which the buttons ignore on purpose (secureWindow).
+ * R65-6 and R67: what this app saw of the taps, for one that fa0-10.sh sees to be lost: those that reached it, with another window over
+ * them ([MotionEvent.FLAG_WINDOW_IS_OBSCURED]; the buttons ignore them on purpose, secureWindow), how they ended, whether they went down
+ * on a button and with the focus, and how many times the buttons had changed place until then since they were first drawn. Plain variables, on
+ * the main thread: the state of Compose does not change during the gesture.
  */
-internal data class Toques(val todos: Int = 0, val tapados: Int = 0) {
-    fun con(accion: Int, marcas: Int): Toques = if (accion != MotionEvent.ACTION_DOWN) this else
-        Toques(todos + 1, tapados + if (marcas and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0) 1 else 0)
+internal class Toques {
+    private var todos = 0
+    private var tapados = 0
+    private var soltados = 0
+    private var anulados = 0
+    private var enBoton = 0
+    private var conFoco = 0
+    private var movidos = 0
+    private var tras = 0L
 
-    fun texto(): String = "Toques: $todos; tapados: $tapados."
+    private val sitios = mutableMapOf<Int, Rect>()
+    private var vistos = emptyMap<Int, Rect>()
+    private var primerDibujo: Long? = null
+    private var cambios = 0
+
+    /** Where a button is in the window, each time it is placed. */
+    fun coloca(boton: Int, sitio: Rect) {
+        sitios[boton] = sitio
+    }
+
+    fun dibuja(ahora: Long) {
+        if (sitios.isEmpty()) return
+        if (primerDibujo == null) {
+            primerDibujo = ahora
+            vistos = sitios.toMap()
+        } else {
+            compara()
+        }
+    }
+
+    private fun compara() {
+        if (sitios == vistos) return
+        cambios++
+        vistos = sitios.toMap()
+    }
+
+    fun evento(accion: Int, marcas: Int, donde: Offset, cuando: Long, foco: Boolean) {
+        when (accion) {
+            MotionEvent.ACTION_DOWN -> {
+                todos++
+                if (marcas and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0) tapados++
+                if (sitios.values.any { donde in it }) enBoton++
+                if (foco) conFoco++
+                primerDibujo?.let {
+                    compara()
+                    tras = cuando - it
+                }
+                movidos = cambios
+            }
+            MotionEvent.ACTION_UP -> soltados++
+            MotionEvent.ACTION_CANCEL -> anulados++
+        }
+    }
+
+    /** Of 40 characters at most: `textos` of emulador.py cuts there. */
+    fun lineas(): List<String> = listOf(
+        "Toques: $todos; tapados: $tapados.",
+        "Soltados: $soltados; anulados: $anulados.",
+        "En un botón: $enBoton; con foco: $conFoco.",
+        "Movidos: $movidos; a los $tras ms.",
+    )
 }
 internal const val CERRANDO = "Cerrando la app desde el núcleo…"
 internal const val LEYENDO = "Leyendo el informe…"
