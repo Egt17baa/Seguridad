@@ -233,8 +233,9 @@ sealed interface CardCheck {
  * la latina (revisión final de la 2.1.2, B2-3: la «ı» sin punto, las versalitas como «ʀ» o «ᴀ», una «I» mayúscula por
  * una «l», «rn» por «m») siguen pasando como un nombre distinto (y entonces dan [CardCheck.New]); lo dice [SIMILAR_NAME_WARNING], en el aviso de las claves cambiadas
  * y en la ficha de cada contacto, y la defensa es la huella y la marca «sin verificar».
- * **Otro límite con nombre** (repaso de RZ2-1): un nombre que al ponerlo en NFKC pasa de 64 bytes (por ejemplo, con U+FDFA) y que
- * además lleva marcas que el móvil no ordena no coincide en los pasos 4 y 5; en el 6, sí.
+ * **Otro límite con nombre** (repaso de RZ2-1): si esa clave, en NFKC y en minúsculas, pasa de 64 bytes (por ejemplo, con U+FDFA),
+ * el núcleo no la ordena. Un nombre así con marcas que el móvil tampoco ordena, escritas en otro orden, no coincide en los pasos 4
+ * y 5, como en la 2.1.2; en el 6, sí, si el nombre sin cambiar cabe en 64 bytes.
  * En cada paso gana la primera entrada de la lista. Una identidad rota se salta. **Límite con
  * nombre:** de un contacto cuya tarjeta no se lee solo se compara el título, nunca las claves: los pasos 1 a 3 no lo ven.
  * Toda la comparación de claves es con `contentEquals`: son públicas.
@@ -278,12 +279,12 @@ private class Known(val entry: VaultEntry, val ed: ByteArray, val kem: ByteArray
  * `plainReportText`, en NFKC, sin invisibles y con los espacios seguidos como uno) en minúsculas. Sin quitar `www.` ni
  * el dominio, como hace `normalizeName` de «Salud» con los títulos (M-2). Solo compara: lo guardado no cambia.
  *
- * Repaso de RZ2-1: antes de las minúsculas pasa por el NFC del núcleo, ya sin los invisibles, que podían separar dos marcas. Lo que
- * el núcleo no admite como nombre (más de 64 bytes, también si crece al ponerlo en NFKC) se queda como estaba. Llama al núcleo:
- * fuera del hilo principal.
+ * Repaso de RZ2-1: después de las minúsculas pasa por el NFC del núcleo, ya sin los invisibles, que podían separar dos marcas. En
+ * ese orden (R40-2) la clave sale solo de la de la 2.1.2, y dos nombres que coincidían siguen coincidiendo. Si pasa de 64 bytes,
+ * el núcleo no la admite y se queda como estaba. Llama al núcleo: fuera del hilo principal.
  */
 internal fun contactNameKey(name: String): String =
-    compareKey(name).let { cardNameOrNull(it) ?: it }.lowercase(Locale.ROOT)
+    compareKey(name).lowercase(Locale.ROOT).let { cardNameOrNull(it) ?: it }
 
 /** La Ed25519 y la X-Wing públicas de mi identidad, o `null` si no hay o no se lee. Cierra la [Identity] que abre. */
 private fun ownKeys(entries: List<VaultEntry>): Pair<ByteArray, ByteArray>? {
