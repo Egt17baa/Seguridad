@@ -1432,11 +1432,11 @@ class WorkflowHardeningTest {
         val pulsa = File(repo, "scripts/emulador/fa0-10.sh").readText().substringAfter("\npulsa() {").substringBefore("\n}\n")
         val script = """
             set -euo pipefail
-            ESPERA=9; paquete=app; trabajo=/none; sin_pulsar=IDLE; n=0; unset SECONDS; SECONDS=0
+            ESPERA=9; paquete=app; trabajo=/none; sin_pulsar=IDLE; n=0; abierta=-3; unset SECONDS; SECONDS=0
             falla() { echo "FALLA @*"; exit 1; }
             di() { echo "@*"; }
             sleep() { SECONDS=@((SECONDS + 1)); }
-            py() { echo "5 6"; }
+            py() { echo "5 @((6 + n))"; }
             que_se_ve() { echo "window at @*"; }
             motivos_del_toque() { echo "drops in @1"; }
             has() { [ $arrives != 0 ] && [ "@n" -ge $arrives ]; }
@@ -1459,7 +1459,7 @@ class WorkflowHardeningTest {
     /** CI #212: a lost tap is repeated only if it is seen to be lost, and the log says so; one that arrived is never repeated. */
     @Test
     fun aTapIsRepeatedOnlyWhenItIsSeenToBeLost() {
-        val lost = "Step: el toque 1 en «Button» no ha pulsado el botón (drops in 2; window at 5 6)."
+        val lost = "Step: el toque 1 en «Button» no ha pulsado el botón (tocado en 5 6, a los 3 s de abrir la app; el botón está ahora en 5 7; drops in 2; window at 5 6)."
         assertEquals("END 1" to 0, tapped(1))
         assertEquals("END 1" to 0, tapped(1, ends = true))
         assertEquals("$lost\nStep: «Button» ha necesitado 2 toques.\nEND 2" to 0, tapped(2, ends = true))
@@ -1468,6 +1468,22 @@ class WorkflowHardeningTest {
         assertTrue(never, never.startsWith(lost) && "FALLA Step: ninguno de los" in never.lines().last())
         assertEquals("FALLA Step: la app de prueba no está recién abierta, o no enseña «IDLE»." to 1, tapped(1, used = true))
         assertEquals("FALLA Step: tras 1 toques en «Button», no se sabe si ha llegado (window at 5 6)." to 1, tapped(0, covered = true))
+    }
+
+    /** R67: only informative, how much the first screen of Clavero moves between two readings; what cannot be read is not a zero. */
+    @Test
+    fun theMoveOfTheFirstScreenIsOnlySaid() {
+        val fa08 = File(repo, "scripts/emulador/fa0-08.sh").readText()
+        fun moved(before: String, after: String): String {
+            val p = ProcessBuilder("bash").redirectErrorStream(true).start()
+            p.outputStream.use { it.write(("set -euo pipefail\n" + fa08.lines().filter { l -> l.startsWith("movido() {") }.joinToString("\n") + "\nmovido '$before' '$after'\n").toByteArray()) }
+            return p.inputStream.bufferedReader().readText().trim().also { assertEquals(it, 0, p.waitFor()) }
+        }
+        assertEquals("0 px a lo ancho y 0 a lo alto", moved("540 300", "540 300"))
+        assertEquals("-40 px a lo ancho y 63 a lo alto", moved("540 300", "500 363"))
+        for ((a, b) in listOf("" to "540 300", "540 300" to "", "" to "")) assertEquals("no se sabe", moved(a, b))
+        // After the tap, with the reading that was made for it: it neither delays the tap nor asks the emulator for anything.
+        assertTrue("        if toca \"Entendido\"; then aceptado=1; fi\n        if [ \"\$n\" = 1 ]; then di " in fa08)
     }
 
     /** What the two good runs of the bridge in fa0-10.sh say, and their exit code, if the stacks have up to [frames] frames of the core. */
@@ -1525,7 +1541,7 @@ class WorkflowHardeningTest {
         }
         // R65-6: one call, the one of the tap that is seen to be lost.
         if (code.filterKeys { it != "comun.sh" }.values.sumOf { it.split("motivos_del_toque").size - 1 } != 1 ||
-            "no ha pulsado el botón (\$(motivos_del_toque \$((SECONDS - desde + 1))); " !in code.getValue("fa0-10.sh")
+            "no ha pulsado el botón (tocado en \$xy, a los \$((desde - abierta)) s de abrir la app; el botón está ahora en \$ahora; \$(motivos_del_toque \$((SECONDS - desde + 1))); " !in code.getValue("fa0-10.sh")
         ) problems += "motivos_del_toque is not called once, for the lost tap"
         needs("comun.sh", "HUELLA_DE_PRUEBA=\"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\"", "[ \"\$huella\" = \"\$HUELLA_DE_PRUEBA\" ] || falla")
         needs("arrancar.sh", "[ -e /dev/kvm ] || falla", "-accel on", "4k) IMAGEN=\"system-images;android-36;aosp_atd;x86_64\"; pagina=4096", "4k33) IMAGEN=\"system-images;android-33;aosp_atd;x86_64\"; pagina=4096", "16k) IMAGEN=\"system-images;android-36;google_apis_ps16k;x86_64\"; pagina=16384")

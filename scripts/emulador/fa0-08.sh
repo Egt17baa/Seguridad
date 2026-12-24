@@ -32,6 +32,9 @@ rm -f "$trabajo/dex"
 
 abre() { adb_ shell am start -W -n "$paquete/app.seguridad.MainActivity" > /dev/null 2>&1 || falla "Android no abre Clavero."; }
 
+# movido <x y> <x y>: how much a text has moved between two readings of the screen. For information only (R67).
+movido() { if [[ "$1 $2" =~ ^(-?[0-9]+)\ (-?[0-9]+)\ (-?[0-9]+)\ (-?[0-9]+)$ ]]; then echo "$((BASH_REMATCH[3] - BASH_REMATCH[1])) px a lo ancho y $((BASH_REMATCH[4] - BASH_REMATCH[2])) a lo alto"; else echo "no se sabe"; fi; }
+
 sin="$trabajo/sin-nucleo.apk"
 cp "$apk" "$trabajo/sin.zip"
 zip -q -d "$trabajo/sin.zip" lib/x86_64/libclavero_nucleo.so
@@ -75,6 +78,7 @@ while :; do
     [ "$SECONDS" -lt "$fin" ] || falla "No sale «$primera» en $ESPERA s."
     sleep 1
 done
+estaba="$(py centro "$trabajo/ui.xml" "$primera")" || estaba=""
 pid="$(pid_de "$paquete")"
 [[ "$pid" =~ ^[0-9]+$ ]] || falla "Clavero no tiene un proceso."
 di "Clavero arranca y enseña «$primera»: el núcleo carga y su autoprueba pasa."
@@ -85,8 +89,12 @@ rm -f "$trabajo/maps"
 
 # One step further, to the screen that uses the store: the notice's button may be below the fold.
 aceptado=""
-for _ in 1 2 3 4 5 6; do
-    if pantalla && toca "Entendido"; then aceptado=1; break; fi
+for n in 1 2 3 4 5 6; do
+    if pantalla; then
+        if toca "Entendido"; then aceptado=1; fi
+        if [ "$n" = 1 ]; then di "Lo que se ha movido «$primera» entre las dos primeras lecturas: $(movido "$estaba" "$(py centro "$trabajo/ui.xml" "$primera" || true)")."; fi
+        if [ -n "$aceptado" ]; then break; fi
+    fi
     adb_ shell input swipe 500 1500 500 600 300
 done
 [ -n "$aceptado" ] || falla "No se encuentra el botón «Entendido»."
