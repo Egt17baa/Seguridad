@@ -14,7 +14,8 @@ Encargo: R40-5 (`director-cierre-parte-2.md`). Rama local `local/bloque-3`, desd
 | 6 | `26ebb5a2` | Limpieza B (R34-2), el aviso A14, y este informe |
 | 7 | `264252cb` | Los arreglos de la revisión del bloque (§7) |
 | 8 | `c6bf1a03` | La unión de la línea principal (`f7bce598`), sin conflictos |
-| 9 | este | El informe al día |
+| 9 | `05c5d4de` | El informe al día |
+| 10 | `ad38af41` | `jvm-check` compila (R42-5, §8) |
 
 Entre el 1 y el 2, **emulador-subida** no puede salir en verde: el guion anterior actualizaba la 2.1.2 encima. La CI se lanza en la punta.
 
@@ -64,7 +65,7 @@ Al pasar del commit 4 al 5 en un árbol ya compilado, la compilación incrementa
 - **Nada en Android.** Faltan, para la CI de la punta: el caso D, **emulador** y **prueba-abort** en API 33 y 36 (con `ComprobarArt` y FA0-10 en API 33, nuevos ahí) y **emulador-16k** en 36.
 - El caso D, con lo añadido en §7, solo tiene `bash -n`, la autoprueba de `subida.py` y un ensayo completo con las lecturas de pantalla y las órdenes a Android sustituidas: prueba el orden de los pasos, no que la pantalla los tenga. Es fácil que la primera pasada pida ajustes de textos o de esperas.
 - **reproducible** y el tamaño de las `.so` con `--platform 33`. Si cambia FA0-10, **reproducible** o crece alguna `.so`, vuelve al director. El commit 4 se deshace solo: comprobado con `git apply -R --check` sobre la punta.
-- Las suites enteras, Miri y los tests del núcleo: el código de `nucleo/` no cambia.
+- La suite entera de `:app`, Miri y los tests del núcleo: el código de `nucleo/` no cambia. `jvm-check` entero, desde §8.
 - `shellcheck`, que no está en esta máquina.
 
 ## 6. Dudas para el director
@@ -94,6 +95,16 @@ Al pasar del commit 4 al 5 en un árbol ya compilado, la compilación incrementa
 **El tiempo de `emulador-subida`.** Los topes sumaban 70 minutos (10, 15 y 45) de los 75 del trabajo. Lo medido es menos: el paso de los casos A, B y C tardó 13 min 12 s en la CI #200 y 14 min 6 s en la #207. En el ensayo esos casos hacen 205 lecturas de pantalla, unos 4 s cada una. El caso D hace 266, y 373 con lo de B-4: unos 26 minutos, estimados. Con 45 cabía, pero con poco margen para una máquina lenta: el paso sube a 60 y el trabajo, a 90. Va en el mismo paso porque sigue con la misma instalación.
 
 **Tests de la ronda:** los rojos de arriba y el del guion anterior con el test nuevo, un fallo cada uno. Con todo, y tras unir la línea principal, las 97 clases que leen archivos del repositorio: 1260 tests, 0 fallos, 0 saltados. `:app:testPruebaCampoUnitTest` (`app.seguridad.pruebacampo.*`): BUILD SUCCESSFUL.
+
+## 8. `jvm-check` (R42-5)
+
+En la CI #211, `jvm-check` no compilaba: la guarda de versiones de `PlatformSourcesTest`, del commit 5, usaba `android.os.Build` y una constante de `ui/`, y esa suite no tiene ninguna de las dos. Lo dirigido se había pasado solo por `:app`, así que aquí no se vio.
+
+`ad38af41` pone en el test una tabla de nombres a números (`PlatformSourcesTest.kt:1215`), de Android 8 a 16, y `TRANSPARENT_MIN_SDK` a 34, que ata `WallpaperWindowTest.kt:65`. Un nombre que no está se rechaza, como antes, y los ejemplos no cambian. Solo toca ese archivo.
+
+- `./gradlew -p jvm-check test`, entero: 236 clases, 3231 tests, 0 fallos, 0 saltados. No había más fallos detrás.
+- `:app`, `PlatformSourcesTest` y `WallpaperWindowTest`: 70 tests, 0 fallos.
+- `scripts/check-cabeceras.sh`: 706 archivos, sin fallos.
 
 ## Revisión experto-seguridad-cripto
 
