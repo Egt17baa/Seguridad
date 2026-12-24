@@ -4,7 +4,6 @@ package app.seguridad
 
 import android.content.Intent
 import android.graphics.Color
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -16,7 +15,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.seguridad.android.clearStaleCopy
 import app.seguridad.android.secureWindow
 import app.seguridad.ui.AppNavHost
-import app.seguridad.ui.ClipboardHistoryNotice
 import app.seguridad.ui.NoLearningInput
 import app.seguridad.ui.NucleoAbiScreen
 import app.seguridad.ui.theme.SeguridadTheme
@@ -80,10 +78,9 @@ class MainActivity : FragmentActivity() {
                     applyWindowLook(window, windowLook, opaqueBackground)
                     onDispose { }
                 }
-                // A7: no keyboard learns from any field, dialogs included. A14: the clipboard notice, for every screen.
+                // A7: no keyboard learns from any field, dialogs included.
                 NoLearningInput {
                     AppNavHost(container)
-                    ClipboardHistoryNotice(container)
                 }
             }
         }
@@ -110,25 +107,12 @@ class MainActivity : FragmentActivity() {
      * other app. Losing the top position to it starts the same backstop as a picker ([AWAY_BACKSTOP_MS], counted from
      * this moment with «Al salir»; the app-wide idle ticker checks it), and «PIN y códigos» counts the time away. The
      * app's own dialogs and menus are windows of this activity and never change it; a picker or the scanner already has
-     * the backstop. Back on top, the time away is checked first, as in onStart. Android 10+; before, only one app is
-     * resumed, so onPause and onResume tell it.
+     * the backstop. Back on top, the time away is checked first, as in onStart.
      */
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
         if (!nucleoListo) return
         awayInMultiWindow(!isTopResumedActivity)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        if (!nucleoListo) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) awayInMultiWindow(true)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (!nucleoListo) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) awayInMultiWindow(false)
     }
 
     private fun awayInMultiWindow(away: Boolean) {
@@ -154,8 +138,6 @@ class MainActivity : FragmentActivity() {
         // a fold or a resize re-creates the activity without leaving the app: it stays in the foreground (there is no
         // lock then either, and onStart sets it to true again right after).
         if (!isChangingConfigurations) container.foreground = false
-        // A14: a copy waiting for the notice is dropped on leaving the app, whether or not the vault was open.
-        if (!VaultLock.keepOpenOnce && !isChangingConfigurations) container.clipboardNotice.drop()
         // 2.0, task 6 (review m-1): the copy in two steps offers the password on the return from outside the app. Audit
         // B-4: here the lock below ends the offer anyway (leaving always locks); the offer lives only in split screen or a
         // floating window, where another app taking the focus marks it (container.leftForAnotherApp).

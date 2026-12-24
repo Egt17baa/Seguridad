@@ -935,7 +935,7 @@ jobs:
           flags="-C link-arg=-Wl,-z,max-page-size=16384 --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup --remap-path-prefix=$PWD=/nucleo"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="$flags" CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="$flags" CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="$flags"
           echo "NUCLEO_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
-          cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$RUNNER_TEMP/jniLibs" build --release --locked
+          cargo ndk --platform 33 -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$RUNNER_TEMP/jniLibs" build --release --locked
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/arm64-v8a/libclavero_nucleo.so" aarch64-linux-android
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/armeabi-v7a/libclavero_nucleo.so" armv7-linux-androideabi
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/x86_64/libclavero_nucleo.so" x86_64-linux-android
@@ -1010,7 +1010,7 @@ jobs:
           export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="$NUCLEO_RUSTFLAGS"
           for feature in test-rng:CLAVERO_FEATURE_TEST_RNG canario:CLAVERO_FEATURE_CANARIO prueba-abort:CLAVERO_FEATURE_PRUEBA_ABORT prueba-campo:CLAVERO_FEATURE_PRUEBA_CAMPO; do
             nombre="${feature%%:*}" marca="${feature##*:}"
-            cargo ndk --platform 26 -t x86_64 -o "$RUNNER_TEMP/marcador-$nombre" build --release --locked --features "$nombre" --target-dir "target/marcador-$nombre"
+            cargo ndk --platform 33 -t x86_64 -o "$RUNNER_TEMP/marcador-$nombre" build --release --locked --features "$nombre" --target-dir "target/marcador-$nombre"
             if salida="$(bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/marcador-$nombre/x86_64/libclavero_nucleo.so" 2>&1)"; then
               echo "::error::comprobar-so.sh ha aceptado una .so de release con $nombre."
               exit 1
@@ -1155,8 +1155,8 @@ jobs:
           apk=app/build/outputs/apk/pruebaAbort/app-pruebaAbort.apk
           build_tools="$ANDROID_HOME/build-tools/37.0.0"
           badging="$("$build_tools/aapt2" dump badging "$apk")"
-          if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebaabort'" <<< "$badging"; then
-            echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebaabort."
+          if ! grep -q "^package: name='io.github.egt17baa.clavero.pruebaabort'" <<< "$badging"; then
+            echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.clavero.pruebaabort."
             exit 1
           fi
           if grep -q '^application-debuggable' <<< "$badging"; then
@@ -1208,6 +1208,12 @@ jobs:
     needs: [build, prueba-abort]
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      # One Android in red does not cut the other.
+      fail-fast: false
+      matrix:
+        # R34-4: Android 13, the lowest one of 3.0, and Android 16. 14 and 15 are not measured.
+        imagen: [4k33, 4k]
     permissions:
       contents: read
     steps:
@@ -1230,7 +1236,9 @@ jobs:
       - name: Probe (KVM and the emulator)
         id: arranque
         if: ${{ !cancelled() }}
-        run: bash scripts/emulador/arrancar.sh
+        env:
+          IMAGEN: ${{ matrix.imagen }}
+        run: bash scripts/emulador/arrancar.sh "$IMAGEN"
 
       - name: Probe (the start and adb root)
         id: sonda
@@ -1277,14 +1285,14 @@ jobs:
         timeout-minutes: 15
         run: bash scripts/emulador/fa0-08.sh Clavero.apk
 
-  # 3.0, part P, task P.1 (R6-8): the published 2.1.2, checked and signed again with the test key, updated to the APK of
-  # build in Google's image, with a vault made there: the copy from before 3.0 is that vault, byte for byte. The same rules
-  # as emulador-16k; the image is downloaded every time and never cached or uploaded (O-6 of the Abogado).
+  # 3.0, R28-3 (case D): the published 2.1.2, checked, and the APK of build, installed at once in Google's image, and two
+  # vaults that go from one to the other by their copies, with the README's steps. The same rules as emulador-16k; the image is
+  # downloaded every time and never cached or uploaded (O-6 of the Abogado).
   emulador-subida:
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 == ''
     needs: [build]
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
@@ -1296,7 +1304,7 @@ jobs:
         with:
           name: Clavero-apk-prueba
 
-      - name: The published 2.1.2 (sum, certificate, version and commit), signed again with the test key
+      - name: The published 2.1.2 (sum, certificate, version and commit)
         timeout-minutes: 10
         run: bash scripts/emulador/apk-2.1.2.sh "$RUNNER_TEMP/publicado"
 
@@ -1307,9 +1315,11 @@ jobs:
         timeout-minutes: 15
         run: bash scripts/emulador/esperar.sh
 
-      - name: The update, with a folder of copies, by hand and without a copy
-        timeout-minutes: 45
-        run: bash scripts/emulador/subida.sh "$RUNNER_TEMP/publicado/publicado.apk" "$RUNNER_TEMP/publicado/clavero-2.1.2.apk" Clavero.apk
+      # About 26 minutes, by its readings of the screen (some 4 s each in the runs of the cases before it): the limit is more
+      # than twice that. A step that fails ends by itself, 90 s after the last thing it saw.
+      - name: The move from the 2.1.2 to 3.0, with the two installed, and then 3.0 on its own
+        timeout-minutes: 60
+        run: bash scripts/emulador/subida.sh "$RUNNER_TEMP/publicado/publicado.apk" Clavero.apk
 
   # 3.0, task S (parts P and 0 bis): Google's image with Gboard, TalkBack and the file picker, and the probe that says what
   # can be tested on it: seven answers in one run, yes or no, and red only if one is missing or a control fails. Before it, the
@@ -1467,8 +1477,8 @@ jobs:
           apk=app/build/outputs/apk/pruebaCampo/app-pruebaCampo.apk
           build_tools="$ANDROID_HOME/build-tools/37.0.0"
           badging="$("$build_tools/aapt2" dump badging "$apk")"
-          if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebacampo'" <<< "$badging"; then
-            echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebacampo."
+          if ! grep -q "^package: name='io.github.egt17baa.clavero.pruebacampo'" <<< "$badging"; then
+            echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.clavero.pruebacampo."
             exit 1
           fi
           if grep -q '^application-debuggable' <<< "$badging"; then

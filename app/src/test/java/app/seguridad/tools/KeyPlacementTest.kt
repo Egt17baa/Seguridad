@@ -38,14 +38,11 @@ class KeyPlacementTest {
     }
 
     @Test
-    fun strongBoxOnlyWhenPresentAndNewEnoughAndNotFailed() {
-        for (has in listOf(false, true)) for (sdk in listOf(27, 28)) for (failed in listOf(false, true)) {
-            val expected = if (has && sdk >= 28 && !failed) KeyLevel.STRONGBOX else KeyLevel.TEE
-            assertEquals("has=$has sdk=$sdk failed=$failed", expected, firstAttempt(has, sdk, failed))
+    fun strongBoxOnlyWhenPresentAndNotFailed() {
+        for (has in listOf(false, true)) for (failed in listOf(false, true)) {
+            val expected = if (has && !failed) KeyLevel.STRONGBOX else KeyLevel.TEE
+            assertEquals("has=$has failed=$failed", expected, firstAttempt(has, failed))
         }
-        // Newer versions keep trying StrongBox; older ones never do, whatever the phone says.
-        assertEquals(KeyLevel.STRONGBOX, firstAttempt(hasStrongBox = true, sdk = 37, strongBoxFailedBefore = false))
-        assertEquals(KeyLevel.TEE, firstAttempt(hasStrongBox = true, sdk = 26, strongBoxFailedBefore = false))
     }
 
     @Test
@@ -122,16 +119,6 @@ class KeyPlacementTest {
         // recorded, the fingerprint stays on.
         assertFalse(unlockBlamesStrongBox(UnlockFailure.PROMPT_ERROR))
         assertEquals(PromptErrorKind.HARDWARE, promptErrorKind(PROMPT_ERROR_VENDOR))
-    }
-
-    @Test
-    fun beforeApi31SecureHardwareIsStrongBoxOnlyIfCreatedThere() {
-        // KeyInfo before Android 12 only says «inside secure hardware»: StrongBox comes from how the key was created.
-        assertEquals(KeyLevel.STRONGBOX, legacyKeyLevel(insideSecureHardware = true, createdInStrongBox = true))
-        assertEquals(KeyLevel.TEE, legacyKeyLevel(insideSecureHardware = true, createdInStrongBox = false))
-        // Out of secure hardware is software, whatever was asked for.
-        assertEquals(KeyLevel.SOFTWARE, legacyKeyLevel(insideSecureHardware = false, createdInStrongBox = true))
-        assertEquals(KeyLevel.SOFTWARE, legacyKeyLevel(insideSecureHardware = false, createdInStrongBox = false))
     }
 
     @Test

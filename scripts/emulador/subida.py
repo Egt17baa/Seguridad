@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
-# 3.0, part P, task P.1 (R6-8): what apk-2.1.2.sh and subida.sh compare and read. Only Python's standard library.
+# 3.0, part P, task P.1, and R28-3: what subida.sh compares and reads. Only Python's standard library.
 #
 #   subida.py autoprueba                         everything below against made-up data (it must find and not find)
-#   subida.py entradas <a.apk> <b.apk>           the same entries, in the same order, with the same bytes
 #   subida.py copia <x.sgbak> <vault.bin>        the copy's vault.json is that vault, byte for byte
 #   subida.py nodo <ui.xml> <package> <text>...  «x y 1|0» of the first node with one of those texts (1: enabled)
 #   subida.py empieza <ui.xml> <package> <text>  the same, of a text that starts so
+#   subida.py acaba <ui.xml> <package> <text>    the same, of a text that ends so
 #   subida.py nombra <ui.xml> <package> <word>   the same, of a text with that word in it
 #   subida.py campo <ui.xml> <package> <label>   «x y length» of the text field with that label
 #   subida.py enfocado <ui.xml> <package> <label>  «x y 1|0»: whether that field has the focus
+#   subida.py unico <ui.xml> <package>           «x y length» of the only text field of that package
 #   subida.py donde <ui.xml> <package> <text>... which screen it is: the packages, how many nodes and fields they have,
 #                                                which of those fixed texts are there, the buttons of that package by the
 #                                                texts written in the app's code (the others are only counted, and one with
@@ -41,7 +42,7 @@ class No(Exception):
     """It was read, and the answer is no; its text is fixed."""
 
 
-# --- The APK and the copy ---
+# --- The copy ---
 
 def abre_zip(origen, que):
     try:
@@ -62,18 +63,6 @@ def resumen(origen, que):
     return lista
 
 
-def iguales(a, b):
-    una, otra = resumen(a, "El primer APK"), resumen(b, "El segundo APK")
-    if not una:
-        raise No("El primer APK no tiene entradas")
-    if [n for n, _, _ in una] != [n for n, _, _ in otra]:
-        raise No("Los dos APK no tienen las mismas entradas")
-    distintas = sum(x != y for x, y in zip(una, otra))
-    if distintas:
-        raise No(f"{distintas} de {len(una)} entradas son distintas")
-    return len(una)
-
-
 def copia_de(copia, boveda):
     """[copia] is a seguridad-backup copy (Backup.kt) whose vault.json is exactly [boveda]."""
     if not boveda:
@@ -83,7 +72,7 @@ def copia_de(copia, boveda):
         raise No("El archivo no es una copia de Clavero")
     with abre_zip(copia, "La copia") as z:
         if z.read("vault.json") != boveda:
-            raise No("La bóveda de la copia no es la de antes de actualizar")
+            raise No("La bóveda de la copia no es la de la app que la hizo")
 
 
 # --- The screen ---
@@ -140,6 +129,10 @@ def empieza(raiz, paquete, prefijo):
     return busca(raiz, paquete, lambda t: t.startswith(prefijo.casefold()))
 
 
+def acaba(raiz, paquete, final):
+    return busca(raiz, paquete, lambda t: t.endswith(final.casefold()))
+
+
 def nombra(raiz, paquete, palabra):
     return busca(raiz, paquete, lambda t: palabra.casefold() in re.split(r"[^\w-]+", t))
 
@@ -169,6 +162,13 @@ def campo(raiz, paquete, etiqueta):
 def enfocado(raiz, paquete, etiqueta):
     n = halla_campo(raiz, paquete, etiqueta)
     return *medio(caja(n)), int(n.get("focused") == "true")
+
+
+def unico(raiz, paquete):
+    campos = [n for n, _ in recorre(raiz) if n.get("package") == paquete and n.get("class") == CAMPO and caja(n)]
+    if len(campos) != 1:
+        raise No("No hay un solo campo")
+    return *medio(caja(campos[0])), len(campos[0].get("text") or "")
 
 
 def fijos_de(fuente):
@@ -299,7 +299,6 @@ def sale(f, *args):
 
 def autoprueba():
     app = lee_ventana(APP.encode())
-    a = hace_zip(("a", b"uno"), ("b", b"dos"))
     marca = ("seguridad-backup", b"1\n")
     copia = hace_zip(marca, ("vault.json", b"{boveda}"))
     contenido = hashlib.sha512(b"inventado").digest() * 4
@@ -310,12 +309,6 @@ def autoprueba():
         return io.BytesIO(bytes(datos))
 
     casos = [
-        ("entradas iguales", sale(iguales, z(a), z(a)), 2),
-        ("entradas, un contenido", sale(iguales, z(a), z(hace_zip(("a", b"uno"), ("b", b"DOS")))), "no"),
-        ("entradas, una de más", sale(iguales, z(a), z(hace_zip(("a", b"uno"), ("b", b"dos"), ("c", b"")))), "no"),
-        ("entradas, otro orden", sale(iguales, z(a), z(hace_zip(("b", b"dos"), ("a", b"uno")))), "no"),
-        ("entradas, dos vacíos", sale(iguales, z(hace_zip()), z(hace_zip())), "no"),
-        ("entradas, no es un ZIP", sale(iguales, z(a), z(b"nada")), "ilegible"),
         ("copia igual", sale(copia_de, z(copia), b"{boveda}"), None),
         ("copia, otra bóveda", sale(copia_de, z(copia), b"{boveda} "), "no"),
         ("copia, sin la marca", sale(copia_de, z(hace_zip(("vault.json", b"{boveda}"))), b"{boveda}"), "no"),
@@ -331,12 +324,17 @@ def autoprueba():
         ("nodo, no lo escrito en un campo", sale(nodo, app, "app.prueba", "Correo"), "no"),
         ("empieza", sale(empieza, app, "app.selector", "Allow "), (500, 950, 1)),
         ("empieza, no", sale(empieza, app, "app.prueba", "Allow "), "no"),
+        ("acaba", sale(acaba, app, "app.selector", " in Copias-1?"), (500, 950, 1)),
+        ("acaba, no a medias", sale(acaba, app, "app.selector", "Allow"), "no"),
         ("nombra", sale(nombra, app, "app.selector", "Copias-1"), (500, 950, 1)),
         ("nombra, la palabra entera", sale(nombra, app, "app.selector", "Copias"), "no"),
         ("campo, la etiqueta dentro", sale(campo, app, "app.prueba", "Clave"), (500, 150, 4)),
         ("campo, la etiqueta encima", sale(campo, app, "app.prueba", "Repítela"), (500, 350, 0)),
         ("campo que no está", sale(campo, app, "app.prueba", "Usuario"), "no"),
         ("campo, no un botón", sale(campo, app, "app.prueba", "Crear"), "no"),
+        ("unico, varios", sale(unico, app, "app.prueba"), "no"),
+        ("unico, ninguno", sale(unico, app, "app.selector"), "no"),
+        ("unico", sale(unico, ET.fromstring(BOTONES), "app.prueba"), (4, 4, 7)),
         ("enfocado", sale(enfocado, app, "app.prueba", "Clave"), (500, 150, 1)),
         ("enfocado, no", sale(enfocado, app, "app.prueba", "Repítela"), (500, 350, 0)),
         ("donde", donde(app, "app.prueba", "Crear", "Correo", "Use this folder", "Allow"), ("En la ventana: app.prueba (10 nodos, 3 campos), app.selector (2 nodos, 0 campos); "
@@ -371,13 +369,9 @@ def pantalla(f):
     return lambda ruta, *args: print(*f(lee_ventana(lee(ruta)), *args))
 
 
-def entradas(a, b):
-    print(f"{iguales(a, b)} entradas iguales.")
-
-
 def copia(archivo, boveda):
     copia_de(archivo, lee(boveda))
-    print("La copia lleva la bóveda de antes de actualizar, byte a byte.")
+    print("La copia lleva la bóveda de la app que la hizo, byte a byte.")
 
 
 def ficha(ruta, paquete):
@@ -385,16 +379,16 @@ def ficha(ruta, paquete):
 
 
 ORDENES = {
-    "autoprueba": (autoprueba, 0, 0), "entradas": (entradas, 2, 2), "copia": (copia, 2, 2),
-    "nodo": (pantalla(nodo), 3, 9), "empieza": (pantalla(empieza), 3, 3), "nombra": (pantalla(nombra), 3, 3),
-    "campo": (pantalla(campo), 3, 3), "enfocado": (pantalla(enfocado), 3, 3), "donde": (pantalla(lambda *args: donde(*args, fijos=textos_fijos())), 3, 99), "instalado": (ficha, 2, 2),
+    "autoprueba": (autoprueba, 0, 0), "copia": (copia, 2, 2),
+    "nodo": (pantalla(nodo), 3, 9), "empieza": (pantalla(empieza), 3, 3), "acaba": (pantalla(acaba), 3, 3), "nombra": (pantalla(nombra), 3, 3),
+    "campo": (pantalla(campo), 3, 3), "enfocado": (pantalla(enfocado), 3, 3), "unico": (pantalla(unico), 2, 2), "donde": (pantalla(lambda *args: donde(*args, fijos=textos_fijos())), 3, 99), "instalado": (ficha, 2, 2),
 }
 
 
 def main(args):
     orden, menos, mas = ORDENES.get(args[0] if args else "", (None, 0, 0))
     if not orden or not menos <= len(args) - 1 <= mas:
-        print("uso: subida.py autoprueba|entradas|copia|nodo|empieza|nombra|campo|enfocado|donde|instalado … (véase la cabecera)", file=sys.stderr)
+        print("uso: subida.py autoprueba|copia|nodo|empieza|acaba|nombra|campo|enfocado|unico|donde|instalado … (véase la cabecera)", file=sys.stderr)
         sys.exit(2)
     try:
         orden(*args[1:])

@@ -114,24 +114,13 @@ fun redactTargetSize(w: Int, h: Int): Pair<Int, Int>? {
     return tw.toInt() to th.toInt()
 }
 
-/**
- * Android 8 has no ImageDecoder: BitmapFactory's inSampleSize, the smallest power of two that brings a [w]×[h] image to
- * at most [MAX_REDACT_PIXELS]. Each side is rounded up (libjpeg does), so the decoded image is never over the limit.
- */
-fun redactSampleSize(w: Int, h: Int): Int {
-    require(w > 0 && h > 0)
-    var s = 1L
-    while (((w + s - 1) / s) * ((h + s - 1) / s) > MAX_REDACT_PIXELS) s *= 2
-    return s.toInt()
-}
-
 /** Megapixels for «se ha reducido a unos N megapíxeles», rounded, and never 0. */
 fun redactMegapixels(w: Int, h: Int): Int = max(1L, (w.toLong() * h / 1_000_000.0).roundToLong()).toInt()
 
 /**
  * False when a [w]×[h] header is not worth decoding: a side over [MAX_DECLARED_SIDE], more than [MAX_DECLARED_PIXELS],
- * or a size that is not positive. Checked from the header alone (ImageDecoder's header listener, BitmapFactory's
- * bounds), so a hostile file stops before its pixels are inflated.
+ * or a size that is not positive. Checked from the header alone (ImageDecoder's header listener),
+ * so a hostile file stops before its pixels are inflated.
  */
 fun declaredSizeAllowed(w: Int, h: Int): Boolean =
     w in 1..MAX_DECLARED_SIDE && h in 1..MAX_DECLARED_SIDE && w.toLong() * h <= MAX_DECLARED_PIXELS

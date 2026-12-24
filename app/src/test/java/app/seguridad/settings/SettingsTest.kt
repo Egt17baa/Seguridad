@@ -305,12 +305,8 @@ class SettingsTest {
         assertFalse(store().apply { load() }.settings.value.missionsOff)
     }
 
-    @Test fun clipboardHistoryNoticeIsNotAcceptedByDefault() {
-        assertFalse(Settings().clipboardHistoryNoticeAccepted)
-    }
-
-    /** A settings.json as 1.2.2 wrote it (only the values that are not the default), before the A14 notice existed. */
-    @Test fun a122FileWithoutTheNoticeFieldStillLoads() = runTest {
+    /** A settings.json as 1.2.2 wrote it (only the values that are not the default). */
+    @Test fun a122FileStillLoads() = runTest {
         file().writeText(
             """{"lockAfter":"MIN_1","clipboard":"S15","theme":"SYSTEM","noticeAccepted":true,""" +
                 """"autoBackupUri":"content://com.android.externalstorage.documents/tree/primary%3ACopias",""" +
@@ -323,7 +319,6 @@ class SettingsTest {
         assertEquals(ClipboardClear.S15, s.clipboard)
         assertTrue(s.noticeAccepted)
         assertEquals(listOf("doc:1", "doc:2"), s.principal.autoBackupCopies)
-        assertFalse(s.clipboardHistoryNoticeAccepted)
     }
 
     // M2, M4: a request saved by 1.2.x has neither targets nor what was told: it still reads, as a request without targets.
@@ -341,11 +336,6 @@ class SettingsTest {
         val back = store().apply { load() }.settings.value.principal
         assertEquals(listOf("doc:1"), back.autoBackupReplaceTargets)
         assertEquals(listOf("x"), back.autoBackupReplaceTold)
-    }
-
-    @Test fun clipboardHistoryNoticeAcceptancePersists() = runTest {
-        store().apply { load(); update { it.copy(clipboardHistoryNoticeAccepted = true) } }
-        assertTrue(store().apply { load() }.settings.value.clipboardHistoryNoticeAccepted)
     }
 
     @Test fun corruptFileFallsBackToDefaults() = runTest {

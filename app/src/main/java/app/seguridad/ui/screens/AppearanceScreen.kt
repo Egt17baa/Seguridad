@@ -87,7 +87,7 @@ import app.seguridad.vault.TagPalette
 import kotlinx.coroutines.launch
 
 // 2.0, task 5 bis: the texts of Ajustes → «Aspecto» (minimal text, M-3: a line on view, the rest under «Más información»).
-// «Cristal» is only the name of a style here (O-C4); the blur is said to work from Android 12; nothing promises contrast
+// «Cristal» is only the name of a style here (O-C4); nothing promises contrast
 // as a guarantee (O-C6); the wallpaper's colours as O-C5 words them.
 // 2.1, Aspecto (task 4): the five lines and the folded texts are the §4 of the Abogado's opinion, word for word
 // (sdd-2.1/abogado-2.1-aspecto.md): the blur only of the three translucent styles (O-A5), «la imagen del fondo de
@@ -100,11 +100,11 @@ internal const val STYLE_GLASS_SHORT = "Cristal: paneles translúcidos sobre un 
 internal const val STYLE_GLASS_STRONG_SHORT = "Vidrio: como «Cristal», con paneles más translúcidos y bordes iluminados."
 internal const val STYLE_TRANSPARENT_SHORT = "Transparente: deja ver, atenuado, el fondo de pantalla del móvil detrás de la app."
 // 2.1.1, task 4 (O-6 of sdd-2.1.1/abogado-2.1.1-diseno.md, rewritten for the owner's option B): the bottom bar floats over the
-// app's background, never over the content, and from Android 12 blurs that background like the other bars. It does not say
+// app's background, never over the content, and blurs that background like the other bars. It does not say
 // the capsule is «always» more translucent (with «Personalizado» or the wallpaper colours it is only never more opaque than the
 // 2.1 bar) nor that the pill «se funde»; for the Abogado's final review.
-internal const val STYLE_MORE = "En «Cristal», «Vidrio» y «Transparente», la barra de abajo flota sobre el fondo de la app. Desde Android 12, " +
-    "esa barra, las demás barras y los diálogos difuminan el fondo de la app que tienen detrás; en Android 8 a 11 son más opacos. " +
+internal const val STYLE_MORE = "En «Cristal», «Vidrio» y «Transparente», la barra de abajo flota sobre el fondo de la app. " +
+    "Esa barra, las demás barras y los diálogos difuminan el fondo de la app que tienen detrás. " +
     "«Degradado» tiene la misma barra flotante, opaca. «Degradado» y «Sólido» no tienen transparencias. «Reducir transparencias» " +
     "y «Alto contraste» hacen opacos todos los paneles, y «Alto contraste» quita también los bordes iluminados de «Vidrio»."
 internal const val STYLE_TRANSPARENT_MORE = "La app no lee la imagen del fondo de pantalla ni pide permisos: Android la dibuja detrás " +
@@ -112,9 +112,8 @@ internal const val STYLE_TRANSPARENT_MORE = "La app no lee la imagen del fondo d
     "Con un fondo de pantalla animado, el móvil puede gastar algo más de batería. En pantalla dividida o en una ventana " +
     "flotante, el fondo de pantalla no se ve. Como en toda la app, sin capturas de pantalla. Con «Reducir transparencias» " +
     "o «Alto contraste», el fondo de pantalla deja de verse."
-internal const val WALLPAPER_SHORT = "Usa los colores que Android calcula del fondo de pantalla (desde Android 12)."
+internal const val WALLPAPER_SHORT = "Usa los colores que Android calcula del fondo de pantalla."
 internal const val WALLPAPER_MORE = "La app no lee la imagen del fondo de pantalla ni pide permisos. Ajusta los tonos para que el texto tenga contraste suficiente."
-internal const val WALLPAPER_FROM_12 = "«Colores del fondo de pantalla», desde Android 12."
 // F-1 of the final audit (owner decision (b), 24-11-2026): «Transparente» only from Android 14; for the Abogado's final review.
 internal const val TRANSPARENT_FROM_14 = "«Transparente», desde Android 14."
 internal const val CUSTOM_SHORT = "Elige el acento, el fondo y la intensidad del cristal, y pulsa «Aplicar»."
@@ -158,7 +157,7 @@ private fun ThemeMode.modeLabel() = when (this) {
 
 /** The line of Ajustes that sums up the look: «Cristal · Noche · Oscuro». */
 internal fun appearanceSummary(s: Settings, sdk: Int = Build.VERSION.SDK_INT): String =
-    "${shownStyle(s.style, sdk).label()} · ${shownPalette(s.palette, s.custom, sdk).label()} · ${s.theme.modeLabel()}"
+    "${shownStyle(s.style, sdk).label()} · ${shownPalette(s.palette, s.custom).label()} · ${s.theme.modeLabel()}"
 
 /**
  * Ajustes → «Aspecto»: the mode, the style, the palette («Personalizado» with its preview before it is applied),
@@ -190,7 +189,6 @@ fun AppearanceScreen(store: SettingsStore, onBack: () -> Unit) {
     var glass by rememberSaveable { mutableStateOf(saved.glass) }
     val draft = remember(accent, background, glass) { fixContrast(CustomPalette(accent, background, glass)) }
     val customOpen = editing || (settings.palette == PaletteId.CUSTOM && settings.custom != null)
-    val wallpaperOffered = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     BackScaffold(APPEARANCE_TITLE, onBack, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         Column(
@@ -212,11 +210,9 @@ fun AppearanceScreen(store: SettingsStore, onBack: () -> Unit) {
                 if (Build.VERSION.SDK_INT < TRANSPARENT_MIN_SDK) Hint(TRANSPARENT_FROM_14)
             }
             Section(SettingItem.PALETTE.title) {
-                val offered = PaletteId.entries.filter { it != PaletteId.WALLPAPER || wallpaperOffered }
-                // Review M-5: what is drawn is what is marked (the wallpaper's colours before Android 12, or a
-                // «Personalizado» without tones, are drawn as «Noche»).
-                val shown = if (customOpen) PaletteId.CUSTOM else shownPalette(settings.palette, settings.custom, Build.VERSION.SDK_INT)
-                Choices(offered, shown, { it.label() }) { v ->
+                // Review M-5: what is drawn is what is marked (a «Personalizado» without tones is drawn as «Noche»).
+                val shown = if (customOpen) PaletteId.CUSTOM else shownPalette(settings.palette, settings.custom)
+                Choices(PaletteId.entries, shown, { it.label() }) { v ->
                     if (v == PaletteId.CUSTOM) {
                         editing = true
                     } else {
@@ -228,7 +224,6 @@ fun AppearanceScreen(store: SettingsStore, onBack: () -> Unit) {
                     Hint(WALLPAPER_SHORT)
                     MoreInfo { Hint(WALLPAPER_MORE) }
                 }
-                if (!wallpaperOffered) Hint(WALLPAPER_FROM_12)
             }
             if (customOpen) {
                 Section(PaletteId.CUSTOM.label()) {

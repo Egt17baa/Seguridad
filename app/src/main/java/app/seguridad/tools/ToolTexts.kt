@@ -162,16 +162,6 @@ const val PHOTO_TOO_LARGE =
     "La foto es demasiado grande para convertirla: pasa de 260 megapíxeles o de 32.768 píxeles de lado. No se ha " +
         "guardado nada."
 
-/**
- * M-3: [PHOTO_UNSUPPORTED] suggests HEIC, which needs ImageDecoder (Android 9, API 28); minSdk is 26. Below it the
- * screens show this one instead. The pure code still throws [PHOTO_UNSUPPORTED]: only the text shown changes.
- */
-const val PHOTO_UNSUPPORTED_BEFORE_ANDROID_9 =
-    "Este formato no se admite en este móvil. Usa una foto JPEG, PNG o WebP: las HEIC necesitan Android 9 o posterior."
-
-/** The unsupported-format text for Android API [sdk] (Build.VERSION.SDK_INT): HEIC only where it can be converted. */
-fun photoUnsupportedText(sdk: Int): String = if (sdk >= 28) PHOTO_UNSUPPORTED else PHOTO_UNSUPPORTED_BEFORE_ANDROID_9
-
 /** Anexo: «Al terminar»; [list] replaces «[lista]». */
 fun photoDoneText(list: String) =
     "Copia lista, sin estos datos: $list. El original no se ha tocado y sigue teniéndolos: comparte la copia, no el original."
@@ -245,8 +235,7 @@ const val REDACT_DOWNSCALED =
     "La imagen es muy grande y se ha reducido a unos 24 megapíxeles para poder editarla. La copia tendrá ese tamaño."
 
 /**
- * «Si se reduce» with the size it really has: [REDACT_DOWNSCALED] at 24. Android 8 (no ImageDecoder) can only halve
- * the sides, so there it may be fewer (6 at the least), and the annex number would not be true.
+ * «Si se reduce» with the size it really has: [REDACT_DOWNSCALED] at 24.
  */
 fun redactDownscaledText(megapixels: Int) =
     "La imagen es muy grande y se ha reducido a unos $megapixels megapíxeles para poder editarla. La copia tendrá ese " +
@@ -572,17 +561,6 @@ const val FINGERPRINT_ENABLE_INTERRUPTED =
     "La activación de la huella se interrumpió porque cambió la pantalla (por ejemplo, al girar el móvil). Vuelve a " +
         "tocar «Activar huella»."
 
-/** A14: the notice before the first copy of a secret on Android 8 to 12; [seconds] is the time chosen in Ajustes. */
-fun clipboardHistoryNoticeText(seconds: Int): String =
-    "En este Android, el teclado puede guardar lo copiado en su historial. Clavero lo borra del portapapeles a los " +
-        "$seconds s (si Android cierra la app antes, al volver a abrirla), pero no del historial del teclado."
-
-/** A14: copies (and records the notice as accepted). */
-const val CLIPBOARD_HISTORY_ACCEPT = "Entendido, copiar"
-
-/** A14: copies nothing. */
-const val CLIPBOARD_HISTORY_CANCEL = "Cancelar"
-
 /**
  * Herramientas, «Cómo protegemos tus datos», the clipboard line; [seconds] is the time chosen in Ajustes. COV2-5 and
  * TECLADO-3 (audit 1.3.0): only this phone's clipboard is cleared (not a copy synced to other devices), and a copy left
@@ -596,23 +574,19 @@ fun clipboardAboutText(seconds: Int): String =
 /**
  * Ajustes, under «Borrar del portapapeles lo copiado» (replaces «Solo se borra si sigue ahí lo que copiaste desde la
  * app.», which was not true in the background). With the input focus the app reads the clipboard and leaves another
- * copy alone, labelled or not; from Android 10, without it (in the background, or while the other half of a split
+ * copy alone, labelled or not; without it (in the background, or while the other half of a split
  * screen has the focus) it cannot read it and clears it (both timers follow [wipeOwnCopy], F4 review M3; M2 of the
  * keyboard audit). TECLADO-3 and COV2-5 as [clipboardAboutText]; wording from the F4 re-review (N2): «Mientras usas la
- * app» is the input focus, which split screen does not give to both halves.
+ * app» is the input focus, which split screen does not give to both halves. The last sentence is R-1 of the Abogado
+ * (abogado-android-13.md): without the notice of Android 8 to 12, no other text said it.
  */
 const val CLIPBOARD_CLEAR_HINT =
     "Mientras usas la app, solo se borra si sigue ahí lo que copiaste desde ella. Cuando no la usas (está en segundo " +
-        "plano o usas la otra mitad de la pantalla dividida), desde Android 10 la app no puede ver el portapapeles y lo " +
+        "plano o usas la otra mitad de la pantalla dividida), la app no puede ver el portapapeles y lo " +
         "vacía, aunque hayas copiado otra cosa después. Si Android cierra la app antes, lo que copiaste se borra al " +
         "volver a abrirla. Solo se borra en este móvil: si compartes el portapapeles con otros dispositivos, allí puede " +
-        "quedarse."
-
-/** A14: «Entendido, copiar» was tapped but the clipboard refused the copy (nothing was copied). */
-const val CLIPBOARD_COPY_FAILED = "No se ha podido copiar."
-
-/** A14: closes [CLIPBOARD_COPY_FAILED]. */
-const val CLIPBOARD_COPY_FAILED_OK = "Entendido"
+        "quedarse. El teclado puede guardar lo copiado en su historial: Clavero lo marca como dato sensible, pero no puede " +
+        "impedirlo."
 
 /**
  * A15b, on «Cifrar para…» with a file: the name that goes inside, encrypted, is [name] (the real one, or `archivo.<ext>`
@@ -694,7 +668,7 @@ const val LOCK_ON_EXIT_SHORT =
 
 /** Ajustes, on view (final audit of 1.4.2): what [CLIPBOARD_CLEAR_HINT] warns, which is folded. */
 const val CLIPBOARD_CLEAR_SHORT =
-    "Desde Android 10, si no estás usando la app, vacía el portapapeles aunque hayas copiado otra cosa después. Solo lo vacía en este móvil, no en los dispositivos con los que lo compartas."
+    "Si no estás usando la app, vacía el portapapeles aunque hayas copiado otra cosa después. Solo lo vacía en este móvil, no en los dispositivos con los que lo compartas."
 
 /** Ajustes, «Coste de Argon2id»: on view, because it matters before choosing the high cost (code review of 1.4.2). */
 const val KDF_HIGH_SHORT = "Lo cifrado con el coste alto solo se abre en móviles que den a la app al menos 171 MiB de memoria."
@@ -747,7 +721,7 @@ val ALL_TOOL_TEXTS: List<String> = listOf(
     PHOTO_DONE_CONVERTED, PHOTO_DONE_SHORT, "$PHOTO_DONE_CONVERTED $PHOTO_ICC_KEPT.", PHOTO_NOTHING_FOUND,
     PHOTO_HEIF_NOTICE, PHOTO_FILE_NAME_NOTE, PHOTO_SAVE_COPY, SHARE,
     PHOTO_TOO_BIG, PHOTO_TOO_LARGE, PHOTO_SAVE_FAILED, PHOTO_SHARE_FAILED, PHOTO_LOST, photoDoneText("[lista]"),
-    PHOTO_DAMAGED, PHOTO_UNSUPPORTED, PHOTO_UNSUPPORTED_BEFORE_ANDROID_9,
+    PHOTO_DAMAGED, PHOTO_UNSUPPORTED,
     REDACT_TOOL_TITLE, REDACT_TOOL_SUBTITLE, REDACT_EXPLANATION, REDACT_LIMITS, REDACT_DOWNSCALED, redactDownscaledText(6),
     REDACT_PICK, REDACT_PICK_OTHER, REDACT_OPENING, REDACT_RENDERING, REDACT_UNDO, REDACT_REDO, REDACT_TOO_BIG,
     REDACT_TOO_LARGE, REDACT_CHANGED, REDACT_DAMAGED, REDACT_COPY_FAILED, REDACT_LOST,
@@ -781,7 +755,6 @@ val ALL_TOOL_TEXTS: List<String> = listOf(
     AUTO_BACKUP_REPLACED, AUTO_BACKUP_REPLACE_WAITS, CLOCK_CHANGED_TEXT, BIOMETRIC_UNLOCK_FAILED,
     autoBackupUnlistedText(1), autoBackupUnlistedText(2), SETTINGS_NEED_OPEN_VAULT, IMPORT_SETTINGS_FAILED, LOCK_ON_EXIT_HINT, PICKER_REJECTED,
     PICKER_REJECTED_OK,
-    CLIPBOARD_HISTORY_ACCEPT, CLIPBOARD_HISTORY_CANCEL, CLIPBOARD_COPY_FAILED, CLIPBOARD_COPY_FAILED_OK,
     fileNameInsideText("x"), DONT_SEND_FILE_NAME, sameKeyContactsText(2), CLIPBOARD_CLEAR_HINT,
     // Audit 1.3.0, F5 (CADENAS-4, CADENAS-5, CIFRADO-1); «x» is the saved or received name.
     NAME_IMITATES_MARK, cardNameImitatesText("x"),
@@ -806,4 +779,4 @@ val ALL_TOOL_TEXTS: List<String> = listOf(
     AUTO_BACKUP_OLD_NOT_DELETED, AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY, PHOTO_LOCATION_MAYBE_HIDDEN, PASSWORD_CHANGE_SECRETS_HINT,
     // 2.1.2, R-1 of the Abogado's final ruling.
     AUTO_BACKUP_TEMP_LEFT, AUTO_BACKUP_TEMP_LEFT_NO_RETRY,
-) + ClipboardClear.entries.map { clipboardHistoryNoticeText(it.seconds) } + ClipboardClear.entries.map { clipboardAboutText(it.seconds) }
+) + ClipboardClear.entries.map { clipboardAboutText(it.seconds) }

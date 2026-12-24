@@ -814,6 +814,24 @@ class PlatformSourcesTest {
         assertTrue("clearStaleCopy(this)" in code("MainActivity.kt"))
     }
 
+    /**
+     * 3.0, R34-2: every phone of the 3.0 has EXTRA_IS_SENSITIVE, so a copy is always marked before it reaches the clipboard,
+     * and the A14 notice (Android 8 to 12) is gone: no dialog, no copy kept waiting, no setting.
+     */
+    @Test fun `A14 a secret is copied at once, always marked as sensitive`() {
+        val src = code("android/Clipboard.kt")
+        assertTrue("    copyMarked(context, text)\n    onCopied?.invoke()\n" in src)
+        val body = src.substringAfter("private fun copyMarked(").substringBefore("\n}")
+        val mark = body.indexOf("    clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }\n")
+        assertTrue(body, mark > 0 && mark < body.indexOf("    cm.setPrimaryClip(clip)\n"))
+        assertEquals("one way into the clipboard for a secret", 1, Regex("""setPrimaryClip\(""").findAll(src).count())
+        // A 2FA code is worked out at the copy, and what follows it runs only if there was one.
+        assertTrue("copySensitive(context, produce() ?: return, onCopied)" in src)
+        val left = mainDir().walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .filter { Regex("(?i)clipboard_?(history_?)?notice|copyOrAskNotice|A14\\b").containsMatchIn(it.readText()) }.map { it.name }.toList()
+        assertEquals(emptyList<String>(), left)
+    }
+
     @Test fun `COV2-5 the clipboard texts come from ToolTexts and say this phone only`() {
         val tools = code("ui/screens/ToolsScreen.kt")
         assertTrue("clipboardAboutText(settings.clipboard.seconds)" in tools)
@@ -1084,34 +1102,118 @@ class PlatformSourcesTest {
     }
 
     /**
-     * 2.0, task 5 bis: the blur (RenderEffect) only from Android 12 (API 31) and only in ui/theme/Glass.kt, inside one
-     * function marked for API 31 whose every call is behind the version check. Which panels blur (bars, dialogs, never the
-     * rows) is GlassContrastTest's; this is the part the JVM cannot run.
+     * 2.0, task 5 bis: the blur (RenderEffect) only in ui/theme/Glass.kt, inside one function, called only by the panel that
+     * blurs. Which panels blur (bars, dialogs, never the rows) is GlassContrastTest's; this is the part the JVM cannot run.
+     * 3.0, R34-2: without the version check of Android 12, below what the app needs.
      */
-    @Test fun blurOnlyFromApi31() {
+    @Test fun blurOnlyInOneFunctionOfGlass() {
         val blurApi = Regex("""\b(BlurEffect|RenderEffect|renderEffect|setRenderEffect)\b|\.blur\(""")
         val users = mainDir().walkTopDown().filter { it.isFile && it.extension == "kt" }
             .filter { f -> blurApi.containsMatchIn(blank(f.readText()).lines().filterNot { it.trimStart().startsWith("import") }.joinToString("\n")) }
             .map { it.name }.toList()
         assertEquals(listOf("Glass.kt"), users)
         val glass = blank(main("ui/theme/Glass.kt"))
-        val fn = Regex("""@RequiresApi\(Build\.VERSION_CODES\.S\)\s+private fun (\w+)\(""").find(glass) ?: error("no API 31 function")
-        val name = fn.groupValues[1]
-        // The function: from its annotation to the brace that closes its body (its signature has no braces).
+        val name = "blurredBackdrop"
+        val fn = Regex("""private fun $name\(""").find(glass) ?: error("no $name")
+        // The function: from its name to the brace that closes its body (its signature has no braces).
         val body = fn.range.first until closing(glass, glass.indexOf('{', fn.range.last))
         val outside = blurApi.findAll(glass).filter { it.range.first !in body }
             .filterNot { glass.substring(glass.lastIndexOf('\n', it.range.first) + 1, it.range.first).trimStart().startsWith("import") }.toList()
         assertTrue("blur API outside $name: ${outside.map { it.value }}", outside.isEmpty())
-        val src = main("ui/theme/Glass.kt")
         val calls = Regex("""\b$name\(""").findAll(glass).filter { it.range.first !in body }.toList()
-        assertTrue("$name is called", calls.isNotEmpty())
-        for (c in calls) {
-            val line = src.substring(src.lastIndexOf('\n', c.range.first) + 1, src.indexOf('\n', c.range.first))
-            assertTrue("not behind the version check: $line", "Build.VERSION.SDK_INT >= Build.VERSION_CODES.S" in line)
-        }
-        // lookFor decides the blur from the version it is given, and the activity gives it the phone's.
-        assertTrue("blur = !opaque && sdk >= Build.VERSION_CODES.S" in code("ui/theme/Glass.kt"))
+        assertEquals("$name is called once", 1, calls.size)
+        assertTrue("val layer = if (ready) blurredBackdrop(this, look, backdrop, at) else null" in code("ui/theme/Glass.kt"))
+        // lookFor gives the blur to every look that is not opaque, and the activity gives it the phone's version (Android 14).
+        assertTrue("blur = !opaque," in code("ui/theme/Glass.kt"))
         assertTrue("sdk = Build.VERSION.SDK_INT" in code("ui/theme/Theme.kt"))
+    }
+
+    /**
+     * B-1 of the review of the block before part 3: the key of the fingerprint (CRY-A02, D-5) asks for a strong biometric on
+     * every use, never the phone's PIN, and dies when a finger is enrolled. The three calls with their exact values, once each,
+     * in the only key of the app, and none of the calls that would undo them.
+     */
+    @Test fun theFingerprintKeyKeepsItsThreeConditions() {
+        val all = mainDir().walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java") }.map { blank(it.readText()) }.toList()
+        assertEquals(1, all.sumOf { Regex("""KeyGenParameterSpec\.Builder\(|KeyProtection\.Builder\(""").findAll(it).count() })
+        val vault = code("android/BiometricVault.kt")
+        assertEquals(emptyList<String>(), fingerprintKeyProblems(vault))
+        assertEquals(1, all.count { fingerprintKeyProblems(it).isEmpty() })
+        for ((from, to) in listOf(
+            "setUserAuthenticationRequired(true)" to "setUserAuthenticationRequired(false)",
+            "KeyProperties.AUTH_BIOMETRIC_STRONG)" to "KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)",
+            "setInvalidatedByBiometricEnrollment(true)" to "setInvalidatedByBiometricEnrollment(false)",
+            "setUserAuthenticationParameters(0, " to "setUserAuthenticationParameters(30, ",
+            ".setInvalidatedByBiometricEnrollment(true)" to "",
+            "if (strongBox) setIsStrongBoxBacked(true)" to "setUserAuthenticationRequired(false)",
+            "if (strongBox) setIsStrongBoxBacked(true)" to "setUserAuthenticationValidityDurationSeconds(30)",
+        )) {
+            assertTrue(from, from in vault)
+            assertTrue(to, fingerprintKeyProblems(vault.replace(from, to)).isNotEmpty())
+        }
+    }
+
+    /** The calls that say when the key can be used, other than the three of [theFingerprintKeyKeepsItsThreeConditions]. */
+    private fun fingerprintKeyProblems(code: String): List<String> {
+        val calls = Regex("""\bset(?:UserAuthentication\w*|InvalidatedByBiometricEnrollment)\s*\(([^()]*)\)""").findAll(code)
+            .map { it.value.replace(Regex("""\s+"""), " ") }.toList()
+        val expected = listOf(
+            "setUserAuthenticationRequired(true)", "setInvalidatedByBiometricEnrollment(true)",
+            "setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)",
+        )
+        return if (calls == expected) emptyList() else listOf("the calls of the key: $calls")
+    }
+
+    /**
+     * 3.0, R34-2: the app needs Android 13, so nothing in app/src/main compares the phone's version with 33 or less, nor asks
+     * for an API of then, nor has a resource folder for it. Only the comparisons of Android 14 or later stay
+     * (SecureWindow.kt, «Transparente»). What this cannot read (another operand, `in`, `when`) is refused, not let through.
+     */
+    @Test fun noBranchForAnAndroidTheAppIsNotInstalledOn() {
+        val found = mainDir().walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java") }
+            .flatMap { f -> oldVersionBranches(blank(f.readText())).map { "${f.name}: $it" } }.toList()
+        assertTrue(found.joinToString("\n"), found.isEmpty())
+        val res = File(mainDir(), "../../../res").canonicalFile
+        val folders = res.list().orEmpty().toList()
+        assertTrue(folders.toString(), "values" in folders)
+        val old = folders.filter { d -> Regex("""-v(\d+)$""").find(d)?.let { it.groupValues[1].toInt() <= 33 } == true }
+        assertTrue(old.toString(), old.isEmpty())
+        // The guard sees each way of writing one, and lets the ones of Android 14 through.
+        for (bad in listOf(
+            "if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) a()", "if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) a()",
+            "if (SDK_INT > 32) a()", "val old = sdk < 33", "if (28 <= Build.VERSION.SDK_INT) a()", "if (VERSION_CODES.P > Build.VERSION.SDK_INT) a()",
+            "if (Build.VERSION.SDK_INT ==\n 33) a()", "if (Build.VERSION.SDK_INT >= OTHER) a()", "if (Build.VERSION.SDK_INT in 26..40) a()",
+            "if (Build.VERSION.SDK_INT !in 26..40) a()", "when (Build.VERSION.SDK_INT) { }", "@RequiresApi(Build.VERSION_CODES.P)", "@RequiresApi(31)",
+        )) assertEquals(bad, 1, oldVersionBranches(bad).size)
+        for (good in listOf(
+            "if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) a()", "if (Build.VERSION.SDK_INT < TRANSPARENT_MIN_SDK) a()",
+            "if (Build.VERSION.SDK_INT >= 34) a()", "val new = sdk >= TRANSPARENT_MIN_SDK", "a(sdk = Build.VERSION.SDK_INT, b)", "@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)",
+        )) assertEquals(good, emptyList<String>(), oldVersionBranches(good))
+    }
+
+    /**
+     * The comparisons of SDK_INT, or of a parameter `sdk` that takes it, in [code] (without comments or texts) that are not with
+     * Android 14 or later. Its limit (I-3 of the review): it reads names, not values. The version kept under another name
+     * (`val v = Build.VERSION.SDK_INT; if (v < 31)`), given to a function whose parameter is not called `sdk`, or compared by a
+     * function (`SDK_INT.compareTo(31)`, `minOf`) is not seen.
+     */
+    private fun oldVersionBranches(code: String): List<String> {
+        val sdk = """(?:[\w.]+\.)?\b(?:SDK_INT|sdk)\b"""
+        val operand = """[\w.]+"""
+        val compared = Regex("""$sdk\s*(?:[<>]=?|[!=]=)\s*($operand)|($operand)\s*(?:[<>]=?|[!=]=)\s*$sdk""")
+        val asked = Regex("""@(?:RequiresApi|TargetApi)\(\s*(?:\w+\s*=\s*)?($operand)""")
+        val unread = Regex("""$sdk\s*!?in\b|when\s*\([^)]*\bSDK_INT\b""")
+        val old = (compared.findAll(code) + asked.findAll(code))
+            .filter { m -> androidVersion(m.groupValues.drop(1).first { it.isNotEmpty() }).let { it == null || it <= 33 } }
+        return (old + unread.findAll(code)).map { it.value }.toList()
+    }
+
+    /** The API level [operand] names: a number, a Build.VERSION_CODES or the constant of «Transparente»; null for anything else. */
+    private fun androidVersion(operand: String): Int? = operand.toIntOrNull() ?: when {
+        operand == "TRANSPARENT_MIN_SDK" -> app.seguridad.ui.theme.TRANSPARENT_MIN_SDK
+        "VERSION_CODES." in operand ->
+            runCatching { android.os.Build.VERSION_CODES::class.java.getField(operand.substringAfterLast('.')).getInt(null) }.getOrNull()
+        else -> null
     }
 
     /**

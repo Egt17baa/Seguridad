@@ -10,7 +10,7 @@
 # P-9 (en parte): el mismo archivo otra vez: con «Saltar» no entra nada; «Conservar los dos» y
 # «Reemplazar» cambian el recuento; volver a tocar la opción ya elegida deja «Importar» activo.
 # La carpeta de la copia automática sin permiso (P-7) y el historial de «Reemplazar» (P-9) son manuales.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-7, P-9 y P-10 La copia de antes de importar y los duplicados"
 tags:
   - clavero-1.4.0

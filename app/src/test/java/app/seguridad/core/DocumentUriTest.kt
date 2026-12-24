@@ -10,7 +10,7 @@ import java.io.File
 
 /** ANDROID-2 (+CADENAS-1/2): what a system picker hands back is used only if it is another app's content:// document. */
 class DocumentUriTest {
-    private val pkg = "io.github.egt17baa.seguridad"
+    private val pkg = "io.github.egt17baa.clavero"
 
     @Test fun rejectsFilesOwnProvidersAndOddForms() {
         val bad = listOf(
@@ -23,7 +23,7 @@ class DocumentUriTest {
             "content" to pkg,
             "content" to "$pkg.compartir",
             "content" to "$pkg.androidx-startup",
-            "content" to "IO.GITHUB.EGT17BAA.SEGURIDAD.COMPARTIR",
+            "content" to "IO.GITHUB.EGT17BAA.CLAVERO.COMPARTIR",
             "content" to "x@$pkg.compartir:80",
             "content" to "@:",
             "CONTENT" to "com.android.externalstorage.documents",
@@ -44,7 +44,7 @@ class DocumentUriTest {
     }
 
     @Test fun ownPackageMatchIsCaseInsensitive() {
-        assertFalse(isAcceptableDocumentUri("content", "io.github.egt17baa.seguridad.compartir", "IO.github.egt17baa.Seguridad"))
+        assertFalse(isAcceptableDocumentUri("content", "io.github.egt17baa.clavero.compartir", "IO.github.egt17baa.Clavero"))
     }
 
     private fun mainRoot(): File {

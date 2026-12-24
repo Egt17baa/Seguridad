@@ -5,7 +5,6 @@ package app.seguridad.ui.screens
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -101,7 +100,6 @@ import app.seguridad.tools.photo.PHOTO_DAMAGED
 import app.seguridad.tools.photo.PHOTO_UNSUPPORTED
 import app.seguridad.tools.photo.PhotoFailure
 import app.seguridad.tools.photo.PhotoFormat
-import app.seguridad.tools.photoUnsupportedText
 import app.seguridad.tools.redact.Box as RedactBox
 import app.seguridad.tools.redact.RedactHistory
 import app.seguridad.tools.redact.RedactZoom
@@ -257,8 +255,7 @@ private class RedactViewModel(private val appContext: Context, private val share
     }
 
     private fun failureText(t: Throwable) = imageOpenFailureText(t, REDACT_TOO_BIG, REDACT_TOO_LARGE) {
-        // M-3: no HEIC suggested before Android 9.
-        if (it is PhotoFailure && it.message == PHOTO_UNSUPPORTED) photoUnsupportedText(Build.VERSION.SDK_INT) else REDACT_DAMAGED
+        if (it is PhotoFailure && it.message == PHOTO_UNSUPPORTED) PHOTO_UNSUPPORTED else REDACT_DAMAGED
     }
 
     fun open(uri: Uri) {

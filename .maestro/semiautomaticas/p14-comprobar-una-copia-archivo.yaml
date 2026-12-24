@@ -9,7 +9,7 @@
 # Antes: python3 .maestro/datos/preparar_archivos.py (copia clavero-copia-1.1.sgbak y clavero-frase.txt a
 # Descargas).
 # «Cancelar» mientras deriva, salir a mitad y mirar cache/comprobar con adb son manuales.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-14 Comprobar una copia con un archivo"
 tags:
   - clavero-1.4.0

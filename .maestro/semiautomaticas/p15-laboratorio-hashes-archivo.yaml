@@ -5,7 +5,7 @@
 # El archivo de varios GB con su progreso y «Cancelar» es manual (no cabe en el repositorio).
 # No borra datos: se puede usar en tu móvil.
 # Antes: python3 .maestro/datos/preparar_archivos.py (copia clavero-abc.txt a Descargas).
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-15 Laboratorio de hashes - un archivo"
 tags:
   - clavero-1.4.0

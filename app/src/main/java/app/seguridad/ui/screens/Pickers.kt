@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.ManagedActivityResultLauncher
@@ -114,12 +113,7 @@ internal fun isAcceptableDocument(context: Context, uri: Uri): Boolean {
     val host = documentAuthorityHost(uri.authority) ?: return false
     val owner = try {
         val pm = context.packageManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.resolveContentProvider(host, PackageManager.ComponentInfoFlags.of(0))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.resolveContentProvider(host, 0)
-        }?.packageName
+        pm.resolveContentProvider(host, PackageManager.ComponentInfoFlags.of(0))?.packageName
     } catch (e: Exception) {
         null // Not visible to the app (package visibility) or not found: not one of ours, which are always visible.
     }

@@ -14,7 +14,7 @@ package app.seguridad.settings
  * - how a replacement of the old copies asked for while locked went (ReplaceOutcomeDialog, A6);
  * - the notice of the new name (RenameNotice) and the line of the new look (AppearanceNotice, R-C8);
  * - the guide: the whole one or what is new ([GuideHolder]).
- * Others are not shown at the opening but answer something the user did (the clipboard notice A14, a snackbar, the
+ * Others are not shown at the opening but answer something the user did (a snackbar, the
  * offer of «Copiar contraseña» on return), and stay where they are. The app receives no file nor text from another app
  * (no ACTION_SEND filter): the only deliveries are its own (a QR handed to a vault screen, a picker on its way back).
  */

@@ -5,7 +5,7 @@
 # 3.0, tarea 1.7 bis: el texto de arriba dice que Clavero es GPL-3.0-only, se abre el aviso legal (NOTICE)
 # con los términos de la sección 7, y la entrada «Clavero» abre la GPL.
 # No borra datos: se puede usar en tu móvil.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-20 Versión y licencias"
 tags:
   - clavero-1.4.0

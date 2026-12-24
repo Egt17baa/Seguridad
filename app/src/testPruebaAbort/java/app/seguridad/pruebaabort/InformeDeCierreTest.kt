@@ -54,7 +54,7 @@ class InformeDeCierreTest {
      */
     @Test
     fun recuentaCadaSitioYSiElInformeEsDeEstaApp() {
-        val paquete = "io.github.egt17baa.seguridad.pruebaabort"
+        val paquete = "io.github.egt17baa.clavero.pruebaabort"
         val informe = patron(PILA) + byteArrayOf(9) + patron(PILA) + patron(MONTON) + byteArrayOf(0x10) + varint(valorRegistro()) +
             paquete.toByteArray()
         assertEquals(Recuento(pila = 2, monton = 1, registro = 1, deEstaApp = true), recontar(informe, paquete))

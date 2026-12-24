@@ -67,4 +67,28 @@ class VersionTest {
         assertFalse("PversionCode" in workflow)
         assertFalse("github.run_number" in workflow || "GITHUB_RUN_NUMBER" in workflow)
     }
+
+    /** R34-1 (owner, 23-12-2026): Android 13 or later, in Gradle, in the guard of the published APK and in what is said. */
+    @Test
+    fun android13IsTheLowestOne() {
+        val repo = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }.first { java.io.File(it, "docs/PUBLICAR.md").exists() }
+        fun text(path: String) = java.io.File(repo, path).readText()
+        assertEquals(listOf("33"), Regex("(?m)^ *minSdk = (\\d+)$").findAll(text("app/build.gradle.kts")).map { it.groupValues[1] }.toList())
+        assertEquals(listOf("33"), Regex("(?m)^MIN_SDK=(\\d+)$").findAll(text("scripts/check-manifest.sh")).map { it.groupValues[1] }.toList())
+        val readme = text("README.md")
+        for (said in listOf("La 3.0 necesita Android 13 o posterior y no se instala encima.", "**Clavero 3.0 necesita Android 13 o posterior.** En un Android anterior no se puede instalar.", "Con la 3.0, que necesita Android 13 o posterior, basta con firmar otra vez el texto"))
+            assertTrue(said, said in readme)
+    }
+
+    /** R34-2: the core is linked for the lowest Android of the app, no other, in the four places that compile it for a phone. */
+    @Test
+    fun theCoreIsBuiltForTheLowestAndroidOfTheApp() {
+        val minSdk = Regex("(?m)^ *minSdk = (\\d+)$").find(gradle)!!.groupValues[1]
+        val places = mapOf("gradle/nucleo.gradle.kts" to 1, ".github/workflows/build-apk.yml" to 2, "scripts/publicar/reproducir.sh" to 1)
+        for ((path, times) in places) {
+            val code = File(repo, path).readLines().map { it.trim() }.filterNot { it.startsWith("#") || it.startsWith("//") }.joinToString("\n")
+            assertEquals(path, times, Regex("""cargo ndk |"cargo", "ndk",""").findAll(code).count())
+            assertEquals(path, List(times) { minSdk }, Regex("""(?:cargo ndk --platform |"cargo", "ndk", "--platform", ")(\d+)""").findAll(code).map { it.groupValues[1] }.toList())
+        }
+    }
 }

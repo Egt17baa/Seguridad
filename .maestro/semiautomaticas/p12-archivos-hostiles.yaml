@@ -11,7 +11,7 @@
 # - un CSV de navegador con el título «Banco», U+202E y «gpj.exe» (sin el arreglo se vería «Bancoexe.jpg»)
 #   se ve «Bancogpj.exe» en la vista previa, en la lista de la bóveda y en el detalle;
 # - la URL importada no se abre al tocarla: Clavero sigue en primer plano.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-12 Importar - archivos hechos a mala fe"
 tags:
   - clavero-1.4.0

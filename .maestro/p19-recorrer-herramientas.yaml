@@ -5,7 +5,7 @@
 # de las pantallas; con el debug solo comprueba la navegación.
 # No borra datos: se puede usar en tu móvil. No pulsa nada dentro de las herramientas: no abre la cámara,
 # ni el selector de archivos, ni la red.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-19 Recorrer todas las herramientas"
 tags:
   - clavero-1.4.0

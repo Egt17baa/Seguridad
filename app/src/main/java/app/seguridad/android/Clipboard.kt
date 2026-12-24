@@ -6,13 +6,10 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.os.PersistableBundle
 import app.seguridad.SeguridadApp
 import app.seguridad.settings.ClipboardClear
 import app.seguridad.tools.CLIPBOARD_OWN_LABEL
-import app.seguridad.tools.copyOrAskNotice
-import app.seguridad.tools.copyOrAskNoticeFor
 import app.seguridad.tools.ownCopyClearDelay
 import app.seguridad.tools.wipeOwnCopy
 import kotlinx.coroutines.CoroutineScope
@@ -38,70 +35,39 @@ private fun clearAfterMs(context: Context): Long {
     return seconds * 1_000L
 }
 
-private fun ClipboardManager.wipe() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) clearPrimaryClip() else setPrimaryClip(ClipData.newPlainText("", ""))
-}
-
 /**
- * Copies [text] marked as sensitive (hidden in the keyboard's clipboard preview) and clears it after the chosen time if
- * unchanged. On Android 8 to 12 (no EXTRA_IS_SENSITIVE) the first copy waits for the A14 notice at the root of the app
- * (ClipboardHistoryNotice) and is made only if the user accepts it ([copyOrAskNotice]). [onCopied] runs once the text is
- * in the clipboard (at once, or on accept), never if it is not. Returns whether it was copied now.
+ * Copies [text] marked as sensitive (hidden in the clipboard preview; a keyboard may still keep it in its history) and
+ * clears it after the chosen time if unchanged. [onCopied] runs once the text is in the clipboard.
  */
-fun copySensitive(context: Context, text: String, onCopied: (() -> Unit)? = null): Boolean {
-    val container = (context.applicationContext as? SeguridadApp)?.container
-        ?: return true.also { copySensitiveNow(context, text); onCopied?.invoke() }
-    val app = context.applicationContext
-    return copyOrAskNotice(
-        text,
-        container.clipboardNotice,
-        accepted = container.settings.settings.value.clipboardHistoryNoticeAccepted,
-        sdk = Build.VERSION.SDK_INT,
-        write = { copySensitiveNow(app, it) },
-        onCopied = onCopied,
-    )
+fun copySensitive(context: Context, text: String, onCopied: (() -> Unit)? = null) {
+    copyMarked(context, text)
+    onCopied?.invoke()
 }
 
-/**
- * [copySensitive] for a text worked out when it is written (review m-4 of task 6: a 2FA code): [produce] runs now, or
- * on «Entendido, copiar» of the A14 notice, never at the tap before it; null copies nothing. Returns whether it was copied now.
- */
-fun copySensitiveFor(context: Context, produce: () -> String?, onCopied: (() -> Unit)? = null): Boolean {
-    val container = (context.applicationContext as? SeguridadApp)?.container
-        ?: return produce()?.let { copySensitiveNow(context, it); onCopied?.invoke(); true } ?: false
-    val app = context.applicationContext
-    return copyOrAskNoticeFor(
-        produce,
-        container.clipboardNotice,
-        accepted = container.settings.settings.value.clipboardHistoryNoticeAccepted,
-        sdk = Build.VERSION.SDK_INT,
-        write = { copySensitiveNow(app, it) },
-        onCopied = onCopied,
-    )
+/** [copySensitive] for a text worked out at the copy (a 2FA code); with null nothing is copied and [onCopied] does not run. */
+fun copySensitiveFor(context: Context, produce: () -> String?, onCopied: (() -> Unit)? = null) {
+    copySensitive(context, produce() ?: return, onCopied)
 }
 
-/** [copySensitive] without the A14 notice: what it writes, now or on «Entendido, copiar». */
-fun copySensitiveNow(context: Context, text: String) {
+private fun copyMarked(context: Context, text: String) {
     // The application's: the timer below outlives any screen (F4 review M2).
     val cm = context.applicationContext.getSystemService(ClipboardManager::class.java) ?: return
     val clip = ClipData.newPlainText(CLIP_LABEL, text)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-    }
+    clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
     cm.setPrimaryClip(clip)
     val wait = clearAfterMs(context)
     clipboardScope.launch {
         delay(wait)
-        // Hidden from us (Android 10+ hides the clipboard from an app without the input focus) or empty: clear it, never
+        // Hidden from us (Android hides the clipboard from an app without the input focus) or empty: clear it, never
         // leave a secret there. Readable: someone else's copy since then (an image, another app's text, labelled or not)
         // stays, and so does a newer copy of ours (another text). Text unreadable under our label: ours, cleared. The
-        // text is read only under our label (F4 re-review N1): reading another app's clip shows Android 12+'s toast.
+        // text is read only under our label (F4 re-review N1): reading another app's clip shows Android's toast.
         val desc = runCatching { cm.primaryClipDescription }.getOrNull()
         val clear = wipeOwnCopy(described = desc != null, seenLabel = desc?.label) {
             runCatching { cm.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull().let { it == null || it == text }
         }
         if (clear) {
-            val _ = runCatching { cm.wipe() }
+            val _ = runCatching { cm.clearPrimaryClip() }
         }
     }
 }
@@ -135,14 +101,14 @@ fun clearStaleCopy(context: Context) {
     reopenedCopyTimer?.cancel()
     reopenedCopyTimer = null
     if (wait == 0L) {
-        val _ = runCatching { cm.wipe() }
+        val _ = runCatching { cm.clearPrimaryClip() }
         return
     }
     reopenedCopyTimer = clipboardScope.launch {
         delay(wait)
         val now = runCatching { cm.primaryClipDescription }.getOrNull()
         if (wipeOwnCopy(described = now != null, seenLabel = now?.label) { now?.timestamp == copiedAt }) {
-            val _ = runCatching { cm.wipe() }
+            val _ = runCatching { cm.clearPrimaryClip() }
         }
     }
 }

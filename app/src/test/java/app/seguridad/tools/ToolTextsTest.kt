@@ -86,8 +86,8 @@ class ToolTextsTest {
         // The number of texts of each section, exactly: a text that loses its «» would no longer be checked.
         val expected = linkedMapOf(
             "Limpiar foto" to 17, "Tachar en imagen" to 3, "Inspector de QR" to 19, "PIN y códigos" to 2,
-            "Respuestas inventadas" to 6, "StrongBox y pendientes" to 7, "Textos añadidos después del dictamen" to 68, // 2.1.2: +2, R-1 of the Abogado's final ruling
-            "Textos de la app que no estaban en el dictamen" to 175, // 1.4.2: +45, «Texto mínimo» (with the code review, the audit and the Abogado)
+            "Respuestas inventadas" to 6, "StrongBox y pendientes" to 7, "Textos añadidos después del dictamen" to 62, // 2.1.2: +2, R-1 of the Abogado's final ruling; 3.0: -6, R34-2
+            "Textos de la app que no estaban en el dictamen" to 173, // 1.4.2: +45, «Texto mínimo» (with the code review, the audit and the Abogado); 3.0: -2, R34-2
         )
         val sections = annexSections()
         assertEquals(expected.keys.toList(), sections.keys.toList())
@@ -118,21 +118,6 @@ class ToolTextsTest {
     }
 
     @Test
-    fun clipboardHistoryNoticeIsTheReviewedTextWithTheRealSeconds() {
-        assertEquals(
-            "En este Android, el teclado puede guardar lo copiado en su historial. Clavero lo borra del portapapeles " +
-                "a los 45 s (si Android cierra la app antes, al volver a abrirla), pero no del historial del teclado.",
-            clipboardHistoryNoticeText(45),
-        )
-        for (c in app.seguridad.settings.ClipboardClear.entries) {
-            assertTrue(clipboardHistoryNoticeText(c.seconds) in ALL_TOOL_TEXTS)
-            assertTrue("a los ${c.seconds} s (" in clipboardHistoryNoticeText(c.seconds))
-        }
-        assertEquals("Entendido, copiar", CLIPBOARD_HISTORY_ACCEPT)
-        assertEquals("Cancelar", CLIPBOARD_HISTORY_CANCEL)
-    }
-
-    @Test
     fun heifNoticeNamesTheRealLimit() {
         // The text says «unos 24 megapíxeles»: it must follow the limit heifToJpeg really applies.
         assertTrue("${MAX_REDACT_PIXELS / 1_000_000} megapíxeles" in PHOTO_HEIF_NOTICE)
@@ -140,21 +125,8 @@ class ToolTextsTest {
     }
 
     @Test
-    fun theUnsupportedFormatTextNamesHeicOnlyWhereItCanBeConverted() {
-        // HEIC needs ImageDecoder (Android 9, API 28); minSdk is 26, where the text must not suggest it.
-        assertEquals(PHOTO_UNSUPPORTED, photoUnsupportedText(28))
-        assertEquals(PHOTO_UNSUPPORTED, photoUnsupportedText(35))
-        for (sdk in listOf(26, 27)) {
-            val t = photoUnsupportedText(sdk)
-            assertFalse(t, "HEIC" in t.substringBefore(":"))
-            assertEquals(PHOTO_UNSUPPORTED_BEFORE_ANDROID_9, t)
-        }
-        assertEquals(
-            "Este formato no se admite en este móvil. Usa una foto JPEG, PNG o WebP: las HEIC necesitan Android 9 o posterior.",
-            PHOTO_UNSUPPORTED_BEFORE_ANDROID_9,
-        )
-        assertTrue(PHOTO_UNSUPPORTED_BEFORE_ANDROID_9 in ALL_TOOL_TEXTS)
-        // AVIF (API 31) is never offered: from Android 9 to 11 the text names only formats that work there.
+    fun theUnsupportedFormatTextNamesHeicAndNotAvif() {
+        assertTrue("HEIC" in PHOTO_UNSUPPORTED)
         assertFalse("AVIF" in PHOTO_UNSUPPORTED)
     }
 
@@ -249,7 +221,7 @@ class ToolTextsTest {
 
     @Test
     fun downscaleTextIsTheAnnexOneAt24Megapixels() {
-        // ImageDecoder reduces to about 24 MP (the annex text); Android 8 halves the sides, so it says the real size.
+        // ImageDecoder reduces to about 24 MP (the annex text); another size is said as it is.
         assertEquals(REDACT_DOWNSCALED, redactDownscaledText(24))
         assertEquals(
             "La imagen es muy grande y se ha reducido a unos 6 megapíxeles para poder editarla. La copia tendrá ese tamaño.",
@@ -340,9 +312,6 @@ class ToolTextsTest {
         assertEquals("No enviar el nombre", DONT_SEND_FILE_NAME)
         assertEquals("Esta clave está guardada en 2 contactos.", sameKeyContactsText(2))
         assertEquals("Esta clave está guardada en 5 contactos.", sameKeyContactsText(5))
-        assertEquals("No se ha podido copiar.", CLIPBOARD_COPY_FAILED)
-        assertEquals("Entendido", CLIPBOARD_COPY_FAILED_OK)
-        assertTrue(ALL_TOOL_TEXTS.containsAll(listOf(CLIPBOARD_COPY_FAILED, CLIPBOARD_COPY_FAILED_OK)))
         assertTrue(ALL_TOOL_TEXTS.containsAll(listOf(fileNameInsideText("x"), DONT_SEND_FILE_NAME, sameKeyContactsText(2))))
     }
 
@@ -362,11 +331,17 @@ class ToolTextsTest {
         }
         assertEquals(
             "Mientras usas la app, solo se borra si sigue ahí lo que copiaste desde ella. Cuando no la usas (está en " +
-                "segundo plano o usas la otra mitad de la pantalla dividida), desde Android 10 la app no puede ver el " +
+                "segundo plano o usas la otra mitad de la pantalla dividida), la app no puede ver el " +
                 "portapapeles y lo vacía, aunque hayas copiado otra cosa después. Si Android cierra la app antes, lo que " +
                 "copiaste se borra al volver a abrirla. Solo se borra en este móvil: si compartes el portapapeles con otros " +
-                "dispositivos, allí puede quedarse.",
+                "dispositivos, allí puede quedarse. El teclado puede guardar lo copiado en su historial: Clavero lo marca " +
+                "como dato sensible, pero no puede impedirlo.",
             CLIPBOARD_CLEAR_HINT,
+        )
+        assertEquals(
+            "Si no estás usando la app, vacía el portapapeles aunque hayas copiado otra cosa después. Solo lo vacía en este " +
+                "móvil, no en los dispositivos con los que lo compartas.",
+            CLIPBOARD_CLEAR_SHORT,
         )
         assertTrue(CLIPBOARD_CLEAR_HINT in ALL_TOOL_TEXTS)
     }

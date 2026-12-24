@@ -13,7 +13,7 @@
 # borra a la izquierda del cursor, y un campo de contraseña ya escrito no se encuentra por su etiqueta.
 # Después de escribir se cierra el teclado y se baja hasta lo que se comprueba: Maestro solo ve lo que
 # está en la pantalla, y el teclado tapa media pantalla.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-19 Crear una bóveda - la regla de la maestra nueva"
 tags:
   - clavero-1.4.0

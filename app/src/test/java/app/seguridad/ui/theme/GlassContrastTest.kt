@@ -14,11 +14,11 @@ import org.junit.Test
 
 /**
  * 2.0, task 5 bis: what the look does with the panels. «Reducir transparencias», «Alto contraste» and «Sólido» make them
- * opaque and never blurred; the blur is only from Android 12 (API 31) and never on the rows of a list or the cards; a
+ * opaque and never blurred; the blur is never on the rows of a list or the cards; a
  * bar, a dialog or a menu that does not blur reads over anything behind it (R-C5).
  */
 class GlassContrastTest {
-    private val sdks = listOf(26, 30, 31, 35)
+    private val sdks = listOf(33, 34, 35)
     private val palettes = NAMED_PALETTES.map { it to null } + listOf(PaletteId.CUSTOM to CustomPalette(4, 9, GlassLevel.HIGH))
 
     private fun look(
@@ -66,24 +66,24 @@ class GlassContrastTest {
         assertTrue(look().translucent)
     }
 
-    /** The blur only from Android 12 (API 31), and never on the rows of the list or on the cards. */
-    @Test fun blurOnlyFromApi31AndNeverOnRows() {
+    /** The bars and the overlays blur, and never the rows of the list or the cards. */
+    @Test fun blurNeverOnRows() {
         for ((p, custom) in palettes) for (sdk in sdks) {
             val l = look(p, custom, sdk = sdk)
-            assertEquals(sdk >= 31, l.blur)
+            assertTrue(l.blur)
             assertFalse(l.blurs(PanelLevel.CARD))
-            assertEquals(sdk >= 31, l.blurs(PanelLevel.BAR))
-            assertEquals(sdk >= 31, l.blurs(PanelLevel.OVERLAY))
+            assertTrue(l.blurs(PanelLevel.BAR))
+            assertTrue(l.blurs(PanelLevel.OVERLAY))
         }
     }
 
     /**
-     * R-C5: on Android 8 to 11 (and before a panel knows where the background is) a bar, a dialog or a menu does not
+     * R-C5: before a panel knows where the background is, a bar, a dialog or a menu does not
      * blur, so what scrolls behind it shows: it is more opaque, and every text on it reads over pure white and pure black.
      */
     @Test fun barsWithoutBlurReadOverAnyListBehind() {
         for ((p, custom) in palettes) for (dark in listOf(true, false)) {
-            val l = look(p, custom, dark = dark, sdk = 30)
+            val l = look(p, custom, dark = dark)
             for (level in listOf(PanelLevel.BAR, PanelLevel.OVERLAY, PanelLevel.CAPSULE)) {
                 val unblurred = l.alpha(level, blurNow = false)
                 assertTrue("$p $level", unblurred >= l.colors.floorAlpha)
@@ -217,11 +217,10 @@ class GlassContrastTest {
         }
     }
 
-    /** No blur before Android 12 in any style, and the blur from Android 12 only in the translucent ones. */
-    @Test fun noStyleBlursOnAndroid11() {
+    /** The blur only in the translucent styles. */
+    @Test fun onlyTheTranslucentStylesBlur() {
         for (style in ThemeStyle.entries) for (dark in listOf(true, false)) {
-            assertFalse("$style", look(style = style, dark = dark, sdk = 30).blur)
-            assertEquals("$style", style in listOf(ThemeStyle.GLASS, ThemeStyle.GLASS_STRONG, ThemeStyle.TRANSPARENT), look(style = style, dark = dark, sdk = 31).blur)
+            assertEquals("$style", style in listOf(ThemeStyle.GLASS, ThemeStyle.GLASS_STRONG, ThemeStyle.TRANSPARENT), look(style = style, dark = dark, sdk = 33).blur)
         }
     }
 

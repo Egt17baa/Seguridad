@@ -188,8 +188,8 @@ internal fun Field(
             // No text selection: the system "Copy" would skip the sensitive flag and the timed clearing.
             Text(if (shown) fieldShownText(value, plain, marked) else "•".repeat(minOf(value.length, 16)), fontFamily = if (mono || secret) FontFamily.Monospace else FontFamily.Default)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // A hidden field copies as the password does (sensitive, cleared after the time of Ajustes, the A14
-                // notice on Android 8 to 12); what follows the copy waits until it is really in the clipboard.
+                // A hidden field copies as the password does (sensitive, cleared after the time of
+                // Ajustes); what follows the copy waits until it is in the clipboard.
                 FilledTonalButton(onClick = { copySensitive(context, value) { onCopied() } }) { Text("Copiar") }
                 if (secret) OutlinedButton(onClick = { shown = !shown }) { Text(if (shown) "Ocultar" else "Mostrar") }
                 // 2.0, task 6: «Ver en grande» (BigPasswordScreen reads the secret from the vault, never from here).

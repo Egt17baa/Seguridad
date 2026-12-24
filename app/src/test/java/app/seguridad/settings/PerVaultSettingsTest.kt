@@ -61,12 +61,13 @@ class PerVaultSettingsTest {
         assertTrue(g.noticeAccepted)
         // 2.0, ruling T2, I-1: the A11 mark is each vault's; 1.4.3's goes to the first.
         assertEquals(1800000000000L, v.clockHighWaterMs)
-        assertTrue(g.clipboardHistoryNoticeAccepted)
+        // «clipboardHistoryNoticeAccepted» of the 2.1.x (the A14 notice) is a setting no more (R34-2): passed over, and not kept.
         assertEquals(false, g.renameNoticePending)
         // Written once in the new shape: read again, the same; the old fields are gone from the top.
         s.update { it.copy(theme = ThemeMode.DARK) }
         val text = File(tmp.root, SETTINGS_FILE).readText()
         assertFalse(text.startsWith("{\"autoBackupUri"))
+        assertFalse("clipboardHistoryNoticeAccepted" in text)
         assertFalse(Regex("^\\{[^{]*\"autoBackupUri\"").containsMatchIn(text))
         val again = store()
         again.load()

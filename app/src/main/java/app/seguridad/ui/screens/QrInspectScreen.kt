@@ -310,7 +310,6 @@ private fun QrResult(v: QrView, onCopied: (String) -> Unit, onAction: () -> Unit
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { revealed = !revealed }) { Text(if (revealed) QR_HIDE else QR_SHOW) }
                         FilledTonalButton(onClick = {
-                            // After the copy, also when it waits for the A14 notice and is accepted.
                             copySensitive(context, secret, onCopied = v.secretCopyNotice?.let { n -> { onCopied(n) } })
                         }) { Text(QR_COPY_PASSWORD) }
                     }

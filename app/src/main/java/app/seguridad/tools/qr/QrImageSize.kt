@@ -22,14 +22,3 @@ fun qrTargetSize(w: Int, h: Int): Pair<Int, Int>? {
         (w.toLong() * MAX_QR_DECODE_SIDE / h).toInt().coerceIn(1, MAX_QR_DECODE_SIDE) to MAX_QR_DECODE_SIDE
     }
 }
-
-/**
- * Android 8 has no ImageDecoder: BitmapFactory's inSampleSize, the smallest power of two that brings both sides of a
- * [w]×[h] image to at most [MAX_QR_DECODE_SIDE]. Each side is rounded up (libjpeg does), so it is never over.
- */
-fun qrSampleSize(w: Int, h: Int): Int {
-    require(w > 0 && h > 0)
-    var s = 1
-    while ((w + s - 1) / s > MAX_QR_DECODE_SIDE || (h + s - 1) / s > MAX_QR_DECODE_SIDE) s *= 2
-    return s
-}

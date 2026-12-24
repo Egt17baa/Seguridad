@@ -37,7 +37,6 @@ import app.seguridad.settings.withImportCopy
 import app.seguridad.settings.withVault
 import app.seguridad.settings.withoutVault
 import app.seguridad.imports.compareKey
-import app.seguridad.tools.ClipboardNoticeRequest
 import app.seguridad.tools.TwoStepCopy
 import app.seguridad.tools.qr.QrHandoff
 import app.seguridad.tools.share.ShareTemp
@@ -132,7 +131,7 @@ class AppContainer(
     /** 1.4.2: where the kept places of the file pickers are written ([PickerPlaces]); in memory on the JVM. */
     placeStore: PlaceStore = MemoryPlaceStore(),
     /** The app's package, for [PickerPlaces]' check that a place is another app's document. */
-    packageName: String = "io.github.egt17baa.seguridad",
+    packageName: String = "io.github.egt17baa.clavero",
     /**
      * CRY-B01: the chain the system validated, for the eMudhra check of [client]. SeguridadApp passes androidTrustedChain
      * (Android only); null on the JVM, which checks the chain the server presented (see secureClient).
@@ -570,7 +569,7 @@ class AppContainer(
     val vaultState: Flow<VaultState> = activeVault.flatMapLatest { it.state }
 
     // [lockEpoch] for the whole app: it goes up with every lock of the active vault and with every switch, and never comes
-    // back to a value it had, so something kept for one vault (the A14 copy waiting) is never accepted in another.
+    // back to a value it had, so something kept for one vault (the offer of «Copiar contraseña») is never accepted in another.
     private val epochLock = Any()
     private var epochBase = 0
     private var epochFrom = 0
@@ -585,7 +584,7 @@ class AppContainer(
 
     /**
      * 2.0, task 2: makes [id] the active vault. The one open is locked first ([LockReason.MANUAL], with everything a lock
-     * does: «PIN y códigos», the copy waiting for the A14 notice, the screens with secrets), whatever it was doing ends
+     * does: «PIN y códigos», the screens with secrets), whatever it was doing ends
      * (its mutex: a save already started lands in it, never in the other), and then [id] is shown, locked. The dialog
      * after a change of master password goes too (it is of the vault left). [IllegalArgumentException] for an id not in
      * the list. The same vault again does nothing.
@@ -608,7 +607,6 @@ class AppContainer(
             }
             lost?.let { (vaultId, fingerprintFailed) -> lostDialogText(vaultId, fingerprintFailed)?.let(vaultsNotices::post) }
             old.store.lock(LockReason.MANUAL)
-            clipboardNotice.drop()
             old.store.awaitIdle()
             next.store.load()
             synchronized(epochLock) {
@@ -1023,21 +1021,9 @@ class AppContainer(
     }
 
     /**
-     * A copy waiting for the A14 notice (Android 8 to 12), shown by the dialog at the root of the app. Here for the same
-     * reason as [masterChanged]; the text is dropped when the vault locks (here) and when the app is left (MainActivity).
-     * The drop here comes a moment later and may miss a quick lock and unlock: the lock counter makes accept() refuse
-     * either way, and the store's generation does after «Importar copia» over the open vault (2.1.2, R-7).
-     */
-    val clipboardNotice = ClipboardNoticeRequest(lockEpoch = { lockEpoch }, generation = { vault.generation }).also { notice ->
-        appScope.launch {
-            vaultState.map { it is VaultState.Unlocked }.distinctUntilChanged().collect { open -> if (!open) notice.drop() }
-        }
-    }
-
-    /**
      * 2.0, task 6: «Copiar contraseña» offered for 30 s after «Copiar usuario» ([TwoStepCopy]): only the entry's id. A
      * lock or a switch of vault ends it ([lockEpoch]), and so does «Importar copia» over the open vault (2.1.2, R-7: the
-     * store's [VaultStore.generation]); it is also cleared here, as [clipboardNotice] is.
+     * store's [VaultStore.generation]); it is also cleared here.
      */
     val twoStepCopy = TwoStepCopy(elapsedRealtime, lockEpoch = { lockEpoch }, generation = { vault.generation }).also { offer ->
         appScope.launch {
@@ -1049,7 +1035,7 @@ class AppContainer(
      * 2.1.1, task 5: the result of «Comprobar filtraciones de los accesos» of «Salud», in memory only, until the vault
      * locks or another one opens ([lockEpoch]), or «Importar copia» replaces the open vault (branch review, BR-1: the
      * store's [VaultStore.generation], and [LeakResults.forget] in `beforeReplace`); its check runs in [appScope], so it
-     * goes on while a login is edited. It is also dropped here at every lock, as [clipboardNotice] is.
+     * goes on while a login is edited. It is also dropped here at every lock.
      */
     val leakResults = LeakResults(appScope, lockEpoch = { lockEpoch }, vaultIdentity = { vault.generation }).also { leaks ->
         appScope.launch {
@@ -1059,7 +1045,7 @@ class AppContainer(
 
     init {
         // 1.4.2: the picker places kept only in memory go at every lock and unlock (PickerPlace.kept). Here, after
-        // [vault] exists. Like [clipboardNotice], a lock and unlock quicker than this collector may be seen as none.
+        // [vault] exists. A lock and unlock quicker than this collector may be seen as none.
         appScope.launch {
             vaultState.map { it is VaultState.Unlocked }.distinctUntilChanged().drop(1).collect { pickerPlaces.forgetSession() }
         }

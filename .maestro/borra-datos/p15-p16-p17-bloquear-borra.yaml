@@ -10,7 +10,7 @@
 # pestaña enseña la lista de herramientas y no la herramienta, el flujo la abre otra vez: lo escrito
 # tampoco puede estar.
 # «Salir más tiempo que el bloqueo» (1 minuto como mínimo) es manual: pide esperar.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-15 a P-17 Bloquear la bóveda borra las herramientas"
 tags:
   - clavero-1.4.0

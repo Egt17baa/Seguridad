@@ -15,7 +15,7 @@ class BackupFolderTest {
     private val t = "content://com.example.docs/tree/primary%3ACopias"
 
     @Test fun documentOfTreeRefusesFile() =
-        assertFalse(documentOfTree(t, "file:///data/user/0/io.github.egt17baa.seguridad/files/vault/vault.bin"))
+        assertFalse(documentOfTree(t, "file:///data/user/0/io.github.egt17baa.clavero/files/vault/vault.bin"))
 
     @Test fun documentOfTreeRefusesAnotherAuthority() =
         assertFalse(documentOfTree(t, "content://com.other/tree/x/document/y"))

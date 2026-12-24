@@ -3,7 +3,7 @@
 # Subflujo: abre una herramienta de la pestaña «Herramientas».
 # HERRAMIENTA es una expresión regular del título de su tarjeta (la tarjeta lleva también el subtítulo,
 # por eso termina en «.*»), por ejemplo 'Laboratorio de hashes.*' o '¿Filtrada\?.*'.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 ---
 - tapOn: "Herramientas"
 - scrollUntilVisible:

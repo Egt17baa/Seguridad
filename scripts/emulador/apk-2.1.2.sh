@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
-# 3.0, part P, task P.1 (R6-8): the 2.1.2 the update is tested from is the published one, not one compiled again.
+# 3.0, part P, task P.1, and R28-3: the 2.1.2 the vaults are moved from is the published one, not one compiled nor signed again.
 #
 #   ANDROID_HOME=… bash scripts/emulador/apk-2.1.2.sh <folder>
 #
-# Leaves publicado.apk (as downloaded) and clavero-2.1.2.apk (the same entries, signed with the public test key, so that the
-# APK of build can update it: Android asks for the same key). Downloaded from the public release with no credential, and
-# checked before anything uses it: the sum fixed here, the old upload key's certificate, versionCode 143 and the commit of v2.1.2.
+# Leaves publicado.apk, as downloaded from the public release with no credential, and checked before anything uses it: the
+# sum fixed here, the old upload key's certificate, versionCode 143 and the commit of v2.1.2.
 set -euo pipefail
 destino="${1:?uso: apk-2.1.2.sh <carpeta>}"
 export RUNNER_TEMP="${RUNNER_TEMP:-$destino}"
@@ -21,10 +20,8 @@ HUELLA_ANTIGUA_DE_SUBIDA="746398EA37065CF0F3B2ACA223FB8CDB79167CB4C53B8D21EFE3C0
 COMMIT="9a994b07262e31f128fe89b81099019e16964451"
 mkdir -p "$destino"
 publicado="$destino/publicado.apk"
-firmado="$destino/clavero-2.1.2.apk"
 alterado="$destino/alterado.apk"
-rm -f "$publicado" "$firmado" "$alterado"
-sub() { python3 -I "$raiz/scripts/emulador/subida.py" "$@"; }
+rm -f "$publicado" "$alterado"
 
 suma_bien() {
     echo "$SUMA  $1" | sha256sum --check --status
@@ -50,14 +47,7 @@ control="$(unzip -p "$publicado" META-INF/version-control-info.textproto)" || fa
 grep -Eq "^ *revision: \"$COMMIT\"\$" <<< "$control" || falla "El APK publicado no sale del commit de la v2.1.2."
 di "Publicado: suma, huella de subida de entonces, versionCode 143 y commit de la v2.1.2."
 
-"$(herramienta apksigner)" sign --ks "$raiz/app/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android \
-    --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false --out "$firmado" "$publicado"
-huella="$(certificado "$firmado")"
-[ "$huella" = "$HUELLA_DE_PRUEBA" ] || falla "La copia no está firmada con la clave pública de prueba."
-iguales="$(sub entradas "$publicado" "$firmado")" || falla "La copia firmada de nuevo no tiene las entradas del APK publicado."
-di "Firmado de nuevo con la clave de prueba: $iguales"
-
-# The two checks must refuse an altered copy, and for that reason: one byte of the file, and one entry of the APK.
+# The sum must refuse a copy with one byte changed.
 cp "$publicado" "$alterado"
 tam="$(stat -c %s "$alterado")"
 byte="$(od -An -tu1 -j $((tam / 2)) -N 1 "$alterado" | tr -d ' ')"
@@ -65,12 +55,5 @@ byte="$(od -An -tu1 -j $((tam / 2)) -N 1 "$alterado" | tr -d ' ')"
 printf "\\x$(printf %02x $((byte ^ 1)))" | dd of="$alterado" bs=1 seek=$((tam / 2)) conv=notrunc status=none
 [ "$(stat -c %s "$alterado")" = "$tam" ] || falla "Control: la copia alterada no tiene el mismo tamaño."
 if suma_bien "$alterado"; then falla "Control: la suma acepta un APK con un byte cambiado."; fi
-cp "$firmado" "$alterado"
-unzip -p "$firmado" classes.dex > "$trabajo/classes.dex"
-printf x >> "$trabajo/classes.dex"
-(cd "$trabajo" && zip -q "$(realpath "$alterado")" classes.dex)
-salida=0
-motivo="$(sub entradas "$firmado" "$alterado" 2>&1)" || salida=$?
-if [ "$salida" != 1 ] || [[ "$motivo" != "1 de "*" entradas son distintas" ]]; then falla "Control: las entradas no distinguen un APK con otro classes.dex."; fi
-rm -f "$alterado" "$trabajo/classes.dex"
+rm -f "$alterado"
 di "Control: una copia alterada se rechaza."

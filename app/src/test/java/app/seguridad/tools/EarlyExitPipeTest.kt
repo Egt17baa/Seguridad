@@ -115,7 +115,7 @@ class EarlyExitPipeTest {
     private val name = Regex("""versionName = "([^"]*)"""").find(gradle)!!.groupValues[1]
 
     private fun checkManifest(
-        library: String, versionCode: String = code, versionName: String = name, entry: String = "classes.dex",
+        library: String, versionCode: String = code, versionName: String = name, minSdk: String? = "33", entry: String = "classes.dex",
         blocks: List<Int> = emptyList(), broken: Boolean = false,
     ): Pair<Int, String> {
         val permissions = Regex("(?s)EXPECTED_PERMISSIONS=\"(.*?)\"\n").find(File(repo, "scripts/check-manifest.sh").readText())!!.groupValues[1]
@@ -126,6 +126,9 @@ class EarlyExitPipeTest {
             |E: manifest (line=2)
             |  A: $ns:versionCode(0x0101021b)=$versionCode
             |  A: $ns:versionName(0x0101021c)="$versionName" (Raw: "$versionName")
+            |    E: uses-sdk (line=7)
+            |${minSdk?.let { "      A: $ns:minSdkVersion(0x0101020c)=$it" }.orEmpty()}
+            |      A: $ns:targetSdkVersion(0x01010270)=36
             |    E: application (line=9)
             |$library
             |        E: activity (line=20)
@@ -150,6 +153,18 @@ class EarlyExitPipeTest {
             val (code, text) = checkManifest("        E: $tag (line=10)\n          A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"org.example\" (Raw: \"org.example\")")
             assertEquals("$tag: $text", 1, code)
             assertTrue(text, "uses-library en el manifiesto final: org.example" in text)
+        }
+    }
+
+    /** R34-1: 3.0 needs Android 13, so the APK that is published says 33: neither a lower one, nor a higher one, nor none. */
+    @Test fun aReleaseNeedsAndroid13() {
+        val none = "        E: meta-data (line=10)"
+        val (good, goodText) = checkManifest(none)
+        assertEquals(goodText, 0, good)
+        for (other in listOf("26", "32", "34", "333", null)) {
+            val (code, text) = checkManifest(none, minSdk = other)
+            assertEquals("$other: $text", 1, code)
+            assertTrue(text, "minSdkVersion ${other ?: "ninguno"}, y tiene que ser 33" in text)
         }
     }
 

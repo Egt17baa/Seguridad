@@ -100,8 +100,8 @@ class PickerPlacesTest {
     /** Only another app's content:// document, at most PLACE_MAX_CHARS: anything else is neither kept nor offered. */
     @Test fun onlyAnotherAppsDocumentIsKept() {
         val kept = Memory()
-        val p = PickerPlaces(kept, packageName = "io.github.egt17baa.seguridad")
-        for (bad in listOf("file:///data/data/x/vault.bin", "content://io.github.egt17baa.seguridad.compartir/x", "", "content://a/" + "x".repeat(PLACE_MAX_CHARS))) {
+        val p = PickerPlaces(kept, packageName = "io.github.egt17baa.clavero")
+        for (bad in listOf("file:///data/data/x/vault.bin", "content://io.github.egt17baa.clavero.compartir/x", "", "content://a/" + "x".repeat(PLACE_MAX_CHARS))) {
             p.remember(PickerPlace.EXPORT_COPY, bad)
             assertNull(bad, p.initial(PickerPlace.EXPORT_COPY))
         }

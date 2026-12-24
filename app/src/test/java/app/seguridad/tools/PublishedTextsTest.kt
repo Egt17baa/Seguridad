@@ -144,11 +144,14 @@ class PublishedTextsTest {
         val line = "La barra de abajo flota, redondeada, en «Degradado», «Cristal», «Vidrio» y «Transparente». En los tres " +
             "últimos, desde Android 12, deja ver más el fondo de la app; con «Personalizado» y con la paleta «Colores del " +
             "fondo de pantalla», al menos tanto como antes. «Sólido» no cambia."
+        // 3.0, R34-2: the README no longer says «desde Android 12», which every phone of the 3.0 is; the notes of the 2.1.1 do.
+        val readmeLine = line.replace("En los tres últimos, desde Android 12, deja", "En los tres últimos deja")
+        assertFalse("Android" in readmeLine)
         // 2.1.1, task 5 (R-3 of the Abogado's ruling on the leaks of «Salud»): one more line, the same in GitHub.
         val leaks = "En «Salud», el resultado de «Comprobar filtraciones» se mantiene mientras la bóveda está abierta, para ir " +
             "arreglando los accesos uno a uno. No se guarda en el móvil."
         assertEquals("$line\n$leaks", texts.getValue("Novedades"))
-        assertTrue(line in texts.getValue("GitHub") && texts.getValue("README, Aspecto (2.1.1)").endsWith(line))
+        assertTrue(line in texts.getValue("GitHub") && texts.getValue("README, Aspecto (2.1.1)").endsWith(readmeLine))
         assertTrue(leaks in texts.getValue("GitHub"))
         for (t in listOf(leaks, texts.getValue("README, La 2.1.1"))) {
             val n = ForbiddenWords.normalise(t)

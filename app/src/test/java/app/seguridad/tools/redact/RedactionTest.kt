@@ -152,21 +152,6 @@ class RedactionTest {
         assertEquals(24, redactMegapixels(redactTargetSize(6000, 5000)!!.first, redactTargetSize(6000, 5000)!!.second))
     }
 
-    @Test fun sampleSizeForAndroid8() {
-        assertEquals(1, redactSampleSize(4000, 3000))
-        assertEquals(1, redactSampleSize(6000, 4000))
-        assertEquals(2, redactSampleSize(6000, 5000))
-        assertEquals(8, redactSampleSize(20000, 20000)) // 5000² is still over 24 MP
-        assertEquals(2, redactSampleSize(1, 30_000_000))
-        // Rounding up, as libjpeg does: never over the limit.
-        for ((w, h) in listOf(6001 to 4001, 9797 to 9797, 65535 to 65535, 1 to Int.MAX_VALUE)) {
-            val s = redactSampleSize(w, h)
-            val px = ((w + s - 1L) / s) * ((h + s - 1L) / s)
-            assertTrue("$w×$h / $s", px <= MAX_REDACT_PIXELS)
-            assertEquals("power of two: $s", 0, s and (s - 1))
-        }
-    }
-
     // M5: what a decoder gave back is checked too, for every caller (QR, Tachar, HEIC): one that ignored the size asked
     // must not hand on a bitmap over the 24 MP limit.
     @Test fun decodedSizeIsCheckedAfterDecoding() {

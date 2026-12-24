@@ -18,7 +18,7 @@ set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
 apk="${1:?uso: sonda-google.sh <apk de release>}"
-paquete="io.github.egt17baa.seguridad"
+paquete="io.github.egt17baa.clavero"
 gboard="com.google.android.inputmethod.latin"
 importar="Importar una copia exportada"
 # Seven answers must fit in the 30 minutes of the step even if many things never come.

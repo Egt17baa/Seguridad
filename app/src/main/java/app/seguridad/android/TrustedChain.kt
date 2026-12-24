@@ -12,7 +12,7 @@ import javax.net.ssl.X509TrustManager
  * eMudhra check of the app's client (see app.seguridad.net.DistrustingTrustManager).
  *
  * X509TrustManagerExtensions takes Network Security Config's RootTrustManager, the default trust manager, from API 24
- * (minSdk is 26). It validates the chain again for the server's name and returns the chain it built, up to the root.
+ * (minSdk is 33). It validates the chain again for the server's name and returns the chain it built, up to the root.
  *
  * Fails closed, and the leak check then says it could not check:
  * - without the server's name the connection is refused. This is stricter than the system, which would take the

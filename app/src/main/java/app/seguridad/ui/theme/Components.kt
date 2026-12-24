@@ -216,7 +216,7 @@ fun BackScaffold(title: String, onBack: () -> Unit, snackbarHost: @Composable ()
 
 /**
  * 2.0, task 5 bis: the app's top bar. In the translucent styles ([Look.translucent]) a glass bar ([PanelLevel.BAR]:
- * blurred from Android 12, more opaque before; straight and without «Vidrio»'s shadow); in the opaque ones («Sólido»,
+ * blurred; straight and without «Vidrio»'s shadow); in the opaque ones («Sólido»,
  * «Degradado») Material's. The content of the screen is laid out below it (the Scaffold's padding), so nothing
  * with the focus is ever under it (R-C7).
  */
@@ -247,7 +247,7 @@ fun NavigationBar(content: @Composable RowScope.() -> Unit) {
 
 /**
  * 2.0, task 5 bis: every dialog of the app. In the translucent styles ([Look.translucent]) a glass panel
- * ([PanelLevel.OVERLAY]: blurred from Android 12; rounder in «Vidrio»); in the opaque ones («Sólido», «Degradado»)
+ * ([PanelLevel.OVERLAY]: blurred; rounder in «Vidrio»); in the opaque ones («Sólido», «Degradado»)
  * Material's. The same name and the same parameters as Material's, so a screen only imports this one; it
  * filters obscured touches in its window like every dialog (ANDROID-3), and the caller still does so in its own text.
  */

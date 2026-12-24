@@ -7,7 +7,7 @@
 # Los vectores oficiales usan una contraseña fija, la de VECTOR_PASSPHRASE en
 # app/src/test/java/app/seguridad/tools/slip39/Slip39Test.kt. No se escribe aquí: pásala al ejecutar,
 #   maestro test -e CONTRASENA_VECTOR=<esa contraseña> .maestro/semiautomaticas/p17-recomponer-vector-oficial.yaml
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-17 Repartir un secreto - un vector oficial de SLIP-0039"
 tags:
   - clavero-1.4.0

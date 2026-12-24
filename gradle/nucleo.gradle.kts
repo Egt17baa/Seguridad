@@ -81,7 +81,7 @@ fun registrarCargoAndroid(nombre: String, descripcion: String, features: List<St
         inputs.property("nucleoFeatures", features)
         commandLine(
             listOf(
-                "cargo", "ndk", "--platform", "26",
+                "cargo", "ndk", "--platform", "33",
                 "-t", "arm64-v8a", "-t", "armeabi-v7a", "-t", "x86_64",
                 "-o", salida.path,
                 "build", "--release", "--locked", "--target-dir", File(nucleoDir, targetDir).path,

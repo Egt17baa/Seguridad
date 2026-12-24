@@ -466,7 +466,7 @@ internal fun EntryList(
     }
 
     // Each copy reads what it copies from the open vault at the tap, and goes with the clipboard's rules (sensitive, cleared
-    // after the time of Ajustes, the A14 notice on Android 8 to 12): what follows a copy waits until it is really made.
+    // after the time of Ajustes): what follows a copy waits until it is made.
     val actions = remember(store, twoStep, list) {
         RowActions(
             open = { e -> open(e.id) },
@@ -492,8 +492,7 @@ internal fun EntryList(
                 }
             },
             copyCode = { e ->
-                // Review m-4: the code is worked out when it is written (after the A14 notice, if it is asked), from the
-                // entry as the open vault holds it then; never one worked out at the tap and expired meanwhile.
+                // Review m-4: the code is worked out when it is written, from the entry as the open vault holds it then.
                 var made: RowCode? = null
                 copySensitiveFor(context, { liveEntry(store, e.id)?.totp?.let { rowCodeToCopy(it, System.currentTimeMillis()) }?.also { made = it }?.code }) {
                     twoStep.clear()
@@ -787,7 +786,7 @@ private fun EmptyVaultActions(onNew: () -> Unit, onImport: () -> Unit, onImportO
 }
 
 /**
- * 2.0, task 6: the bar of the selection, at the bottom of the list (a glass panel, blurred from Android 12): how many,
+ * 2.0, task 6: the bar of the selection, at the bottom of the list (a glass panel, blurred): how many,
  * «Seleccionar todo» (what the list shows), «Mover a carpeta», «Etiquetar», «Favorita» and «Papelera» (asked first).
  */
 @OptIn(ExperimentalLayoutApi::class)

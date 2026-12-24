@@ -110,14 +110,13 @@ class PalettesTest {
 
     /** Review M-5: Ajustes names the palette that is drawn. */
     @Test fun theShownPaletteIsTheDrawnOne() {
-        assertEquals(PaletteId.NIGHT, shownPalette(PaletteId.WALLPAPER, null, sdk = 30))
-        assertEquals(PaletteId.WALLPAPER, shownPalette(PaletteId.WALLPAPER, null, sdk = 31))
-        assertEquals(PaletteId.NIGHT, shownPalette(PaletteId.CUSTOM, null, sdk = 35))
-        assertEquals(PaletteId.CUSTOM, shownPalette(PaletteId.CUSTOM, CustomPalette(1, 2, GlassLevel.LOW), sdk = 26))
-        for (p in NAMED_PALETTES) for (sdk in listOf(26, 35)) assertEquals(p, shownPalette(p, null, sdk))
+        assertEquals(PaletteId.WALLPAPER, shownPalette(PaletteId.WALLPAPER, null))
+        assertEquals(PaletteId.NIGHT, shownPalette(PaletteId.CUSTOM, null))
+        assertEquals(PaletteId.CUSTOM, shownPalette(PaletteId.CUSTOM, CustomPalette(1, 2, GlassLevel.LOW)))
+        for (p in NAMED_PALETTES) assertEquals(p, shownPalette(p, null))
     }
 
-    /** Without the colours of the wallpaper (Android 8 to 11) the palette is «Noche»; «Personalizado» without tones too. */
+    /** Without the colours of the wallpaper the palette is «Noche»; «Personalizado» without tones too. */
     @Test fun withoutItsColoursAPaletteIsNight() {
         for (dark in listOf(true, false)) {
             val night = colorsFor(PaletteId.NIGHT, null, dark, highContrast = false)

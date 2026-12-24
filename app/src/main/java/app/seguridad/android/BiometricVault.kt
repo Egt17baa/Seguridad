@@ -4,7 +4,6 @@ package app.seguridad.android
 
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
@@ -34,7 +33,6 @@ import app.seguridad.tools.StrongBoxFailure
 import app.seguridad.tools.UnlockFailure
 import app.seguridad.tools.firstAttempt
 import app.seguridad.tools.handOverKey
-import app.seguridad.tools.legacyKeyLevel
 import app.seguridad.tools.nextAfterFailure
 import app.seguridad.tools.promptErrorKind
 import app.seguridad.tools.shouldMarkStrongBoxFailed
@@ -72,7 +70,7 @@ private const val PREFS = "vault_biometric"
 private const val KEY_IV = "iv"
 private const val KEY_BLOB = "wrapped"
 
-// The current key was created with setIsStrongBoxBacked(true): KeyInfo cannot say so before Android 12. Goes with the key.
+// The current key was created with setIsStrongBoxBacked(true): known even if its KeyInfo cannot be read. Goes with the key.
 private const val KEY_IN_STRONGBOX = "key_strongbox"
 
 // About the phone, not the key: they survive disable(), and are kept in the first vault's PREFS for every vault (2.0). Not secrets.
@@ -103,10 +101,9 @@ object BiometricVault {
 
     fun enabled(context: Context, vaultId: String): Boolean = prefs(context, vaultId).contains(KEY_BLOB)
 
-    /** The phone declares a StrongBox Keymaster/KeyMint (Android 9 or later). */
+    /** The phone declares a StrongBox Keymaster/KeyMint. */
     fun hasStrongBox(context: Context): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-            context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
 
     /** StrongBox failed on this phone once: enabling goes straight to the processor's secure zone. */
     fun strongBoxFailed(context: Context): Boolean = phonePrefs(context).getBoolean(KEY_STRONGBOX_FAILED, false)
@@ -141,8 +138,8 @@ object BiometricVault {
             .setUserAuthenticationRequired(true)
             .setInvalidatedByBiometricEnrollment(true)
             .apply {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
-                if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setIsStrongBoxBacked(true)
+                setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                if (strongBox) setIsStrongBoxBacked(true)
                 // No setUnlockedDeviceRequired: 1.2.0 added it and some phones then refuse to create the key («Este móvil no
                 // permite guardar la clave con huella»), so the fingerprint could not be turned on. The fingerprint is still
                 // asked for on every use. Bringing it back needs its own release, its own fallback and a real phone.
@@ -152,18 +149,13 @@ object BiometricVault {
     }
 
     /** Where [key] is; [KeyLevel.UNKNOWN] if KeyInfo cannot be read. Never throws. */
-    private fun levelOf(context: Context, vaultId: String, key: SecretKey): KeyLevel = try {
+    private fun levelOf(key: SecretKey): KeyLevel = try {
         val info = SecretKeyFactory.getInstance(key.algorithm, "AndroidKeyStore").getKeySpec(key, KeyInfo::class.java) as KeyInfo
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            when (info.securityLevel) {
-                KeyProperties.SECURITY_LEVEL_STRONGBOX -> KeyLevel.STRONGBOX
-                KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> KeyLevel.TEE
-                KeyProperties.SECURITY_LEVEL_SOFTWARE -> KeyLevel.SOFTWARE
-                else -> KeyLevel.UNKNOWN // SECURITY_LEVEL_UNKNOWN(_SECURE).
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            legacyKeyLevel(info.isInsideSecureHardware, prefs(context, vaultId).getBoolean(KEY_IN_STRONGBOX, false))
+        when (info.securityLevel) {
+            KeyProperties.SECURITY_LEVEL_STRONGBOX -> KeyLevel.STRONGBOX
+            KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> KeyLevel.TEE
+            KeyProperties.SECURITY_LEVEL_SOFTWARE -> KeyLevel.SOFTWARE
+            else -> KeyLevel.UNKNOWN // SECURITY_LEVEL_UNKNOWN(_SECURE).
         }
     } catch (e: Exception) {
         KeyLevel.UNKNOWN
@@ -171,7 +163,7 @@ object BiometricVault {
 
     /** Where the fingerprint key is, for Ajustes; [KeyLevel.UNKNOWN] without a key or if it cannot be read. Never throws. */
     fun keyLevel(context: Context, vaultId: String): KeyLevel = try {
-        (keyStore().getKey(aliasOf(vaultId), null) as? SecretKey)?.let { levelOf(context, vaultId, it) } ?: KeyLevel.UNKNOWN
+        (keyStore().getKey(aliasOf(vaultId), null) as? SecretKey)?.let { levelOf(it) } ?: KeyLevel.UNKNOWN
     } catch (e: Exception) {
         KeyLevel.UNKNOWN
     }
@@ -379,7 +371,7 @@ object BiometricVault {
             dataKey.fill(0) // Another enable is running: this one is ignored, and its copy must not linger.
             return
         }
-        val first = firstAttempt(hasStrongBox(activity), Build.VERSION.SDK_INT, strongBoxFailed(activity))
+        val first = firstAttempt(hasStrongBox(activity), strongBoxFailed(activity))
         // The fallback's own copy, taken before the first attempt can wipe [dataKey]; the operation wipes both.
         val spare = if (nextAfterFailure(first, cancelled = false) != null) dataKey.copyOf() else null
         val flow = EnableFlow(activity, vaultId, listOfNotNull(dataKey, spare), onDone)
@@ -630,7 +622,7 @@ object BiometricVault {
         var key: SecretKey? = null
 
         // Created in StrongBox (recorded when enabling) or, if that record is missing, as KeyInfo reports it.
-        fun strongBoxKey() = p.getBoolean(KEY_IN_STRONGBOX, false) || key?.let { levelOf(activity, vaultId, it) } == KeyLevel.STRONGBOX
+        fun strongBoxKey() = p.getBoolean(KEY_IN_STRONGBOX, false) || key?.let { levelOf(it) } == KeyLevel.STRONGBOX
 
         // A StrongBox key failing where the key is used ([unlockBlamesStrongBox]): recorded and turned off, so
         // re-enabling (with the master password) goes to the processor's secure zone. Anything else: [message], as in 1.2.2.

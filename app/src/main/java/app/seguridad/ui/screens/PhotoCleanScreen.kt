@@ -4,7 +4,6 @@ package app.seguridad.ui.screens
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +67,6 @@ import app.seguridad.tools.photo.detectFormat
 import app.seguridad.tools.photoDoneMessage
 import app.seguridad.tools.photoFoundLines
 import app.seguridad.tools.photoLocationNote
-import app.seguridad.tools.photoUnsupportedText
 import app.seguridad.tools.share.PHOTO_FILE_BASE
 import app.seguridad.tools.share.ShareTemp
 import app.seguridad.ui.theme.BackScaffold
@@ -170,8 +168,7 @@ private class PhotoCleanViewModel(private val appContext: Context, private val s
 
     private fun failureText(t: Throwable) =
         imageOpenFailureText(t, PHOTO_TOO_BIG, PHOTO_TOO_LARGE) {
-            val m = (it as? PhotoFailure)?.message ?: PHOTO_DAMAGED
-            if (m == PHOTO_UNSUPPORTED) photoUnsupportedText(Build.VERSION.SDK_INT) else m // M-3: no HEIC before Android 9
+            (it as? PhotoFailure)?.message ?: PHOTO_DAMAGED
         }
 
     fun open(uri: Uri) {

@@ -4,7 +4,7 @@
 # Antes, datos/preparar_archivos.py lo ha copiado a /sdcard/Download del dispositivo.
 # El selector es otra app (la de Archivos del sistema) y sus textos dependen del idioma del dispositivo
 # y de la versión de Android: se prueban en español y en inglés. Si tu selector usa otros, cámbialos aquí.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 ---
 - extendedWaitUntil:
     visible: 'Mostrar raíces|Show roots|Descargas|Downloads|Recientes|Recent|${ARCHIVO}'

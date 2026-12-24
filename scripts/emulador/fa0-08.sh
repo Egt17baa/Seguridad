@@ -16,7 +16,7 @@ set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
 apk="${1:?uso: fa0-08.sh <apk de release>}"
-paquete="io.github.egt17baa.seguridad"
+paquete="io.github.egt17baa.clavero"
 textos="app/src/main/java/app/seguridad/nucleo/NucleoTexts.kt"
 no_carga="$(texto_de NUCLEO_NO_CARGA "$textos")"
 sin_abi="$(texto_de NUCLEO_ABI "$textos")"

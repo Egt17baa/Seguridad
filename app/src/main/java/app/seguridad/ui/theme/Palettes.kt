@@ -54,7 +54,7 @@ data class Blob(val color: Long, val alpha: Float, val x: Float, val y: Float, v
 @Immutable
 data class BackgroundSpec(val top: Long, val bottom: Long, val blobs: List<Blob>)
 
-/** What a palette «Colores del fondo de pantalla» takes from Android's colours (Android 12+): two hues and how vivid. */
+/** What a palette «Colores del fondo de pantalla» takes from Android's colours: two hues and how vivid. */
 @Immutable
 data class WallpaperSeeds(val accentHue: Float, val backgroundHue: Float, val saturation: Float)
 
@@ -110,7 +110,7 @@ fun AppColors.panelAlpha(level: PanelLevel, opaque: Boolean, blur: Boolean): Flo
     return if (blur) blurred else max(min(1f, blurred + UNBLURRED_EXTRA), floorAlpha)
 }
 
-/** How much more opaque a bar or an overlay is without the blur (design: «En Android 8 a 11, el mismo panel, más opaco»). */
+/** How much more opaque a bar or an overlay is without the blur (before it knows where it is). */
 private const val UNBLURRED_EXTRA = 0.1f
 
 /**
@@ -159,11 +159,10 @@ private fun builtFor(palette: PaletteId, custom: CustomPalette?, dark: Boolean, 
 }
 
 /**
- * The palette Ajustes shows as chosen (review M-5): «Colores del fondo de pantalla» before Android 12 and «Personalizado»
- * without its tones are drawn as «Noche» ([colorsFor]), so they are named «Noche» too.
+ * The palette Ajustes shows as chosen (review M-5): «Personalizado» without its tones is drawn as «Noche»
+ * ([colorsFor]), so it is named «Noche» too.
  */
-fun shownPalette(palette: PaletteId, custom: CustomPalette?, sdk: Int): PaletteId = when {
-    palette == PaletteId.WALLPAPER && sdk < android.os.Build.VERSION_CODES.S -> PaletteId.NIGHT
+fun shownPalette(palette: PaletteId, custom: CustomPalette?): PaletteId = when {
     palette == PaletteId.CUSTOM && custom == null -> PaletteId.NIGHT
     else -> palette
 }

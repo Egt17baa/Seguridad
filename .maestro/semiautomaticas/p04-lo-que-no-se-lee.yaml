@@ -14,7 +14,7 @@
 # P-7 (en parte): sin copia automática, la copia de antes de importar se guarda con el diálogo del sistema.
 # Los textos que se comprueban son los literales de imports/ImportTexts.kt; donde nombran otra app, la
 # expresión regular la cambia por «.*».
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-4 Importar - lo que no se lee y las URI del CSV"
 tags:
   - clavero-1.4.0
