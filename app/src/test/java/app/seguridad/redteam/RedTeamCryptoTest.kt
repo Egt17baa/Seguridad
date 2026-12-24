@@ -120,7 +120,7 @@ class RedTeamCryptoTest {
 
     @Test fun resistsHostileFileNames() {
         val hostile = listOf(
-            "../../../data/data/io.github.egt17baa.seguridad/files/vault/vault.bin",
+            "../../../data/data/io.github.egt17baa.clavero/files/vault/vault.bin",
             "..\\..\\shared_prefs\\x.xml",
             "factura\u202Efdp.exe",
             "a\u0000b.txt",

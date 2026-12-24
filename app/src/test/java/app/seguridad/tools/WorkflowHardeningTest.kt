@@ -1052,8 +1052,8 @@ class WorkflowHardeningTest {
                 apk=app/build/outputs/apk/pruebaCampo/app-pruebaCampo.apk
                 build_tools="@ANDROID_HOME/build-tools/37.0.0"
                 badging="@("@build_tools/aapt2" dump badging "@apk")"
-                if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebacampo'" <<< "@badging"; then
-                echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebacampo."
+                if ! grep -q "^package: name='io.github.egt17baa.clavero.pruebacampo'" <<< "@badging"; then
+                echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.clavero.pruebacampo."
                 exit 1
                 fi
                 if grep -q '^application-debuggable' <<< "@badging"; then
@@ -1161,7 +1161,7 @@ class WorkflowHardeningTest {
         for (needed in listOf(
             "run: ./gradlew :app:testPruebaCampoUnitTest --tests 'app.seguridad.pruebacampo.*' --no-daemon",
             "run: ./gradlew :app:assemblePruebaCampo --no-daemon",
-            "if ! grep -q \"^package: name='io.github.egt17baa.seguridad.pruebacampo'\" <<< \"\$badging\"; then",
+            "if ! grep -q \"^package: name='io.github.egt17baa.clavero.pruebacampo'\" <<< \"\$badging\"; then",
             "if grep -q '^application-debuggable' <<< \"\$badging\"; then",
             "if salida=\"\$(bash scripts/check-manifest.sh --release \"\$apk\" 2>&1)\" || ! grep -q \"variante de prueba pruebaCampo\" <<< \"\$salida\"; then",
             "if [ \"\$fp\" != \"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\" ]; then",

@@ -5,7 +5,7 @@
 # What it says: lengths, fixed words and counts; never what is typed (which is invented) nor a screen.
 set -euo pipefail
 
-paquete="io.github.egt17baa.seguridad.pruebacampo"
+paquete="io.github.egt17baa.clavero.pruebacampo"
 teclado="$paquete/app.seguridad.pruebacampo.TecladoDePrueba"
 fuente="app/src/pruebaCampo/java/app/seguridad/pruebacampo/OrdenesDePrueba.kt"
 # The names of the counters (R37-2), in the order in which the screen gives them. The first three are the losses of the focus.

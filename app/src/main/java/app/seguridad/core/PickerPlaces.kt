@@ -70,7 +70,7 @@ const val PLACE_MAX_CHARS = 2048
  */
 class PickerPlaces(
     private val kept: PlaceStore,
-    private val packageName: String = "io.github.egt17baa.seguridad",
+    private val packageName: String = "io.github.egt17baa.clavero",
     /** Whether the vault is open: the places not [PickerPlace.kept] are neither remembered nor offered otherwise. */
     private val sessionOpen: () -> Boolean = { true },
 ) {

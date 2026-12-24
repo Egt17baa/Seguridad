@@ -4,7 +4,7 @@
 # «abc» en la pestaña Texto y HUELLA en «Huella esperada».
 # Se entra de nuevo en lugar de borrar el campo porque eraseText de Maestro solo borra lo que está a la
 # izquierda del cursor, y al pulsar un campo con texto el cursor queda en medio.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 ---
 - tapOn: "Atrás"
 - runFlow:

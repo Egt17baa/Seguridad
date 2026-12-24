@@ -8,7 +8,7 @@
 # «Escanear QR». Escanear los QR de otro móvil y comparar los códigos es manual.
 # Los textos que se comprueban son los literales de imports/ImportTexts.kt; donde nombran otra app, la
 # expresión regular la cambia por «.*».
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-5 Importar de otra app - la ayuda de los códigos en QR"
 tags:
   - clavero-1.4.0

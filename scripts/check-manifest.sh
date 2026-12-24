@@ -35,7 +35,7 @@
 # non-debuggable APK never may. CI runs this with --release on the release APK, so a release that were made
 # debuggable fails there instead of being checked with the debug rules.
 #
-# 3.0: the test variants pruebaAbort (part 1, task 1.6, the FA0-10 gate; package io.github.egt17baa.seguridad.pruebaabort) and
+# 3.0: the test variants pruebaAbort (part 1, task 1.6, the FA0-10 gate; package io.github.egt17baa.clavero.pruebaabort) and
 # pruebaCampo (part 0 bis, the prototype of the password field; ….pruebacampo), of app/build.gradle.kts, which are never
 # published, are ignored: the script says so and exits 0 without its checks. With --release it fails instead: they are never
 # a release. Only those two exact packages; any other goes through every check.
@@ -46,13 +46,13 @@ set -euo pipefail
 
 # From `aapt2 dump permissions` on the Seguridad 1.2.2 release APK (commit 71c9964); its debug APK gives the same.
 # A new or removed permission changes this list, in review.
-EXPECTED_PERMISSIONS="package: io.github.egt17baa.seguridad
+EXPECTED_PERMISSIONS="package: io.github.egt17baa.clavero
 uses-permission: name='android.permission.INTERNET'
 uses-permission: name='android.permission.CAMERA'
 uses-permission: name='android.permission.USE_BIOMETRIC'
 uses-permission: name='android.permission.USE_FINGERPRINT'
-permission: io.github.egt17baa.seguridad.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
-uses-permission: name='io.github.egt17baa.seguridad.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'"
+permission: io.github.egt17baa.clavero.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+uses-permission: name='io.github.egt17baa.clavero.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'"
 
 MAIN_ACTIVITY="app.seguridad.MainActivity"
 PROFILE_RECEIVER="androidx.profileinstaller.ProfileInstallReceiver"
@@ -108,8 +108,8 @@ perms="$("$AAPT2_BIN" dump permissions "$dumped")"
 test_variant=""
 package="$(printf '%s\n' "$perms" | sed -n '1s/^package: //p')"
 case "$package" in
-  io.github.egt17baa.seguridad.pruebaabort) test_variant="pruebaAbort" ;;
-  io.github.egt17baa.seguridad.pruebacampo) test_variant="pruebaCampo" ;;
+  io.github.egt17baa.clavero.pruebaabort) test_variant="pruebaAbort" ;;
+  io.github.egt17baa.clavero.pruebacampo) test_variant="pruebaCampo" ;;
 esac
 if [ -n "$test_variant" ]; then
   if [ "$release" = true ]; then

@@ -25,8 +25,9 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        // Fixed for ever once on Google Play. The Kotlin namespace stays app.seguridad: only the installed identity changes.
-        applicationId = "io.github.egt17baa.seguridad"
+        // Fixed for ever from the first published 3.0: Android takes another one for another app. Up to 2.1.x it was the one in
+        // docs/PUBLICAR.md, so 3.0 is installed next to 2.x (R28-1). The Kotlin namespace stays app.seguridad.
+        applicationId = "io.github.egt17baa.clavero"
         minSdk = 26
         targetSdk = 36
         // 3.0, task P.4 (RP-24): major × 10000 + minor × 100 + patch of versionName; VersionTest ties them. Never the CI's run
@@ -50,7 +51,7 @@ android {
 
     buildTypes {
         // 2.1.2 (design §6, discarded): the debug build keeps the release applicationId and the public debug key. An
-        // applicationId of its own would break the Maestro flows (.maestro/), which open io.github.egt17baa.seguridad.
+        // applicationId of its own would break the Maestro flows (.maestro/), which open io.github.egt17baa.clavero.
         // A debug APK still never updates a signed one: Android refuses an update with another certificate.
         release {
             isMinifyEnabled = true

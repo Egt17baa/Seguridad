@@ -7,7 +7,7 @@
 # Necesita el comando setOrientation de Maestro (versiones recientes). Si tu Maestro no lo tiene, gira el
 # dispositivo a mano o sáltate este flujo.
 # No borra datos: se puede usar en tu móvil (deja la pantalla en vertical al terminar).
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "Giro - las herramientas nuevas conservan lo escrito"
 tags:
   - clavero-1.4.0

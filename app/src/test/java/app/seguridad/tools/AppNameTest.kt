@@ -23,9 +23,9 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Task 16 (owner's decision, 31-10-2026): the app's visible name is «Clavero» (before, «Seguridad»). Only the name
- * the user sees changes; the installed identity, the Kotlin package, the formats and the clipboard label stay, so
- * that 1.2.x data, copies and clipboard contents are still recognised.
+ * Task 16 (owner's decision, 31-10-2026): the app's visible name is «Clavero» (before, «Seguridad»). The Kotlin package,
+ * the formats and the clipboard label stay, so that 1.2.x data and copies are still recognised. The installed identity
+ * stayed too up to 2.1.x; 3.0 has another one and is installed next to 2.x (owner's decision, 23-12-2026; R28-1).
  */
 class AppNameTest {
     private fun repo(): File {
@@ -119,7 +119,7 @@ class AppNameTest {
 
     /**
      * 3.0: the test variants pruebaAbort (part 1, task 1.6, the FA0-10 gate) and pruebaCampo (part 0 bis, the prototype of the
-     * password field) are the only build types with another identity (io.github.egt17baa.seguridad.pruebaabort and
+     * password field) are the only build types with another identity (io.github.egt17baa.clavero.pruebaabort and
      * .pruebacampo), so they never take Clavero's place; the checks of this class read app/src/main and ignore them. They are
      * not debuggable, they are signed with the public debug key, their own names are not «Clavero» and their manifests
      * remove MainActivity.
@@ -141,7 +141,7 @@ class AppNameTest {
             assertTrue(tipo, "<string name=\"app_name\">$nombre</string>" in read("app/src/$tipo/res/values/strings.xml"))
             val manifiesto = read("app/src/$tipo/AndroidManifest.xml").replace(Regex("""\s+"""), " ")
             assertTrue(manifiesto, """<activity android:name="app.seguridad.MainActivity" tools:node="remove" />""" in manifiesto)
-            assertTrue("check-manifest.sh knows $tipo", "io.github.egt17baa.seguridad.${tipo.lowercase()}) test_variant=\"$tipo\" ;;" in script)
+            assertTrue("check-manifest.sh knows $tipo", "io.github.egt17baa.clavero.${tipo.lowercase()}) test_variant=\"$tipo\" ;;" in script)
         }
         // R-7 of the Abogado for part 0 bis: Settings lists the variant's keyboard under this name, and only Android may bind it.
         assertTrue("<string name=\"teclado_de_prueba\">Teclado de prueba de Clavero (no usar)</string>" in read("app/src/pruebaCampo/res/values/strings.xml"))
@@ -156,7 +156,8 @@ class AppNameTest {
     @Test
     fun theIdentityTheFormatsAndTheClipboardLabelDoNotChange() {
         val gradle = read("app/build.gradle.kts")
-        assertTrue("applicationId = \"io.github.egt17baa.seguridad\"" in gradle)
+        // R28-1: new in 3.0, and fixed from its first published version on.
+        assertEquals(listOf("applicationId = \"io.github.egt17baa.clavero\""), Regex("""applicationId\s*=.*""").findAll(gradle).map { it.value }.toList())
         assertTrue("namespace = \"app.seguridad\"" in gradle)
         // 2.0 (branch review D, Minor-4): the version the APK says, in Ajustes → Acerca de and in the User-Agent (2.1.3 since 2.1.3).
         assertTrue("versionName = \"2.1.3\"" in gradle)
@@ -186,6 +187,58 @@ class AppNameTest {
         assertEquals("SGK1:", CARD_TEXT_PREFIX)
         assertEquals("SGM1:", MESSAGE_PREFIX)
         assertEquals("SGS1:", SIGNATURE_PREFIX)
+    }
+
+    /** Paths under [root] with 2.x's identifier, in any case. Left out: the oracle (the code of v2.1.2) and the record of what was done. */
+    private fun filesWithTheOldIdentifier(root: File): List<String> {
+        val skipped = setOf("app/src/test/java/app/seguridad/oraculo", "docs/superpowers", "docs/auditorias", "auditoria", ".claude")
+        val path = { f: File -> f.relativeTo(root).invariantSeparatorsPath }
+        return root.walkTopDown()
+            .onEnter { d -> d == root || (d.name !in setOf("build", "target", ".git", ".gradle", ".kotlin") && path(d) !in skipped) }
+            .filter { it.isFile && it.name != ".git" && it.readBytes().toString(Charsets.ISO_8859_1).contains("io.github.egt17baa.seguridad", ignoreCase = true) }
+            .map(path).toList().sorted()
+    }
+
+    /**
+     * R28-1: 2.x's identifier is only where it is a fact of 2.x: what is said of the published versions, and the scripts that
+     * install the published 2.1.2 next to 3.0. A new file with it, or one of these without it any more, changes this list.
+     */
+    @Test
+    fun theOldIdentifierIsOnlyWhereItIsAFactOf2x() {
+        val allowed = listOf(
+            "CLAUDE.md", "README.md",
+            "app/src/test/java/app/seguridad/tools/AppNameTest.kt", "app/src/test/java/app/seguridad/tools/WorkflowHardeningTest.kt",
+            "docs/PUBLICAR-PLAY.md", "docs/PUBLICAR.md", "docs/ficha-google-play.md", "docs/privacidad.html",
+            "scripts/emulador/apk-2.1.2.sh", "scripts/emulador/subida.sh",
+        )
+        assertEquals(allowed, filesWithTheOldIdentifier(repo()))
+    }
+
+    /** The scan itself: it finds the identifier in any file and case, and skips only what it says. */
+    @Test
+    fun theScanOfTheOldIdentifierFindsIt() {
+        val root = kotlin.io.path.createTempDirectory("identificador").toFile()
+        try {
+            for (p in listOf("app/src/main/A.kt", "scripts/a.sh", "app/build/a.txt", "docs/superpowers/a.md", "docs/a.md", "app/src/test/java/app/seguridad/oraculo/A.kt"))
+                File(root, p).apply { parentFile.mkdirs() }.writeText(if (p == "scripts/a.sh") "IO.github.egt17baa.Seguridad.x" else "«io.github.egt17baa.seguridad»")
+            File(root, "docs/b.md").writeText("io.github.egt17baa.clavero, github.com/Egt17baa/Seguridad")
+            assertEquals(listOf("app/src/main/A.kt", "docs/a.md", "scripts/a.sh"), filesWithTheOldIdentifier(root))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    /** O-4 of `abogado-P.10.md`, `abogado-P.11-visto-bueno.md` and O-5 of `abogado-clave-nueva.md`: what is said of the change. */
+    @Test
+    fun theDocumentsSayTheNewIdentifier() {
+        val readme = read("README.md")
+        for (said in listOf(
+            "La 3.0 cambia el identificador y la clave de firma, así que se instala como una app aparte: lo guardado pasa con una copia de cada bóveda.",
+            "**Identificador:** `io.github.egt17baa.clavero` desde la 3.0 (de la 1.1.1 a la 2.1.x, `io.github.egt17baa.seguridad`; antes, `app.seguridad`).",
+            "declara `io.github.egt17baa.clavero.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`",
+        )) assertTrue(said, said in readme)
+        assertTrue("(<code>io.github.egt17baa.clavero</code>; hasta la 2.1.x, <code>io.github.egt17baa.seguridad</code>)" in read("docs/privacidad.html"))
+        assertTrue("- **El `applicationId` cambió en la 3.0:** es `io.github.egt17baa.clavero`." in read("docs/PUBLICAR-PLAY.md"))
     }
 
     @Test

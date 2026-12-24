@@ -3,7 +3,7 @@
 # P-14, Comprobar una copia (tarea 5): la pantalla, desde Ajustes, sin elegir ningún archivo.
 # Comprobar una copia con un archivo está en semiautomaticas/p14-comprobar-una-copia-archivo.yaml.
 # No borra datos y no toca la bóveda: se puede usar en tu móvil.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-14 Comprobar una copia - la pantalla"
 tags:
   - clavero-1.4.0

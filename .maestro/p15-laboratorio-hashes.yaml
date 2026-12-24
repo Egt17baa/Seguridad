@@ -12,7 +12,7 @@
 #   HMAC-SHA256(clave «key», «The quick brown fox jumps over the lazy dog»)
 #                  = f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8
 #   Base64("abc") = YWJj; hex("abc") = 616263; hex 486f6c61 = «Hola»
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-15 Laboratorio de hashes - texto, HMAC y Base64 y hex"
 tags:
   - clavero-1.4.0

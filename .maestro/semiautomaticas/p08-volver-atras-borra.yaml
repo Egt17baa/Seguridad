@@ -11,7 +11,7 @@
 # El archivo es una exportación de 2FA cifrada hecha con el generador independiente de la tarea 10, con la
 # contraseña de prueba «prueba-clavero-1.4» (app/src/test/resources/import/README.txt).
 # Salir con Inicio y volver pasado el bloqueo, y bloquear a mitad de la copia, son manuales.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-8 Importar - volver atrás borra lo leído"
 tags:
   - clavero-1.4.0

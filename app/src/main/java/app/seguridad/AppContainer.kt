@@ -132,7 +132,7 @@ class AppContainer(
     /** 1.4.2: where the kept places of the file pickers are written ([PickerPlaces]); in memory on the JVM. */
     placeStore: PlaceStore = MemoryPlaceStore(),
     /** The app's package, for [PickerPlaces]' check that a place is another app's document. */
-    packageName: String = "io.github.egt17baa.seguridad",
+    packageName: String = "io.github.egt17baa.clavero",
     /**
      * CRY-B01: the chain the system validated, for the eMudhra check of [client]. SeguridadApp passes androidTrustedChain
      * (Android only); null on the JVM, which checks the chain the server presented (see secureClient).

@@ -21,7 +21,7 @@ set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
 apk="${1:?uso: fa0-10.sh <apk de prueba-abort>}"
-paquete="io.github.egt17baa.seguridad.pruebaabort"
+paquete="io.github.egt17baa.clavero.pruebaabort"
 fuente="app/src/pruebaAbort/java/app/seguridad/pruebaabort/InformeDeCierre.kt"
 leer="$(texto_de LEER "$fuente")"
 control="$(texto_de PROVOCAR_CONTROL "$fuente")"

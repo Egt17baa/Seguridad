@@ -5,6 +5,7 @@ Clavero no está en Google Play, y no hay fecha para publicarla allí. Estos apa
 - **Los trabajos de la CI que cita el apartado 3.4 ya no existen** (**build-firma**, **play-bundle** y el artefacto `Clavero-google-play-aab`): se quitaron en la 3.0 y se rehacen desde el historial (están en la etiqueta `v2.1.3`). Tampoco se usa ya el número de ejecución como `versionCode`, ni `keystore.properties`: hoy el número está escrito en `app/build.gradle.kts` y la firma la hace `scripts/publicar/firmar.sh`.
 - **La clave de subida cambió para la 3.0.** La huella `74:63:98:…:DF:9E` del apartado 3.3 es la antigua: vale la nueva, la del apartado 1 de `PUBLICAR.md`. El almacén nuevo es `clavero-firma.p12` y su alias, `clavero`.
 - **El apartado 1 y las «Acciones pendientes del dueño» (3.7)** que se citan abajo son los apartados [1](PUBLICAR.md#1-la-clave-y-su-huella) y [9](PUBLICAR.md#9-acciones-pendientes-del-dueño) de `PUBLICAR.md`.
+- **El `applicationId` cambió en la 3.0:** es `io.github.egt17baa.clavero`. Los apartados 3.1 y 3.5 citan el de la 2.x, `io.github.egt17baa.seguridad`. El permiso propio del apartado 3.5 cambia igual.
 
 ### 3.1 Antes de la primera subida
 

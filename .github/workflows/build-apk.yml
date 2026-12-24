@@ -1155,8 +1155,8 @@ jobs:
           apk=app/build/outputs/apk/pruebaAbort/app-pruebaAbort.apk
           build_tools="$ANDROID_HOME/build-tools/37.0.0"
           badging="$("$build_tools/aapt2" dump badging "$apk")"
-          if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebaabort'" <<< "$badging"; then
-            echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebaabort."
+          if ! grep -q "^package: name='io.github.egt17baa.clavero.pruebaabort'" <<< "$badging"; then
+            echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.clavero.pruebaabort."
             exit 1
           fi
           if grep -q '^application-debuggable' <<< "$badging"; then
@@ -1467,8 +1467,8 @@ jobs:
           apk=app/build/outputs/apk/pruebaCampo/app-pruebaCampo.apk
           build_tools="$ANDROID_HOME/build-tools/37.0.0"
           badging="$("$build_tools/aapt2" dump badging "$apk")"
-          if ! grep -q "^package: name='io.github.egt17baa.seguridad.pruebacampo'" <<< "$badging"; then
-            echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.seguridad.pruebacampo."
+          if ! grep -q "^package: name='io.github.egt17baa.clavero.pruebacampo'" <<< "$badging"; then
+            echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.clavero.pruebacampo."
             exit 1
           fi
           if grep -q '^application-debuggable' <<< "$badging"; then

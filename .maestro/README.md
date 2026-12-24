@@ -19,7 +19,7 @@ Todos los datos son de prueba: frases y valores públicos (la frase BIP-39 de en
 ## Requisitos
 
 - Maestro CLI en local (nunca `maestro cloud`) y `adb`. Para `giro-conserva-estado.yaml`, una versión de Maestro con el comando `setOrientation`.
-- Clavero instalado en el dispositivo (`appId` `io.github.egt17baa.seguridad`).
+- Clavero instalado en el dispositivo (`appId` `io.github.egt17baa.clavero`).
 - El teclado en pantalla tiene que salir: en el emulador, «Usar teclado en pantalla» (o «Show virtual keyboard») activado con el teclado físico. En Android, `hideKeyboard` de Maestro pulsa Atrás, y sin teclado en pantalla esa pulsación cierra la herramienta.
 - Para las semiautomáticas: Python 3 (solo la biblioteca estándar).
 - El selector de archivos del sistema en español o en inglés (`comun/elegir-en-descargas.yaml` y `comun/guardar-en-selector.yaml` buscan «Mostrar raíces»/«Show roots», «Descargas»/«Downloads» y «Guardar»/«Save»).

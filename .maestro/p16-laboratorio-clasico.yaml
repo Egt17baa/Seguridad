@@ -13,7 +13,7 @@
 #   Operation Barbarossa, parte 1: rotores II IV V, reflector B, anillos 2 21 12, posición BLA, tablero
 #   AV BS CG DL FU HZ IN KM OW RX (historicalMessage de ClassicTest.kt).
 #   Análisis de «ATTACKATDAWN»: 12 letras, índice 18/132 = 0,1364.
-appId: io.github.egt17baa.seguridad
+appId: io.github.egt17baa.clavero
 name: "P-16 Laboratorio clásico - César, Vigenère, Enigma y Análisis"
 tags:
   - clavero-1.4.0

@@ -2,7 +2,7 @@
 
 **¿Ya usas Clavero 2.1.2 o anterior?** La 3.0 no se instala encima. No desinstales nada todavía: lee antes [cómo pasar a la 3.0](#si-ya-usas-clavero-cómo-pasar-a-la-30). Si desinstalas sin una copia, pierdes lo guardado.
 
-**Clavero, antes «Seguridad».** Hasta la 1.2.2 la app se llamaba «Seguridad»; desde la 1.3.0 solo cambia el nombre visible. Es la misma app, con el mismo identificador (`io.github.egt17baa.seguridad`) y los mismos formatos: se instala encima de la 1.2.2 y abre la bóveda, las copias y los archivos de antes. El repositorio y la dirección de la política de privacidad siguen siendo los de siempre.
+**Clavero, antes «Seguridad».** Hasta la 1.2.2 la app se llamaba «Seguridad»; en la 1.3.0 solo cambió el nombre visible. La 3.0 cambia el identificador y la clave de firma, así que se instala como una app aparte: lo guardado pasa con una copia de cada bóveda. Los formatos son los mismos: abre las copias y los archivos de antes. El repositorio y la dirección de la política de privacidad siguen siendo los de siempre.
 
 App Android de seguridad y criptografía, sin cuentas, sin nube propia y sin anuncios. La bóveda y los datos cifrados se guardan localmente en el móvil.
 
@@ -22,7 +22,7 @@ La mayor parte del código de Clavero se escribe con ayuda de un asistente de IA
 
 **Web:** <https://egt17baa.github.io/Seguridad/>
 
-**Identificador:** `io.github.egt17baa.seguridad` desde la 1.1.1 (antes `app.seguridad`). Android lo trata como otra app: para pasar de una versión anterior hay que exportar la bóveda en la antigua e importarla en la nueva (pasos en [`docs/PUBLICAR.md`](docs/PUBLICAR.md#2-descargar-el-apk-e-instalarlo)).
+**Identificador:** `io.github.egt17baa.clavero` desde la 3.0 (de la 1.1.1 a la 2.1.x, `io.github.egt17baa.seguridad`; antes, `app.seguridad`). Android lo trata como otra app: para pasar de una versión anterior hay que exportar la bóveda en la antigua e importarla en la nueva (pasos en [Si ya usas Clavero: cómo pasar a la 3.0](#si-ya-usas-clavero-cómo-pasar-a-la-30)).
 
 ## Si ya usas Clavero: cómo pasar a la 3.0
 
@@ -103,7 +103,7 @@ Para la copia automática de la 3.0, elige otra carpeta, distinta de la que usa 
 - **Aspecto (2.1.1):** La barra de abajo flota, redondeada, en «Degradado», «Cristal», «Vidrio» y «Transparente». En los tres últimos, desde Android 12, deja ver más el fondo de la app; con «Personalizado» y con la paleta «Colores del fondo de pantalla», al menos tanto como antes. «Sólido» no cambia.
 - **Icono nuevo (2.1).**
 
-Protecciones en toda la app: `FLAG_SECURE`, filtro de toques bajo superposiciones, portapapeles marcado como sensible y borrado automático, sin copias de Android (`allowBackup="false"`), sin logs con datos, y red solo hacia `api.pwnedpasswords.com` con un cliente que rechaza los certificados de eMudhra. Permisos: `INTERNET`, `CAMERA` (solo se pide al escanear un QR, de 2FA, de la tarjeta de un contacto, de una red wifi al añadirla a la bóveda o en el Inspector de QR) y los de biometría que declara `androidx.biometric` (`USE_BIOMETRIC` y `USE_FINGERPRINT`). Además, la biblioteca `androidx.core` declara `io.github.egt17baa.seguridad.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, un permiso de firma que solo tiene la propia app: protege los receptores internos que registren la app o sus bibliotecas, para que ninguna otra app les envíe avisos. No da acceso a nada del móvil. Sin permiso de fotos ni de ubicación (`READ_MEDIA_IMAGES`, `ACCESS_MEDIA_LOCATION`): las imágenes se eligen con el selector del sistema.
+Protecciones en toda la app: `FLAG_SECURE`, filtro de toques bajo superposiciones, portapapeles marcado como sensible y borrado automático, sin copias de Android (`allowBackup="false"`), sin logs con datos, y red solo hacia `api.pwnedpasswords.com` con un cliente que rechaza los certificados de eMudhra. Permisos: `INTERNET`, `CAMERA` (solo se pide al escanear un QR, de 2FA, de la tarjeta de un contacto, de una red wifi al añadirla a la bóveda o en el Inspector de QR) y los de biometría que declara `androidx.biometric` (`USE_BIOMETRIC` y `USE_FINGERPRINT`). Además, la biblioteca `androidx.core` declara `io.github.egt17baa.clavero.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, un permiso de firma que solo tiene la propia app: protege los receptores internos que registren la app o sus bibliotecas, para que ninguna otra app les envíe avisos. No da acceso a nada del móvil. Sin permiso de fotos ni de ubicación (`READ_MEDIA_IMAGES`, `ACCESS_MEDIA_LOCATION`): las imágenes se eligen con el selector del sistema.
 
 ## Formatos
 
