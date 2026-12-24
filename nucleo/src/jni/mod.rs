@@ -898,6 +898,8 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     // SAFETY: cada `NativeMethod` de arriba apunta a una función con la firma
     // que declara (comprobado en su línea), y la clase es la que las declara.
     unsafe { env.register_native_methods(&clase, &metodos)? };
+    #[cfg(feature = "canario")]
+    crate::canario::registrar(env)?;
     registrar_carriles(env)
 }
 

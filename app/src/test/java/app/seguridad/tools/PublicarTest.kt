@@ -275,10 +275,10 @@ class PublicarTest {
             "Este entorno protege de los errores del flujo, no de quien ya puede escribir en el repositorio: con su propio flujo podría crear una " +
                 "*release* sobre una etiqueta que ya exista, con los archivos que quisiera, y gastar ese nombre. Sin la clave, no puede firmar un APK como los de Clavero.",
         )
-        // AP-2: neither app that is only for tests is made on main.
+        // AP-2: no app that is only for tests is made on main.
         assertFalse("también desde `main`" in read("README.md"))
         val byHand = read("README.md").lines().single { it.startsWith("| A mano desde `main` |") }
-        assertFalse(byHand, "prueba-abort" in byHand || "prueba-campo" in byHand)
+        assertFalse(byHand, "prueba-abort" in byHand || "prueba-campo" in byHand || "canario" in byHand)
     }
 
     /** RA-2 and RA-4 of the re-check: what stops a run from main and is not the gate, and every job is in README.md. */
@@ -298,7 +298,7 @@ class PublicarTest {
         // R37-3: with the input fila_18, only the job of that row.
         val only = Regex("""\n    if: github\.event_name == 'workflow_dispatch' && github\.ref != 'refs/heads/main'(?: && inputs\.fila_18 [!=]= '')?\n""")
         val offMain = jobs.filterValues { only in "\n$it" }.keys
-        assertEquals(setOf("medidas-arm64", "prueba-abort", "prueba-campo", "emulador", "emulador-16k", "emulador-subida", "emulador-campo", "emulador-fila-18"), offMain)
+        assertEquals(setOf("medidas-arm64", "prueba-abort", "prueba-campo", "emulador", "emulador-16k", "emulador-subida", "emulador-campo", "emulador-fila-18", "canario", "emulador-canario"), offMain)
         val row = read("README.md").lines().single { it.startsWith("| A mano desde otra rama o desde una etiqueta |") }
         assertEquals(emptyList<String>(), offMain.filter { "**$it**" !in row })
     }
