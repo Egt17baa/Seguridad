@@ -5,8 +5,10 @@ package app.seguridad.vault
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.crypto.KdfParams
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.runTest
@@ -24,6 +26,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
+import kotlin.coroutines.CoroutineContext
 
 /**
  * 3.0, task 3.1 (R47, R49, R59 and R62 of the director): a vault file whose format cannot be read is set aside before
@@ -58,9 +61,10 @@ class ApartarTest {
     private fun store(
         archivo: File = boveda,
         writeFile: (File, String) -> Unit = { f, t -> f.writeText(t) },
+        io: CoroutineDispatcher = Dispatchers.Unconfined,
         mover: (File, File) -> Boolean = File::renameTo,
     ) = VaultStore(
-        archivo, Dispatchers.Unconfined, Dispatchers.Unconfined, now = { hora }, kdf = { KdfParams(1024, 1, 1) }, writeFile = writeFile,
+        archivo, io, Dispatchers.Unconfined, now = { hora }, kdf = { KdfParams(1024, 1, 1) }, writeFile = writeFile,
         beforeCreate = { ajustesDeCrear++ }, beforeReplace = { ajustesDeImportar++; ReplacePrepared(false) {} }, mover = mover,
     )
 
@@ -299,7 +303,84 @@ class ApartarTest {
         assertEquals(1, adjuntos(apartado(att, "5000")).size)
     }
 
+    /**
+     * R70, A3: a folder left aside alone is of a vault that was then damaged and set aside with other attachments. The next
+     * vault, with none yet, never gets it: its collection would delete files only the old one can open.
+     */
+    @Test fun laCarpetaDeOtraBovedaNoVuelve() = runTest {
+        for (despues in listOf(9_000L, 1_000L)) { // Also with the clock set back.
+            vacia()
+            hora = 5_000L
+            conBoveda()
+            val suyos = adjuntos()
+            // 1 and 2: aside alone, it cannot come back, and the vault gets another attachment.
+            assertTrue(att.renameTo(apartado(att, "5000")))
+            val s = store { _, _ -> false }
+            s.load()
+            s.unlock(maestra)
+            assertTrue(s.addAttachment("n", ByteArrayInputStream(ByteArray(10) { 7 }), "b.txt"))
+            s.lock()
+            // 3: its file is damaged, and set aside with the folder of now.
+            boveda.writeText("dañado")
+            hora = despues
+            val nueva = store()
+            nueva.load()
+            val apartadas = listOf("att.bad-5000", "att.bad-$despues", "vault.bin.bad-$despues").sorted()
+            assertEquals(apartadas, apartados())
+            // 4: another vault, and the app starts again.
+            nueva.create(otraMaestra)
+            nueva.lock()
+            val otraVez = store()
+            otraVez.load()
+            otraVez.unlock(otraMaestra) // The collection runs.
+            assertTrue(otraVez.state.value is VaultState.Unlocked)
+            assertEquals("hour $despues", apartadas, apartados())
+            assertEquals("byte for byte", suyos, adjuntos(apartado(att, "5000")))
+        }
+    }
+
+    /** R70, A3, its named limit: with a vault file set aside before, nobody knows whose the folder is, and nothing is deleted. */
+    @Test fun conUnaBovedaApartadaAntesLaCarpetaNoVuelve() = runTest {
+        conBoveda()
+        val suyos = adjuntos()
+        apartado(boveda, "1000").writeText("otra, de antes")
+        assertTrue(att.renameTo(apartado(att, "5000")))
+        val s = store()
+        s.load()
+        s.unlock(maestra)
+        val e = (s.state.value as VaultState.Unlocked).entries.single()
+        assertTexto(ATTACHMENT_DAMAGED, fallo { s.openAttachment("n", e.attachments.single().id) })
+        assertEquals(listOf("att.bad-5000", "vault.bin.bad-1000"), apartados())
+        assertEquals(suyos, adjuntos(apartado(att, "5000")))
+        assertEquals("otra, de antes", apartado(boveda, "1000").readText())
+    }
+
     // ---- Not read, and not known to be damaged ----
+
+    /** R70, A5: out of memory at the first hop to io, the one that deletes what an import cut short left. */
+    @Test fun sinMemoriaAlBorrarRestosArrancaIgual() = runTest {
+        conBoveda()
+        val restos = File(tmp.root, "import-0123456789abcdef").apply { mkdirs(); File(this, "x").writeText("x") }
+        val io = object : CoroutineDispatcher() {
+            var falla = true
+            override fun isDispatchNeeded(context: CoroutineContext): Boolean {
+                if (!falla) return false
+                falla = false
+                throw OutOfMemoryError("test")
+            }
+            override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+        }
+        val s = store(io = io)
+        s.load()
+        assertFalse("it ran out", io.falla)
+        assertEquals(VaultState.Locked, s.state.value)
+        assertTrue("with its header: the vault was read", s.biometricAllowed)
+        assertTrue(restos.exists())
+        assertEsLaDeSiempre(s)
+        s.lock()
+        store().load()
+        assertFalse("gone at the next start", restos.exists())
+    }
 
     @Test fun sinMemoriaAlArrancarNoAparta() = runTest {
         val antes = conBoveda()

@@ -615,15 +615,17 @@ class VaultStore(
 
     /**
      * 3.0, task 3.1: the vault file reads well and its attachments' folder was set aside alone ([keepAside] cut half way): it
-     * goes back before anything opens, so before any collection. Only with no folder in its place and exactly one without its
-     * file: with more, nobody knows whose they are. Never throws: if it cannot be done, the vault opens all the same, its
-     * attachments say they are missing, and the next read tries again.
+     * goes back before anything opens, so before any collection. Only with no folder in its place, exactly one without its
+     * file (with more, nobody knows whose they are) and no vault file set aside at all (R70, A3): that one may be whose
+     * folder it is, and the collection of this vault would delete what only it can open. Never throws: if it cannot be done,
+     * the vault opens all the same, its attachments say they are missing, and the next read tries again.
      */
     private suspend fun devolverAdjuntos() {
         try {
             withContext(io) {
                 val carpeta = attachments.dir
-                if (!carpeta.exists()) carpetasSinPareja().singleOrNull()?.let { mover(apartado(carpeta, it), carpeta) }
+                val otras = file.absoluteFile.parentFile?.list()?.any { it.startsWith(file.name + BAD_MARK) } ?: true // Not known: nothing moves.
+                if (!carpeta.exists() && !otras) carpetasSinPareja().singleOrNull()?.let { mover(apartado(carpeta, it), carpeta) }
             }
         } catch (e: Throwable) {
             // Tried again at the next read.

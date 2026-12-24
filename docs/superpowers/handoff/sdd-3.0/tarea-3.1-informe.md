@@ -4,7 +4,37 @@ Rama local `local/parte-3-k`, desde `edcfe8f8`. Nada subido. Especificación: la
 
 `VS` es `app/src/main/java/app/seguridad/vault/VaultStore.kt`; `AT`, `app/src/test/java/app/seguridad/vault/ApartarTest.kt`.
 
-## 1. Para el director, primero
+## 0. La ronda de R70 (parte A)
+
+*Commit* aparte, tras unir `49655297`. Solo cambian los seis archivos de su lista cerrada, y este informe.
+
+| Punto | Qué se ha hecho | Rojo antes |
+|---|---|---|
+| A1 | `falloEnHuecoVacio`, sin `vaultFile.mkdirs()` y con su KDoc al día | Los tres de D-0 |
+| A2 | `anyVaultFile(salvo)` (`AppContainer.kt:684`) y `mayFillEmptySlot` (`AppContainer.kt:698`), como los escribe R70 | `theOnlyVaultWithADamagedFileInItsPlaceCanBeFilled` |
+| A3 | `devolverAdjuntos` (`VS:623`): no vuelve si hay algún `vault.bin.bad-…` | `laCarpetaDeOtraBovedaNoVuelve`: `att.bad-5000` había desaparecido, así que D-2 era real. También `conUnaBovedaApartadaAntesLaCarpetaNoVuelve` |
+| A4 | `VaultFileWritesSourceTest` ve `mover(…, file)`, con dos contrapruebas y la línea permitida de `anyVaultFile` | `theRuleSeesEachWayOfBreakingIt` |
+| A5 | `sinMemoriaAlBorrarRestosArrancaIgual` | Con el `catch` de `load` quitado a propósito, porque el arreglo ya estaba: `OutOfMemoryError` |
+
+- **Un detalle mío en A3:** si la carpeta no se puede listar, tampoco se mueve nada. No tiene test.
+- **El otro test de A2,** `aDamagedVaultWithAnotherOnThePhoneCannotBeFilled`, ya pasaba: fija que RT-22 no se debilita. Los de RT-22 siguen sin tocar.
+- **`ApartarTest`** tiene ahora 36 tests: 28 del plan y 8 míos.
+- **Límites con nombre de R70:** «Bóvedas» y Ajustes siguen diciendo «abre antes una de las que tienes» con la única bóveda dañada y sin apartar; y con un `vault.bin.bad-…` de antes, la carpeta sola no vuelve por sí misma.
+
+**Ejecutado al cerrar la ronda:**
+
+| Orden | Resultado |
+|---|---|
+| `:app:testDebugUnitTest` entera | **3416 tests, 0 fallos**, 0 saltados |
+| `:app:assembleDebug` y `:app:lintDebug` | Verde |
+| `./gradlew -p jvm-check test` entera | **3275 tests, 0 fallos**, 0 saltados |
+| `scripts/check-cabeceras.sh` | Verde |
+
+El emulador queda para la CI de la unión.
+
+Las §1 a §6 son las de la primera entrega (`26c8f01f`). Sus números de línea y sus resultados son los de entonces. D-0 a D-4 están resueltas aquí.
+
+## 1. Para el director, primero (primera entrega; todo resuelto en R70)
 
 **D-0. Hay tres tests en rojo que no están en la lista del plan. No los he tocado; la tarea no se puede dar por cerrada hasta que lo decidas.** Son de `CopiaAntesDe30Test`: `crearQueFallaNoPoneLaMarca`, `importarSinAdjuntosQueFallaNoPoneLaMarca` e `importarConAdjuntosQueFallaNoPoneLaMarca`. Fallan en `:app` y en `jvm-check`.
 

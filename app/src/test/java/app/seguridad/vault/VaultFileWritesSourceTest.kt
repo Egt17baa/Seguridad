@@ -20,7 +20,7 @@ class VaultFileWritesSourceTest {
     /** Any other way to write, make or replace the vault file, with `file` as its name. */
     private val otherWrites = Regex(
         """(?<![\w.])(?:this\.)?file\s*\.\s*(?:write\w*|append\w*|outputStream|printWriter|bufferedWriter|createNewFile)\b""" +
-            """|(?:FileOutputStream|FileWriter|RandomAccessFile|AtomicFile|PrintWriter)\(\s*file\b|(?:renameTo|copyTo)\(\s*file\b""",
+            """|(?:FileOutputStream|FileWriter|RandomAccessFile|AtomicFile|PrintWriter)\(\s*file\b|(?:renameTo|copyTo)\(\s*file\b|\bmover\(.*,\s*file\s*\)""",
     )
 
     private fun code(src: String) = src.replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "").lines()
@@ -61,6 +61,7 @@ class VaultFileWritesSourceTest {
         ) + listOf(
             "writeFile(file, \"\")", "val w = writeFile", "file.writeText(\"\")", "file.writeTextAtomically(\"\")", "file.outputStream().use { }",
             "FileOutputStream(file).use { }", "other.renameTo(file)", "other.copyTo(file, true)", "this.file.writeBytes(b)",
+            "mover(otro, file)", "mover(apartado(file, \"1\"), file)",
         ).map(::plus)
         for (b in bad) {
             assertNotEquals("the change is in the code", source, b)
@@ -76,7 +77,7 @@ class VaultFileWritesSourceTest {
         val allowed = listOf(
             "File(registry.dirOf(id), \"vault.bin\"),",
             "val none = withContext(Dispatchers.IO) { registry.vaults.value.none { File(registry.dirOf(it.id), \"vault.bin\").exists() } }",
-            "private fun anyVaultFile(): Boolean = registry.vaults.value.any { File(registry.dirOf(it.id), \"vault.bin\").exists() }",
+            "private fun anyVaultFile(salvo: String? = null): Boolean = registry.vaults.value.any { it.id != salvo && File(registry.dirOf(it.id), \"vault.bin\").exists() }",
             "return names.none { it == \"vault.bin\" || it.startsWith(\"vault.bin.bad-\") || it.startsWith(\"att.bad-\") }",
         )
         assertEquals(allowed.map { "AppContainer.kt" to it }, named)

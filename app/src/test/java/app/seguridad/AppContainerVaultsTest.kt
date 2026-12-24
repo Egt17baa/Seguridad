@@ -326,6 +326,39 @@ class AppContainerVaultsTest {
         assertTrue(c.vault.unlocked())
     }
 
+    /**
+     * R70, A2 (3.0, task 3.1): the guard asks for the files of the *other* vaults; the one shown is read again by its store,
+     * which sets a damaged file aside or writes nothing. So the only vault, damaged and still in its place, can be filled.
+     */
+    @Test fun theOnlyVaultWithADamagedFileInItsPlaceCanBeFilled() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        c.settings.load()
+        c.vault.load()
+        assertEquals(VaultState.NoVault, c.vault.state.value)
+        val dir = c.registry.dirOf(PRIMARY_VAULT_ID).apply { mkdirs() }
+        File(dir, "vault.bin").writeText("dañado")
+        assertTrue(c.mayFillEmptySlot())
+        assertFalse("«Bóveda nueva» as before", c.canAddVault())
+        c.vault.create(masterA.toCharArray(), name = "Uno")
+        assertTrue(c.vault.unlocked())
+        assertEquals("dañado", dir.listFiles()!!.single { it.name.startsWith("vault.bin.bad-") }.readText())
+        // Locked, it is not an empty slot.
+        c.vault.lock()
+        assertFalse(c.mayFillEmptySlot())
+    }
+
+    /** R70, A2: with another vault that has its file, a damaged one shown is refused as an empty one (RT-22). */
+    @Test fun aDamagedVaultWithAnotherOnThePhoneCannotBeFilled() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        val (_, idB) = twoVaults(c)
+        c.vault.destroy()
+        assertEquals(idB, c.activeVaultId)
+        assertEquals(VaultState.NoVault, c.vault.state.value)
+        File(c.registry.dirOf(idB).apply { mkdirs() }, "vault.bin").writeText("dañado")
+        assertFalse(c.mayFillEmptySlot())
+        assertFalse(c.canAddVault())
+    }
+
     /** RT-22 (ii): the screens ask the guard right before they call the store, and its texts are the Ruling's. */
     @Test fun theScreensAskTheGuardBeforeFillingAnEmptyVault() {
         fun code(path: String) = generateSequence(File(".").absoluteFile) { it.parentFile }
