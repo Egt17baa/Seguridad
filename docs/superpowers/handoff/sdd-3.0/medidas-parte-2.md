@@ -79,15 +79,12 @@ En los dos, lo que emite el núcleo no cambia al pasarlo por el `Normalizer` de 
 
 | Android del móvil que firmó | Su Unicode | Marcas que no conocía |
 |---|---|---|
-| 8.0 y 8.1 | 9.0 | 188 |
-| 9 | 10.0 | 176 |
-| 10 | 11.0 | 153 |
-| 11 y 12 | 13.0 | 130 |
 | 13 | 14.0 | 90 |
 | 14 | 15.0 | 80 |
 | 15 | 15.1 | 80 |
 | 16 | 16.0 | 68 |
 
+- La tabla va desde Android 13, el mínimo de la 3.0 (R34-4). Un texto o una tarjeta que creó la 2.1.x en Android 8 a 12 sigue pudiendo llegar, con hasta 188 marcas que ese móvil no conocía.
 - El Unicode de cada Android es el de `director-2.9-nfc.md`; el de Android 15 y 16, de memoria. La tabla del director daba cifras aproximadas («unos 189») a partir de 79; el número medido es 80.
 - Aparte, 20 letras y vocales nuevas de la 16.0 se componen de otras dos nuevas (todhri, tulu-tigalari, gurung khema y kirat rai), y una más desde la 13.0. El test no las cuenta.
 

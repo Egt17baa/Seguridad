@@ -112,7 +112,7 @@ private fun ContactDetail(store: VaultStore, entry: VaultEntry, snackbar: Snackb
         when (val f = fingerprint) {
             SavedFingerprint.Loading -> Unit
             SavedFingerprint.Unreadable -> Text(
-                "La tarjeta guardada de este contacto ya no se puede leer. Puedes borrarlo y volver a añadirlo.",
+                "La tarjeta guardada de este contacto no se puede leer. Puedes borrarlo y volver a añadirlo con una tarjeta nueva que te dé esa persona.",
                 color = NegativeColor,
             )
             is SavedFingerprint.Ready -> {

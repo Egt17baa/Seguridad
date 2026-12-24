@@ -193,17 +193,19 @@ class PublicarTest {
     fun movingToThe30KeepsTheOldAppUntilTheEnd() {
         val readme = read("README.md")
         val first = readme.lines().first { it.isNotBlank() && !it.startsWith("#") }
-        assertTrue(first, first.startsWith("**¿Ya usas Clavero 2.1.2 o anterior?** La 3.0 no se instala encima. No desinstales nada todavía:"))
+        assertTrue(first, first.startsWith("**¿Ya usas Clavero 2.1.2 o anterior?** La 3.0 necesita Android 13 o posterior y no se instala encima. No desinstales nada todavía:"))
         val steps = readme.substringAfter("## Si ya usas Clavero: cómo pasar a la 3.0\n").substringBefore("\n## ")
         says(
             "README.md", steps,
             // H-4 of the review of P.10: whole and in order. Each one keeps something from being lost.
             "La 3.0 se instala como una app aparte y empieza vacía. **No borres la antigua hasta terminar.** " +
+                "**Clavero 3.0 necesita Android 13 o posterior.** En un Android anterior no se puede instalar. " +
                 "1. Si tu Clavero es anterior a la 2.1.2, actualízalo antes a la 2.1.2. Si es la 1.1.0 o anterior, sigue antes " +
                 "[estos pasos](docs/PUBLICAR.md#desde-la-110-o-anterior): la 2.1.2 se instala al lado, vacía. " +
                 "2. En la app antigua, abre una bóveda y ve a Ajustes → «Exportar bóveda». Hazlo **con cada bóveda** y apunta qué " +
                 "archivo es de cuál. Guarda cada copia con un nombre distinto: la app propone el mismo para todas las que hagas en un día. " +
-                "3. Instala la 3.0 y pulsa «Importar una copia exportada». Te pedirá la contraseña maestra de esa bóveda. " +
+                "3. Instala la 3.0, en este móvil o en el nuevo, y pulsa «Importar una copia exportada». Si cambias de móvil, pasa antes " +
+                "las copias a él. Te pedirá la contraseña maestra de esa bóveda. " +
                 "4. Si tienes más bóvedas, ve a «Bóvedas» → «Importar como bóveda nueva» con cada copia. No uses «Importar copia»: " +
                 "reemplaza la bóveda abierta. " +
                 "5. Mira en la 3.0, **en cada bóveda**, que está todo: contraseñas, códigos 2FA y adjuntos. " +

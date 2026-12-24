@@ -787,7 +787,7 @@ class WorkflowHardeningTest {
     private fun emulator(y: String): List<String> =
         emulatorJob(
             y, "emulador", "[build, prueba-abort]", listOf("Clavero-apk-prueba", "Clavero-prueba-abort"),
-            listOf("alineacion.sh Clavero.apk", "arrancar.sh", "esperar.sh", "fa0-10.sh Clavero-prueba-abort.apk", "fa0-08.sh Clavero.apk"),
+            listOf("alineacion.sh Clavero.apk", "arrancar.sh \"\$IMAGEN\"", "esperar.sh", "fa0-10.sh Clavero-prueba-abort.apk", "fa0-08.sh Clavero.apk"),
         ) + emulatorJob(y, "emulador-16k", "[build]", listOf("Clavero-apk-prueba"), listOf("arrancar.sh 16k", "esperar.sh", "fa0-08.sh Clavero.apk")) +
             emulatorJob(
                 y, "emulador-campo", "[build, prueba-campo]", listOf("Clavero-apk-prueba", "Clavero-prueba-campo"),
@@ -825,6 +825,11 @@ class WorkflowHardeningTest {
         for (job in listOf("emulador-fila-18", "emulador-campo")) for (needed in listOf("fail-fast: false", "imagen: [google33, google]", "IMAGEN: ${'$'}{{ matrix.imagen }}")) {
             if (lines(y).none { it.first == job && it.second.trim() == needed }) problems += "$job without: $needed"
         }
+        // R34-4: FA0-10 and FA0-08 on the lowest Android of 3.0 and on the highest, both to the end; the 16 KB pages, only on that one.
+        for (needed in listOf("fail-fast: false", "imagen: [4k33, 4k]", "IMAGEN: ${'$'}{{ matrix.imagen }}")) {
+            if (lines(y).none { it.first == "emulador" && it.second.trim() == needed }) problems += "emulador without: $needed"
+        }
+        if (lines(y).any { it.first == "emulador-16k" && "matrix" in it.second }) problems += "emulador-16k with a matrix"
         if (row.any { it.startsWith("- if:") } || lines(y).any { it.first == "emulador-fila-18" && it.second.startsWith("        if:") }) problems += "emulador-fila-18, a step with if:"
         return problems
     }
@@ -1263,7 +1268,7 @@ class WorkflowHardeningTest {
             if (code.values.sumOf { s -> Regex("""(?m)^\s*(function\s+)?$name\s*(\(\)|\{)""").findAll(s).count() } != 1) problems += "$name is defined twice"
         }
         needs("comun.sh", "HUELLA_DE_PRUEBA=\"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\"", "[ \"\$huella\" = \"\$HUELLA_DE_PRUEBA\" ] || falla")
-        needs("arrancar.sh", "[ -e /dev/kvm ] || falla", "-accel on", "4k) IMAGEN=\"system-images;android-36;aosp_atd;x86_64\"; pagina=4096", "16k) IMAGEN=\"system-images;android-36;google_apis_ps16k;x86_64\"; pagina=16384")
+        needs("arrancar.sh", "[ -e /dev/kvm ] || falla", "-accel on", "4k) IMAGEN=\"system-images;android-36;aosp_atd;x86_64\"; pagina=4096", "4k33) IMAGEN=\"system-images;android-33;aosp_atd;x86_64\"; pagina=4096", "16k) IMAGEN=\"system-images;android-36;google_apis_ps16k;x86_64\"; pagina=16384")
         needs(
             "comun.sh", "[[ \"\$n\" =~ ^[0-9]+\$ ]] || falla", "sleep 20", "\" reason=1 .*status=\$((128 + \$4))( |\$)",
             "[ \"\$n\" = 0 ] || falla \"\$1: hay", "[ \"\$n\" = 0 ] || falla \"\$1: debuggerd", "[ \"\$n\" = \"\$5\" ] || falla",
@@ -1571,6 +1576,9 @@ class WorkflowHardeningTest {
         assertTrue(emulator(altered("    timeout-minutes: 60\n", "    environment: firma\n    timeout-minutes: 60\n")).isNotEmpty())
         assertTrue(emulator(altered("fa0-10.sh Clavero-prueba-abort.apk", "fa0-10.sh Clavero-prueba-abort.apk || true")).isNotEmpty())
         assertTrue(emulator(altered("arrancar.sh 16k", "arrancar.sh")).isNotEmpty())
+        for ((from, to) in listOf("imagen: [4k33, 4k]" to "imagen: [4k]", "imagen: [4k33, 4k]" to "imagen: [4k33]", "fail-fast: false" to "fail-fast: true", "IMAGEN: ${'$'}{{ matrix.imagen }}" to "IMAGEN: 4k")) {
+            assertTrue("emulador: $to", emulator(altered(from, to)).any { it.startsWith("emulador without") })
+        }
         assertTrue(emulator(altered("arrancar.sh google", "arrancar.sh")).isNotEmpty())
         val campo = head.substring(head.indexOf("  emulador-campo:\n"))
         for ((from, to) in listOf(

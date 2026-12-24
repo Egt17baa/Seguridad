@@ -420,6 +420,6 @@ class TarjetaDiferencialTest {
         // Lo que dice la pantalla de ese contacto ante cualquier fallo de contactCard().
         val pantalla = generateSequence(File(".").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/app/seguridad/ui/screens/ContactDetailScreen.kt") }.first { it.isFile }.readText().replace(Regex("\\s+"), " ")
         assertTrue("SavedFingerprint.Ready(cardFingerprint(entry.contactCard())) } catch (e: CancellationException) { throw e } catch (e: Exception) { SavedFingerprint.Unreadable }" in pantalla)
-        assertTrue("SavedFingerprint.Unreadable -> Text( \"La tarjeta guardada de este contacto ya no se puede leer. Puedes borrarlo y volver a añadirlo.\"," in pantalla)
+        assertTrue("SavedFingerprint.Unreadable -> Text( \"La tarjeta guardada de este contacto no se puede leer. Puedes borrarlo y volver a añadirlo con una tarjeta nueva que te dé esa persona.\"," in pantalla)
     }
 }

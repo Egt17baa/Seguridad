@@ -22,6 +22,7 @@
 #     versionName and versionCode;
 #   - the permissions (aapt2 dump permissions) are not exactly those of Seguridad 1.2.2 (EXPECTED_PERMISSIONS);
 #   - with --release, the APK is debuggable;
+#   - with --release (3.0, R34-1), its minSdkVersion is not 33 (Android 13);
 #   - with --release (3.0, task P.4), its versionCode or its versionName is not that of app/build.gradle.kts, or it carries
 #     what changes with every build or with the clone, so it would not be reproducible: the block 0x504b4453 of the signing
 #     zone or BUNDLE-METADATA/…/dependencies.pb (the dependencies, encrypted for Google Play) or version-control-info.textproto
@@ -54,6 +55,8 @@ uses-permission: name='android.permission.USE_FINGERPRINT'
 permission: io.github.egt17baa.clavero.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 uses-permission: name='io.github.egt17baa.clavero.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'"
 
+# Android 13, the lowest one of 3.0 (R34-1). The published APK says it, whatever app/build.gradle.kts says.
+MIN_SDK=33
 MAIN_ACTIVITY="app.seguridad.MainActivity"
 PROFILE_RECEIVER="androidx.profileinstaller.ProfileInstallReceiver"
 PREVIEW_ACTIVITY="androidx.compose.ui.tooling.PreviewActivity"
@@ -229,6 +232,11 @@ fi
 
 [ "$main_activity" -eq 1 ] || fail "$MAIN_ACTIVITY aparece $main_activity veces en el manifiesto (debe estar una vez)"
 [ "$file_provider" -eq 1 ] || fail "$FILE_PROVIDER aparece $file_provider veces en el manifiesto (debe estar una vez)"
+
+if [ "$release" = true ]; then
+  min="$(printf '%s\n' "$tree" | sed -n 's/^ *A: .*:minSdkVersion(0x0101020c)=\([0-9]*\).*/\1/p')"
+  [ "$min" = "$MIN_SDK" ] || fail "el $file_kind lleva minSdkVersion ${min:-ninguno}, y tiene que ser $MIN_SDK"
+fi
 
 # Task P.4: the version of Gradle, and nothing that would keep the APK from being reproduced from its source.
 if [ "$release" = true ]; then

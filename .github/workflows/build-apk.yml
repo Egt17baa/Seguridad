@@ -1208,6 +1208,12 @@ jobs:
     needs: [build, prueba-abort]
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      # One Android in red does not cut the other.
+      fail-fast: false
+      matrix:
+        # R34-4: Android 13, the lowest one of 3.0, and Android 16. 14 and 15 are not measured.
+        imagen: [4k33, 4k]
     permissions:
       contents: read
     steps:
@@ -1230,7 +1236,9 @@ jobs:
       - name: Probe (KVM and the emulator)
         id: arranque
         if: ${{ !cancelled() }}
-        run: bash scripts/emulador/arrancar.sh
+        env:
+          IMAGEN: ${{ matrix.imagen }}
+        run: bash scripts/emulador/arrancar.sh "$IMAGEN"
 
       - name: Probe (the start and adb root)
         id: sonda

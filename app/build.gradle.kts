@@ -28,7 +28,8 @@ android {
         // Fixed for ever from the first published 3.0: Android takes another one for another app. Up to 2.1.x it was the one in
         // docs/PUBLICAR.md, so 3.0 is installed next to 2.x (R28-1). The Kotlin namespace stays app.seguridad.
         applicationId = "io.github.egt17baa.clavero"
-        minSdk = 26
+        // Android 13 (R34-1; owner, 23-12-2026): scripts/check-manifest.sh asks the same of the APK that is published.
+        minSdk = 33
         targetSdk = 36
         // 3.0, task P.4 (RP-24): major × 10000 + minor × 100 + patch of versionName; VersionTest ties them. Never the CI's run
         // number again: it changes with every run, so the source would never give the same APK twice. There is no way back:
