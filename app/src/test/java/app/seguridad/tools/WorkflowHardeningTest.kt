@@ -2340,10 +2340,10 @@ class WorkflowHardeningTest {
         }
     }
 
-    /** Task P.8: a job that hangs does not wait for the six hours of GitHub. prueba-campo belongs to part 0 bis, which adds its own. */
+    /** Task P.8: a job that hangs does not wait for the six hours of GitHub. */
     private fun withoutLimit(y: String): List<String?> {
         val code = lines(y)
-        return code.mapNotNull { it.first }.distinct().filter { job -> code.none { it.first == job && Regex("""^    timeout-minutes: [1-9][0-9]*$""").matches(it.second) } } - "prueba-campo"
+        return code.mapNotNull { it.first }.distinct().filter { job -> code.none { it.first == job && Regex("""^    timeout-minutes: [1-9][0-9]*$""").matches(it.second) } }
     }
 
     @Test fun everyJobHasATimeLimit() {
