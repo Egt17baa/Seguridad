@@ -857,3 +857,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **R62:** listas de tests de la 3.1, la 3.2 y la 3.7, aprobadas con sus filas nuevas; la de la 3.13, sustituida.
 - **R63:** E7 y E10, sí. E5, con el detalle en `sucesos[5]` y sin `&mut` en `ajustar`. E11, con el hilo inyectable.
 - La 3.1, la 3.2, la 3.3, la 3.7, la 3.8 y la 3.10 no esperan nada más del director. De la 3.11 a la 3.13, tras un repaso corto de lo pegado de R55, R59 y R60.
+- **El plan de la parte 3, unido a la rama** (`docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`), con R43 a R63 y los cotejos. Al director, ocho encajes pequeños (R64); al revisor, el repaso corto de R55, R59 y R60. Solo afectan a la 3.11, la 3.12 y la 3.13.
