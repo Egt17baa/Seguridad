@@ -6,10 +6,15 @@ import app.seguridad.nucleo.Nucleo
 import app.seguridad.nucleo.formatos.DatosFijosTest
 import app.seguridad.oraculo.crypto.Aead
 import app.seguridad.oraculo.crypto.aead
+import app.seguridad.oraculo.crypto.pk.Identity
+import app.seguridad.oraculo.crypto.pk.fingerprint
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.bouncycastle.crypto.Digest
+import org.bouncycastle.crypto.digests.Blake2bDigest
+import org.bouncycastle.crypto.digests.Blake3Digest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
@@ -53,11 +58,26 @@ class EntradasDelPuenteTest {
         assertEquals(sha256(sellados.reduce(ByteArray::plus)), LOS_SEIS_SELLADOS)
     }
 
+    /** The digests, by the JVM and by Bouncy Castle, and the fingerprint, by the oracle of v2.1.2. */
+    @Test
+    fun losResumenesYLaHuellaSonLosDelOraculo() {
+        val abc = "abc".toByteArray()
+        fun bc(d: Digest) = ByteArray(d.digestSize).also {
+            d.update(abc, 0, abc.size)
+            d.doFinal(it, 0)
+        }.toHexString()
+        val deLaJvm = listOf("SHA-1", "SHA-256", "SHA-512", "SHA3-256").map { MessageDigest.getInstance(it).digest(abc).toHexString() }
+        assertEquals(deLaJvm + bc(Blake2bDigest(512)) + bc(Blake3Digest(256)), DE_ABC)
+        Identity(ByteArray(32) { it.toByte() }).use { assertEquals(fingerprint(it.edPublic, it.kemPublic), HUELLA) }
+    }
+
     /** The texts, the files and the vault are those that earlier versions wrote. */
     @Test
     fun loFijoEsLoDeSiempre() {
         assertEquals(DatosFijosTest.TEXTO_130, TEXTO_130)
         assertEquals(DatosFijosTest.ARCHIVO_130, ARCHIVO_130)
+        assertEquals(DatosFijosTest.TEXTO_CLAVE_130, TEXTO_CLAVE_130)
+        assertEquals(DatosFijosTest.ARCHIVO_CLAVE_130, ARCHIVO_CLAVE_130)
         val boveda = recurso("/seguridad/vault-1.1.json")
         assertEquals(listOf(SAL_11, CLAVE_11, DATOS_11, "$VERSION_11"), listOf("salt", "wrappedKey", "data", "version").map { boveda.de(it) })
         val pk = recurso("/vectors/seguridad-pk.json")

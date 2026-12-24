@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.pruebaabort
 
+import app.seguridad.nucleo.Codigo
 import app.seguridad.nucleo.NucleoBoveda
+import app.seguridad.nucleo.NucleoException
 import app.seguridad.nucleo.NucleoFormatos
 import app.seguridad.nucleo.NucleoNativo
 import app.seguridad.nucleo.NucleoPk
@@ -11,9 +13,10 @@ import java.util.Base64
 
 // 3.0, part 3, task 3.5: every entry of the bridge on ART, where its signatures, its arrays and its strings are the real ones; the
 // JVM tests only show that they are right on a PC. PuenteSolo runs it with CheckJNI, which closes the process on a wrong use of JNI,
-// and without it. CryptoInventarioTest.puenteSoloLlamaACadaEntrada asks for a call of each entry here, and EntradasDelPuenteTest
-// runs this same list on the JVM and checks that what is fixed below is what the tests already have (files written by earlier
-// versions, vectors of the RFC). Nothing here is anybody's data.
+// and without it. CryptoInventarioTest.puenteSoloLlamaACadaEntrada asks for a call of each entry here and for each function in
+// ENTRADAS. EntradasDelPuenteTest runs this same list on the JVM and checks that the files, the ciphers, the digests, the fingerprint and
+// the vault below are the ones the tests already have. The vectors of the RFC are only copied from it, in [derivaciones]. Nothing here is
+// anybody's data.
 
 /** What is checked, by the name that goes in the line of PuenteSolo: only letters and spaces, as fa0-10.sh takes no others. */
 internal val ENTRADAS: List<Pair<String, () -> Boolean>> = listOf(
@@ -54,6 +57,14 @@ private fun deBase64(s: String): ByteArray = Base64.getDecoder().decode(s)
 
 /** With Android's own digest, not the core's. */
 private fun sha256(b: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(b).toHexString()
+
+/** Whether [llama] with a handle that is no longer worth anything says so: `…Soltar` has let go of it. */
+private fun yaNoVale(llama: () -> Unit): Boolean = try {
+    llama()
+    false
+} catch (e: NucleoException) {
+    e.codigo == Codigo.ARGUMENTO_INVALIDO
+}
 
 private fun versionYAutoprueba(): Boolean {
     NucleoNativo.autoprueba()
@@ -111,27 +122,44 @@ internal const val TEXTO_130 = "SG1:U0cBAQEBAAAEAAEBEBESExQVFhcYGRobHB0eHyAhIiMk
     "1ZCC3NALJN8mKNbGTmQw"
 private const val CLARO_130 = "Texto de Clavero 1.3.0: ñ, € y 🔐\nsegunda línea"
 
+/** The same text with a key file, 00 to 1f, and the Cascade. Its salt is 40 to 4f, and its nonce 50 to 5b. */
+internal const val TEXTO_CLAVE_130 = "SG1:U0cBAQYDAAAAAAAAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW7YCI4Uxr6Ou0DjNjx-OsbGAPmvaT_Wy9nUtV2U8DpwkFYq71WyqQJ" +
+    "q9JLvviXDTs34ZEeRRIVNpqNgn3OINJjXF_UQTAHfw0J96BaHs-kofHmCVBG2pDj_R-M570JgbZ2q1Aseu"
+
 private fun textosCifrados(): Boolean {
     val sellado = NucleoFormatos.textoCifrar(
         CLARO_130.toByteArray(), 0, FRASE.toCharArray(), null, 1, 1024, 1, 1, MONTON_KIB, seguidos(0x10, 16), seguidos(0x20, 12),
     )
+    val conArchivoDeClave = NucleoFormatos.textoCifrar(
+        CLARO_130.toByteArray(), 1, null, seguidos(0, 32), 6, 0, 0, 0, MONTON_KIB, seguidos(0x40, 16), seguidos(0x50, 12),
+    )
     return sellado.decodeToString() == TEXTO_130 &&
-        NucleoFormatos.textoAbrir(TEXTO_130.toCharArray(), 0, FRASE.toCharArray(), null, MONTON_KIB).decodeToString() == CLARO_130
+        NucleoFormatos.textoAbrir(TEXTO_130.toCharArray(), 0, FRASE.toCharArray(), null, MONTON_KIB).decodeToString() == CLARO_130 &&
+        conArchivoDeClave.decodeToString() == TEXTO_CLAVE_130 &&
+        NucleoFormatos.textoAbrir(TEXTO_CLAVE_130.toCharArray(), 1, null, seguidos(0, 32), MONTON_KIB).decodeToString() == CLARO_130
 }
 
 /** A `.sgenc` of version 1.3.0: 35 bytes of header, 2 with the size of the sealed name, the name and one record. */
 internal const val ARCHIVO_130 = "U0cBAgIBAAAEAAEBcHFyc3R1dnd4eXp7fH1+f4CBgoOEhYYAHJHId3PcDvB9jauZDbUnbiOTO9FtM/R8uSphjHCjuospYjRDLbOIQkpppsxQCWxlPpCcMg14nc0RC6mLck" +
     "8N2Fjxht8inWoTYtStWdfF042E+JHF66Gf109uBzd5yZ2ko7Jc/AvbswrMm+yj1Rwloa0or0Qn/fpLazSDNpoDAidRAebOGURcjy6jS9F4gCo+5w=="
 
-private fun archivosCifrados(): Boolean {
-    val archivo = deBase64(ARCHIVO_130)
+/** The same file with a key file, 00 to 1f, and Twofish. */
+internal const val ARCHIVO_CLAVE_130 = "U0cBAgMDAAAAAAAAoKGio6SlpqeoqaqrrK2ur7CxsrO0tbYAHHb1p2IH4WMZnl26447WDWUUNR4T8/86rdZcD3jDE+xiAj+chlybxB8VbD5y" +
+    "O2XSJkoxo2/XU/FkfxYP/echfIFfYSAXMfZNK8ZMeMZQ9v1Y9J6waVBmfy8aOswsCI3ZqaOLRBPh5pH700/TyHOECUV7yzciOM1Zm2U1KzXDFIygvJHUKtAfO4IIJHHCLUazDg=="
+
+private fun archivosCifrados(): Boolean =
+    abreYCifra(ARCHIVO_130, 0, FRASE.toCharArray(), null) && abreYCifra(ARCHIVO_CLAVE_130, 1, null, seguidos(0, 32))
+
+/** Opens the `.sgenc` [guardado] and encrypts it again, which with its own header gives the same bytes. */
+private fun abreYCifra(guardado: String, tipo: Int, contrasena: CharArray?, clave: ByteArray?): Boolean {
+    val archivo = deBase64(guardado)
     val cabecera = archivo.copyOf(35)
     val hastaElNombre = 37 + archivo[36]
     val nombre = archivo.copyOfRange(37, hastaElNombre)
     val registro = archivo.copyOfRange(hastaElNombre, archivo.size)
     val claro = ByteArray(100) { (it * 7 % 251).toByte() }
 
-    val abre = NucleoFormatos.flujoNuevoAbrir(cabecera, 0, FRASE.toCharArray(), null, MONTON_KIB)
+    val abre = NucleoFormatos.flujoNuevoAbrir(cabecera, tipo, contrasena, clave, MONTON_KIB)
     val abierto = try {
         val salida = ByteArray(registro.size)
         NucleoFormatos.flujoNombre(abre, nombre).decodeToString() == "datos ñ.txt" &&
@@ -139,10 +167,14 @@ private fun archivosCifrados(): Boolean {
     } finally {
         NucleoFormatos.flujoSoltar(abre)
     }
-    val cifra = NucleoFormatos.flujoNuevoCifrar(cabecera, 0, FRASE.toCharArray(), null, MONTON_KIB)
+    // Let go of before its name, so that only that can make the call after it fail.
+    val soltado = NucleoFormatos.flujoNuevoCifrar(cabecera, tipo, contrasena, clave, MONTON_KIB)
+    NucleoFormatos.flujoSoltar(soltado)
+    val cifra = NucleoFormatos.flujoNuevoCifrar(cabecera, tipo, contrasena, clave, MONTON_KIB)
     return try {
         val salida = ByteArray(registro.size)
-        abierto && NucleoFormatos.flujoNombre(cifra, "datos ñ.txt".toByteArray()).contentEquals(nombre) &&
+        abierto && yaNoVale { NucleoFormatos.flujoNombre(soltado, nombre) } &&
+            NucleoFormatos.flujoNombre(cifra, "datos ñ.txt".toByteArray()).contentEquals(nombre) &&
             NucleoFormatos.flujoLote(cifra, claro, claro.size, true, salida) == registro.size && salida.contentEquals(registro)
     } finally {
         NucleoFormatos.flujoSoltar(cifra)
@@ -202,14 +234,18 @@ private fun con(desde: Int, f: (Alguien) -> Boolean): Boolean {
     val ed = ByteArray(32)
     val kem = ByteArray(1216)
     val id = NucleoPk.identidadNueva(seguidos(desde, 32), ed, kem)
-    return try {
+    val bien = try {
         f(Alguien(id, ed, kem))
     } finally {
         NucleoPk.identidadSoltar(id)
     }
+    return bien && yaNoVale { NucleoPk.identidadFirmar(id, NADA, NADA) }
 }
 
 private fun conLosDos(f: (Alguien, Alguien) -> Boolean): Boolean = con(0) { yo -> con(0xA0) { ana -> f(yo, ana) } }
+
+/** The fingerprint of who has the seed 00 to 1f, as IdentityTest has it. */
+internal const val HUELLA = "21415 99006 12148 39231 74939 41740"
 
 private fun identidadYTarjeta(): Boolean = con(0) { yo ->
     val tarjeta = NucleoPk.tarjetaEscribir(yo.id, "Ana".toByteArray())
@@ -223,7 +259,7 @@ private fun identidadYTarjeta(): Boolean = con(0) { yo ->
         NucleoPk.tarjetaNombre("A\u0301na".toByteArray()).decodeToString() == "\u00C1na" &&
         NucleoPk.identidadFirmar(yo.id, etiqueta, dentro).contentEquals(firma) && NucleoPk.firmaVerificar(yo.ed, etiqueta, dentro, firma) &&
         !NucleoPk.firmaVerificar(yo.ed, etiqueta, tarjeta, firma) &&
-        NucleoPk.huella(yo.ed, yo.kem).decodeToString() == "21415 99006 12148 39231 74939 41740"
+        NucleoPk.huella(yo.ed, yo.kem).decodeToString() == HUELLA
 }
 
 private fun textosFirmados(): Boolean = con(0) { yo ->
@@ -241,7 +277,10 @@ private fun archivosFirmados(): Boolean = con(0) { yo ->
         NucleoPk.firmaArchivoSoltar(id)
     }
     val firma = pasa(NucleoPk.firmaArchivoNueva()) { NucleoPk.firmaArchivoFirmar(it, yo.id) }
-    sha256(firma) == FIRMA_DE_ARCHIVO && pasa(NucleoPk.firmaArchivoNuevaVerificar(firma)) { NucleoPk.firmaArchivoVerificar(it) }.contentEquals(yo.ed)
+    val soltada = NucleoPk.firmaArchivoNueva()
+    NucleoPk.firmaArchivoSoltar(soltada)
+    sha256(firma) == FIRMA_DE_ARCHIVO && yaNoVale { NucleoPk.firmaArchivoDatos(soltada, archivo, archivo.size) } &&
+        pasa(NucleoPk.firmaArchivoNuevaVerificar(firma)) { NucleoPk.firmaArchivoVerificar(it) }.contentEquals(yo.ed)
 }
 
 private fun mensajes(): Boolean = conLosDos { yo, ana ->
@@ -265,11 +304,13 @@ private fun archivosParaUnContacto(): Boolean = conLosDos { yo, ana ->
         } finally {
             NucleoPk.contactoSoltar(cifra)
         }
+        val soltado = NucleoPk.contactoNuevoAbrir(ana.id, cabeza)
+        NucleoPk.contactoSoltar(soltado)
         val abre = NucleoPk.contactoNuevoAbrir(ana.id, cabeza)
         try {
             val quien = if (firmado) byteArrayOf(1) + yo.ed else ByteArray(1)
             // Between the header and the name goes its size, in two bytes.
-            sha256(cabeza + byteArrayOf(0, nombre.size.toByte()) + nombre + datos + final) == da &&
+            sha256(cabeza + byteArrayOf(0, nombre.size.toByte()) + nombre + datos + final) == da && yaNoVale { NucleoPk.contactoNombre(soltado, nombre) } &&
                 NucleoPk.contactoNombre(abre, nombre).contentEquals(quien + "doc.pdf".toByteArray()) &&
                 porRegistros(abre, datos, POR_REGISTRO + ETIQUETA).contentEquals(claro) && NucleoPk.contactoCerrar(abre, 0, final).isEmpty()
         } finally {
