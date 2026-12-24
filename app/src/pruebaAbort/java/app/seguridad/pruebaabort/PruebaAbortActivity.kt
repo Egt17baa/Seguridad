@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.os.Build
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.annotation.RequiresApi
@@ -43,6 +44,7 @@ import java.time.format.DateTimeFormatter
  */
 class PruebaAbortActivity : ComponentActivity() {
     private var resultado by mutableStateOf(SIN_PULSAR)
+    private var toques by mutableStateOf(Toques())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,10 +65,18 @@ class PruebaAbortActivity : ComponentActivity() {
                         Button(onClick = ::art, modifier = Modifier.fillMaxWidth()) { Text(COMPROBAR_ART) }
                         Button(onClick = ::leer, modifier = Modifier.fillMaxWidth()) { Text(LEER) }
                         Text(resultado, style = MaterialTheme.typography.bodyLarge)
+                        // The last one: it moves nothing that fa0-10.sh taps or reads.
+                        Text(toques.texto())
                     }
                 }
             }
         }
+    }
+
+    /** Before anything filters the taps with a window over them (filterTouchesWhenObscured), so those are counted too (R65-6). */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        toques = toques.con(ev.actionMasked, ev.flags)
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun provocar(modo: Modo) {
