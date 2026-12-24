@@ -223,13 +223,15 @@ puente_solo() {
 }
 adb_ shell am force-stop "$paquete"
 adb_ shell setprop debug.clavero.sinbusqueda 0
+so="$(py posicion "$apk" x86_64)"
+[[ "$so" =~ ^[0-9a-f]+$ ]] || falla "El puente: no se sabe dónde está el núcleo en el APK de prueba."
 for checkjni in 0 1; do
     que="El puente, con CheckJNI a $checkjni"
     puente_solo "$ESPERA" "$([ "$checkjni" = 0 ] || echo -Xcheck:jni)"
     [ "$pid_y_checkjni" = "$pid $checkjni" ] || falla "$que: ART no lo tiene así."
     [ "$salida" = "$pid $checkjni"$'\n'"$pasos"$'\n'"$bien"$'\nsalida 0' ] || falla "$que: $(grep -x -E 'El puente falla: [[:alpha:] ,]+\.' <<< "$salida" || echo "no acaba bien"). Último paso: $paso. $(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida"), en $tardado s."
     # R65-1: an error of memory from before the core would also end well.
-    marcos="$(marcos_del_nucleo "$pid")" || exit 1
+    marcos="$(marcos_del_nucleo "$pid" "$so")" || exit 1
     mas="${marcos#* }"
     [ "$mas" -ge 1 ] && [ "$mas" -lt 20 ] || falla "$que: acaba bien, pero con $mas marcos del núcleo en la pila como mucho: tenían que ser de 1 a 19. Sin ninguno, la memoria faltó antes de llegar al núcleo."
     di "$que. $bien En $tardado s, con $mas marcos del núcleo en la pila como mucho."
@@ -237,14 +239,14 @@ done
 
 # The control: the same with the search of the class turned off (prueba_abort.rs). `jni` calls itself again and again with the
 # heap full, so the call never comes back, and the stack that ART writes with each error has five more frames of the core each time;
-# without the recursion there are from four to ten. That holds only with the heap full to the last bytes (Lleno, in ComprobarArt.kt):
+# without the recursion there are four at most. That holds only with the heap full to the last bytes (Lleno, in ComprobarArt.kt):
 # with some crumbs left, Android 13 may come back (CI #211; four times out of five in an emulator without KVM).
 que="El puente, sin buscar antes la clase"
 adb_ shell setprop debug.clavero.sinbusqueda 1
 [ "$(adb_ shell getprop debug.clavero.sinbusqueda | tr -d '\r')" = 1 ] || falla "$que: no se ha podido poner."
 puente_solo "$ESPERA" ""
 adb_ shell setprop debug.clavero.sinbusqueda 0
-marcos="$(marcos_del_nucleo "$pid")" || exit 1
+marcos="$(marcos_del_nucleo "$pid" "$so")" || exit 1
 mas="${marcos#* }"
 [ "$paso" = "$lleno" ] || falla "$que: tenía que quedarse en «$lleno» y el último paso es «$paso», con $mas marcos del núcleo en la pila como mucho. Sin este control, que la otra pase no prueba que la búsqueda haga falta."
 [ "$mas" -ge 20 ] || falla "$que: no vuelve, pero no se ve la recursión (como mucho, $mas marcos del núcleo en la pila)."

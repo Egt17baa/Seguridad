@@ -111,11 +111,13 @@ tombstones_de() { cuenta "los tombstones de $1" "ls /data/tombstones/ > /dev/nul
 en_dropbox() { cuenta "las entradas de DropBox" 'f="$(ls /data/system/dropbox/)" && echo "$f" | grep -c SYSTEM_TOMBSTONE'; }
 senales_fatales() { cuenta "las líneas del registro" "logcat -d -b main,crash > /data/local/tmp/registro && [ -s /data/local/tmp/registro ] && grep -a -c 'Fatal signal .* pid $1 ' /data/local/tmp/registro; rm -f /data/local/tmp/registro"; }
 
-# marcos_del_nucleo <pid>: of PuenteSolo, the test program of FA0-10, never of Clavero: how many frames of the core there were in the
+# marcos_del_nucleo <pid> <place>: of PuenteSolo, the test program of FA0-10, never of Clavero: how many frames of the core there were in the
 # stack of each OutOfMemoryError, which ART writes in the log, the fewest and the most. Nothing goes to a file, and what is not two
 # numbers fails and is not printed. A stack ends where the number of the frame does not grow, so it does not need its first line, which
-# the log may lose. The .so is loaded from inside the APK, so its frames name base.apk.
-marcos_del_nucleo() { local m; m="$(adb_ shell "logcat -d -v threadtime --pid=$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } match(\$0, /native: #[0-9]+/) { k = substr(\$0, RSTART + 9, RLENGTH - 9) + 0; if (k <= p[\$4]) c(\$4); p[\$4] = k; if (\$0 ~ /\/base\.apk/) n[\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'" | tr -d '\r')" || m=""; [[ "$m" =~ ^[0-9]+\ [0-9]+$ ]] || falla "El recuento de marcos no son dos cifras."; echo "$m"; }
+# the log may lose. The .so is loaded from inside the APK, so its frames name base.apk and the
+# <place> where it begins there (py posicion). The code of the test app names base.apk too, and in Android 16 with an offset of its own
+# (R65-4): only the place tells them apart. Without it, 0 0.
+marcos_del_nucleo() { local m; m="$(adb_ shell "logcat -d -v threadtime --pid=$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } match(\$0, /native: #[0-9]+/) { k = substr(\$0, RSTART + 9, RLENGTH - 9) + 0; if (k <= p[\$4]) c(\$4); p[\$4] = k; if (\$0 ~ /\/base\.apk \(offset $2\)/) n[\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'" | tr -d '\r')" || m=""; [[ "$m" =~ ^[0-9]+\ [0-9]+$ ]] || falla "El recuento de marcos no son dos cifras."; echo "$m"; }
 
 # detectores_ven <what> <package> <pid> <entries in DropBox before>: the control of the three: that process was closed by a
 # signal without the core's guard, and each of them must see it, or seeing nothing afterwards would prove nothing.

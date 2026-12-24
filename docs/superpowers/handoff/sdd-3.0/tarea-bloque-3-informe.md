@@ -178,6 +178,25 @@ Cada pasada buena del puente exige de 1 a 19 marcos y escribe el número. El cas
 
 **Límite, para el director:** `marcos_del_nucleo` cuenta todo lo que está en `base.apk`, también el código de la app de prueba. Del núcleo son 4 como mucho en las siete; los otros 6, cuando salen, son de la app. Una pila con marcos de la app y ninguno del núcleo pasaría el mínimo de 1. No hay ninguna así en los 22 registros. Para cerrarlo habría que contar solo las líneas `base.apk (offset`, en `comun.sh`, que no se toca ahora.
 
+## 13. Solo los marcos de la `.so` (R65-4)
+
+`marcos_del_nucleo` cuenta solo las líneas `base.apk (offset <posición>)`, con la posición de la `.so` en el APK de esa ejecución (`emulador.py posicion`). Cierra el límite del punto 12. Los límites no cambian: de 1 a 19, y 20 o más.
+
+**Los 22 registros ya no existen:** los borré con la carpeta del emulador, sin copia. **El recuento nuevo no se ha pasado por ellos.** En su lugar hay 12 pasadas nuevas en Android 13 (`aosp_atd` x86_64, sin KVM), con la sección del puente del guion nuevo, recortada en una copia. Que sustituyan a los 22 lo decide el director.
+
+La `.so` está en `2598000` en ese APK, y es el único valor de `offset` en los 12 registros.
+
+| Pasada | Recuento de antes (mín. y máx.) | Nuevo (mín. y máx.) | Resultado |
+|---|---|---|---|
+| Buenas sin CheckJNI, 3 | 9 y 10 en las tres | 3 y 4 en las tres | Bien |
+| Buenas con CheckJNI, 3 | 9 y 10 en las tres | 3 y 4 en las tres | Bien |
+| Control, 3 | 10 y 243 en los tres | 4 y 243 en los tres | No vuelve en 90 s |
+| Con la app compilada, como en la CI: buena sin CheckJNI, buena con CheckJNI y control | 3 y 4; 3 y 4; 4 y 248 | 3 y 4; 3 y 4; 4 y 248 | Bien, bien y no vuelve |
+
+Sin compilar, la app pone 6 marcos en cada pila, sin `offset`; compilada, ninguno. En Android 16 no se ha medido.
+
+**Tests,** en rojo antes: la línea exacta y las dos llamadas (`theEmulatorJobIsManualReadOnlyAndHasItsControls`), las pilas de las dos formas y sin posición (`theFramesOfTheAppAreNotOfTheCore`), el bucle (`aGoodRunOfTheBridgeCountsItsFrames`) y que en esa posición empiezan los bytes de la `.so` (`thePlaceOfTheCoreIsWhereItsBytesBegin`). `fa0-08.sh` usa `mapeado`, que ahora saca la posición de la misma función; no se ha ejecutado.
+
 ## Revisión experto-seguridad-cripto
 
 - Clave de la huella: con Android 13, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` y `setIsStrongBoxBacked` se llaman igual que antes (`BiometricVault.kt:141` y `:142`); su nivel lo dice `securityLevel` (`:154`). Desde la revisión, un test fija sus tres condiciones (`PlatformSourcesTest.kt:1136`). Sin cambio de alias, cifrado ni preferencias.
