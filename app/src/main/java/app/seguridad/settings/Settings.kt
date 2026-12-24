@@ -47,11 +47,6 @@ data class Settings(
     val theme: ThemeMode = ThemeMode.DARK,
     val noticeAccepted: Boolean = false,
     /**
-     * A14: the notice about the keyboard's clipboard history (Android 8 to 12, with no EXTRA_IS_SENSITIVE) was accepted;
-     * copying a secret no longer asks. With a default, so a settings.json from 1.2.2 or before still reads.
-     */
-    val clipboardHistoryNoticeAccepted: Boolean = false,
-    /**
      * The notice that the app used to be called «Seguridad» ([RenameNotice]): null until the first start of 1.3.0 decides
      * it (the default, so a settings.json from 1.2.x still reads); then true only if data from an earlier version was
      * there (this file, or the vault), and false from the moment it is shown, or for a new install.

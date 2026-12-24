@@ -15,7 +15,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.seguridad.android.clearStaleCopy
 import app.seguridad.android.secureWindow
 import app.seguridad.ui.AppNavHost
-import app.seguridad.ui.ClipboardHistoryNotice
 import app.seguridad.ui.NoLearningInput
 import app.seguridad.ui.NucleoAbiScreen
 import app.seguridad.ui.theme.SeguridadTheme
@@ -79,10 +78,9 @@ class MainActivity : FragmentActivity() {
                     applyWindowLook(window, windowLook, opaqueBackground)
                     onDispose { }
                 }
-                // A7: no keyboard learns from any field, dialogs included. A14: the clipboard notice, for every screen.
+                // A7: no keyboard learns from any field, dialogs included.
                 NoLearningInput {
                     AppNavHost(container)
-                    ClipboardHistoryNotice(container)
                 }
             }
         }
@@ -140,8 +138,6 @@ class MainActivity : FragmentActivity() {
         // a fold or a resize re-creates the activity without leaving the app: it stays in the foreground (there is no
         // lock then either, and onStart sets it to true again right after).
         if (!isChangingConfigurations) container.foreground = false
-        // A14: a copy waiting for the notice is dropped on leaving the app, whether or not the vault was open.
-        if (!VaultLock.keepOpenOnce && !isChangingConfigurations) container.clipboardNotice.drop()
         // 2.0, task 6 (review m-1): the copy in two steps offers the password on the return from outside the app. Audit
         // B-4: here the lock below ends the offer anyway (leaving always locks); the offer lives only in split screen or a
         // floating window, where another app taking the focus marks it (container.leftForAnotherApp).

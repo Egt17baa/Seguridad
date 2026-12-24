@@ -814,6 +814,24 @@ class PlatformSourcesTest {
         assertTrue("clearStaleCopy(this)" in code("MainActivity.kt"))
     }
 
+    /**
+     * 3.0, R34-2: every phone of the 3.0 has EXTRA_IS_SENSITIVE, so a copy is always marked before it reaches the clipboard,
+     * and the A14 notice (Android 8 to 12) is gone: no dialog, no copy kept waiting, no setting.
+     */
+    @Test fun `A14 a secret is copied at once, always marked as sensitive`() {
+        val src = code("android/Clipboard.kt")
+        assertTrue("    copyMarked(context, text)\n    onCopied?.invoke()\n" in src)
+        val body = src.substringAfter("private fun copyMarked(").substringBefore("\n}")
+        val mark = body.indexOf("    clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }\n")
+        assertTrue(body, mark > 0 && mark < body.indexOf("    cm.setPrimaryClip(clip)\n"))
+        assertEquals("one way into the clipboard for a secret", 1, Regex("""setPrimaryClip\(""").findAll(src).count())
+        // A 2FA code is worked out at the copy, and what follows it runs only if there was one.
+        assertTrue("copySensitive(context, produce() ?: return, onCopied)" in src)
+        val left = mainDir().walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .filter { Regex("(?i)clipboard_?(history_?)?notice|copyOrAskNotice|A14\\b").containsMatchIn(it.readText()) }.map { it.name }.toList()
+        assertEquals(emptyList<String>(), left)
+    }
+
     @Test fun `COV2-5 the clipboard texts come from ToolTexts and say this phone only`() {
         val tools = code("ui/screens/ToolsScreen.kt")
         assertTrue("clipboardAboutText(settings.clipboard.seconds)" in tools)
@@ -1127,19 +1145,19 @@ class PlatformSourcesTest {
         // The guard sees each way of writing one, and lets the ones of Android 14 through.
         for (bad in listOf(
             "if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) a()", "if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) a()",
-            "if (SDK_INT > 32) a()", "if (28 <= Build.VERSION.SDK_INT) a()", "if (VERSION_CODES.P > Build.VERSION.SDK_INT) a()",
+            "if (SDK_INT > 32) a()", "val old = sdk < 33", "if (28 <= Build.VERSION.SDK_INT) a()", "if (VERSION_CODES.P > Build.VERSION.SDK_INT) a()",
             "if (Build.VERSION.SDK_INT ==\n 33) a()", "if (Build.VERSION.SDK_INT >= OTHER) a()", "if (Build.VERSION.SDK_INT in 26..40) a()",
             "if (Build.VERSION.SDK_INT !in 26..40) a()", "when (Build.VERSION.SDK_INT) { }", "@RequiresApi(Build.VERSION_CODES.P)", "@RequiresApi(31)",
         )) assertEquals(bad, 1, oldVersionBranches(bad).size)
         for (good in listOf(
             "if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) a()", "if (Build.VERSION.SDK_INT < TRANSPARENT_MIN_SDK) a()",
-            "if (Build.VERSION.SDK_INT >= 34) a()", "a(sdk = Build.VERSION.SDK_INT, b)", "@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)",
+            "if (Build.VERSION.SDK_INT >= 34) a()", "val new = sdk >= TRANSPARENT_MIN_SDK", "a(sdk = Build.VERSION.SDK_INT, b)", "@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)",
         )) assertEquals(good, emptyList<String>(), oldVersionBranches(good))
     }
 
-    /** The comparisons of SDK_INT in [code] (without comments or texts) that are not with Android 14 or later. */
+    /** The comparisons of SDK_INT, or of a parameter `sdk` that takes it, in [code] (without comments or texts) that are not with Android 14 or later. */
     private fun oldVersionBranches(code: String): List<String> {
-        val sdk = """(?:[\w.]+\.)?\bSDK_INT\b"""
+        val sdk = """(?:[\w.]+\.)?\b(?:SDK_INT|sdk)\b"""
         val operand = """[\w.]+"""
         val compared = Regex("""$sdk\s*(?:[<>]=?|[!=]=)\s*($operand)|($operand)\s*(?:[<>]=?|[!=]=)\s*$sdk""")
         val asked = Regex("""@(?:RequiresApi|TargetApi)\(\s*(?:\w+\s*=\s*)?($operand)""")
