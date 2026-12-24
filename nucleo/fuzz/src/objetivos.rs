@@ -15,6 +15,10 @@ use hpke::kem::XWingRejectNonContrib;
 use hpke::{Deserializable, Kem, OpModeS, Serializable, setup_sender_with_rng};
 use zeroize::Zeroizing;
 
+use crate::bloque::{self, Parte};
+use crate::boveda::json_escribir::escribir_datos;
+use crate::boveda::json_leer::{leer_archivo, leer_datos};
+use crate::boveda::texto::Texto;
 use crate::error::Codigo;
 use crate::formato::cabecera::{
     Cabecera, Clase, Derivacion, LARGO_ARCHIVO, Nonce, Secreta, derivar,
@@ -667,6 +671,82 @@ fn clave_de_vuelta(mut campos: Campos<'_>, resto: &[u8]) -> bool {
     true
 }
 
+/// El bloque: en el 0, uno de fuera, que solo se escribe de una manera; en el 1, uno propio con partes de las tres clases.
+pub fn bloque(datos: &[u8]) -> bool {
+    let (m, resto) = modo(datos, 2);
+    if m == 0 {
+        let leido = bloque::leer(resto);
+        if let Err(e) = &leido {
+            assert_eq!(*e, Codigo::ArgumentoInvalido);
+        }
+        let Ok(partes) = leido else { return false };
+        let otra = bloque::escribir(partes.map(Parte::Bytes)).expect("cabe");
+        assert_eq!(**otra, *resto);
+        return true;
+    }
+    let (corte, resto) = tomar::<1>(resto);
+    let (a, b) = resto.split_at(resto.len().min(corte[0].into()));
+    let texto = Texto::de(unidades(b, true).into_iter()).expect("cabe");
+    let numeros: Vec<i64> = b
+        .as_chunks()
+        .0
+        .iter()
+        .map(|n| i64::from_le_bytes(*n))
+        .collect();
+    let partes = [
+        Parte::Bytes(a),
+        Parte::Texto(&texto),
+        Parte::Numeros(&numeros),
+    ];
+    let escrito = bloque::escribir(partes.into_iter()).expect("cabe");
+    let [bytes, letras, cifras] = bloque::leer_exacto(&escrito).expect("se lee");
+    assert_eq!(bytes, a);
+    let letras = Texto::de_utf16le(letras).expect("son unidades enteras");
+    assert!(letras.unidades().eq(texto.unidades()));
+    assert!(bloque::numeros(cifras).expect("son enteros").eq(numeros));
+    let mut malo = escrito.to_vec();
+    malo.pop();
+    assert!(bloque::leer(&malo).is_err());
+    true
+}
+
+/// El JSON de la bóveda: en el 0, el archivo; en el 1, los datos de la versión 4, y en el 2, la lista de las de antes. Lo que se
+/// escribe se vuelve a leer y da los mismos bytes.
+pub fn json_boveda(datos: &[u8]) -> bool {
+    let (m, json) = modo(datos, 3);
+    if m == 0 {
+        return match leer_archivo(json) {
+            Ok(a) => {
+                assert_eq!(a.campos().version, a.version);
+                true
+            }
+            Err(e) => {
+                assert!(matches!(e, Codigo::FormatoNoCompatible | Codigo::Danado));
+                false
+            }
+        };
+    }
+    let vuelta = |json: &[u8], version| {
+        leer_datos(json, version).map(|d| escribir_datos(&d.prestados()).expect("se escribe"))
+    };
+    let una = match vuelta(json, if m == 1 { 4 } else { 3 }) {
+        Ok(una) => una,
+        Err(e) => {
+            assert_eq!(e, Codigo::Danado);
+            return false;
+        }
+    };
+    assert!(std::str::from_utf8(&una).is_ok());
+    let dos = vuelta(&una, 4).expect("lo escrito se lee");
+    // Dos sustitutos sueltos distintos se escriben los dos con un «?», y dos etiquetas pueden pasar a ser la misma.
+    let sueltos = json
+        .windows(3)
+        .any(|w| w[..2] == *b"\\u" && w[2].eq_ignore_ascii_case(&b'd'));
+    assert!(sueltos || *una == *dos);
+    assert!(*dos == *vuelta(&dos, 4).expect("lo escrito se lee"));
+    true
+}
+
 /// El interior de un mensaje firmado de verdad: el *fuzzing* no puede acertar una firma, y sin él nunca comprobaría quién firma en el
 /// modo «a mano». Vale allí porque la encapsulación es la misma: sale del mismo aleatorio.
 fn interior_firmado() -> Vec<u8> {
@@ -693,6 +773,17 @@ fn firma_de_archivo(nombre: &[u8], datos: &[u8]) -> [u8; 64] {
     let falta = archivo::por_firmar(&mut f).expect("toca").expect("firma");
     falta.firmar(&YO).expect("es quien dice")
 }
+
+/// El archivo de una bóveda inventada. Los datos van los últimos.
+const ARCHIVO: &[u8] = br#"{"format":"seguridad-vault","version":4,"kdf":{"memoryKiB":65536,"iterations":3,"parallelism":1},"salt":"AQID\/w==","wrappedKey":"Zm9v","masterCheckedAt":1800000000000,"revision":7,"data":"Zm8="}"#;
+
+/// Unos datos con todos los campos.
+const DATOS: &[u8] = br#"{"entries":[{"id":"i","type":"LOGIN","title":"t\u00e9","username":"u","password":"p","url":"l","notes":"n\n","seedWords":"s","totp":{"secret":"S","issuer":"e","account":"c","algorithm":"SHA256","digits":8,"period":60},"createdAt":1,"updatedAt":2,"favorite":true,"tags":["x","y"],"passwordHistory":[{"password":"v","changedAt":3}],"attachments":[{"id":"d","name":"f","size":4,"sha256":"h","key":"k"}],"identitySeed":"m","card":"b","verified":true,"verifiedAt":5,"verifiedBy":"qr","folderId":"c","fields":[{"id":"1","name":"2","kind":"HIDDEN","value":"3","expires":true}],"notesFormat":"LIMITED","history":[{"savedAt":11,"entry":{"id":"i","type":"NOTE","title":"a","createdAt":1,"updatedAt":2}}],"deletedAt":6,"expiresAt":7,"rotateMonths":8,"lastUsedAt":9,"passwordChangedAt":10}],"folders":[{"id":"c","name":"C","parentId":"d","order":3}],"views":[{"id":"v","name":"V","filter":{"text":"q","types":["CARD"],"tags":["z"],"folderId":"c","includeSubfolders":false,"favorites":true,"weak":true,"noTotp":true,"expiringSoon":true,"sort":"USED"}}],"tagColors":{"x":"RED"},"lastCheckedBackupAt":13,"lastUnlockAt":14,"trashPurgeSkipped":true,"vaultTag":"0a","templatesVersion":2,"name":"Casa"}"#;
+
+/// Lo que se admite y no se escribe nunca así.
+const TOLERANCIAS: &[u8] = br#" {"nueva":[1 {"a"},nada], "lastUnlockAt":"40e-1" "name":null,"trashPurgeSkipped":"TRUE","name":"\ud800","templatesVersion":18446744073709551621,"tagColors":{"a":"RED","a":"BLUE"},"views":[{"id":"","name":"","filter":{"types":["NOTE","NOTE"],"sort":"nada"}}]} "#;
+
+const LISTA: &[u8] = br#"[{"id":"i","type":"NOTE","title":"t","createdAt":1,"updatedAt":2}]"#;
 
 /// Unas semillas de cada objetivo, con su nombre. Las que empiezan por `vale` se aceptan.
 pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
@@ -866,6 +957,35 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             "mal-maestra",
             con(2, &[&campos(4)[..], &[8; 32], b"\0\xd8"].concat()),
         ),
+        (
+            "bloque",
+            "vale-dos-partes",
+            con(0, b"\x02\0\0\0\x03\0\0\0abc\0\0\0\0"),
+        ),
+        ("bloque", "mal-sobra", con(0, &[0; 5])),
+        ("bloque", "mal-falta", con(0, b"\x01\0\0\0\x02\0\0\0a")),
+        (
+            "bloque",
+            "vale-vuelta",
+            con(1, b"\x02ab\0\xd8\x01\x02\x03\x04\x05\x06"),
+        ),
+        ("json_boveda", "vale-archivo", con(0, ARCHIVO)),
+        (
+            "json_boveda",
+            "mal-archivo-base64",
+            con(0, &[&ARCHIVO[..ARCHIVO.len() - 2], b"-\"}"].concat()),
+        ),
+        ("json_boveda", "vale-datos", con(1, DATOS)),
+        ("json_boveda", "vale-tolerancias", con(1, TOLERANCIAS)),
+        (
+            "json_boveda",
+            "mal-muy-hondo",
+            con(
+                1,
+                &[&b"{\"z\":"[..], &[b'['; 16], &[b']'; 16], b"}"].concat(),
+            ),
+        ),
+        ("json_boveda", "vale-lista", con(2, LISTA)),
     ]
 }
 
@@ -873,7 +993,7 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
 pub type Objetivo = fn(&[u8]) -> bool;
 
 /// Los objetivos por su nombre.
-pub const TODOS: [(&str, Objetivo); 8] = [
+pub const TODOS: [(&str, Objetivo); 10] = [
     ("cabecera", cabecera),
     ("texto_sg1", texto_sg1),
     ("flujo_abrir", flujo_abrir),
@@ -882,4 +1002,6 @@ pub const TODOS: [(&str, Objetivo); 8] = [
     ("mensaje", mensaje),
     ("texto_firmado", texto_firmado),
     ("archivo_contacto", archivo_contacto),
+    ("bloque", bloque),
+    ("json_boveda", json_boveda),
 ];

@@ -11,6 +11,10 @@
 
 #[path = "../src/asignador.rs"]
 mod asignador;
+#[path = "../src/bloque.rs"]
+mod bloque;
+#[path = "../src/boveda/mod.rs"]
+mod boveda;
 #[path = "../src/error.rs"]
 mod error;
 #[path = "../src/formato/mod.rs"]
