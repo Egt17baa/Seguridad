@@ -32,6 +32,8 @@ compile_error!(
 );
 
 pub mod asignador;
+mod bloque;
+mod boveda;
 #[cfg(feature = "prueba-campo")]
 pub mod campo;
 // Con las señales de Linux; en otro sistema (los tests en macOS) no hay nada que instalar.
