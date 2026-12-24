@@ -10,6 +10,10 @@
 #[cfg(feature = "canario")]
 #[test]
 fn registro_ve_el_bloque() {
+    use clavero_nucleo::asignador::{
+        desbordado_canario, dueno_canario, paso_canario, sucesos_canario,
+    };
+
     let v: Vec<u8> = Vec::with_capacity(12_345);
     let p = v.as_ptr();
     assert!(
@@ -22,9 +26,6 @@ fn registro_ve_el_bloque() {
         "y lo sigue viendo liberado"
     );
 
-    use clavero_nucleo::asignador::{
-        desbordado_canario, dueno_canario, paso_canario, sucesos_canario,
-    };
     let v = vec![7u8; 12_345];
     let dentro = v.as_ptr() as usize + 12_344;
     assert_eq!(dueno_canario(dentro), Some(true));
