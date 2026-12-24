@@ -1280,8 +1280,9 @@ class WorkflowHardeningTest {
         }
     }
 
-    /** CSI-1 of the review of task 1.6: what reads each trace of a crash report. The last two are the only uses of logcat: a count, and
-     * (Z2-1 of the audit of part 2) two counts of the process of the test program, which pass only if they are two numbers. */
+    /** CSI-1 of the review of task 1.6: what reads each trace of a crash report. The last three are the only uses of logcat: a count,
+     * (Z2-1 of the audit of part 2) two counts of the process of the test program, which pass only if they are two numbers, and (R65-6) eight
+     * counts of why Android drops a tap, which are said only if they are eight numbers. */
     private val detectors = listOf(
         "hay_tombstones() { cuenta \"los tombstones\" 'f=\"\$(ls /data/tombstones/)\" && echo \"\$f\" | grep -c .'; }",
         "tombstones_de() { cuenta \"los tombstones de \$1\" \"ls /data/tombstones/ > /dev/null && grep -r -l -F \$1 /data/tombstones/ | grep -c .\"; }",
@@ -1289,6 +1290,7 @@ class WorkflowHardeningTest {
         "senales_fatales() { cuenta \"las líneas del registro\" \"logcat -d -b main,crash > /data/local/tmp/registro && [ -s /data/local/tmp/registro ] && " +
             "grep -a -c 'Fatal signal .* pid \$1 ' /data/local/tmp/registro; rm -f /data/local/tmp/registro\"; }",
         "marcos_del_nucleo() { local m; m=\"\$(adb_ shell \"logcat -d -v threadtime --pid=\$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } match(\\\$0, /native: #[0-9]+/) { k = substr(\\\$0, RSTART + 9, RLENGTH - 9) + 0; if (k <= p[\\\$4]) c(\\\$4); p[\\\$4] = k; if (\\\$0 ~ /\\/base\\.apk \\(offset \$2\\)/) n[\\\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'\" | tr -d '\\r')\" || m=\"\"; [[ \"\$m\" =~ ^[0-9]+\\ [0-9]+\$ ]] || falla \"El recuento de marcos no son dos cifras.\"; echo \"\$m\"; }",
+        """motivos_del_toque() { local m t a b c e f g h; m="@(adb_ shell "logcat -d -v epoch | awk -v d=\@((\@(date +%s) - @1)) '\@1 >= d { t++ } \@1 >= d && / InputDispatcher *:/ { if (/touchable window|touched window|no targets/) a++; else if (/stale/) b++; else if (/paused/) c++; else if (/not respon/) e++; else if (/untrusted touch/) f++; else if (/dispatch is disabled/) g++; else if (/[Dd]ropp|Not sending/) h++ } END { print t+0, a+0, b+0, c+0, e+0, f+0, g+0, h+0 }'" 2> /dev/null | tr -d '\r')" || m=""; [[ "@m" =~ ^[1-9][0-9]*(\ [0-9]+){7}@ ]] || { echo "los descartes de Android: no se lee"; return 0; }; read -r t a b c e f g h <<< "@m"; echo "descartes que apunta Android desde el toque: sin ventana @a, caducado @b, en pausa @c, no responde @e, tapado por otra app @f, entrada desactivada @g, otro motivo @h; líneas leídas: @t"; }""".replace("@", "${'$'}"),
     )
 
     /**
@@ -1350,6 +1352,54 @@ class WorkflowHardeningTest {
         assertEquals("0 0", framesOf(stack(4, 6, android16), at = ""))
     }
 
+    /** What `motivos_del_toque 5` says of [log], with a false adb that reads it and a clock at 1000. */
+    private fun whyDropped(log: String): String {
+        val line = File(repo, "scripts/emulador/comun.sh").readLines().singleOrNull { it.startsWith("motivos_del_toque() {") }.orEmpty()
+        val script = "set -euo pipefail\ndate() { echo 1000; }\nexport -f date\nadb_() { bash -c \"\${2/logcat -d -v epoch/cat}\" <<'LOG'\n${log}LOG\n}\n$line\necho \"(\$(motivos_del_toque 5))\"\n"
+        // By its input: the arguments of a process are not always UTF-8.
+        val p = ProcessBuilder("bash").redirectErrorStream(true).start()
+        p.outputStream.use { it.write(script.toByteArray()) }
+        return p.inputStream.bufferedReader().readText().trim().also { assertEquals(it, 0, p.waitFor()) }
+    }
+
+    /** R65-6: of a lost tap, only how many times Android gave each reason since then. The texts are those of InputDispatcher.cpp of 13 and 16. */
+    @Test
+    fun onlyNumbersSayWhyATapWasDropped() {
+        fun line(text: String, at: String = "996.250", tag: String = "InputDispatcher") = "         $at   603   700 I $tag: $text\n"
+        fun said(n: List<Int>, read: Int = n.sum()) = "(descartes que apunta Android desde el toque: sin ventana ${n[0]}, caducado ${n[1]}, en pausa ${n[2]}, no responde ${n[3]}, " +
+            "tapado por otra app ${n[4]}, entrada desactivada ${n[5]}, otro motivo ${n[6]}; líneas leídas: $read)"
+        val reasons = listOf(
+            listOf(
+                "Dropping event because there is no touchable window at (540, 1200) on display 0.",
+                "Dropping event because there is no touched window on display 0 to receive it: MotionEvent",
+                "Dropping event because there is no touchable window at (540, 1200) on display 0: MotionEvent",
+                "Dropping event because no targets were found: MotionEvent",
+            ),
+            listOf("Dropped event because it is stale."),
+            listOf("Not sending touch event to SECRETWINDOW because it is paused"),
+            listOf(
+                "Not sending touch gesture to SECRETWINDOW because it is not responsive", "Not sending touch to SECRETWINDOW because it is not responsive",
+                "Dropped event because the current application is not responding and the user has started interacting with a different application.",
+            ),
+            listOf("Dropping untrusted touch event due to com.secret.window/10123", "Dropping untrusted touch event due to com.secret.window/u0a123"),
+            listOf("Dropped event because input dispatch is disabled."),
+            listOf(
+                "Dropping event because the pointer is not down or we previously dropped the pointer down event in display 0",
+                "Not sending touch to SECRETWINDOW because there's no corresponding connection",
+            ),
+        )
+        for ((i, texts) in reasons.withIndex()) for (t in texts) assertEquals(t, said(List(7) { if (it == i) 1 else 0 }), whyDropped(line(t)))
+        // All at once: no name of a window comes out.
+        val all = whyDropped("--------- beginning of system\n" + reasons.flatten().joinToString("") { line(it) })
+        assertEquals(said(reasons.map { it.size }), all)
+        assertTrue(all, "secret" !in all.lowercase())
+        // Before the tap, of another tag or about something else: not a drop.
+        val stale = reasons[1].single()
+        assertEquals(said(List(7) { 0 }, read = 2), whyDropped(line(stale, at = "994.999") + line(stale, tag = "InputReader") + line("Focus entering")))
+        // Nothing read since the tap is never a zero.
+        for (none in listOf("", "--------- beginning of system\n", line(stale, at = "994.999"))) assertEquals(none, "(los descartes de Android: no se lee)", whyDropped(none))
+    }
+
     /** The place that `emulador.py posicion` gives is where the bytes of the .so begin, in the hexadecimal that ART writes. */
     @Test
     fun thePlaceOfTheCoreIsWhereItsBytesBegin() {
@@ -1388,6 +1438,7 @@ class WorkflowHardeningTest {
             sleep() { SECONDS=@((SECONDS + 1)); }
             py() { echo "5 6"; }
             que_se_ve() { echo "window at @*"; }
+            motivos_del_toque() { echo "drops in @1"; }
             has() { [ $arrives != 0 ] && [ "@n" -ge $arrives ]; }
             pid_de() { if has && $ends; then echo ""; else echo 7; fi; }
             toca() { n=@((n + 1)); }
@@ -1408,7 +1459,7 @@ class WorkflowHardeningTest {
     /** CI #212: a lost tap is repeated only if it is seen to be lost, and the log says so; one that arrived is never repeated. */
     @Test
     fun aTapIsRepeatedOnlyWhenItIsSeenToBeLost() {
-        val lost = "Step: el toque 1 en «Button» no ha llegado a la app (window at 5 6)."
+        val lost = "Step: el toque 1 en «Button» no ha pulsado el botón (drops in 2; window at 5 6)."
         assertEquals("END 1" to 0, tapped(1))
         assertEquals("END 1" to 0, tapped(1, ends = true))
         assertEquals("$lost\nStep: «Button» ha necesitado 2 toques.\nEND 2" to 0, tapped(2, ends = true))
@@ -1472,6 +1523,10 @@ class WorkflowHardeningTest {
             val name = d.substringBefore("()")
             if (code.values.sumOf { s -> Regex("""(?m)^\s*(function\s+)?$name\s*(\(\)|\{)""").findAll(s).count() } != 1) problems += "$name is defined twice"
         }
+        // R65-6: one call, the one of the tap that is seen to be lost.
+        if (code.filterKeys { it != "comun.sh" }.values.sumOf { it.split("motivos_del_toque").size - 1 } != 1 ||
+            "no ha pulsado el botón (\$(motivos_del_toque \$((SECONDS - desde + 1))); " !in code.getValue("fa0-10.sh")
+        ) problems += "motivos_del_toque is not called once, for the lost tap"
         needs("comun.sh", "HUELLA_DE_PRUEBA=\"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\"", "[ \"\$huella\" = \"\$HUELLA_DE_PRUEBA\" ] || falla")
         needs("arrancar.sh", "[ -e /dev/kvm ] || falla", "-accel on", "4k) IMAGEN=\"system-images;android-36;aosp_atd;x86_64\"; pagina=4096", "4k33) IMAGEN=\"system-images;android-33;aosp_atd;x86_64\"; pagina=4096", "16k) IMAGEN=\"system-images;android-36;google_apis_ps16k;x86_64\"; pagina=16384")
         needs(
@@ -1911,12 +1966,23 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("fa0-08.sh", "instala \"\$sin\"", "true \"\$sin\"")).isNotEmpty())
         assertTrue(emulatorScripts(without("esperar.sh", "echo \"Emulador listo.\"", "adb_ logcat -d")).isNotEmpty())
         // Z2-1: another line of logcat, and that one without its process or without its closed list.
-        val marcos = detectors.last()
+        val marcos = detectors.single { it.startsWith("marcos_del_nucleo()") }
         for ((from, to) in listOf(" --pid=\$1" to "", "[[ \"\$m\" =~ ^[0-9]+\\ [0-9]+\$ ]] || falla" to "true || falla", "awk '" to "cat; awk '")) {
             assertTrue(from, from in marcos)
             assertTrue(from, emulatorScripts(without("comun.sh", marcos, marcos.replace(from, to))).any { "uses logcat" in it })
         }
         assertTrue(emulatorScripts(scripts + ("comun.sh" to scripts.getValue("comun.sh") + marcos.replace("() {", "_otra() {") + "\n")).isNotEmpty())
+        // R65-6: whole lines of the log never leave, not even those of InputDispatcher alone; nor without the closed list; and only one call.
+        val porQue = "por_que_se_perdio() { local m; m=\"\$(adb_ shell \"logcat -d -v time -s InputDispatcher | grep -a Dropp | tail -n 3\" 2> /dev/null | tr -d '\\r' | cut -c1-200 | paste -s -d '|' -)\" || m=\"\"; echo \"\${m:-Android no dice que lo haya descartado}\"; }\n"
+        assertTrue(emulatorScripts(without("fa0-10.sh", "\npulsa() {", "\n${porQue}pulsa() {")).any { it == "fa0-10.sh uses logcat" })
+        val motivos = detectors.single { it.startsWith("motivos_del_toque()") }
+        for ((from, to) in listOf("(\\ [0-9]+){7}" to ".*", "awk -v" to "tee /dev/stderr | awk -v", "print t+0" to "print")) {
+            assertTrue(from, from in motivos)
+            assertTrue(from, emulatorScripts(without("comun.sh", motivos, motivos.replace(from, to))).any { "uses logcat" in it })
+        }
+        for (more in listOf("fa0-08.sh", "fa0-10.sh")) {
+            assertTrue(more, emulatorScripts(scripts + (more to scripts.getValue(more) + "\nmotivos_del_toque 9\n")).any { "not called once" in it })
+        }
         assertTrue(emulatorScripts(without("fa0-10.sh", "[ \"\$mas\" -ge 20 ] || falla", "true || falla")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "    sleep 20\n", "")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "grep -a -c 'Fatal signal", "grep -a 'Fatal signal")).isNotEmpty())

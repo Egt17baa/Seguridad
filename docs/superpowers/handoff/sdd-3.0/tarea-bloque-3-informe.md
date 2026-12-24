@@ -197,6 +197,25 @@ Sin compilar, la app pone 6 marcos en cada pila, sin `offset`; compilada, ningun
 
 **Tests,** en rojo antes: la línea exacta y las dos llamadas (`theEmulatorJobIsManualReadOnlyAndHasItsControls`), las pilas de las dos formas y sin posición (`theFramesOfTheAppAreNotOfTheCore`), el bucle (`aGoodRunOfTheBridgeCountsItsFrames`) y que en esa posición empiezan los bytes de la `.so` (`thePlaceOfTheCoreIsWhereItsBytesBegin`). `fa0-08.sh` usa `mapeado`, que ahora saca la posición de la misma función; no se ha ejecutado.
 
+## 14. El código de salida del control, y el toque perdido (R65-5)
+
+- **Punto 3, hecho:** el mensaje del control del puente dice cuánto tardó y con qué código de salida acabó. Solo informa. Un 137 a los 90 s es el tope de tiempo; antes de ese tope, el proceso se acabó solo.
+- **Punto 2, sin hacer: choca con una guarda.** `WorkflowHardeningTest.theEmulatorJobIsManualReadOnlyAndHasItsControls` falla con «fa0-10.sh uses logcat». Solo admite logcat en las funciones de la lista `detectors`, y de ellas solo salen números. Lo pedido saca líneas enteras, y eso lo decide el director.
+
+**Propuesta:** admitir una sola función más, `por_que_se_perdio`, fijada letra a letra, solo en `fa0-10.sh` y con una única llamada, la del toque perdido. Lee solo la etiqueta `InputDispatcher`, como mucho 3 líneas de 200 caracteres. Añade la hora de cada línea y la actual, porque las tres últimas pueden ser de antes del toque. La lista `detectors` y su regla de los números no cambian.
+
+**Límite:** la app de prueba ignora los toques con otra ventana encima, y ese descarte no pasa por `InputDispatcher`. «Android no dice que lo haya descartado» no prueba que la app lo recibiera.
+
+El parche está probado fuera del *commit*: con él solo falla esa guarda, y su caso en `aTapIsRepeatedOnlyWhenItIsSeenToBeLost` sale en rojo sin el arreglo. Falta escribir la excepción de la guarda.
+
+## 15. El toque perdido, contado por la app y por Android (R65-6)
+
+- **La app de prueba** enseña siempre `Toques: 0; tapados: 0.`, contado en `dispatchTouchEvent` con `ACTION_DOWN`. Es la última línea de la pantalla, así que no mueve nada de lo que `fa0-10.sh` toca o lee; su texto no contiene ninguno de los que el guion busca, y un test lo comprueba.
+- **`motivos_del_toque`** (`comun.sh`, en `detectors`) saca ocho números de logcat con el `awk` de R65-6. Sin ocho números, o sin líneas leídas, dice «no se lee». Hay una sola llamada, la del toque perdido, y la guarda lo exige.
+- **Cambio de texto, no pedido:** el mensaje decía «no ha llegado a la app», y sería falso con `Toques: 1`. Ahora dice «no ha pulsado el botón», también en el fallo final.
+- **Rojos vistos:** los tests nuevos antes del código; y el rechazo de `por_que_se_perdio`, con la guarda aflojada a propósito para `fa0-10.sh`. Los textos de Android de los tests salen de `InputDispatcher.cpp` de `android-13.0.0_r1` y `android-16.0.0_r1`.
+- **Sin ejecutar en Android:** quedaban 14 GB y otra tarea iba a montar un emulador. La línea en pantalla, la cuenta con toques reales y el `awk` y el `date` de Android los verá la CI; `motivos_del_toque` solo corre si se pierde un toque.
+
 ## Revisión experto-seguridad-cripto
 
 - Clave de la huella: con Android 13, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` y `setIsStrongBoxBacked` se llaman igual que antes (`BiometricVault.kt:141` y `:142`); su nivel lo dice `securityLevel` (`:154`). Desde la revisión, un test fija sus tres condiciones (`PlatformSourcesTest.kt:1136`). Sin cambio de alias, cifrado ni preferencias.

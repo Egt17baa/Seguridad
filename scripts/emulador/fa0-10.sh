@@ -44,7 +44,8 @@ aviso() {
     echo "sin aviso"
 }
 
-# que_se_ve <x> <y>: why a tap there may not arrive. The windows' names are Android's and the texts the test app's own, fixed; no data.
+# que_se_ve <x> <y>: why a tap there may not arrive. The windows' names are Android's and the texts the test app's own, fixed; no data. One
+# of them is how many taps have reached it, and how many with another window over them, which it ignores on purpose (R65-6).
 que_se_ve() {
     local foco destino
     foco="$(adb_ shell dumpsys window 2> /dev/null | tr -d '\r' | sed -n 's/.*mCurrentFocus=//p' | tail -n 1)" || true
@@ -57,12 +58,13 @@ que_se_ve() {
 # screen made after the tap still has that line and the button, in the same process: that tap was lost, and the log says how
 # many there were and which window would get it. It must be a new process of the app, with its button on the last reading.
 pulsa() {
-    local fin=$((SECONDS + ESPERA)) suyo toques=0 xy
+    local fin=$((SECONDS + ESPERA)) suyo toques=0 xy desde
     suyo="$(pid_de "$paquete")"
     # Without that line before the tap, not seeing it afterwards would prove nothing.
     se_ve "$sin_pulsar" || falla "$1: la app de prueba no está recién abierta, o no enseña «$sin_pulsar»."
     while :; do
         xy="$(py centro "$trabajo/ui.xml" "$2")" || falla "$1: no se sabe dónde está «$2»."
+        desde=$SECONDS
         toca "$2" || falla "$1: Android no admite el toque en «$2»."
         toques=$((toques + 1))
         while :; do
@@ -76,8 +78,8 @@ pulsa() {
             sleep 1
         done
         # shellcheck disable=SC2086
-        di "$1: el toque $toques en «$2» no ha llegado a la app ($(que_se_ve $xy))."
-        [ "$SECONDS" -lt "$fin" ] || falla "$1: ninguno de los $toques toques en «$2» ha llegado a la app."
+        di "$1: el toque $toques en «$2» no ha pulsado el botón ($(motivos_del_toque $((SECONDS - desde + 1))); $(que_se_ve $xy))."
+        [ "$SECONDS" -lt "$fin" ] || falla "$1: ninguno de los $toques toques en «$2» ha pulsado el botón."
         espera_texto "$2" || falla "$1: ya no sale el botón «$2»."
     done
     if [ "$toques" -gt 1 ]; then di "$1: «$2» ha necesitado $toques toques."; fi
@@ -250,7 +252,8 @@ marcos="$(marcos_del_nucleo "$pid" "$so")" || exit 1
 mas="${marcos#* }"
 [ "$paso" = "$lleno" ] || falla "$que: tenía que quedarse en «$lleno» y el último paso es «$paso», con $mas marcos del núcleo en la pila como mucho. Sin este control, que la otra pase no prueba que la búsqueda haga falta."
 [ "$mas" -ge 20 ] || falla "$que: no vuelve, pero no se ve la recursión (como mucho, $mas marcos del núcleo en la pila)."
-di "$que: no vuelve en $tardado s, y la pila llega a $mas marcos del núcleo. El control vale."
+# How it ended is only for information (R65-5): 137 is a SIGKILL, the one of the limit if it took that long; with less time, the process ended by itself.
+di "$que: no vuelve; acaba en $tardado s ($(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida")), y la pila llega a $mas marcos del núcleo. El control vale."
 
 # For information only, in a subshell: nothing here fails the run.
 adb_ shell setprop debug.ignoreappsignalhandler 1 || true

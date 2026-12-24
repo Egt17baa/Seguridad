@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.pruebaabort
 
+import android.view.MotionEvent
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -141,6 +142,17 @@ internal const val NO_SE_CIERRA = "El núcleo no ha cerrado la app: no se ha pod
 
 /** On the screen until the first tap arrives: while it is there, fa0-10.sh knows that its tap has not (CI #212). */
 internal const val SIN_PULSAR = "Ningún botón pulsado todavía."
+
+/**
+ * R65-6: the taps that reach the app, always on the screen, for a tap that fa0-10.sh sees to be lost. [tapados]: with another window
+ * over them ([MotionEvent.FLAG_WINDOW_IS_OBSCURED]), which the buttons ignore on purpose (secureWindow).
+ */
+internal data class Toques(val todos: Int = 0, val tapados: Int = 0) {
+    fun con(accion: Int, marcas: Int): Toques = if (accion != MotionEvent.ACTION_DOWN) this else
+        Toques(todos + 1, tapados + if (marcas and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0) 1 else 0)
+
+    fun texto(): String = "Toques: $todos; tapados: $tapados."
+}
 internal const val CERRANDO = "Cerrando la app desde el núcleo…"
 internal const val LEYENDO = "Leyendo el informe…"
 internal const val COMPROBANDO = "Comprobando ART…"
