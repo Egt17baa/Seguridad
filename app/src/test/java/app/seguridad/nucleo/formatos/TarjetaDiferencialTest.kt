@@ -45,6 +45,10 @@ import app.seguridad.oraculo.crypto.pk.cardBytes as tarjetaLa212
 import app.seguridad.oraculo.crypto.pk.hpkeSuite as hpkeLa212
 import app.seguridad.oraculo.crypto.pk.isForbiddenNameCodePoint as prohibidoLa212
 import app.seguridad.oraculo.crypto.pk.parseCard as leeLa212
+import app.seguridad.oraculo.vault.CardCheck as CompruebaLa212
+import app.seguridad.oraculo.vault.EntryType as TipoLa212
+import app.seguridad.oraculo.vault.VaultEntry as EntradaLa212
+import app.seguridad.oraculo.vault.checkIncomingCard as compruebaLa212
 
 /** Doce bytes, que al ponerlos en NFKC pasan de 64, con las marcas del primero de [MARCAS]. */
 private const val CRECE = "\uFDFA\uFDFA\u0628\u0897\u0650"
@@ -59,6 +63,14 @@ private val MARCAS = listOf(
     Triple("a\u1AE0\u0323", "\u1EA1\u1AE0", "a\u1AE0\u200D\u0323"),
     Triple("Bea\uD818\uDD2F\u0301", "Be\u00E1\uD818\uDD2F", "Bea\uD818\uDD2F\u200D\u0301"),
 )
+
+private const val PARTIDAS = "\u0628\u0897\u200D\u0650"
+
+/** Lo guardado y lo que llega, iguales salvo las mayúsculas, con marcas que el U+200D no deja ordenar; en los dos sentidos. */
+private val MAYUSCULAS = listOf(
+    "\uFDFA" + "\u1E9E".repeat(10) + PARTIDAS to "\uFDFA" + "\u00DF".repeat(10) + PARTIDAS,
+    "H\u0897\u200D\u0331" to "h\u0897\u200D\u0331",
+).flatMap { (a, b) -> listOf(a to b, b to a) }
 
 /**
  * 3.0, parte 2, tarea 2.10: la tarjeta en el núcleo contra la v2.1.2. Lo que se escribe es igual byte a byte, y se lee y se
@@ -169,6 +181,8 @@ class TarjetaDiferencialTest {
         }
     }
 
+    private fun base64(b: ByteArray) = Base64.getEncoder().encodeToString(b)
+
     private fun contactoQueSeLee(nombre: String, titulo: String): VaultEntry =
         VaultEntry("l", EntryType.CONTACT, titulo, card = Base64.getEncoder().encodeToString(ids.de(ByteArray(32) { 7 }).cardBytes(nombre)), createdAt = 1, updatedAt = 1)
 
@@ -214,6 +228,33 @@ class TarjetaDiferencialTest {
         for (n in listOf("Bea" + "a".repeat(62), "a".repeat(5000), "\uFDFA".repeat(2))) {
             assertEquals(null, cardNameOrNull(compareKey(n)))
             assertEquals(n.take(9), deAntes(n), contactNameKey(n))
+        }
+    }
+
+    /**
+     * R40-2: dos nombres que la v2.1.2 ve iguales lo siguen siendo, también si solo cambian las mayúsculas y eso los pone a los dos lados
+     * de los 64 bytes, o solo uno tiene una letra compuesta («ẖ»; «H̱» no la tiene). En los pasos 4 y 5, y con la v2.1.2 al lado.
+     */
+    @Test fun loQueLa212VeIgualSigueAvisando() {
+        val semillaMia = base64(ByteArray(32) { 6 })
+        for ((guardado, escrito) in MAYUSCULAS) {
+            val bytes = ids.de(ByteArray(32) { 8 }).cardBytes(escrito)
+            val yo = VaultEntry("yo", EntryType.IDENTITY, "Mi identidad", username = guardado, identitySeed = semillaMia, createdAt = 1, updatedAt = 1)
+            val yoLa212 = EntradaLa212("yo", TipoLa212.IDENTITY, "Mi identidad", username = guardado, identitySeed = semillaMia, createdAt = 1, updatedAt = 1)
+            assertEquals(guardado, CompruebaLa212.NameIsMine(yoLa212, leeLa212(bytes)), compruebaLa212(leeLa212(bytes), listOf(yoLa212)))
+            assertEquals(guardado, CardCheck.NameIsMine(yo, parseCard(bytes)), checkIncomingCard(parseCard(bytes), listOf(yo)))
+        }
+    }
+
+    @Test fun loQueLa212VeIgualSigueAvisandoPorElTitulo() {
+        // El último, de 70 bytes, no cabe en una tarjeta: solo puede ser un título.
+        val deLuis = base64(ids.de(ByteArray(32) { 7 }).cardBytes("Luis"))
+        for ((guardado, escrito) in MAYUSCULAS + ("\u1E9E".repeat(20) + PARTIDAS to "\u00DF".repeat(20) + PARTIDAS)) {
+            val bytes = ids.de(ByteArray(32) { 8 }).cardBytes(escrito)
+            val luis = VaultEntry("l", EntryType.CONTACT, guardado, card = deLuis, createdAt = 1, updatedAt = 1)
+            val luisLa212 = EntradaLa212("l", TipoLa212.CONTACT, guardado, card = deLuis, createdAt = 1, updatedAt = 1)
+            assertEquals(guardado, CompruebaLa212.KeysChanged(luisLa212, leeLa212(bytes)), compruebaLa212(leeLa212(bytes), listOf(luisLa212)))
+            assertEquals(guardado, CardCheck.KeysChanged(luis, parseCard(bytes)), checkIncomingCard(parseCard(bytes), listOf(luis)))
         }
     }
 
