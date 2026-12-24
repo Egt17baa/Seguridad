@@ -305,33 +305,27 @@ class InternoTest {
     // ---- DIR-1 (R14-27): what is on disk is never supposed without reading it ----
 
     /**
-     * An old vault still in its place (it could not be set aside), the write of the new one failed, and no memory to read
-     * the file: the new vault, never written, must not pass for the one on disk, or its first save would go over the old one.
+     * An old vault, sound, back in its place since the start. 3.0, task 3.1: the creation reads it before anything, so it is
+     * found, never set aside nor written over, and its own master opens it. (What happens with no memory to read the disk after
+     * a failed creation is in [creadaYSinMemoriaParaLeerlaNoSePierde] and in ApartarTest.)
      */
     @Test fun sinMemoriaParaLeerElDiscoNoSeSuponeQueEsLaNueva() = runTest {
         val vieja = "maestra-de-la-antigua".toCharArray()
         VaultStore(boveda, Dispatchers.Unconfined, Dispatchers.Unconfined, now = { 4_000L }, kdf = { KdfParams(1024, 1, 1) }).also { it.load(); it.create(vieja) }
         val antigua = boveda.readBytes()
         boveda.delete()
-        val io = SinMemoria()
-        var falla = true
-        val s = store(io = io, writeFile = { f, t -> if (falla) { io.falla = true; throw OutOfMemoryError("test") } else f.writeText(t) })
+        val s = store()
         s.load()
         boveda.writeBytes(antigua) // Not readable at the start; here again since.
-        val tapa = File(tmp.root, "vault.bin.bad-5000/x").apply { parentFile!!.mkdirs(); writeText("x") } // keepAside cannot rename.
-        assertEquals(KDF_NO_MEMORY_NOW, runCatching { s.create(maestra) }.exceptionOrNull()?.message)
-        io.falla = false
-        falla = false
-        assertArrayEquals(antigua, boveda.readBytes())
-        // The master of the vault that was never written opens nothing, and nothing goes over the old file.
-        runCatching { s.unlock(maestra) }
+        val e = runCatching { s.create(maestra) }.exceptionOrNull()
+        assertTrue("$e", e is IllegalStateException)
+        assertTrue("${s.state.value}", s.state.value is VaultState.Locked)
         assertArrayEquals("the old vault", antigua, boveda.readBytes())
-        assertTrue("${s.state.value}", s.state.value is VaultState.NoVault)
-        // Tried again, once it can be set aside: the old one is kept whole.
-        tapa.parentFile!!.deleteRecursively()
-        s.create(maestra)
+        assertEquals(emptyList<String>(), tmp.root.list()!!.filter { ".bad-" in it })
+        // The master of the vault that was never made opens nothing; its own does.
+        assertTrue(runCatching { s.unlock(maestra) }.exceptionOrNull() is CryptoFailure)
+        s.unlock(vieja)
         assertTrue(s.state.value is VaultState.Unlocked)
-        assertArrayEquals(antigua, File(tmp.root, "vault.bin.bad-5000").readBytes())
     }
 
     // ---- R14-26: an import without memory, after its settings: the key, the attachments and the settings, as with any failure ----
@@ -522,11 +516,17 @@ class InternoTest {
             tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
             val copia = otraCopia(conAdjunto)
             val io = FallaAlVolver()
-            // The hops to io after the settings: setting aside (no vault), moving (attachments) and the save.
-            val i = importa(io) { io.en = 1 + (if (conBoveda) 0 else 1) + (if (conAdjunto) 1 else 0) }
+            // The hops to io after the settings: moving (attachments) and the save. Setting aside goes before them (task 3.1).
+            var cuenta = false
+            var escrita = false
+            val i = importa(io, writeFile = { f, t -> f.writeText(t); if (cuenta) escrita = true }) {
+                io.en = 1 + (if (conAdjunto) 1 else 0)
+                cuenta = true
+            }
             if (conBoveda) i.s.conSuNota() else i.s.load()
             val e = runCatching { i.s.importReplace(ByteArrayInputStream(copia), otraMaestra) }.exceptionOrNull()
             assertEquals("$caso: the hop that fails is reached", 0, io.en)
+            assertTrue("$caso: with the file already written", escrita)
             assertEquals(caso, null, e)
             assertEquals("$caso: the settings stay", 0, i.deshechos())
             assertImportada(i.s, conAdjunto)
@@ -646,8 +646,8 @@ class InternoTest {
     }
 
     /**
-     * RBB-7 with DIR-1: the new file is written and there is no memory to read it back: «Crea tu bóveda». After a restart it
-     * opens with its master; and creating another one without a restart sets the first one aside whole.
+     * RBB-7 with DIR-1: the new file is written and there is no memory to read it back. 3.0, task 3.1: locked without its
+     * header, never «Crea tu bóveda»: another creation is refused, and it opens with its master with no restart (or after one).
      */
     @Test fun creadaYSinMemoriaParaLeerlaNoSePierde() = runTest {
         val io = SinMemoria()
@@ -655,7 +655,7 @@ class InternoTest {
         val s = store(io = io, writeFile = { f, t -> f.writeText(t); if (falla) { io.falla = true; throw OutOfMemoryError("test") } })
         s.load()
         assertEquals(KDF_NO_MEMORY_NOW, runCatching { s.create(maestra) }.exceptionOrNull()?.message)
-        assertTrue("${s.state.value}", s.state.value is VaultState.NoVault)
+        assertTrue("${s.state.value}", s.state.value is VaultState.Locked)
         io.falla = false
         falla = false
         val primera = boveda.readBytes()
@@ -663,9 +663,11 @@ class InternoTest {
         assertTrue(reiniciada.state.value is VaultState.Locked)
         val copiaDelDisco = File(tmp.newFolder(), "vault.bin").apply { writeBytes(primera) }
         store(archivo = copiaDelDisco).also { it.load(); it.unlock(maestra) }.let { assertTrue(it.state.value is VaultState.Unlocked) }
-        s.create(otraMaestra)
+        assertTrue(runCatching { s.create(otraMaestra) }.exceptionOrNull() is IllegalStateException)
+        assertArrayEquals(primera, boveda.readBytes())
+        assertEquals(emptyList<String>(), tmp.root.list()!!.filter { ".bad-" in it })
+        s.unlock(maestra)
         assertTrue(s.state.value is VaultState.Unlocked)
-        assertArrayEquals(primera, File(tmp.root, "vault.bin.bad-5000").readBytes())
     }
 
     // ---- AU2-2 (audit of part 1, zone 2): an [Error] wipes the key too, as any failure ----

@@ -69,7 +69,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.seguridad.android.BiometricVault
 import app.seguridad.android.FilterObscuredTouches
 import app.seguridad.crypto.CryptoFailure
-import app.seguridad.crypto.newPasswordFailureMessage
 import app.seguridad.imports.IMPORT_TITLE
 import app.seguridad.tools.RESET_WIPES_DAMAGED
 import app.seguridad.tools.VAULT_CREATE_INTRO
@@ -86,6 +85,7 @@ import app.seguridad.vault.UPGRADE_NEEDS_MASTER
 import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultState
 import app.seguridad.vault.VaultStore
+import app.seguridad.vault.createVaultErrorText
 import app.seguridad.vault.launchUnlockWithKey
 import app.seguridad.vault.newMasterProblem
 import kotlinx.coroutines.delay
@@ -422,7 +422,7 @@ private fun CreateVault(store: VaultStore, onImport: () -> Unit) {
                         BiometricVault.disable(context, store.id)
                         store.create(pw)
                     } catch (e: Exception) {
-                        failed = newPasswordFailureMessage(e, "No se pudo crear la bóveda. Inténtalo de nuevo.")
+                        failed = createVaultErrorText(e)
                     } finally {
                         pw.fill('\u0000')
                         busy = false

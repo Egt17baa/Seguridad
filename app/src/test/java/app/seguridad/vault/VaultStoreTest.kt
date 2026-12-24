@@ -481,17 +481,24 @@ class VaultStoreTest {
         assertEquals(VaultState.NoVault, s.state.value)
     }
 
-    @Test fun `importing over an unreadable vault keeps the old file aside`() = runTest {
+    /** 3.0, task 3.1: an [java.io.IOException] does not say the vault is damaged: it stays, and nothing goes over it. */
+    @Test fun `importing over an unreadable vault is refused and leaves the old file in its place`() = runTest {
         val source = store("source.bin").apply { load(); create("maestra".toCharArray()); upsert(entry("a", "Nota")) }
         val export = source.exportText()!!
-        // Exists but cannot be read as a file right now: the store shows "no vault" without touching it.
+        // Exists but cannot be read as a file right now: locked, without its header.
         val unreadable = File(tmp.root, "vault.bin").apply { mkdirs(); File(this, "keep").writeText("x") }
         val s = store().apply { load() }
-        assertEquals(VaultState.NoVault, s.state.value)
-        s.importReplace(export, "maestra".toCharArray())
-        assertEquals(1, (s.state.value as VaultState.Unlocked).entries.size)
-        assertFalse(unreadable.isDirectory)
-        assertTrue(tmp.root.listFiles()!!.any { it.name.startsWith("vault.bin.bad-") && File(it, "keep").exists() })
+        assertEquals(VaultState.Locked, s.state.value)
+        assertFalse(s.biometricAllowed)
+        try {
+            s.importReplace(export, "maestra".toCharArray())
+            fail()
+        } catch (e: CryptoFailure) {
+            assertEquals("Abre la bóveda antes de importar una copia", e.message)
+        }
+        assertEquals(VaultState.Locked, s.state.value)
+        assertEquals("x", File(unreadable, "keep").readText())
+        assertTrue(tmp.root.listFiles()!!.none { it.name.startsWith("vault.bin.bad-") })
     }
 
     @Test fun `opening keeps the time of the last change on the vault file`() = runTest {

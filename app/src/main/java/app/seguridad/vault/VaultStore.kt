@@ -29,6 +29,7 @@ import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.crypto.KdfLock
 import app.seguridad.crypto.KdfParams
+import app.seguridad.crypto.newPasswordFailureMessage
 import app.seguridad.crypto.randomBytes
 import app.seguridad.imports.ApplyResult
 import app.seguridad.imports.DuplicateChoice
@@ -278,6 +279,8 @@ class VaultStore(
      * cancelled with the caller; whatever it throws counts as a failed copy.
      */
     private val beforeCore: suspend () -> CopyResult? = { null },
+    /** 3.0, task 3.1: renames a file or a folder to set it aside ([keepAside]), or to bring it back; only the tests change it. */
+    private val mover: (File, File) -> Boolean = File::renameTo,
 ) {
     private val _state = MutableStateFlow<VaultState>(VaultState.Loading)
     val state: StateFlow<VaultState> = _state.asStateFlow()
@@ -485,34 +488,145 @@ class VaultStore(
         }
     }
 
-    suspend fun load() = mutex.withLock {
-        if (_state.value != VaultState.Loading) return@withLock
-        withContext(io) { removeImportLeftovers() }
-        vault = withContext(io) {
-            if (!file.exists()) return@withContext null
+    /**
+     * 3.0, task 3.1: what the vault file says now, read with the mutex held. It is the only reader of the store, and it never
+     * sets anything aside nor changes the state: each caller does what its row says (plan of part 3, task 3.1).
+     */
+    private suspend fun leerDelDisco(): EnDisco = try {
+        withContext(io) {
+            if (!file.exists()) return@withContext EnDisco.NoHay
+            val text = file.readText()
             try {
-                VaultCrypto.decodeFile(file.readText())
+                EnDisco.Hay(VaultCrypto.decodeFile(text))
             } catch (e: CryptoFailure) {
-                keepAside() // Damaged: kept for recovery, never overwritten by a new vault.
-                null
-            } catch (e: java.io.IOException) {
-                null // Unreadable right now: [create] still moves it aside before writing anything.
+                EnDisco.Ilegible // The format, and nothing else.
             }
         }
-        _state.value = if (vault == null) VaultState.NoVault else VaultState.Locked
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        EnDisco.NoSeSabe(e)
+    } catch (e: OutOfMemoryError) {
+        EnDisco.NoSeSabe(e)
+    }
+
+    /** [v], just read, is the vault, locked; first, its attachments go back if they were set aside without it. */
+    private suspend fun encontrada(v: VaultFile) {
+        devolverAdjuntos()
+        synchronized(opening) {
+            vault = v
+            _state.value = VaultState.Locked
+        }
     }
 
     /**
-     * Renames an existing vault file to vault.bin.bad-<time> instead of losing it, and its attachments folder to
-     * att.bad-<time>: the new vault's garbage collection must not delete files only the old one can open.
+     * Whether what was just read ([leido]) keeps [create] and an import out, with the store left [VaultState.Locked]: a vault
+     * that can be read is never written over nor set aside (BOV-2), and one not known not to be there, neither.
+     */
+    private suspend fun cierraElPaso(leido: EnDisco): Boolean {
+        when (leido) {
+            is EnDisco.Hay -> encontrada(leido.archivo)
+            is EnDisco.NoSeSabe -> _state.value = VaultState.Locked // Without its header: [unlock] reads it again.
+            EnDisco.NoHay, EnDisco.Ilegible -> return false
+        }
+        return true
+    }
+
+    /** [keepAside] where nothing is going to be written: if it cannot be done, the file stays and the next writer tries again. */
+    private suspend fun apartarSiSePuede() {
+        try {
+            withContext(io) { keepAside() }
+        } catch (e: CryptoFailure) {
+            // Still in its place: [create] and an import never write over it.
+        } catch (e: OutOfMemoryError) {
+            // The same.
+        }
+    }
+
+    /**
+     * Reads the vault file the first time. 3.0, task 3.1: only one whose format cannot be read is set aside; one that could
+     * not be read for any other reason stays, and the store is [VaultState.Locked] without its header ([vault] null: no
+     * fingerprint, and [unlock] reads it again), never [VaultState.NoVault].
+     */
+    suspend fun load() = mutex.withLock {
+        if (_state.value != VaultState.Loading) return@withLock
+        try {
+            withContext(io) { removeImportLeftovers() }
+        } catch (e: OutOfMemoryError) {
+            // Tried again at the next start.
+        }
+        _state.value = when (val leido = leerDelDisco()) {
+            EnDisco.NoHay -> VaultState.NoVault
+            is EnDisco.Hay -> {
+                encontrada(leido.archivo)
+                VaultState.Locked
+            }
+            EnDisco.Ilegible -> {
+                apartarSiSePuede() // Damaged: kept for recovery, never overwritten by a new vault.
+                VaultState.NoVault
+            }
+            is EnDisco.NoSeSabe -> VaultState.Locked
+        }
+    }
+
+    private fun apartado(f: File, sello: String) = File(f.path + BAD_MARK + sello)
+
+    /** The stamps of the attachments' folders set aside without their vault file. */
+    private fun carpetasSinPareja(): List<String> {
+        val prefix = attachments.dir.name + BAD_MARK
+        return attachments.dir.absoluteFile.parentFile?.listFiles().orEmpty()
+            .filter { it.name.startsWith(prefix) && it.isDirectory }
+            .map { it.name.removePrefix(prefix) }
+            .filter { !apartado(file, it).exists() }
+    }
+
+    /**
+     * Renames the vault file, whose format cannot be read, to vault.bin.bad-<time> instead of losing it, and its attachments
+     * folder to att.bad-<time>: the new vault's garbage collection must not delete files only the old one can open. Only for
+     * an [EnDisco.Ilegible] the caller has just read, with the mutex held, and before it writes anything.
+     *
+     * 3.0, task 3.1: both or neither. The folder goes first, so there is never a file aside whose attachments stay within
+     * reach of that collection; if the file then cannot go, the folder comes back. The two share a stamp chosen before
+     * anything moves (that of a folder an earlier try left aside alone), and never replace another one. Throws
+     * [CryptoFailure] with [KEEP_ASIDE_FAILED] when it cannot be done.
      */
     private fun keepAside() {
-        if (file.exists()) {
-            val stamp = now()
-            file.renameTo(File(file.path + ".bad-" + stamp))
-            // If this rename fails, the new vault's collection deletes these files: no loss, as their keys are only
-            // in the vault.bin.bad-<time> just set aside, which no one opens again without manual recovery.
-            if (attachments.dir.exists()) attachments.dir.renameTo(File(attachments.dir.path + ".bad-" + stamp))
+        val carpeta = attachments.dir
+        val conCarpeta = carpeta.exists()
+        val sello = (if (conCarpeta) null else carpetasSinPareja().singleOrNull()) ?: run {
+            val hora = now().toString()
+            generateSequence(1) { it + 1 }.map { if (it == 1) hora else "$hora-$it" }
+                .first { !apartado(file, it).exists() && !(conCarpeta && apartado(carpeta, it).exists()) }
+        }
+        try {
+            if (conCarpeta && !mover(carpeta, apartado(carpeta, sello))) throw CryptoFailure(KEEP_ASIDE_FAILED)
+            if (!mover(file, apartado(file, sello))) throw CryptoFailure(KEEP_ASIDE_FAILED)
+        } catch (e: Throwable) { // An [Error] too: never the folder without its file.
+            if (conCarpeta && !carpeta.exists()) {
+                try {
+                    mover(apartado(carpeta, sello), carpeta)
+                } catch (otro: Throwable) {
+                    // Aside alone: the next try uses its stamp, or [devolverAdjuntos] brings it back.
+                }
+            }
+            throw if (e is Exception) CryptoFailure(KEEP_ASIDE_FAILED) else e
+        }
+    }
+
+    /**
+     * 3.0, task 3.1: the vault file reads well and its attachments' folder was set aside alone ([keepAside] cut half way): it
+     * goes back before anything opens, so before any collection. Only with no folder in its place and exactly one without its
+     * file: with more, nobody knows whose they are. Never throws: if it cannot be done, the vault opens all the same, its
+     * attachments say they are missing, and the next read tries again.
+     */
+    private suspend fun devolverAdjuntos() {
+        try {
+            withContext(io) {
+                val carpeta = attachments.dir
+                if (!carpeta.exists()) carpetasSinPareja().singleOrNull()?.let { mover(apartado(carpeta, it), carpeta) }
+            }
+        } catch (e: Throwable) {
+            // Tried again at the next read.
         }
     }
 
@@ -694,19 +808,23 @@ class VaultStore(
     private suspend fun createLocked(master: CharArray, since: Int, name: String) {
         // Never over a readable vault (an import that finished while the screen still offered to create one): it would
         // be set aside as if damaged (BOV-2).
-        if (vault != null) {
+        if (vault != null || _state.value is VaultState.Locked) { // 3.0, task 3.1: nor with one whose header is not known.
             if (_state.value is VaultState.NoVault) _state.value = VaultState.Locked
             throw IllegalStateException("A vault already exists")
         }
+        // 3.0, task 3.1: read again, as the file may be readable since [load].
+        val leido = leerDelDisco()
+        if (cierraElPaso(leido)) throw IllegalStateException("A vault already exists")
         val new = derive { VaultCrypto.createWithData(master, now(), kdf(), name = name) }
         val key = new.dek
         val before = _revision.value // [changed] raises it once the file is saved.
         var writing = false
         try {
             val shown = withContext(compute) { new.data.sortedForShow() }
+            // 3.0, task 3.1: first of all. If it cannot be set aside, no setting was touched and nothing is written.
+            if (leido is EnDisco.Ilegible) withContext(io) { keepAside() }
             nextGeneration() // Before anything is turned off or written: a copy still being written is not this vault's.
-            beforeCreate() // If it fails, nothing moved or written: still no vault.
-            withContext(io) { keepAside() } // Only reached with no readable vault: whatever file is there is kept.
+            beforeCreate() // If it fails, nothing written: still no vault.
             writing = true
             _state.value = VaultState.Locked
             commit(new.file, key, since, read = shown)
@@ -719,9 +837,10 @@ class VaultStore(
 
     /**
      * RBB-7: [createLocked] failed after making [key]: the key is wiped (unless the vault is open with it) and the state
-     * says what the disk does. Not [writing] yet: nothing changed. Else, with the file there (known [saved], or read back
-     * when the failure came after its write) the vault exists and is locked; without it, or if it cannot be read, back to
-     * creating one, which sets aside first whatever file is there ([keepAside]).
+     * says what the disk does. Not [writing] yet: nothing written. Else, with the file there (known [saved], or read back
+     * when the failure came after its write) the vault exists and is locked. Without it, or with one whose format cannot be
+     * read, back to creating one, which sets it aside first ([keepAside]). When the disk cannot be read, what is there is
+     * never supposed (DIR-1 of the director): locked without its header (3.0, task 3.1), and [unlock] reads it again.
      */
     private suspend fun creationFailed(new: VaultFile, key: ByteArray, writing: Boolean, saved: Boolean) {
         synchronized(opening) {
@@ -730,26 +849,25 @@ class VaultStore(
             key.fill(0)
         }
         if (!writing) return
-        if (vault == null) vault = if (saved) new else writtenVault()
-        _state.value = if (vault == null) VaultState.NoVault else VaultState.Locked
-    }
-
-    /**
-     * What the vault file holds after a failed write; null when there is none or it cannot be read, also without memory: what
-     * is on disk is never supposed (DIR-1 of the director), as it can be an older vault that [keepAside] could not move.
-     */
-    private suspend fun writtenVault(): VaultFile? = try {
-        withContext(io) { if (file.exists()) VaultCrypto.decodeFile(file.readText()) else null }
-    } catch (e: Exception) {
-        null
-    } catch (e: OutOfMemoryError) {
-        null
+        if (vault == null && saved) vault = new
+        if (vault == null) {
+            when (val leido = leerDelDisco()) {
+                is EnDisco.Hay -> vault = leido.archivo
+                is EnDisco.NoSeSabe -> Unit
+                EnDisco.NoHay, EnDisco.Ilegible -> {
+                    _state.value = VaultState.NoVault
+                    return
+                }
+            }
+        }
+        _state.value = VaultState.Locked
     }
 
     /**
      * Throws [CryptoFailure] for a wrong password. Once it has the mutex it runs to the end even if the caller is
      * cancelled (a rotation during Argon2id): the key it derives is kept by the open vault or wiped, never left
-     * behind (BOV-3); a lock meanwhile still leaves it locked.
+     * behind (BOV-3); a lock meanwhile still leaves it locked. 3.0, task 3.1: without the vault's header (it could not be
+     * read before) it reads the file again; if it still cannot, [VAULT_NO_MEMORY] or the [java.io.IOException] as it is.
      */
     suspend fun unlock(master: CharArray) {
         val since = epoch
@@ -804,7 +922,8 @@ class VaultStore(
      * yet). [NOTHING_WAITS] when nothing does, or it did not open.
      */
     private suspend fun unlockLocked(master: CharArray, since: Int): Waiting {
-        val v = synchronized(opening) { vault } ?: return NOTHING_WAITS // Never between two steps of a [lock] (CS-2).
+        // Never between two steps of a [lock] (CS-2). 3.0, task 3.1: with no header, read again; only for the active vault.
+        val v = synchronized(opening) { vault } ?: (if (active()) releerParaAbrir() else null) ?: return NOTHING_WAITS
         // 2.0, task 10, ronda 1 (i-6): as [unlockWithKeyLocked]. Checked before Argon2id (nothing to derive for a vault not
         // shown) and again after it, before the first effect: a switch during the derivation (it is slow) leaves nothing
         // of this vault written (the master check, the trash's purge, a key wrapped again) nor its clock mark lowered.
@@ -869,6 +988,28 @@ class VaultStore(
         if (!coreCopies.pending) collectGarbage()
         return Waiting(core = coreCopies.pending, upgrade = upgrade != null)
     }
+
+    /**
+     * 3.0, task 3.1: the vault file for [unlock] when the store does not have its header; null, with
+     * [VaultState.NoVault], when there is none or its format cannot be read (then set aside, as in [load]).
+     */
+    private suspend fun releerParaAbrir(): VaultFile? = when (val leido = leerDelDisco()) {
+        is EnDisco.Hay -> leido.archivo.also { encontrada(it) }
+        is EnDisco.NoSeSabe -> {
+            _state.value = VaultState.Locked
+            throw sinPoderLeer(leido)
+        }
+        EnDisco.NoHay -> null.also { _state.value = VaultState.NoVault }
+        EnDisco.Ilegible -> {
+            apartarSiSePuede()
+            _state.value = VaultState.NoVault
+            null
+        }
+    }
+
+    /** What an action with the master password throws when the vault file could not be read: never «Contraseña incorrecta». */
+    private fun sinPoderLeer(leido: EnDisco.NoSeSabe): Throwable =
+        if (leido.por is OutOfMemoryError) CryptoFailure(VAULT_NO_MEMORY) else leido.por
 
     /** Whether [onCostKept] was told in this process (once per vault: the store lives as long as the process). */
     @Volatile private var costKeptTold = false
@@ -1058,11 +1199,18 @@ class VaultStore(
      * and after Argon2id) or has no file. [CryptoFailure] for a wrong master, and [VAULT_NO_MEMORY] when the phone runs
      * out of memory decoding it. It only reads: never [state], the clock marks, the trash, a key wrapped again nor the
      * upgrade to v4 (so no copy of a vault about to go is ever made, and its file is not rewritten). Under the mutex, not
-     * cancellable (BOV-3), one derivation at a time ([KdfLock]); the key is zeroed whatever happens.
+     * cancellable (BOV-3), one derivation at a time ([KdfLock]); the key is zeroed whatever happens. 3.0, task 3.1: without
+     * the vault's header it reads the file again, keeps nothing of it and sets nothing aside (null if its format cannot be
+     * read); a file that still cannot be read throws what [unlock] throws.
      */
     suspend fun checkMasterToDelete(master: CharArray): String? = mutex.withLock {
         withContext(NonCancellable) {
-            val v = vault ?: return@withContext null
+            if (!active()) return@withContext null
+            val v = vault ?: when (val leido = leerDelDisco()) {
+                is EnDisco.Hay -> leido.archivo
+                is EnDisco.NoSeSabe -> throw sinPoderLeer(leido)
+                EnDisco.NoHay, EnDisco.Ilegible -> return@withContext null
+            }
             if (!active()) return@withContext null
             val key = derive { VaultCrypto.unlock(v, master) }
             try {
@@ -1933,15 +2081,20 @@ class VaultStore(
      * automatic copies (A6; see [beforeReplace]), so the caller says so.
      */
     suspend fun importReplace(text: String, master: CharArray): Boolean {
+        val since = epoch // Before the disk is looked at (3.0, task 3.1): leaving the app during it counts too.
         checkCanReplace()
-        return importText(text, master, epoch)
+        return importText(text, master, since)
     }
 
     /**
      * Only an open vault, or none (the "Crea tu bóveda" screen), is ever replaced: never one that is locked. A
-     * [CryptoFailure], as the import dialog shows its message.
+     * [CryptoFailure], as the import dialog shows its message. 3.0, task 3.1: only with no vault known, it takes the mutex
+     * and reads the disk, before the copy is read; [replace] does it again. A file to set aside waits for [replace].
      */
-    private fun checkCanReplace() {
+    private suspend fun checkCanReplace() {
+        if (vault == null) {
+            mutex.withLock { if (vault == null && cierraElPaso(leerDelDisco())) throw CryptoFailure(REPLACE_NEEDS_OPEN) }
+        }
         if (vault != null && _state.value !is VaultState.Unlocked) throw CryptoFailure(REPLACE_NEEDS_OPEN)
         // 3.0, task 1.7: nor while the copy before 3.0 waits.
         if (coreCopies.pending) throw CryptoFailure(coreRefusal())
@@ -1972,8 +2125,10 @@ class VaultStore(
      * the read of the same copy without old passwords (RedTeam20Recheck2Test.rt29_).
      */
     suspend fun importReplace(input: InputStream, master: CharArray, newTag: Boolean = false): Boolean {
+        // Leaving the app while the disk is looked at (3.0, task 3.1) or the file is read still locks: the copy is imported,
+        // but stays locked.
+        val since = epoch
         checkCanReplace()
-        val since = epoch // Leaving the app while the file is read still locks: the copy is imported, but stays locked.
         val buffered = BufferedInputStream(input)
         val head = withContext(io) {
             buffered.mark(BACKUP_HEAD_BYTES)
@@ -2009,6 +2164,10 @@ class VaultStore(
         since: Int,
         newTag: Boolean = false,
     ): Boolean = mutex.withLock {
+        // 3.0, task 3.1: only with no vault known («Crea tu bóveda») is the disk read, again since [checkCanReplace]. With one,
+        // open or locked meanwhile, the import goes on as always.
+        val leido = if (vault == null) leerDelDisco() else null
+        if (leido != null && cierraElPaso(leido)) throw CryptoFailure(REPLACE_NEEDS_OPEN)
         val key = derive { VaultCrypto.unlock(incoming, master) }
         var costKept = false
         // Validates the data before replacing anything, and brings an old export to the current format.
@@ -2058,6 +2217,8 @@ class VaultStore(
             var written = false // The new file is on disk: set on [io], right after its write (CR-3).
             var open = false // [opened] ended: the store has the key, or a lock meanwhile wiped it.
             try {
+                // 3.0, task 3.1: first of all, as in [create]: if it cannot be set aside, no setting was touched.
+                if (leido is EnDisco.Ilegible) withContext(io) { keepAside() }
                 // All of the copy is fine: from here a copy still being written is of the vault being replaced (CADENAS-3).
                 // Bumped before the settings forget its copies, so such a copy can never list them again; if the import then
                 // fails, a copy in flight only stays unlisted (never deleted), which is the safe side.
@@ -2068,8 +2229,6 @@ class VaultStore(
                     throw CryptoFailure(IMPORT_SETTINGS_FAILED) // Nothing written: the vault and its copies' list are as they were.
                 }
                 prepared = settings
-                // Importing with no readable vault (the "Crea tu bóveda" screen): a file that could not be read is kept, as in [create].
-                if (vault == null) withContext(io) { keepAside() }
                 if (backup != null) {
                     // Kept from inside the block: a failure as it comes back still puts them back (CR-4).
                     withContext(io) { moved = moveIn(refs.mapTo(HashSet()) { it.id }, backup.first.attachments, backup.second) }
@@ -2212,7 +2371,7 @@ class VaultStore(
             file.delete()
             // What keepAside() left (vault.bin.bad-<time>, att.bad-<time>) goes too: «He olvidado la contraseña» says so.
             val dir = file.absoluteFile.parentFile
-            dir?.listFiles()?.filter { it.name.startsWith(file.name + ".bad-") || it.name.startsWith("att.bad-") }?.forEach { it.deleteRecursively() }
+            dir?.listFiles()?.filter { it.name.startsWith(file.name + BAD_MARK) || it.name.startsWith("att$BAD_MARK") }?.forEach { it.deleteRecursively() }
         }
         // Their keys were in the vault: the files are useless now.
         try {
@@ -2292,6 +2451,19 @@ fun storeSaveErrorText(e: Throwable, fallback: String = TRASH_SAVE_FAILED): Stri
 private const val NEEDS_MASTER_FOR_CONTACTS = "Hace falta la contraseña maestra para guardar la identidad o los contactos"
 private const val REPLACE_NEEDS_OPEN = "Abre la bóveda antes de importar una copia"
 
+/**
+ * 3.0, task 3.1 (R47 of the director): the file of a vault that cannot be read is still in its place, and could not be set
+ * aside ([VaultStore.create], [VaultStore.importReplace]): nothing was written, nor the settings touched.
+ */
+const val KEEP_ASIDE_FAILED =
+    "No se ha podido apartar el archivo de la bóveda anterior, que no se puede leer. Sigue en su sitio, y no se ha creado " +
+        "ni importado nada. Reinicia el móvil y vuelve a intentarlo."
+
+/** 3.0, task 3.1: what «Crea tu bóveda» says when [VaultStore.create] throws [e]. */
+fun createVaultErrorText(e: Throwable): String =
+    if (e is CryptoFailure && e.message == KEEP_ASIDE_FAILED) KEEP_ASIDE_FAILED
+    else newPasswordFailureMessage(e, "No se pudo crear la bóveda. Inténtalo de nuevo.")
+
 /** The settings could not record, before the import, that the old vault's automatic copies are not the new one's. */
 const val IMPORT_SETTINGS_FAILED = "No se ha importado la copia: no se pudieron guardar los ajustes de la app. ¿Queda espacio en el móvil?"
 
@@ -2305,6 +2477,22 @@ private const val ONLY_ONE_IDENTITY = "Solo puede haber una identidad"
 internal const val IMPORT_TOO_BIG = "El archivo pasa de 40 MB: no es una copia de la bóveda. Elige una copia .sgbak de Clavero."
 private const val JSON_HAS_ATTACHMENTS = "Esta copia tiene adjuntos: importa el archivo .sgbak"
 private const val IMPORT_DIR_PREFIX = "import-"
+
+/** Between the name of a file or folder set aside and its stamp ([VaultStore.keepAside]). */
+private const val BAD_MARK = ".bad-"
+
+/** 3.0, task 3.1: what [VaultStore.leerDelDisco] found. */
+private sealed interface EnDisco {
+    object NoHay : EnDisco
+
+    class Hay(val archivo: VaultFile) : EnDisco
+
+    /** The file is there and its format cannot be read ([VaultCrypto.decodeFile]): the only one ever set aside. */
+    object Ilegible : EnDisco
+
+    /** It could not be read ([por]: out of memory, an [java.io.IOException]…), which says nothing of the file. */
+    class NoSeSabe(val por: Throwable) : EnDisco
+}
 
 /**
  * What [VaultStore.importSnapshot] gives: the entries shown and the revision they belong to, and [rest] (review fixes,
