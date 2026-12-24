@@ -11,16 +11,19 @@ Encargo: R40-5 (`director-cierre-parte-2.md`). Rama local `local/bloque-3`, desd
 | 3 | `2404a0bc` | `minSdk = 33`, su guarda, las API de los emuladores, la tabla de R25 y los textos del Abogado, menos los del soporte de la 2.x (R34-1, R34-4, R34-6) |
 | 4 | `8f04906a` | `--platform 33` en los cuatro sitios, atado a `minSdk` por un test |
 | 5 | `e562e8ed` | Limpieza A (R34-2) y su guarda |
-| 6 | este | Limpieza B (R34-2), el aviso A14, y este informe |
+| 6 | `26ebb5a2` | Limpieza B (R34-2), el aviso A14, y este informe |
+| 7 | `264252cb` | Los arreglos de la revisión del bloque (§7) |
+| 8 | `c6bf1a03` | La unión de la línea principal (`f7bce598`), sin conflictos |
+| 9 | este | El informe al día |
 
 Entre el 1 y el 2, **emulador-subida** no puede salir en verde: el guion anterior actualizaba la 2.1.2 encima. La CI se lanza en la punta.
 
 ## 2. Qué cambia
 
-- **Caso D** (`scripts/emulador/subida.sh:537`). El APK publicado de la 2.1.2 se usa sin volver a firmar, con su suma y su huella comprobadas. En él se crean dos bóvedas inventadas: una con una nota y un adjunto, la otra con un acceso y su contraseña. Se exportan, se instala la 3.0 al lado y se importan con los pasos del README, también «Importar como bóveda nueva». Comprueba que cada copia es su bóveda, byte a byte; que en la 3.0 está todo; que la 2.1.2 sigue abriendo las suyas; y que la 3.0 sigue abriendo las dos al desinstalar la 2.1.2. Imagen de Google con Android 16.
+- **Caso D** (`scripts/emulador/subida.sh:615`). El APK publicado de la 2.1.2 se usa sin volver a firmar, con su suma y su huella comprobadas. En él se crean dos bóvedas inventadas: una con una nota y un adjunto, la otra con un acceso y su contraseña. Se exportan, se instala la 3.0 al lado y se importan con los pasos del README, también «Importar como bóveda nueva». Comprueba que cada copia es su bóveda, byte a byte; que en la 3.0 está todo; que la 2.1.2 sigue abriendo las suyas; y que la 3.0 sigue abriendo las dos al desinstalar la 2.1.2. Imagen de Google con Android 16.
 - **Guarda de `minSdk`** (`scripts/check-manifest.sh:59` y `:238`). Con `--release`, el APK que se publica tiene que decir 33: ni menos, ni más, ni nada.
 - **Limpieza A.** Salen las ramas de Android 12 o anterior y lo que solo servía a esas ramas: el decodificador de Android 8 («Leer QR» y «Tachar»), `isAvif`, `legacyKeyLevel`, `photoUnsupportedText`, `onPause` y `onResume` de `MainActivity`, y la línea de Aspecto que decía que los colores del fondo de pantalla piden Android 12. `lookFor`, `shownStyle` y `offeredStyles` conservan su `sdk`, por «Transparente» (Android 14).
-- **Guarda de la limpieza** (`PlatformSourcesTest.kt:1136`). Falla con una comparación de `SDK_INT`, o de un parámetro `sdk`, con 33 o menos en `app/src/main`; con un `@RequiresApi` de esas versiones; con una carpeta de recursos `-v33` o anterior; y con lo que no sabe leer (`in`, `when`, otro operando).
+- **Guarda de la limpieza** (`PlatformSourcesTest.kt:1172`). Falla con una comparación de `SDK_INT`, o de un parámetro `sdk`, con 33 o menos en `app/src/main`; con un `@RequiresApi` de esas versiones; con una carpeta de recursos `-v33` o anterior; y con lo que no sabe leer (`in`, `when`, otro operando).
 - **Limpieza B.** Salen el diálogo, la copia en espera, su ajuste, sus textos y sus tests. La copia se marca siempre como dato sensible (`Clipboard.kt:56`). El ajuste antiguo, si está en un `settings.json`, se pasa por alto al leer y no se vuelve a escribir (`PerVaultSettingsTest.kt:64` y `:70`). Ningún flujo de Maestro usaba el aviso, así que no hay nada que quitar en `.maestro/`.
 
 No cambia ningún formato, parámetro criptográfico, firma JNI ni dependencia. El oráculo no se toca.
@@ -59,7 +62,7 @@ Al pasar del commit 4 al 5 en un árbol ya compilado, la compilación incrementa
 ## 5. Qué no se ha ejecutado
 
 - **Nada en Android.** Faltan, para la CI de la punta: el caso D, **emulador** y **prueba-abort** en API 33 y 36 (con `ComprobarArt` y FA0-10 en API 33, nuevos ahí) y **emulador-16k** en 36.
-- El caso D solo tiene `bash -n`, la autoprueba de `subida.py` y un ensayo con las lecturas de pantalla sustituidas, anterior al último retoque (el orden de un mensaje). Es fácil que la primera pasada pida ajustes de textos o de esperas.
+- El caso D, con lo añadido en §7, solo tiene `bash -n`, la autoprueba de `subida.py` y un ensayo completo con las lecturas de pantalla y las órdenes a Android sustituidas: prueba el orden de los pasos, no que la pantalla los tenga. Es fácil que la primera pasada pida ajustes de textos o de esperas.
 - **reproducible** y el tamaño de las `.so` con `--platform 33`. Si cambia FA0-10, **reproducible** o crece alguna `.so`, vuelve al director. El commit 4 se deshace solo: comprobado con `git apply -R --check` sobre la punta.
 - Las suites enteras, Miri y los tests del núcleo: el código de `nucleo/` no cambia.
 - `shellcheck`, que no está en esta máquina.
@@ -74,9 +77,27 @@ Al pasar del commit 4 al 5 en un árbol ya compilado, la compilación incrementa
 
 **`CLAUDE.md` se queda viejo** (no lo he tocado): el `applicationId` de «Nombre», la A14 del portapapeles (Android 8 a 12), las copias `seguridad-antes-de-3-0-` como paso de la subida y la subida encima de la 2.1.2.
 
+## 7. Los arreglos de la revisión
+
+| Punto | Qué se ha hecho |
+|---|---|
+| B-1 | `theFingerprintKeyKeepsItsThreeConditions` (`PlatformSourcesTest.kt:1136`): las tres llamadas con sus valores exactos, una vez cada una, en la única clave de la app. Las tres mutaciones pedidas, hechas en `BiometricVault.kt`, dan rojo; el test las repite sobre el texto, con cuatro más |
+| B-2 | `espera_ver` y `pulsa`, enteras en `exactFunctions`. Sin cada una de las dos, su mutación (`return 0` al empezar) no se veía y el test da rojo |
+| B-3 | `desde_cero` (`subida.sh:341`) borra las copias y los `Vuelto-*.txt`, y falla si queda alguno |
+| B-4 | `la_30_por_su_cuenta` (`subida.sh:662`), al final del caso D: crea una bóveda en la 3.0 con una nota, la exporta, compara la copia con el archivo de la bóveda, la lee en un proceso nuevo, importa esa copia como otra bóveda y la mira, elige una carpeta, compara la copia automática con su bóveda y vuelve a abrir en otro proceso |
+| I-1 | La búsqueda de `seguridad-antes-de-3-0-` pasa al final (`subida.sh:691`): esa bóveda ya tiene carpeta, así que ahí saldría la copia si la 3.0 la tomara por una de la 2.1.2 |
+| I-2 | Se miran el nombre de la segunda bóveda (`subida.sh:578`) y el del adjunto (`:567`): una lectura más cada uno |
+| I-3 | El límite de `oldVersionBranches`, en su KDoc (`PlatformSourcesTest.kt:1196`) |
+| I-4 | `TrustedChain.kt:15` dice 33 |
+| R-1 del Abogado | `README.md:91`, tal cual |
+
+**El tiempo de `emulador-subida`.** Los topes sumaban 70 minutos (10, 15 y 45) de los 75 del trabajo. Lo medido es menos: el paso de los casos A, B y C tardó 13 min 12 s en la CI #200 y 14 min 6 s en la #207. En el ensayo esos casos hacen 205 lecturas de pantalla, unos 4 s cada una. El caso D hace 266, y 373 con lo de B-4: unos 26 minutos, estimados. Con 45 cabía, pero con poco margen para una máquina lenta: el paso sube a 60 y el trabajo, a 90. Va en el mismo paso porque sigue con la misma instalación.
+
+**Tests de la ronda:** los rojos de arriba y el del guion anterior con el test nuevo, un fallo cada uno. Con todo, y tras unir la línea principal, las 97 clases que leen archivos del repositorio: 1260 tests, 0 fallos, 0 saltados. `:app:testPruebaCampoUnitTest` (`app.seguridad.pruebacampo.*`): BUILD SUCCESSFUL.
+
 ## Revisión experto-seguridad-cripto
 
-- Clave de la huella: con Android 13, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` y `setIsStrongBoxBacked` se llaman igual que antes (`BiometricVault.kt:141` y `:142`); su nivel lo dice `securityLevel` (`:154`). Sin cambio de alias, cifrado ni preferencias.
+- Clave de la huella: con Android 13, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` y `setIsStrongBoxBacked` se llaman igual que antes (`BiometricVault.kt:141` y `:142`); su nivel lo dice `securityLevel` (`:154`). Desde la revisión, un test fija sus tres condiciones (`PlatformSourcesTest.kt:1136`). Sin cambio de alias, cifrado ni preferencias.
 - Portapapeles: un solo `setPrimaryClip`, siempre después de `EXTRA_IS_SENSITIVE` (`Clipboard.kt:56`), con su test (`PlatformSourcesTest.kt:821`). El borrado por tiempo no cambia. La marca depende de que el teclado la respete, y ahora Ajustes lo dice.
 - Al salir la copia en espera, desaparece un secreto que quedaba en memoria hasta aceptar. El código 2FA se calcula al copiar (`Clipboard.kt:48`).
 - Imágenes hostiles: queda un solo camino, `decodeBounded` (`BoundedImageDecoder.kt:29`), con el tope de la cabecera antes de descomprimir.
@@ -113,7 +134,7 @@ Los demás suyos (el requisito, el paso 3 del README, R-1, R-2 y los de la parte
 3. `ToolTexts.kt:670`, `CLIPBOARD_CLEAR_SHORT`: empieza por «Si no estás usando la app, vacía el portapapeles…», sin «Desde Android 10».
 4. README, `:91`, `:103`, `:105` y `:108`: sin las versiones de Android 8 a 12.
 5. README, `:25`, `docs/privacidad.html` (la línea de la fecha, que no cambia) y `docs/ficha-google-play.md:3`: el identificador nuevo.
-6. README, `:214`, y `docs/PUBLICAR.md`: qué hace **emulador-subida**.
+6. README, `:214`, y `docs/PUBLICAR.md`: qué hace **emulador-subida**; en el README, también lo que hace al final con una bóveda de la 3.0.
 7. `docs/ficha-google-play.md:101`: «Las fotos HEIC, HEIF y AVIF», con coma, al quitar los paréntesis de R-2; y su cuenta de caracteres (`:69`), 75 menos.
 
 La política conserva «desde Android 9» y «desde Android 12»: su dictamen dice que no cambia.
