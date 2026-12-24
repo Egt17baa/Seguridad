@@ -4,7 +4,7 @@
 //
 // cargoHost builds the linux .so with the test-rng and prueba-campo features (never in the APK) for the JVM tests, which find
 // it through java.library.path. cargoAndroid (task 0.6) builds the .so of the APK; cargoAndroidPruebaAbort (task 1.6 of part 1)
-// and cargoAndroidPruebaCampo (part 0 bis) the ones of the test variants pruebaAbort and pruebaCampo, which are never published.
+// cargoAndroidPruebaCampo (part 0 bis) and cargoAndroidCanario (task 3.4) the ones of the test variants, which are never published.
 
 val raizNucleo: File = listOf(rootDir, rootDir.parentFile).first { File(it, "nucleo/Cargo.toml").isFile }
 val nucleoDir = File(raizNucleo, "nucleo")
@@ -49,6 +49,9 @@ extra["nucleoJniLibsPruebaAbort"] = nucleoJniLibsPruebaAbort
 // 3.0, part 0 bis: the same for the test variant pruebaCampo, with the feature prueba-campo.
 val nucleoJniLibsPruebaCampo = layout.buildDirectory.dir("nucleoJniLibsPruebaCampo")
 extra["nucleoJniLibsPruebaCampo"] = nucleoJniLibsPruebaCampo
+// 3.0, part 3, task 3.4: the same for the test variant canario, with the feature canario.
+val nucleoJniLibsCanario = layout.buildDirectory.dir("nucleoJniLibsCanario")
+extra["nucleoJniLibsCanario"] = nucleoJniLibsCanario
 
 fun registrarCargoAndroid(nombre: String, descripcion: String, features: List<String>, salidaDir: Provider<Directory>, targetDir: String) =
     tasks.register<Exec>(nombre) {
@@ -111,15 +114,20 @@ val cargoAndroidPruebaCampo = registrarCargoAndroid(
     "cargoAndroidPruebaCampo", "Builds the .so of the test variant pruebaCampo (feature prueba-campo; never published).",
     listOf("prueba-campo"), nucleoJniLibsPruebaCampo, "target/android-prueba-campo",
 )
+val cargoAndroidCanario = registrarCargoAndroid(
+    "cargoAndroidCanario", "Builds the .so of the test variant canario (feature canario; never published).",
+    listOf("canario"), nucleoJniLibsCanario, "target/android-canario",
+)
 
 // Only when an APK or an AAB is packaged: the merge of the native libraries runs then and never for unit tests. Each
-// variant waits only for its own .so: pruebaAbort for cargoAndroidPruebaAbort, pruebaCampo for cargoAndroidPruebaCampo, every
+// variant waits only for its own .so: pruebaAbort for cargoAndroidPruebaAbort, pruebaCampo for cargoAndroidPruebaCampo, canario for cargoAndroidCanario, every
 // other for cargoAndroid.
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
     dependsOn(
         when (name) {
             "mergePruebaAbortJniLibFolders" -> cargoAndroidPruebaAbort
             "mergePruebaCampoJniLibFolders" -> cargoAndroidPruebaCampo
+            "mergeCanarioJniLibFolders" -> cargoAndroidCanario
             else -> cargoAndroid
         },
     )

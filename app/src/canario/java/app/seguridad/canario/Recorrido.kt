@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
+package app.seguridad.canario
+
+import android.app.Activity
+import android.os.Debug
+import app.seguridad.SeguridadApp
+import app.seguridad.android.copySensitive
+import app.seguridad.crypto.TotpSecret
+import app.seguridad.crypto.totpCode
+import app.seguridad.nucleo.Nucleo
+import app.seguridad.vault.CustomField
+import app.seguridad.vault.EntryFilter
+import app.seguridad.vault.EntryType
+import app.seguridad.vault.FieldKind
+import app.seguridad.vault.VaultData
+import app.seguridad.vault.VaultEntry
+import app.seguridad.vault.VaultState
+import app.seguridad.vault.newIdentityEntry
+import app.seguridad.vault.query
+import kotlinx.coroutines.runBlocking
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.lang.ref.Reference
+import java.security.SecureRandom
+import java.util.UUID
+import kotlin.experimental.xor
+
+private const val LARGO = 24
+private const val LARGO_2FA = 32
+private const val LETRAS = "abcdefghijklmnopqrstuvwxyz"
+private const val BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
+/** Lo que se espera a que la pantalla se dibuje otra vez y a que lo que estaba en marcha termine. */
+private const val CALMA_MS = 3_000L
+
+/** Cuántas veces más se leen de Kotlin la clave del adjunto y la semilla en el control de contaminación (R66-3). */
+private const val LECTURAS_DE_MAS = 8
+
+/**
+ * 3.0, parte 3, tarea 3.4 (diseño, §9.4): crea una bóveda con datos inventados por la misma capa que las pantallas, la usa y la
+ * bloquea, y tras cada paso el núcleo busca esos datos en la memoria del proceso (`nucleo/src/canario.rs`).
+ *
+ * - Cada paso corre en un hilo que acaba con él, para que lo suyo no quede en una pila viva.
+ * - De los datos solo se quedan aquí sus números: cada uno se inventa, se apunta tapado en el núcleo y se borra. La maestra, que
+ *   una persona escribiría otra vez para abrir, se guarda tapada.
+ * - Las líneas del resultado tienen números y nombres de aguja, nunca un dato. El volcado de Java y la copia de la bóveda se
+ *   borran aquí mismo.
+ */
+internal class Recorrido(private val actividad: Activity, private val avisa: (String) -> Unit, private val pinta: (String) -> Unit) {
+    private val app = actividad.application as SeguridadApp
+    private val store = app.container.vault
+    private val azar = SecureRandom()
+    private val salida = mutableListOf<String>()
+    private val maestraTapada = ShortArray(LARGO)
+    private val tapa = ShortArray(LARGO)
+
+    /** Los `id` de las entradas, que no son ningún secreto. */
+    private val ids = List(ENTRADAS) { UUID.randomUUID().toString() }
+
+    fun correr(): List<String> {
+        salida += "Leer la memoria del proceso: " +
+            if (nativo { NucleoCanario.preparar() } == 0) "se puede sin más." else "ha hecho falta PR_SET_DUMPABLE."
+        val bloqueada = mutableListOf<String>()
+        paso("crear la bóveda") { runBlocking { crear() } }
+        paso("añadir las entradas, el adjunto y la identidad") { runBlocking { anadir() } }
+        contaminacion()
+        bloqueada += fugas("tras añadir", paso("bloquear") { runBlocking { bloquear() } }, "np")
+        paso("abrir") { runBlocking { abrir() } }
+        paso("buscar") { buscar() }
+        paso("abrir la ficha") { runBlocking { ficha() } }
+        paso("cerrar la ficha") { pinta("") }
+        paso("copiar") { runBlocking { copiar() } }
+        bloqueada += fugas("tras copiar", paso("bloquear otra vez") { runBlocking { bloquear() } }, "np")
+        val java = volcado()
+        salida += lineas("El volcado de Java, con la bóveda bloqueada", java)
+        controles(java, bloqueada)
+        return salida
+    }
+
+    /** Los veredictos. Primero los que hacen que los demás valgan: que estén todas las agujas, y que se vean las copias de control. */
+    private fun controles(java: Informe, bloqueada: List<String>) {
+        val patrones = parejas(nativo { NucleoCanario.patrones() })
+        val faltan = agujasQueFaltan(patrones).map { it.nombre }
+        val sinVer = mutableListOf<String>()
+        fun mira(donde: String, zona: Char, i: Informe) {
+            val otros = controlesQueFaltan(patrones, i, zona)
+            salida += "Control en $donde: se ven ${patrones.size - otros.size} de ${patrones.size} patrones."
+            if (otros.isNotEmpty()) sinVer += "en $donde no se ve: " + otros.joinToString(", ") { (n, forma) -> "${AGUJAS.first { it.numero == n }.nombre} (forma $forma)" }
+        }
+        avisa("Los controles")
+        enHilo { mira("un bloque del núcleo", 'n', leerInforme(nativo { NucleoCanario.controlar(NucleoCanario.EN_BLOQUE) })) }
+        enHilo { mira("la pila", 'p', leerInforme(nativo { NucleoCanario.controlar(NucleoCanario.EN_PILA) })) }
+        enHilo {
+            val copias = patrones.indices.map { i -> nativo { NucleoCanario.copia(i) } }
+            try {
+                mira("el montón de Java", 'j', leerInforme(nativo { NucleoCanario.barrer() }))
+                mira("el volcado de Java", 'h', volcado())
+            } finally {
+                copias.forEach { it.fill(0) }
+                Reference.reachabilityFence(copias)
+            }
+        }
+        salida += veredicto("agujas", if (faltan.isEmpty()) emptyList() else listOf("faltan ${faltan.joinToString(", ")}"))
+        salida += veredicto("controles", sinVer)
+        salida += veredicto("bloqueada", bloqueada)
+        salida += veredicto("java", fugas("lo nunca mostrado", java, "h") { it.nuncaMostrada })
+        // Lo que la regla del plan no juzga (tarea 3.4, mira 3), dicho aparte.
+        salida += "En el volcado de Java, de lo demás: ${java.fugas("h") { !it.nuncaMostrada }} copias."
+    }
+
+    private suspend fun crear() {
+        store.load()
+        check(store.state.value is VaultState.NoVault) { "ya hay una bóveda" }
+        val maestra = letras(LETRAS, LARGO)
+        try {
+            apunta(MAESTRA, NucleoCanario.DE_TEXTO, maestra)
+            val bytes = ByteArray(LARGO).also(azar::nextBytes)
+            for (i in maestra.indices) {
+                tapa[i] = (bytes[i].toInt() or 0x5A00).toShort()
+                maestraTapada[i] = maestra[i].code.toShort() xor tapa[i]
+            }
+            store.create(maestra)
+        } finally {
+            maestra.fill('\u0000')
+        }
+        abierta()
+    }
+
+    private suspend fun abrir() {
+        val maestra = CharArray(LARGO) { (maestraTapada[it] xor tapa[it]).toInt().toChar() }
+        try {
+            store.unlock(maestra)
+        } finally {
+            maestra.fill('\u0000')
+        }
+        abierta()
+    }
+
+    private suspend fun anadir() {
+        for (n in ids.indices) check(store.upsert(entrada(n))) { "no se guarda una entrada" }
+        val texto = letras(LETRAS, LARGO)
+        val contenido = ByteArray(LARGO) { texto[it].code.toByte() }
+        try {
+            apunta(ADJUNTO, NucleoCanario.DE_TEXTO, texto)
+            check(store.addAttachment(ids[0], ByteArrayInputStream(contenido), "adjunto.txt")) { "no se guarda el adjunto" }
+        } finally {
+            texto.fill('\u0000')
+            contenido.fill(0)
+        }
+        check(store.upsert(newIdentityEntry(System.currentTimeMillis()))) { "no se guarda la identidad" }
+        lasDeKotlin()
+    }
+
+    /** Una entrada con todos los campos. Los de la última llevan una «ñ»: en UTF-8 y en Latin-1 son distintos, y ART los guarda en UTF-16. */
+    private fun entrada(n: Int): VaultEntry {
+        val ahora = System.currentTimeMillis()
+        fun texto(campo: Campo): String {
+            val c = letras(LETRAS, LARGO)
+            if (n == ENTRADAS - 1) c[LARGO / 2] = 'ñ'
+            return apuntado(aguja(n, campo), NucleoCanario.DE_TEXTO, c)
+        }
+        val secreto = letras(BASE32, LARGO_2FA)
+        apunta(aguja(n, Campo.BYTES_2FA), NucleoCanario.DE_BASE32, secreto)
+        return VaultEntry(
+            id = ids[n],
+            type = EntryType.LOGIN,
+            title = texto(Campo.TITULO),
+            username = texto(Campo.USUARIO),
+            password = texto(Campo.CONTRASENA),
+            url = "https://${texto(Campo.WEB)}.example",
+            notes = texto(Campo.NOTAS),
+            totp = TotpSecret(apuntado(aguja(n, Campo.SECRETO_2FA), NucleoCanario.DE_TEXTO, secreto)),
+            fields = listOf(CustomField("c$n", "Oculto", FieldKind.HIDDEN, texto(Campo.OCULTO))),
+            createdAt = ahora,
+            updatedAt = ahora,
+        )
+    }
+
+    /** La clave del adjunto y la semilla, del objeto que la app ya tiene abierto (R66-3): a un array propio, que se borra. */
+    private fun lasDeKotlin() {
+        val entradas = abierta().entries
+        fun apunta64(texto: String, enBytes: Aguja, en64: Aguja) {
+            val c = texto.toCharArray()
+            try {
+                apunta(enBytes, NucleoCanario.DE_BASE64, c)
+                apunta(en64, NucleoCanario.DE_TEXTO, c)
+            } finally {
+                c.fill('\u0000')
+            }
+        }
+        apunta64(entradas.first { it.id == ids[0] }.attachments.single().key, CLAVE_DEL_ADJUNTO, CLAVE_DEL_ADJUNTO_64)
+        apunta64(entradas.single { it.type == EntryType.IDENTITY }.identitySeed, SEMILLA, SEMILLA_64)
+    }
+
+    /** Si leerlas dejara copias, una fuga de esas agujas podría ser de la prueba y no de la app. */
+    private fun contaminacion() {
+        avisa("El control de contaminación")
+        lateinit var antes: Informe
+        lateinit var despues: Informe
+        enHilo { antes = barre() }
+        enHilo { repeat(LECTURAS_DE_MAS) { lasDeKotlin() } }
+        enHilo { despues = barre() }
+        for ((cuando, i) in listOf("antes" to antes, "después" to despues)) {
+            salida += "Contaminación, $cuando: nativas ${i.fugas("n") { it in LEIDAS_DE_KOTLIN }}, " +
+                "pilas ${i.fugas("p") { it in LEIDAS_DE_KOTLIN }}, Java ${i.fugas("j") { it in LEIDAS_DE_KOTLIN }}."
+        }
+        salida += veredicto("contaminacion", contamina(antes, despues))
+    }
+
+    private fun buscar() {
+        val datos = abierta()
+        val titulo = datos.entries.first { it.id == ids[0] }.title
+        val vistas = datos.live.query(EntryFilter(text = titulo), datos, System.currentTimeMillis(), weak = { false })
+        check(vistas.map { it.id } == listOf(ids[0])) { "la búsqueda no da la entrada" }
+        pinta(vistas.joinToString("\n") { "${it.title}\n${it.username}" })
+    }
+
+    private suspend fun ficha() {
+        val e = abierta().entries.first { it.id == ids[0] }
+        val adjunto = checkNotNull(store.openAttachment(e.id, e.attachments.single().id)) { "no se abre el adjunto" }
+        try {
+            val codigo = checkNotNull(totpCode(checkNotNull(e.totp), System.currentTimeMillis())) { "no hay código" }.first
+            pinta(listOf(e.title, e.username, e.password, e.url, e.notes, e.fields.single().value, codigo, String(adjunto, Charsets.US_ASCII)).joinToString("\n"))
+        } finally {
+            adjunto.fill(0)
+        }
+    }
+
+    private suspend fun copiar() {
+        val e = abierta().entries.first { it.id == ids[0] }
+        actividad.runOnUiThread { copySensitive(actividad, e.password) }
+        val copia = File(app.filesDir, "canario.sgbak")
+        try {
+            check(copia.outputStream().use { store.exportBackup(it) } && copia.length() > 0) { "no se hace la copia" }
+        } finally {
+            copia.delete()
+        }
+    }
+
+    private suspend fun bloquear() {
+        store.lock()
+        store.awaitIdle()
+        check(store.state.value is VaultState.Locked) { "no se bloquea" }
+        pinta("")
+    }
+
+    private fun abierta(): VaultData = checkNotNull(store.state.value as? VaultState.Unlocked) { "la bóveda no está abierta" }.data
+
+    /** Hace [que] en su hilo, espera a que todo se calme, barre y lo apunta. */
+    private fun paso(nombre: String, que: () -> Unit): Informe {
+        avisa(nombre)
+        nativo { NucleoCanario.paso() }
+        enHilo(que)
+        lateinit var informe: Informe
+        enHilo { informe = barre() }
+        salida += lineas("Tras $nombre", informe)
+        return informe
+    }
+
+    private fun barre(): Informe {
+        recoge()
+        return leerInforme(nativo { NucleoCanario.barrer() })
+    }
+
+    /** El montón de Java en un archivo privado, el núcleo lo lee y se borra. Solo de números sale algo. */
+    private fun volcado(): Informe {
+        avisa("El volcado de Java")
+        val archivo = File(app.filesDir, "canario.hprof")
+        try {
+            recoge()
+            Debug.dumpHprofData(archivo.path)
+            return leerInforme(nativo { NucleoCanario.barrerHprof(archivo.path.toByteArray()) })
+        } finally {
+            archivo.delete()
+        }
+    }
+
+    private fun recoge() {
+        Thread.sleep(CALMA_MS)
+        repeat(2) {
+            Runtime.getRuntime().gc()
+            System.runFinalization()
+        }
+    }
+
+    private fun letras(de: String, cuantas: Int) = CharArray(cuantas) { de[azar.nextInt(de.length)] }
+
+    /** Apunta [c], lo da como texto para la entrada y lo borra. */
+    private fun apuntado(aguja: Aguja, como: Int, c: CharArray): String = try {
+        apunta(aguja, como, c)
+        String(c)
+    } finally {
+        c.fill('\u0000')
+    }
+
+    private fun apunta(aguja: Aguja, como: Int, c: CharArray) = nativo { NucleoCanario.apuntar(aguja.numero, como, c) }
+
+    private inline fun <T> nativo(f: () -> T): T = Nucleo.llamar(Nucleo.Contexto.OTRA, f)
+
+    private fun enHilo(que: () -> Unit) {
+        var fallo: Throwable? = null
+        val hilo = Thread({ fallo = runCatching(que).exceptionOrNull() }, "canario")
+        hilo.start()
+        hilo.join()
+        fallo?.let { throw it }
+    }
+}

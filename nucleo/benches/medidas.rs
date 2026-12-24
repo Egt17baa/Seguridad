@@ -29,6 +29,11 @@
 
 #[path = "../src/asignador.rs"]
 mod asignador;
+/// El gancho de `formato/sobre.rs` con la *feature* `canario` (R66): aquí no apunta nada.
+#[cfg(feature = "canario")]
+mod canario {
+    pub(crate) fn apuntar_claves(_: &[u8; 32], _: &[u8]) {}
+}
 #[path = "../src/error.rs"]
 mod error;
 #[path = "../src/formato/mod.rs"]

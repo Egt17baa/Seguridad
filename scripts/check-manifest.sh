@@ -36,10 +36,10 @@
 # non-debuggable APK never may. CI runs this with --release on the release APK, so a release that were made
 # debuggable fails there instead of being checked with the debug rules.
 #
-# 3.0: the test variants pruebaAbort (part 1, task 1.6, the FA0-10 gate; package io.github.egt17baa.clavero.pruebaabort) and
-# pruebaCampo (part 0 bis, the prototype of the password field; ….pruebacampo), of app/build.gradle.kts, which are never
-# published, are ignored: the script says so and exits 0 without its checks. With --release it fails instead: they are never
-# a release. Only those two exact packages; any other goes through every check.
+# 3.0: the test variants pruebaAbort (part 1, task 1.6, the FA0-10 gate; package io.github.egt17baa.clavero.pruebaabort),
+# pruebaCampo (part 0 bis, the prototype of the password field; ….pruebacampo) and canario (part 3, task 3.4, the one that reads its
+# own memory; ….canario), of app/build.gradle.kts, which are never published, are ignored: the script says so and exits 0 without its
+# checks. With --release it fails instead: they are never a release. Only those three exact packages; any other goes through every check.
 #
 # aapt2: $AAPT2, else the one of the build-tools pinned in sdk-versions.properties (task P.3), in $ANDROID_HOME (or
 # /opt/android-sdk). No other: another version may print the manifest in another way.
@@ -107,12 +107,13 @@ fi
 tree="$("$AAPT2_BIN" dump xmltree --file AndroidManifest.xml "$dumped")"
 perms="$("$AAPT2_BIN" dump permissions "$dumped")"
 
-# Task 1.6 and part 0 bis: the test variants are ignored, and never pass as a release.
+# Task 1.6, part 0 bis and task 3.4: the test variants are ignored, and never pass as a release.
 test_variant=""
 package="$(printf '%s\n' "$perms" | sed -n '1s/^package: //p')"
 case "$package" in
   io.github.egt17baa.clavero.pruebaabort) test_variant="pruebaAbort" ;;
   io.github.egt17baa.clavero.pruebacampo) test_variant="pruebaCampo" ;;
+  io.github.egt17baa.clavero.canario) test_variant="canario" ;;
 esac
 if [ -n "$test_variant" ]; then
   if [ "$release" = true ]; then

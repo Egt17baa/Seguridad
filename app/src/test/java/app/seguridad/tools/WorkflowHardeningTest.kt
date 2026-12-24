@@ -806,6 +806,11 @@ class WorkflowHardeningTest {
                 y, "emulador-fila-18", "[prueba-campo]", listOf("Clavero-prueba-campo"),
                 listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "campo-contrato.sh Clavero-prueba-campo.apk \"\$VECES\""),
                 "$offMain && inputs.fila_18 != ''",
+            ) +
+            // Part 3, task 3.4: the canary, with nothing of build's.
+            emulatorJob(
+                y, "emulador-canario", "[canario]", listOf("Clavero-canario"),
+                listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "canario.sh Clavero-canario.apk"),
             ) + inputOfRow18(y)
 
     /**
@@ -817,7 +822,7 @@ class WorkflowHardeningTest {
         val on = y.substringAfter("\non:\n").substringBefore("\npermissions:").lines().filter { it.isNotBlank() && !it.trim().startsWith("#") }.dropWhile { it != "  workflow_dispatch:" }
         if (on.filter { "description:" !in it } != listOf("  workflow_dispatch:", "    inputs:", "      fila_18:", "        type: string", "        required: false", "        default: \"\"")) problems += "the inputs: $on"
         val used = lines(y).filter { (_, l) -> "inputs" in l.substringBefore(" #") && l != "    inputs:" }.map { (job, l) -> job to l.trim() }.toSet()
-        val expected = listOf("medidas-arm64", "prueba-abort", "emulador", "emulador-16k", "emulador-subida", "emulador-campo").map { it to "if: $wholeRun" } +
+        val expected = listOf("medidas-arm64", "prueba-abort", "emulador", "emulador-16k", "emulador-subida", "emulador-campo", "canario", "emulador-canario").map { it to "if: $wholeRun" } +
             listOf("emulador-fila-18" to "if: $offMain && inputs.fila_18 != ''", "emulador-fila-18" to "VECES: ${'$'}{{ inputs.fila_18 }}")
         if (used != expected.toSet()) problems += "the input is used in: ${used - expected.toSet()}, and not in ${expected.toSet() - used}"
         val row = lines(y).filter { it.first == "emulador-fila-18" }.map { it.second.trim() }
@@ -827,7 +832,8 @@ class WorkflowHardeningTest {
         }
         // R34-4: FA0-10 and FA0-08 on the lowest Android of 3.0 and on the highest, both to the end; the 16 KB pages, only on that one.
         for (needed in listOf("fail-fast: false", "imagen: [4k33, 4k]", "IMAGEN: ${'$'}{{ matrix.imagen }}")) {
-            if (lines(y).none { it.first == "emulador" && it.second.trim() == needed }) problems += "emulador without: $needed"
+            // Task 3.4: the canary in the two as well.
+            for (job in listOf("emulador", "emulador-canario")) if (lines(y).none { it.first == job && it.second.trim() == needed }) problems += "$job without: $needed"
         }
         if (lines(y).any { it.first == "emulador-16k" && "matrix" in it.second }) problems += "emulador-16k with a matrix"
         if (row.any { it.startsWith("- if:") } || lines(y).any { it.first == "emulador-fila-18" && it.second.startsWith("        if:") }) problems += "emulador-fila-18, a step with if:"
@@ -883,6 +889,7 @@ class WorkflowHardeningTest {
             listOf("path: |", "Clavero-sin-firmar.apk", "Clavero-sin-firmar.apk.sha256"), listOf("path: Clavero.apk"),
             listOf("path: ${'$'}{{ runner.temp }}/fuentes"), listOf("path: ${'$'}{{ runner.temp }}/otra-carpeta-para-compilar/Clavero-recompilado.apk"),
             listOf("path: ${'$'}{{ runner.temp }}/Clavero.apk"), listOf("path: Clavero-prueba-abort.apk"), listOf("path: Clavero-prueba-campo.apk"),
+            listOf("path: Clavero-canario.apk"),
         )
         assertEquals(expected, uploads(yaml))
         for ((from, to) in listOf(
@@ -1097,6 +1104,62 @@ class WorkflowHardeningTest {
                 } >> "@GITHUB_STEP_SUMMARY"
             """,
         ),
+        "canario" to mapOf(
+            "Check the Gradle wrapper (see the build job)" to """
+                run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+            """,
+            "Test the rules of the canary" to """
+                run: ./gradlew :app:testCanarioUnitTest --tests 'app.seguridad.canario.*' --no-daemon
+            """,
+            "Build the test app" to """
+                run: ./gradlew :app:assembleCanario --no-daemon
+            """,
+            "Check the test app" to """
+                run: |
+                set -o pipefail
+                apk=app/build/outputs/apk/canario/app-canario.apk
+                build_tools="@ANDROID_HOME/build-tools/37.0.0"
+                badging="@("@build_tools/aapt2" dump badging "@apk")"
+                if ! grep -q "^package: name='io.github.egt17baa.clavero.canario'" <<< "@badging"; then
+                echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.clavero.canario."
+                exit 1
+                fi
+                if grep -q '^application-debuggable' <<< "@badging"; then
+                echo "::error::La app de prueba es debuggable: no se mediría como en un móvil normal."
+                exit 1
+                fi
+                bash scripts/check-manifest.sh "@apk"
+                if salida="@(bash scripts/check-manifest.sh --release "@apk" 2>&1)" || ! grep -q "variante de prueba canario" <<< "@salida"; then
+                echo "::error::check-manifest.sh --release no ha rechazado la app de prueba, o no por ser la de prueba: @salida"
+                exit 1
+                fi
+                if salida="@(bash scripts/comprobar-dex.sh "@apk" 2>&1)" || ! grep -q "lleva código de la variante de prueba canario" <<< "@salida"; then
+                echo "::error::comprobar-dex.sh no ha visto el código de prueba en la app de prueba: @salida"
+                exit 1
+                fi
+                certs="@("@build_tools/apksigner" verify --print-certs "@apk")"
+                fp="@(grep -m 1 'certificate SHA-256 digest' <<< "@certs" | awk '{print toupper(@NF)}')"
+                if [ "@fp" != "C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834" ]; then
+                echo "::error::La app de prueba no está firmada con la clave pública de depuración (@fp)."
+                exit 1
+                fi
+                rm -rf "@RUNNER_TEMP/ca" && mkdir -p "@RUNNER_TEMP/ca"
+                unzip -q -o "@apk" 'lib/*/libclavero_nucleo.so' -d "@RUNNER_TEMP/ca"
+                for abi in arm64-v8a armeabi-v7a x86_64; do
+                so="@RUNNER_TEMP/ca/lib/@abi/libclavero_nucleo.so"
+                if salida="@(bash scripts/nucleo/comprobar-so.sh "@so" 2>&1)" || ! grep -q "carries CLAVERO_FEATURE_CANARIO" <<< "@salida"; then
+                echo "::error::La .so de @abi de la app de prueba no lleva canario: @salida"
+                exit 1
+                fi
+                done
+                cp "@apk" Clavero-canario.apk
+                {
+                echo "### App de prueba del canario"
+                echo
+                echo "\`Clavero-canario.apk\`: solo para las pruebas en el emulador (docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md). **No se publica.**"
+                } >> "@GITHUB_STEP_SUMMARY"
+            """,
+        ),
     ).mapValues { (_, steps) -> steps.mapValues { (_, s) -> s.replace('@', '$').lines().map { it.trim() }.filter { it.isNotEmpty() } } }
 
     private fun fixedStepProblems(y: String): List<String> = fixedSteps.flatMap { (job, steps) ->
@@ -1139,11 +1202,17 @@ class WorkflowHardeningTest {
      * environment, no secret and nothing that hides a failure. It proves that what it uploads is the test app (its package, the
      * public debug key, the marker of its feature) and that check-manifest.sh refuses it as a release. The problems, or none.
      */
-    private fun fieldVariantJob(y: String): List<String> {
-        val code = lines(y).filter { it.first == "prueba-campo" }.map { it.second.trimEnd() }
-        if (code.isEmpty()) return listOf("no prueba-campo job")
+    private fun fieldVariantJob(y: String) = variantJob(y, "prueba-campo", "pruebaCampo", offMain, "Test the bridge and the rules of the field")
+
+    /** Part 3, task 3.4: the same for the variant that reads its own memory. */
+    private fun canaryVariantJob(y: String) = variantJob(y, "canario", "canario", wholeRun, "Test the rules of the canary")
+
+    private fun variantJob(y: String, job: String, type: String, condition: String, test: String): List<String> {
+        val code = lines(y).filter { it.first == job }.map { it.second.trimEnd() }
+        if (code.isEmpty()) return listOf("no $job job")
+        val task = type.replaceFirstChar { it.uppercase() }
         val problems = mutableListOf<String>()
-        for ((key, expected) in listOf("if" to offMain, "needs" to "[nucleo]", "runs-on" to "ubuntu-latest")) {
+        for ((key, expected) in listOf("if" to condition, "needs" to "[nucleo]", "runs-on" to "ubuntu-latest")) {
             val found = code.filter { it.startsWith("    $key:") }.map { it.trim() }
             if (found != listOf("$key: $expected")) problems += "$key: $found"
         }
@@ -1157,23 +1226,23 @@ class WorkflowHardeningTest {
             "uses: actions/checkout", "name: Check the Gradle wrapper (see the build job)", "uses: actions/setup-java",
             "name: Install the Rust core's toolchain and cargo-ndk", "name: Install the Android SDK and NDK, each with its SHA-256",
             "name: Get the Gradle plugins (only a failed download is tried again)",
-            "name: Test the bridge and the rules of the field", "name: Build the test app", "name: Check the test app", "uses: actions/upload-artifact",
+            "name: $test", "name: Build the test app", "name: Check the test app", "uses: actions/upload-artifact",
         )
         if (steps != expectedSteps) problems += "steps: $steps"
         val uses = code.mapNotNull { Regex("""uses:\s*([^@\s]+)@""").find(it)?.groupValues?.get(1) }
         if (uses != listOf("actions/checkout", "actions/setup-java", "actions/upload-artifact")) problems += "uses: $uses"
         val text = code.joinToString("\n") { it.trim() }
         for (needed in listOf(
-            "run: ./gradlew :app:testPruebaCampoUnitTest --tests 'app.seguridad.pruebacampo.*' --no-daemon",
-            "run: ./gradlew :app:assemblePruebaCampo --no-daemon",
-            "if ! grep -q \"^package: name='io.github.egt17baa.clavero.pruebacampo'\" <<< \"\$badging\"; then",
+            "run: ./gradlew :app:test${task}UnitTest --tests 'app.seguridad.${type.lowercase()}.*' --no-daemon",
+            "run: ./gradlew :app:assemble$task --no-daemon",
+            "if ! grep -q \"^package: name='io.github.egt17baa.clavero.${type.lowercase()}'\" <<< \"\$badging\"; then",
             "if grep -q '^application-debuggable' <<< \"\$badging\"; then",
-            "if salida=\"\$(bash scripts/check-manifest.sh --release \"\$apk\" 2>&1)\" || ! grep -q \"variante de prueba pruebaCampo\" <<< \"\$salida\"; then",
+            "if salida=\"\$(bash scripts/check-manifest.sh --release \"\$apk\" 2>&1)\" || ! grep -q \"variante de prueba $type\" <<< \"\$salida\"; then",
             "if [ \"\$fp\" != \"C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834\" ]; then",
             "for abi in arm64-v8a armeabi-v7a x86_64; do",
-            "if salida=\"\$(bash scripts/nucleo/comprobar-so.sh \"\$so\" 2>&1)\" || ! grep -q \"carries CLAVERO_FEATURE_PRUEBA_CAMPO\" <<< \"\$salida\"; then",
+            "if salida=\"\$(bash scripts/nucleo/comprobar-so.sh \"\$so\" 2>&1)\" || ! grep -q \"carries CLAVERO_FEATURE_${job.uppercase().replace('-', '_')}\" <<< \"\$salida\"; then",
             "**No se publica.**",
-            "name: Clavero-prueba-campo\npath: Clavero-prueba-campo.apk",
+            "name: Clavero-$job\npath: Clavero-$job.apk",
         )) if (needed !in text) problems += "without: $needed"
         return problems
     }
@@ -1192,6 +1261,22 @@ class WorkflowHardeningTest {
         )) {
             assertTrue(from, from in job)
             assertTrue(from, fieldVariantJob(yaml.replace(job, job.replaceFirst(from, to))).isNotEmpty())
+        }
+    }
+
+    @Test fun theCanaryIsBuiltOnlyByHandWithoutSecrets() {
+        assertEquals(emptyList<String>(), canaryVariantJob(yaml))
+        val job = yaml.substring(yaml.indexOf("  canario:\n"))
+        for ((from, to) in listOf(
+            "    if: $wholeRun\n" to "    if: $offMain\n",
+            "    needs: [nucleo]\n" to "    needs: [nucleo]\n    environment: firma\n",
+            "scripts/check-manifest.sh --release" to "scripts/check-manifest.sh",
+            "carries CLAVERO_FEATURE_CANARIO" to "carries",
+            "**No se publica.**" to "",
+            "      - name: Build the test app\n" to "      - name: Build the test app\n        if: false\n",
+        )) {
+            assertTrue(from, from in job)
+            assertTrue(from, canaryVariantJob(yaml.replace(job, job.replaceFirst(from, to))).isNotEmpty())
         }
     }
 
@@ -1409,6 +1494,14 @@ class WorkflowHardeningTest {
         // R34-3: the lowest Android of 3.0 too.
         needs("arrancar.sh", "google) IMAGEN=\"system-images;android-36;google_apis;x86_64\"; pagina=4096", "google33) IMAGEN=\"system-images;android-33;google_apis;x86_64\"; pagina=4096")
         needs("comun.sh", "com.google.android.documentsui")
+        // Part 3, task 3.4: the canary. Without its needles, its controls and an end, nothing it says counts; the leaks are only told until the
+        // gate of each stretch moves them to `exige`. Nothing but the lines of its result reaches the log, and no dump is left.
+        needs(
+            "canario.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\nexige=\"agujas controles contaminacion\"\ninforma=\"bloqueada java\"\n",
+            "[ \"\$(tail -n 1 \"\$resultado\")\" = FIN ] || falla", "        *) falla \"El resultado tiene una línea que no se espera.\" ;;\n",
+            "    \"VEREDICTO \$que: MAL. \"*) falla ", "        *) falla \"No hay veredicto de «\$que».\" ;;\n",
+            "canario\\.hprof", "[ -z \"\$restos\" ] || falla",
+        )
         // Task S: the probe ends with a failure if a control sees what must not be there yet or if any of the seven has no answer.
         needs(
             "sonda-google.sh", "comprobar_apk", "py autoprueba", "falla \"Control: ",
@@ -1777,6 +1870,17 @@ class WorkflowHardeningTest {
             assertTrue(from, from in campo)
             assertTrue("emulador-campo: $to", emulator(yaml.replace(campo, campo.replaceFirst(from, to))).isNotEmpty())
         }
+        val canario = yaml.substring(yaml.indexOf("  emulador-canario:\n"))
+        for ((from, to) in listOf(
+            " && github.ref != 'refs/heads/main'" to "",
+            "canario.sh Clavero-canario.apk" to "canario.sh Clavero-canario.apk || true",
+            "imagen: [4k33, 4k]" to "imagen: [4k]",
+            "needs: [canario]" to "needs: [canario, build]",
+            "actions/download-artifact@" to "actions/upload-artifact@",
+        )) {
+            assertTrue(from, from in canario)
+            assertTrue("emulador-canario: $to", emulator(yaml.replace(canario, canario.replaceFirst(from, to))).isNotEmpty())
+        }
         val subida = yaml.substring(yaml.indexOf("  emulador-subida:\n"), yaml.indexOf("  emulador-campo:\n"))
         for ((from, to) in listOf(
             " && github.ref != 'refs/heads/main'" to "",
@@ -1795,11 +1899,13 @@ class WorkflowHardeningTest {
 
         val dir = File(repo, "scripts/emulador")
         val scripts = dir.listFiles { f -> f.isFile }!!.associate { it.name to it.readText() }
-        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "campo-contrato.sh", "campo-gboard.sh", "campo-memoria.sh", "campo-pantalla.sh", "campo.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
+        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "campo-contrato.sh", "campo-gboard.sh", "campo-memoria.sh", "campo-pantalla.sh", "campo.sh", "canario.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
         assertEquals(emptyList<String>(), emulatorScripts(scripts))
         fun without(name: String, from: String, to: String) =
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
         assertTrue(emulatorScripts(without("fa0-10.sh", "for n in 1 2 3; do", "for n in 1; do")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "exige=\"agujas controles contaminacion\"", "exige=\"\"")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$restos\" ] || falla", "[ -z \"\$restos\" ] || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "    pulsa \"\$1\" \"\$2\"\n", "    toca \"\$2\"\n")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "falla \"Control \$n: «no encontrado»", "di \"Control \$n: «no encontrado»")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-08.sh", "instala \"\$sin\"", "true \"\$sin\"")).isNotEmpty())
@@ -2173,7 +2279,7 @@ class WorkflowHardeningTest {
      * in scripts/emulador/arrancar.sh. Any Gradle but jvm-check's builds the app, whatever its options and tasks (H-2 of the
      * review), and [anotherSdk] refuses the other ways of choosing an SDK.
      */
-    private val sdkJobs = listOf("build", "reproducible", "nucleo", "prueba-abort", "prueba-campo")
+    private val sdkJobs = listOf("build", "reproducible", "nucleo", "prueba-abort", "prueba-campo", "canario")
     private val sdkStepName = "Install the Android SDK and NDK, each with its SHA-256"
     private val sdkStep = """
         run: |
@@ -2274,12 +2380,12 @@ class WorkflowHardeningTest {
 
     private fun plugins(y: String): List<String> {
         val problems = mutableListOf<String>()
-        for (job in listOf("build", "prueba-abort", "prueba-campo")) {
+        for (job in listOf("build", "prueba-abort", "prueba-campo", "canario")) {
             val steps = steps(y, job)
             if (steps.getOrNull(steps.indexOfFirst { it.first() == "- name: $sdkStepName" } + 1) != pluginStep) problems += "$job does not get the plugins right after the SDK"
         }
         val code = lines(y).map { it.second.trim() }
-        if (code.count { "gradle-complementos" in it } != 3) problems += "gradle-complementos.sh, somewhere else"
+        if (code.count { "gradle-complementos" in it } != 4) problems += "gradle-complementos.sh, somewhere else"
         // --retry of curl, in the emulator's scripts, is not here.
         problems += code.filter { Regex("""\bretry|\bretries|\bwhile\b|\buntil\b|repository\.max\.tentatives""").containsMatchIn(it) }
         return problems
@@ -2335,7 +2441,7 @@ class WorkflowHardeningTest {
     @Test fun everyGradleRunsOnJdk21() {
         for ((name, y) in workflows) if (y != yaml) assertTrue(name, lines(y).none { "java-version" in it.second || "gradlew" in it.second })
         assertEquals(emptyList<String>(), jdk(yaml))
-        for (job in listOf("build", "reproducible", "jvm-check", "prueba-abort", "prueba-campo")) {
+        for (job in listOf("build", "reproducible", "jvm-check", "prueba-abort", "prueba-campo", "canario")) {
             val at = yaml.indexOf("\n  $job:\n")
             fun altered(from: String, to: String) = yaml.substring(0, at) + yaml.substring(at).also { assertTrue(from, from in it) }.replaceFirst(from, to)
             val version = if (job in listOf("build", "reproducible")) "java-version: '$exactJdk'" else "java-version: 21"
@@ -2440,7 +2546,7 @@ class WorkflowHardeningTest {
             if (image != listOf("runs-on: ubuntu-26.04")) problems += "$job: $image"
         }
         for ((job, l) in code) Regex("""retention-days:\s*(.*)""").find(l)?.let { if ((it.groupValues[1].trim().toIntOrNull() ?: 0) < 35) problems += "$job: ${l.trim()}" }
-        for ((job, condition) in listOf("prueba-abort" to wholeRun, "prueba-campo" to offMain)) {
+        for ((job, condition) in listOf("prueba-abort" to wholeRun, "prueba-campo" to offMain, "canario" to wholeRun)) {
             if (code.filter { it.first == job && it.second.startsWith("    if:") }.map { it.second.trim() } != listOf("if: $condition")) problems += "$job on main"
             if (job in jobs) problems += "the chain waits for $job"
         }
@@ -2460,7 +2566,7 @@ class WorkflowHardeningTest {
         for (job in chain(yaml, "publicar", "comprobar-publicada")) assertTrue(job, acrossTheApproval(altered(job, "runs-on: ubuntu-26.04", "runs-on: ubuntu-latest")).isNotEmpty())
         for (days in listOf("7", "34", "0", "\${{ vars.X }}")) assertTrue(days, acrossTheApproval(altered("firma", "retention-days: 35", "retention-days: $days")).isNotEmpty())
         assertTrue(acrossTheApproval(altered("build", "          if-no-files-found: error\n", "          if-no-files-found: error\n          retention-days: 5\n")).isNotEmpty())
-        for (job in listOf("prueba-abort", "prueba-campo")) {
+        for (job in listOf("prueba-abort", "prueba-campo", "canario")) {
             assertTrue(job, acrossTheApproval(altered(job, " && github.ref != 'refs/heads/main'", "")).isNotEmpty())
             assertTrue(job, acrossTheApproval(altered("firma", "ensayo-publicar, puerta]", "ensayo-publicar, puerta, $job]")).isNotEmpty())
         }
