@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.pruebaabort
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -176,21 +178,55 @@ class InformeDeCierreTest {
         assertFalse(hayInformeDe(77, listOf(guarda, 76 to CIERRE_NATIVO, 77 to 10)))
     }
 
-    /** R65-6: every tap that reaches the app counts once, when it goes down (0), and those with another window over them (flag 1) apart. */
+    private val boton = Rect(100f, 200f, 300f, 250f)
+
+    /** R65-6 and R67: every tap counts once, when it goes down (0), and those with another window over them (flag 1) apart; and how it ends. */
     @Test
-    fun cuentaLosToquesYLosTapados() {
-        var t = Toques()
-        assertEquals("Toques: 0; tapados: 0.", t.texto())
-        t = t.con(accion = 0, marcas = 0)
-        assertEquals("Toques: 1; tapados: 0.", t.texto())
-        // Up, move, cancel and a second finger are not another tap.
-        for (accion in listOf(1, 2, 3, 5, 6)) t = t.con(accion, marcas = 1)
-        assertEquals("Toques: 1; tapados: 0.", t.texto())
-        // 2 is partially obscured: Android does not filter it.
-        t = t.con(accion = 0, marcas = 1).con(accion = 0, marcas = 2).con(accion = 0, marcas = 3)
-        assertEquals("Toques: 4; tapados: 2.", t.texto())
-        // The line never passes for one that fa0-10.sh looks for.
-        for (otro in listOf(SIN_PULSAR, LEER, COMPROBAR_ART, ART_BIEN) + Modo.entries.map { it.boton }) assertFalse(otro, t.texto() in otro || otro in t.texto())
+    fun cuentaLosToquesYComoAcaban() {
+        val t = Toques()
+        val nada = listOf("Toques: 0; tapados: 0.", "Soltados: 0; anulados: 0.", "En un botón: 0; con foco: 0.", "Movidos: 0; a los 0 ms.")
+        assertEquals(nada, t.lineas())
+        t.coloca(0, boton)
+        t.dibuja(1000)
+        t.evento(accion = 0, marcas = 0, donde = Offset(200f, 220f), cuando = 3500, foco = true)
+        assertEquals(listOf("Toques: 1; tapados: 0.", "Soltados: 0; anulados: 0.", "En un botón: 1; con foco: 1.", "Movidos: 0; a los 2500 ms."), t.lineas())
+        // Up (1) and cancel (3) end it; move and a second finger do nothing.
+        for (accion in listOf(1, 2, 3, 5, 6)) t.evento(accion, marcas = 1, donde = Offset(200f, 220f), cuando = 3600, foco = true)
+        assertEquals(listOf("Toques: 1; tapados: 0.", "Soltados: 1; anulados: 1.", "En un botón: 1; con foco: 1.", "Movidos: 0; a los 2500 ms."), t.lineas())
+        // 2 is partially obscured: Android does not filter it. In a gap, without the focus.
+        for (marcas in 1..3) t.evento(0, marcas, Offset(200f, 260f), cuando = 4000, foco = false)
+        assertEquals(listOf("Toques: 4; tapados: 2.", "Soltados: 1; anulados: 1.", "En un botón: 1; con foco: 1.", "Movidos: 0; a los 3000 ms."), t.lineas())
+        // The lines never pass for one that fa0-10.sh looks for, and `textos` cuts at 40.
+        for (l in nada + t.lineas()) for (otro in listOf(SIN_PULSAR, LEER, COMPROBAR_ART, ART_BIEN) + Modo.entries.map { it.boton }) assertFalse(otro, l in otro || otro in l)
+        val largo = Toques().apply { dibuja(0); coloca(0, boton); dibuja(1); repeat(1000) { coloca(0, boton.translate(0f, it + 1f)); dibuja(2) }; repeat(1000) { evento(0, 1, Offset.Zero, 9_999_999, true) } }
+        for (l in largo.lineas()) assertTrue(l, l.length <= 40)
+    }
+
+    /** R67: a move is a frame in which some button has changed place since the first one drawn, however many buttons, up to the tap. */
+    @Test
+    fun cuentaLasVecesQueSeMuevenLosBotones() {
+        val t = Toques()
+        fun toca() = t.evento(0, 0, Offset(200f, 220f), cuando = 1500, foco = true).let { t.lineas()[2] to t.lineas()[3] }
+        // Drawn without buttons yet, and placed twice before the first drawing: neither is a move.
+        t.dibuja(900)
+        t.coloca(0, boton.translate(0f, 9f))
+        t.coloca(0, boton)
+        t.coloca(1, boton.translate(0f, 60f))
+        t.dibuja(1000)
+        t.coloca(0, boton)
+        t.dibuja(1010)
+        assertEquals("En un botón: 1; con foco: 1." to "Movidos: 0; a los 500 ms.", toca())
+        // The two of them at once, one move; and it still counts with no drawing before the tap.
+        t.coloca(0, boton.translate(0f, 100f))
+        t.coloca(1, boton.translate(0f, 160f))
+        t.dibuja(1020)
+        t.coloca(0, boton.translate(0f, 90f))
+        assertEquals("En un botón: 1; con foco: 2." to "Movidos: 2; a los 500 ms.", toca())
+        // What moves after the tap waits for the next one.
+        t.coloca(0, boton)
+        t.dibuja(1600)
+        assertEquals("Movidos: 2; a los 500 ms.", t.lineas()[3])
+        assertEquals("En un botón: 2; con foco: 3." to "Movidos: 3; a los 500 ms.", toca())
     }
 
     /** The numbers and names of the modes and the signals are the core's. */

@@ -33,7 +33,9 @@ comprobar_apk "$apk" "$paquete"
 instala "$apk" "$paquete"
 
 tombstones() { adb_ shell 'ls /data/tombstones/ 2>/dev/null' | tr -d '\r' | grep '\.pb$' | sort || true; }
-abre() { adb_ shell am start -W -n "$paquete/app.seguridad.pruebaabort.PruebaAbortActivity" > /dev/null 2>&1 || falla "No se abre la app de prueba."; }
+# When it opened the app, for pulsa.
+abierta=0
+abre() { abierta=$SECONDS; adb_ shell am start -W -n "$paquete/app.seguridad.pruebaabort.PruebaAbortActivity" > /dev/null 2>&1 || falla "No se abre la app de prueba."; }
 
 # Why there is no result: the texts of that app (InformeDeCierre.kt) are fixed and carry no data.
 aviso() {
@@ -44,8 +46,8 @@ aviso() {
     echo "sin aviso"
 }
 
-# que_se_ve <x> <y>: why a tap there may not arrive. The windows' names are Android's and the texts the test app's own, fixed; no data. One
-# of them is how many taps have reached it, and how many with another window over them, which it ignores on purpose (R65-6).
+# que_se_ve <x> <y>: why a tap there may not arrive. The windows' names are Android's and the texts the test app's own, fixed; no data. The
+# last four are its counts of the taps that have reached it (class Toques; R65-6 and R67).
 que_se_ve() {
     local foco destino
     foco="$(adb_ shell dumpsys window 2> /dev/null | tr -d '\r' | sed -n 's/.*mCurrentFocus=//p' | tail -n 1)" || true
@@ -58,7 +60,7 @@ que_se_ve() {
 # screen made after the tap still has that line and the button, in the same process: that tap was lost, and the log says how
 # many there were and which window would get it. It must be a new process of the app, with its button on the last reading.
 pulsa() {
-    local fin=$((SECONDS + ESPERA)) suyo toques=0 xy desde
+    local fin=$((SECONDS + ESPERA)) suyo toques=0 xy desde ahora
     suyo="$(pid_de "$paquete")"
     # Without that line before the tap, not seeing it afterwards would prove nothing.
     se_ve "$sin_pulsar" || falla "$1: la app de prueba no está recién abierta, o no enseña «$sin_pulsar»."
@@ -77,8 +79,10 @@ pulsa() {
             [ "$SECONDS" -lt "$fin" ] || falla "$1: tras $toques toques en «$2», no se sabe si ha llegado ($(que_se_ve $xy))."
             sleep 1
         done
+        # On the reading that has just seen it lost; the next lines read the screen again.
+        ahora="$(py centro "$trabajo/ui.xml" "$2")" || ahora="no se sabe"
         # shellcheck disable=SC2086
-        di "$1: el toque $toques en «$2» no ha pulsado el botón ($(motivos_del_toque $((SECONDS - desde + 1))); $(que_se_ve $xy))."
+        di "$1: el toque $toques en «$2» no ha pulsado el botón (tocado en $xy, a los $((desde - abierta)) s de abrir la app; el botón está ahora en $ahora; $(motivos_del_toque $((SECONDS - desde + 1))); $(que_se_ve $xy))."
         [ "$SECONDS" -lt "$fin" ] || falla "$1: ninguno de los $toques toques en «$2» ha pulsado el botón."
         espera_texto "$2" || falla "$1: ya no sale el botón «$2»."
     done
