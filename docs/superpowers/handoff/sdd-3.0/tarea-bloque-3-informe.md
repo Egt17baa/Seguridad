@@ -14,7 +14,10 @@ Encargo: R40-5 (`director-cierre-parte-2.md`). Rama local `local/bloque-3`, desd
 | 6 | `26ebb5a2` | Limpieza B (R34-2), el aviso A14, y este informe |
 | 7 | `264252cb` | Los arreglos de la revisión del bloque (§7) |
 | 8 | `c6bf1a03` | La unión de la línea principal (`f7bce598`), sin conflictos |
-| 9 | este | El informe al día |
+| 9 | `05c5d4de` | El informe al día |
+| 10 | `ad38af41` | `jvm-check` compila (R42-5, §8) |
+| 11 | `7b4adfce` | El informe, con `jvm-check` |
+| 12 | `b78b0759` | `comprobar-firma`, con `minSdk` 33 (§9) |
 
 Entre el 1 y el 2, **emulador-subida** no puede salir en verde: el guion anterior actualizaba la 2.1.2 encima. La CI se lanza en la punta.
 
@@ -52,7 +55,7 @@ Con los seis commits puestos:
 
 - Las 97 clases de test que leen archivos del repositorio: 1259 tests, 0 fallos, 0 saltados.
 - `:app:compilePruebaCampoKotlin` y `:app:testPruebaAbortUnitTest` (`app.seguridad.pruebaabort.*`, 16 tests): BUILD SUCCESSFUL.
-- `:app:assembleDebug :app:lintDebug`: BUILD SUCCESSFUL. `scripts/check-manifest.sh` sobre ese APK: OK. Con `--release` no se ha pasado a ningún APK de publicación: la guarda de `minSdk` solo está probada con los APK simulados de `EarlyExitPipeTest`.
+- `:app:assembleDebug :app:lintDebug`: BUILD SUCCESSFUL. `scripts/check-manifest.sh` sobre ese APK: OK. Con `--release`, sobre el APK sin firmar de la rama: OK (§9).
 - `scripts/check-cabeceras.sh`: 705 archivos con cabecera, sin fallos.
 
 Antes de los verdes hubo cuatro fallos, corregidos en su commit: una ruta en mayúsculas en `DocumentUriTest` (1), los textos anteriores del README en `PublicarTest` (3) y el anexo de textos de la 1.3.0, que `ToolTextsTest` compara con la app (5 y 6). Por eso `docs/superpowers/specs/2026-10-27-seguridad-1.3.0-textos.md` pierde los textos retirados.
@@ -64,7 +67,7 @@ Al pasar del commit 4 al 5 en un árbol ya compilado, la compilación incrementa
 - **Nada en Android.** Faltan, para la CI de la punta: el caso D, **emulador** y **prueba-abort** en API 33 y 36 (con `ComprobarArt` y FA0-10 en API 33, nuevos ahí) y **emulador-16k** en 36.
 - El caso D, con lo añadido en §7, solo tiene `bash -n`, la autoprueba de `subida.py` y un ensayo completo con las lecturas de pantalla y las órdenes a Android sustituidas: prueba el orden de los pasos, no que la pantalla los tenga. Es fácil que la primera pasada pida ajustes de textos o de esperas.
 - **reproducible** y el tamaño de las `.so` con `--platform 33`. Si cambia FA0-10, **reproducible** o crece alguna `.so`, vuelve al director. El commit 4 se deshace solo: comprobado con `git apply -R --check` sobre la punta.
-- Las suites enteras, Miri y los tests del núcleo: el código de `nucleo/` no cambia.
+- La suite entera de `:app`, Miri y los tests del núcleo: el código de `nucleo/` no cambia. `jvm-check` entero, desde §8.
 - `shellcheck`, que no está en esta máquina.
 
 ## 6. Dudas para el director
@@ -94,6 +97,37 @@ Al pasar del commit 4 al 5 en un árbol ya compilado, la compilación incrementa
 **El tiempo de `emulador-subida`.** Los topes sumaban 70 minutos (10, 15 y 45) de los 75 del trabajo. Lo medido es menos: el paso de los casos A, B y C tardó 13 min 12 s en la CI #200 y 14 min 6 s en la #207. En el ensayo esos casos hacen 205 lecturas de pantalla, unos 4 s cada una. El caso D hace 266, y 373 con lo de B-4: unos 26 minutos, estimados. Con 45 cabía, pero con poco margen para una máquina lenta: el paso sube a 60 y el trabajo, a 90. Va en el mismo paso porque sigue con la misma instalación.
 
 **Tests de la ronda:** los rojos de arriba y el del guion anterior con el test nuevo, un fallo cada uno. Con todo, y tras unir la línea principal, las 97 clases que leen archivos del repositorio: 1260 tests, 0 fallos, 0 saltados. `:app:testPruebaCampoUnitTest` (`app.seguridad.pruebacampo.*`): BUILD SUCCESSFUL.
+
+## 8. `jvm-check` (R42-5)
+
+En la CI #211, `jvm-check` no compilaba: la guarda de versiones de `PlatformSourcesTest`, del commit 5, usaba `android.os.Build` y una constante de `ui/`, y esa suite no tiene ninguna de las dos. Lo dirigido se había pasado solo por `:app`, así que aquí no se vio.
+
+`ad38af41` pone en el test una tabla de nombres a números (`PlatformSourcesTest.kt:1215`), de Android 8 a 16, y `TRANSPARENT_MIN_SDK` a 34, que ata `WallpaperWindowTest.kt:65`. Un nombre que no está se rechaza, como antes, y los ejemplos no cambian. Solo toca ese archivo.
+
+- `./gradlew -p jvm-check test`, entero: 236 clases, 3231 tests, 0 fallos, 0 saltados. No había más fallos detrás.
+- `:app`, `PlatformSourcesTest` y `WallpaperWindowTest`: 70 tests, 0 fallos.
+- `scripts/check-cabeceras.sh`: 706 archivos, sin fallos.
+
+## 9. `ensayo-firma` con `minSdk` 33
+
+En la CI #211 falló el caso `con_v3`. El APK con v2 y v3 se rechazaba por sus tres motivos, pero el texto decía «v3» y no «v2, v3».
+
+**La causa,** confirmada con `apksigner` 37.0.0 y APK de esta rama firmados con una clave de usar y tirar. `apksigner verify` parte del `minSdk` del APK. Con 33 y una firma v3, solo mira la v3: ni comprueba la v2 ni habla de ella. Con el `minSdk` 26 de antes miraba las dos.
+
+**Ningún APK malo pasaba:** la zona de firma solo admite v2 y el relleno (`comprobar-firma.py:115`), y eso no depende de `apksigner`. Un APK solo con v2 se comprobaba con v2 también con 33.
+
+**El arreglo:** `comprobar-firma.py` pide `--min-sdk-version 26` (`:25`), el mínimo de antes. El intervalo incluye Android 13 y posteriores, así que no se deja de pedir nada, y `apksigner` vuelve a informar de los dos esquemas. El texto que espera `con_v3` no cambia.
+
+**Tests:** el ensayo tiene un caso más, `firma_v2_rota`: con un bit cambiado en la firma v2, solo `apksigner` lo ve, y lo rechaza. `ComprobarFirmaTest` exige ese argumento y rechaza un bloque v3 o v3.1 junto al v2, aunque `apksigner` solo hable de v2.
+
+**Lo demás que usa `apksigner`:** `comprobar-publicada.sh` y `ensayo-publicar.py` pasan por `comprobar-firma.py`. `prueba-abort`, `prueba-campo` y los guiones del emulador solo leen la huella del certificado, y `firmar.sh` elige los esquemas por su nombre: no dependen de esto.
+
+**Ejecutado,** con el APK sin firmar de `:app:assembleRelease`:
+
+- `ensayo-firma.sh`: antes, 1 de 15 casos mal (`con_v3`, como en la CI); después, 16 casos, bien.
+- `ensayo-publicar.py`, los casos y la cadena con los archivos reales: bien.
+- `ComprobarFirmaTest`: 4 fallos de 5 antes del arreglo. Después, con las otras 7 clases que miran la publicación: 79 tests, 0 fallos.
+- `./gradlew -p jvm-check test`, entero otra vez: 236 clases, 3231 tests, 0 fallos, 0 saltados.
 
 ## Revisión experto-seguridad-cripto
 
