@@ -245,3 +245,85 @@ Los registros no se suben al repositorio. Se guardan hasta tener los tres verdes
 ### Para `progress.md`
 
 - **Ruling R65-5 (24-12-2026):** se une `a0be6eab`. Los 12 registros nuevos de Android 13 sustituyen a los 22 borrados: el director ha pasado por ellos el recuento del *commit*, con 3 y 4 en las 8 buenas, de 243 a 248 como mucho en los 4 controles y un solo `offset`, `2598000`. Se guardan fuera del repositorio hasta los tres verdes de R65-2. El toque perdido de la #213 se apunta y no frena; no se añade ninguna espera sin conocer la causa. Antes de la siguiente CI, el mensaje del toque perdido lleva el motivo que escribe Android (`InputDispatcher`), y el del control, el código de salida: en Android 13 el proceso se acabó solo a los 26 s, sin que conste la causa, y el control vale. Si el toque se repite en la siguiente CI, vuelve al director con ese motivo. El bloque A puede empezar: las nueve puertas de R42-4 están en verde en la #213, que es el primer verde de los tres.
+
+---
+
+## R65-6. El toque perdido: primero lo dice la app, y de Android solo salen números (24-12-2026)
+
+**Decisión:** no se admite la excepción. El parche no se une y la guarda no se abre. En su lugar, la app de prueba cuenta los toques que le llegan, y del registro sale solo cuántos descartes hay de cada motivo.
+
+El autor hizo bien en parar. Mi R65-5 tenía dos fallos:
+
+- Pedía líneas enteras, y esa regla es buena: pueden llevar nombres de otras ventanas.
+- `Dropp` no bastaba. Android 13 y 16 escriben «Not sending touch…» cuando la ventana está en pausa o no responde. El parche lo habría dado por «no descartado». (Leído en `InputDispatcher.cpp` de las dos versiones.)
+
+### 1. Qué se hace
+
+**a) En `PruebaAbortActivity`,** una línea fija más en la pantalla: `Toques: 0; tapados: 0.`
+
+- Se cuenta en `dispatchTouchEvent`, solo con `ACTION_DOWN`. «Tapados» son los que traen `FLAG_WINDOW_IS_OBSCURED`.
+- Ahí se ven también los que la app ignora: Android llama a la actividad antes de aplicar `filterTouchesWhenObscured`, que pone `secureWindow()` (`DecorView.java:453` y `ViewGroup.java:2634` de Android 13).
+- La línea está siempre, para que un toque no mueva los botones.
+- `que_se_ve` ya enseña los textos de la app, así que sale sola en el mensaje.
+
+**b) `motivos_del_toque <segundos>`, en `comun.sh`,** con su línea exacta en `detectors`. La regla no cambia: líneas enteras y solo salen números.
+
+- Lee `logcat -d -v epoch` desde el toque (`SECONDS` menos la hora del toque, más 1) y da ocho números:
+
+```awk
+$1 >= d { t++ }
+$1 >= d && / InputDispatcher *:/ {
+  if (/touchable window|touched window|no targets/) a++; else if (/stale/) b++; else if (/paused/) c++
+  else if (/not respon/) e++; else if (/untrusted touch/) f++; else if (/dispatch is disabled/) g++
+  else if (/[Dd]ropp|Not sending/) h++ }
+END { print t+0, a+0, b+0, c+0, e+0, f+0, g+0, h+0 }
+```
+
+- Son: líneas leídas, sin ventana, caducado, en pausa, no responde, tapado por otra app, entrada desactivada y otro motivo. Los nombres los pone el guion.
+- Si no son ocho números, o las líneas leídas son 0, dice «no se lee». Nunca un cero falso, y nunca hace fallar la prueba.
+- Una sola llamada, la del toque perdido. No se añade nada antes del toque.
+
+He probado ese `awk` con líneas inventadas de las dos versiones, fuera del repositorio, y cuenta cada motivo en su sitio. No lo he probado en un emulador.
+
+**Tests, en rojo antes:**
+
+- Las líneas de Android 13 y 16, cada una en su motivo. Las de antes del toque y las de otra etiqueta no cuentan.
+- Una línea con el nombre de una ventana no deja salir ese nombre.
+- Un registro vacío da «no se lee».
+- Que `por_que_se_perdio`, tal como venía, lo rechace la guarda.
+
+### 2. Sí, el límite cambia la lectura
+
+Se retira «si Android lo entregó, el fallo está en la app». Ahora:
+
+| Toques | Tapados | Motivo de Android | Qué quiere decir |
+|---|---|---|---|
+| 0 | 0 | Alguno | Android lo descartó. Se espera a lo que diga ese motivo |
+| 0 | 0 | Ninguno, o no se lee | **No se sabe.** No se afirma nada |
+| 1 o más | 1 o más | – | Llegó con otra ventana encima, y la app lo ignora a propósito. Se mira qué ventana era |
+| 1 o más | 0 | – | Llegó y el botón no lo tomó. Se mira la app de prueba, y si a Clavero le pasa lo mismo nada más abrirse |
+
+Los números de Android valen solo para el rato desde el toque. Si hay más de un motivo, se apuntan todos y no se elige uno.
+
+### 3. Lo demás
+
+- `8ab0d3af` se une.
+- **La cuenta de verdes no cambia:** no se toca el núcleo ni lo que FA0-10 exige. La #213 sigue siendo el primero.
+- Va en la siguiente CI, sin retrasar la 3.4. Si no llega a tiempo, la CI sale sin esto.
+- Si el toque se repite, vuelve al director con esa fila de la tabla.
+
+**Coste si me equivoco:** un número que no aclara nada y otra CI. No puede dar un verde falso: ni la línea ni los números deciden nada.
+
+**Quién:** el autor de `8ab0d3af`.
+
+**Revisión experto-seguridad-cripto:** del registro del sistema siguen saliendo solo números, también en un guion de prueba.
+
+**Revisión Ingeniero Móvil Senior:** el recuento va en la actividad de la variante, antes del filtro de ventanas encima. `app/src/main` no cambia.
+
+**Revisión Doctor Rust PhD:** no se toca `nucleo/`.
+
+**Textos para el Abogado Digital (revisión final):** ninguno; esa pantalla no se publica.
+
+### Para `progress.md`
+
+- **Ruling R65-6 (24-12-2026):** no se admite sacar líneas enteras de logcat por el toque perdido; el parche `r65-5-toque-perdido.diff` no se une. La app de prueba enseña cuántos toques le llegan y cuántos tapados, contados en `dispatchTouchEvent`, antes de `filterTouchesWhenObscured`. Del registro sale solo cuántos descartes de `InputDispatcher` hay de cada motivo de una lista cerrada (`motivos_del_toque`, en `detectors`), también los «Not sending touch…», que `Dropp` no veía. Se corrige R65-5: con 0 toques y ningún motivo, no se sabe; con toques tapados, la app los ignora a propósito; con toques sin tapar, se mira la app de prueba. Nada de esto decide el resultado ni cambia la cuenta de verdes. Va en la siguiente CI si llega a tiempo. `8ab0d3af` se une.
