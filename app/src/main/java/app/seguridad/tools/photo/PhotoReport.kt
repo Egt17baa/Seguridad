@@ -35,10 +35,6 @@ class PhotoFailure(message: String) : Exception(message)
 /** The HEIF and AVIF brands: still images (also read by the JPEG trailer check, N2 of the F6 re-review). */
 internal val HEIF_BRANDS = setOf("heic", "heix", "hevc", "heim", "heis", "mif1", "msf1", "avif")
 
-/** AVIF brands, still and sequence, and the HEVC ones that make a file decodable as HEIC whatever else it lists. */
-private val AVIF_BRANDS = setOf("avif", "avis")
-private val HEVC_BRANDS = setOf("heic", "heix", "hevc", "heim", "heis", "hevx")
-
 private fun ByteArray.at(i: Int, vararg v: Int) = size >= i + v.size && v.indices.all { this[i + it] == v[it].toByte() }
 private fun ByteArray.ascii(i: Int, s: String) = at(i, *IntArray(s.length) { s[it].code })
 
@@ -62,13 +58,4 @@ fun detectFormat(head: ByteArray): PhotoFormat? = when {
     head.at(0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> PhotoFormat.PNG
     head.ascii(0, "RIFF") && head.ascii(8, "WEBP") -> PhotoFormat.WEBP
     else -> ftypBrands(head)?.let { brands -> if (brands.any { it in HEIF_BRANDS }) PhotoFormat.HEIF else null }
-}
-
-/**
- * True for an AVIF in the HEIF family (an `avif`/`avis` brand and no HEVC one). Android decodes AVIF only from
- * Android 12 (API 31), so before that it is «no admitido», not «dañado».
- */
-fun isAvif(head: ByteArray): Boolean {
-    val brands = ftypBrands(head) ?: return false
-    return brands.any { it in AVIF_BRANDS } && brands.none { it in HEVC_BRANDS }
 }

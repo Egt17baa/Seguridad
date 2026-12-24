@@ -38,10 +38,6 @@ private fun clearAfterMs(context: Context): Long {
     return seconds * 1_000L
 }
 
-private fun ClipboardManager.wipe() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) clearPrimaryClip() else setPrimaryClip(ClipData.newPlainText("", ""))
-}
-
 /**
  * Copies [text] marked as sensitive (hidden in the keyboard's clipboard preview) and clears it after the chosen time if
  * unchanged. On Android 8 to 12 (no EXTRA_IS_SENSITIVE) the first copy waits for the A14 notice at the root of the app
@@ -85,23 +81,21 @@ fun copySensitiveNow(context: Context, text: String) {
     // The application's: the timer below outlives any screen (F4 review M2).
     val cm = context.applicationContext.getSystemService(ClipboardManager::class.java) ?: return
     val clip = ClipData.newPlainText(CLIP_LABEL, text)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-    }
+    clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
     cm.setPrimaryClip(clip)
     val wait = clearAfterMs(context)
     clipboardScope.launch {
         delay(wait)
-        // Hidden from us (Android 10+ hides the clipboard from an app without the input focus) or empty: clear it, never
+        // Hidden from us (Android hides the clipboard from an app without the input focus) or empty: clear it, never
         // leave a secret there. Readable: someone else's copy since then (an image, another app's text, labelled or not)
         // stays, and so does a newer copy of ours (another text). Text unreadable under our label: ours, cleared. The
-        // text is read only under our label (F4 re-review N1): reading another app's clip shows Android 12+'s toast.
+        // text is read only under our label (F4 re-review N1): reading another app's clip shows Android's toast.
         val desc = runCatching { cm.primaryClipDescription }.getOrNull()
         val clear = wipeOwnCopy(described = desc != null, seenLabel = desc?.label) {
             runCatching { cm.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull().let { it == null || it == text }
         }
         if (clear) {
-            val _ = runCatching { cm.wipe() }
+            val _ = runCatching { cm.clearPrimaryClip() }
         }
     }
 }
@@ -135,14 +129,14 @@ fun clearStaleCopy(context: Context) {
     reopenedCopyTimer?.cancel()
     reopenedCopyTimer = null
     if (wait == 0L) {
-        val _ = runCatching { cm.wipe() }
+        val _ = runCatching { cm.clearPrimaryClip() }
         return
     }
     reopenedCopyTimer = clipboardScope.launch {
         delay(wait)
         val now = runCatching { cm.primaryClipDescription }.getOrNull()
         if (wipeOwnCopy(described = now != null, seenLabel = now?.label) { now?.timestamp == copiedAt }) {
-            val _ = runCatching { cm.wipe() }
+            val _ = runCatching { cm.clearPrimaryClip() }
         }
     }
 }

@@ -787,7 +787,7 @@ private fun EmptyVaultActions(onNew: () -> Unit, onImport: () -> Unit, onImportO
 }
 
 /**
- * 2.0, task 6: the bar of the selection, at the bottom of the list (a glass panel, blurred from Android 12): how many,
+ * 2.0, task 6: the bar of the selection, at the bottom of the list (a glass panel, blurred): how many,
  * «Seleccionar todo» (what the list shows), «Mover a carpeta», «Etiquetar», «Favorita» and «Papelera» (asked first).
  */
 @OptIn(ExperimentalLayoutApi::class)

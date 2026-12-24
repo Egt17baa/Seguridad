@@ -24,16 +24,6 @@ class QrImageSizeTest {
     }
 
     @Test
-    fun sampleSizeIsTheSmallestPowerOfTwoThatFits() {
-        assertEquals(1, qrSampleSize(2048, 2048))
-        assertEquals(2, qrSampleSize(2049, 10))
-        assertEquals(2, qrSampleSize(4096, 4096))
-        // libjpeg rounds each side up: 4097 / 2 is 2049.
-        assertEquals(4, qrSampleSize(4097, 1))
-        assertEquals(16, qrSampleSize(32768, 32768))
-    }
-
-    @Test
     fun randomSizesStayWithinTheLimit() {
         val r = Random(7)
         repeat(5000) {
@@ -46,10 +36,6 @@ class QrImageSizeTest {
                 assertTrue("$w×$h → $t", t.first in 1..MAX_QR_DECODE_SIDE && t.second in 1..MAX_QR_DECODE_SIDE)
                 assertTrue("$w×$h → $t", t.first == MAX_QR_DECODE_SIDE || t.second == MAX_QR_DECODE_SIDE)
             }
-            val s = qrSampleSize(w, h)
-            fun fits(s: Int) = (w + s - 1) / s <= MAX_QR_DECODE_SIDE && (h + s - 1) / s <= MAX_QR_DECODE_SIDE
-            assertTrue(fits(s))
-            assertTrue(s == 1 || !fits(s / 2))
         }
     }
 

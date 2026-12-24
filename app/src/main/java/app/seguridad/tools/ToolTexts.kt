@@ -162,16 +162,6 @@ const val PHOTO_TOO_LARGE =
     "La foto es demasiado grande para convertirla: pasa de 260 megapíxeles o de 32.768 píxeles de lado. No se ha " +
         "guardado nada."
 
-/**
- * M-3: [PHOTO_UNSUPPORTED] suggests HEIC, which needs ImageDecoder (Android 9, API 28); minSdk is 26. Below it the
- * screens show this one instead. The pure code still throws [PHOTO_UNSUPPORTED]: only the text shown changes.
- */
-const val PHOTO_UNSUPPORTED_BEFORE_ANDROID_9 =
-    "Este formato no se admite en este móvil. Usa una foto JPEG, PNG o WebP: las HEIC necesitan Android 9 o posterior."
-
-/** The unsupported-format text for Android API [sdk] (Build.VERSION.SDK_INT): HEIC only where it can be converted. */
-fun photoUnsupportedText(sdk: Int): String = if (sdk >= 28) PHOTO_UNSUPPORTED else PHOTO_UNSUPPORTED_BEFORE_ANDROID_9
-
 /** Anexo: «Al terminar»; [list] replaces «[lista]». */
 fun photoDoneText(list: String) =
     "Copia lista, sin estos datos: $list. El original no se ha tocado y sigue teniéndolos: comparte la copia, no el original."
@@ -245,8 +235,7 @@ const val REDACT_DOWNSCALED =
     "La imagen es muy grande y se ha reducido a unos 24 megapíxeles para poder editarla. La copia tendrá ese tamaño."
 
 /**
- * «Si se reduce» with the size it really has: [REDACT_DOWNSCALED] at 24. Android 8 (no ImageDecoder) can only halve
- * the sides, so there it may be fewer (6 at the least), and the annex number would not be true.
+ * «Si se reduce» with the size it really has: [REDACT_DOWNSCALED] at 24.
  */
 fun redactDownscaledText(megapixels: Int) =
     "La imagen es muy grande y se ha reducido a unos $megapixels megapíxeles para poder editarla. La copia tendrá ese " +
@@ -747,7 +736,7 @@ val ALL_TOOL_TEXTS: List<String> = listOf(
     PHOTO_DONE_CONVERTED, PHOTO_DONE_SHORT, "$PHOTO_DONE_CONVERTED $PHOTO_ICC_KEPT.", PHOTO_NOTHING_FOUND,
     PHOTO_HEIF_NOTICE, PHOTO_FILE_NAME_NOTE, PHOTO_SAVE_COPY, SHARE,
     PHOTO_TOO_BIG, PHOTO_TOO_LARGE, PHOTO_SAVE_FAILED, PHOTO_SHARE_FAILED, PHOTO_LOST, photoDoneText("[lista]"),
-    PHOTO_DAMAGED, PHOTO_UNSUPPORTED, PHOTO_UNSUPPORTED_BEFORE_ANDROID_9,
+    PHOTO_DAMAGED, PHOTO_UNSUPPORTED,
     REDACT_TOOL_TITLE, REDACT_TOOL_SUBTITLE, REDACT_EXPLANATION, REDACT_LIMITS, REDACT_DOWNSCALED, redactDownscaledText(6),
     REDACT_PICK, REDACT_PICK_OTHER, REDACT_OPENING, REDACT_RENDERING, REDACT_UNDO, REDACT_REDO, REDACT_TOO_BIG,
     REDACT_TOO_LARGE, REDACT_CHANGED, REDACT_DAMAGED, REDACT_COPY_FAILED, REDACT_LOST,

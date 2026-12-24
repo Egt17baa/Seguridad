@@ -124,7 +124,7 @@ class CapsuleColorsTest {
     }
 
     @Test fun highContrastAndReducedTransparencyMakeTheCapsuleOpaque() {
-        for (st in ThemeStyle.entries) for (p in NAMED_PALETTES) for (dark in listOf(true, false)) for (sdk in listOf(30, 35)) {
+        for (st in ThemeStyle.entries) for (p in NAMED_PALETTES) for (dark in listOf(true, false)) for (sdk in listOf(33, 35)) {
             for ((high, reduce) in listOf(true to false, false to true, true to true)) {
                 val l = look(st, p, dark = dark, high = high, reduce = reduce, sdk = sdk)
                 for (blurNow in listOf(true, false)) assertEquals("$st $p dark=$dark alto=$high reduce=$reduce", 1f, l.alpha(PanelLevel.CAPSULE, blurNow))
@@ -143,9 +143,9 @@ class CapsuleColorsTest {
         }
     }
 
-    /** The capsule blurs like a bar: from Android 12, never with opaque panels; without the blur it is more opaque. */
+    /** The capsule blurs like a bar: never with opaque panels; without the blur it is more opaque. */
     @Test fun theCapsuleBlursLikeABar() {
-        for (st in ThemeStyle.entries) for (sdk in listOf(30, 31, 35)) {
+        for (st in ThemeStyle.entries) for (sdk in listOf(33, 34, 35)) {
             val l = look(st, PaletteId.NIGHT, dark = true, sdk = sdk)
             assertEquals("$st $sdk", l.blurs(PanelLevel.BAR), l.blurs(PanelLevel.CAPSULE))
         }

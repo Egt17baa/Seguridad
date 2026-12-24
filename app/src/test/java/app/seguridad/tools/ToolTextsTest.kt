@@ -86,7 +86,7 @@ class ToolTextsTest {
         // The number of texts of each section, exactly: a text that loses its «» would no longer be checked.
         val expected = linkedMapOf(
             "Limpiar foto" to 17, "Tachar en imagen" to 3, "Inspector de QR" to 19, "PIN y códigos" to 2,
-            "Respuestas inventadas" to 6, "StrongBox y pendientes" to 7, "Textos añadidos después del dictamen" to 68, // 2.1.2: +2, R-1 of the Abogado's final ruling
+            "Respuestas inventadas" to 6, "StrongBox y pendientes" to 7, "Textos añadidos después del dictamen" to 67, // 2.1.2: +2, R-1 of the Abogado's final ruling; 3.0: -1, R34-2
             "Textos de la app que no estaban en el dictamen" to 175, // 1.4.2: +45, «Texto mínimo» (with the code review, the audit and the Abogado)
         )
         val sections = annexSections()
@@ -140,21 +140,8 @@ class ToolTextsTest {
     }
 
     @Test
-    fun theUnsupportedFormatTextNamesHeicOnlyWhereItCanBeConverted() {
-        // HEIC needs ImageDecoder (Android 9, API 28); minSdk is 26, where the text must not suggest it.
-        assertEquals(PHOTO_UNSUPPORTED, photoUnsupportedText(28))
-        assertEquals(PHOTO_UNSUPPORTED, photoUnsupportedText(35))
-        for (sdk in listOf(26, 27)) {
-            val t = photoUnsupportedText(sdk)
-            assertFalse(t, "HEIC" in t.substringBefore(":"))
-            assertEquals(PHOTO_UNSUPPORTED_BEFORE_ANDROID_9, t)
-        }
-        assertEquals(
-            "Este formato no se admite en este móvil. Usa una foto JPEG, PNG o WebP: las HEIC necesitan Android 9 o posterior.",
-            PHOTO_UNSUPPORTED_BEFORE_ANDROID_9,
-        )
-        assertTrue(PHOTO_UNSUPPORTED_BEFORE_ANDROID_9 in ALL_TOOL_TEXTS)
-        // AVIF (API 31) is never offered: from Android 9 to 11 the text names only formats that work there.
+    fun theUnsupportedFormatTextNamesHeicAndNotAvif() {
+        assertTrue("HEIC" in PHOTO_UNSUPPORTED)
         assertFalse("AVIF" in PHOTO_UNSUPPORTED)
     }
 
@@ -249,7 +236,7 @@ class ToolTextsTest {
 
     @Test
     fun downscaleTextIsTheAnnexOneAt24Megapixels() {
-        // ImageDecoder reduces to about 24 MP (the annex text); Android 8 halves the sides, so it says the real size.
+        // ImageDecoder reduces to about 24 MP (the annex text); another size is said as it is.
         assertEquals(REDACT_DOWNSCALED, redactDownscaledText(24))
         assertEquals(
             "La imagen es muy grande y se ha reducido a unos 6 megapíxeles para poder editarla. La copia tendrá ese tamaño.",

@@ -51,7 +51,7 @@ fun ThemeMode.isDark(): Boolean = when (this) {
 }
 
 /**
- * The app's theme from [settings]: the mode, the style, the palette (the wallpaper's colours from Android 12, read from
+ * The app's theme from [settings]: the mode, the style, the palette (the wallpaper's colours, read from
  * the dynamic colour Android works out), «Reducir transparencias» and «Alto contraste»; and the background behind it all.
  * [multiWindow]: the activity is in split screen or a floating window (MainActivity follows it), where «Transparente»
  * does not show the wallpaper (2.1, Aspecto, branch review I-1).
@@ -78,10 +78,10 @@ fun ProvideLook(look: Look, content: @Composable () -> Unit) {
     }
 }
 
-/** The two hues Android works out from the wallpaper (its dynamic colour), only with that palette and from Android 12. */
+/** The two hues Android works out from the wallpaper (its dynamic colour), only with that palette. */
 @Composable
 private fun wallpaperFromSystem(palette: PaletteId, dark: Boolean): WallpaperSeeds? {
-    if (palette != PaletteId.WALLPAPER || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    if (palette != PaletteId.WALLPAPER) return null
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     return remember(dark, configuration) {

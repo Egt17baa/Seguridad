@@ -1084,34 +1084,77 @@ class PlatformSourcesTest {
     }
 
     /**
-     * 2.0, task 5 bis: the blur (RenderEffect) only from Android 12 (API 31) and only in ui/theme/Glass.kt, inside one
-     * function marked for API 31 whose every call is behind the version check. Which panels blur (bars, dialogs, never the
-     * rows) is GlassContrastTest's; this is the part the JVM cannot run.
+     * 2.0, task 5 bis: the blur (RenderEffect) only in ui/theme/Glass.kt, inside one function, called only by the panel that
+     * blurs. Which panels blur (bars, dialogs, never the rows) is GlassContrastTest's; this is the part the JVM cannot run.
+     * 3.0, R34-2: without the version check of Android 12, below what the app needs.
      */
-    @Test fun blurOnlyFromApi31() {
+    @Test fun blurOnlyInOneFunctionOfGlass() {
         val blurApi = Regex("""\b(BlurEffect|RenderEffect|renderEffect|setRenderEffect)\b|\.blur\(""")
         val users = mainDir().walkTopDown().filter { it.isFile && it.extension == "kt" }
             .filter { f -> blurApi.containsMatchIn(blank(f.readText()).lines().filterNot { it.trimStart().startsWith("import") }.joinToString("\n")) }
             .map { it.name }.toList()
         assertEquals(listOf("Glass.kt"), users)
         val glass = blank(main("ui/theme/Glass.kt"))
-        val fn = Regex("""@RequiresApi\(Build\.VERSION_CODES\.S\)\s+private fun (\w+)\(""").find(glass) ?: error("no API 31 function")
-        val name = fn.groupValues[1]
-        // The function: from its annotation to the brace that closes its body (its signature has no braces).
+        val name = "blurredBackdrop"
+        val fn = Regex("""private fun $name\(""").find(glass) ?: error("no $name")
+        // The function: from its name to the brace that closes its body (its signature has no braces).
         val body = fn.range.first until closing(glass, glass.indexOf('{', fn.range.last))
         val outside = blurApi.findAll(glass).filter { it.range.first !in body }
             .filterNot { glass.substring(glass.lastIndexOf('\n', it.range.first) + 1, it.range.first).trimStart().startsWith("import") }.toList()
         assertTrue("blur API outside $name: ${outside.map { it.value }}", outside.isEmpty())
-        val src = main("ui/theme/Glass.kt")
         val calls = Regex("""\b$name\(""").findAll(glass).filter { it.range.first !in body }.toList()
-        assertTrue("$name is called", calls.isNotEmpty())
-        for (c in calls) {
-            val line = src.substring(src.lastIndexOf('\n', c.range.first) + 1, src.indexOf('\n', c.range.first))
-            assertTrue("not behind the version check: $line", "Build.VERSION.SDK_INT >= Build.VERSION_CODES.S" in line)
-        }
-        // lookFor decides the blur from the version it is given, and the activity gives it the phone's.
-        assertTrue("blur = !opaque && sdk >= Build.VERSION_CODES.S" in code("ui/theme/Glass.kt"))
+        assertEquals("$name is called once", 1, calls.size)
+        assertTrue("val layer = if (ready) blurredBackdrop(this, look, backdrop, at) else null" in code("ui/theme/Glass.kt"))
+        // lookFor gives the blur to every look that is not opaque, and the activity gives it the phone's version (Android 14).
+        assertTrue("blur = !opaque," in code("ui/theme/Glass.kt"))
         assertTrue("sdk = Build.VERSION.SDK_INT" in code("ui/theme/Theme.kt"))
+    }
+
+    /**
+     * 3.0, R34-2: the app needs Android 13, so nothing in app/src/main compares the phone's version with 33 or less, nor asks
+     * for an API of then, nor has a resource folder for it. Only the comparisons of Android 14 or later stay
+     * (SecureWindow.kt, «Transparente»). What this cannot read (another operand, `in`, `when`) is refused, not let through.
+     */
+    @Test fun noBranchForAnAndroidTheAppIsNotInstalledOn() {
+        val found = mainDir().walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java") }
+            .flatMap { f -> oldVersionBranches(blank(f.readText())).map { "${f.name}: $it" } }.toList()
+        assertTrue(found.joinToString("\n"), found.isEmpty())
+        val res = File(mainDir(), "../../../res").canonicalFile
+        val folders = res.list().orEmpty().toList()
+        assertTrue(folders.toString(), "values" in folders)
+        val old = folders.filter { d -> Regex("""-v(\d+)$""").find(d)?.let { it.groupValues[1].toInt() <= 33 } == true }
+        assertTrue(old.toString(), old.isEmpty())
+        // The guard sees each way of writing one, and lets the ones of Android 14 through.
+        for (bad in listOf(
+            "if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) a()", "if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) a()",
+            "if (SDK_INT > 32) a()", "if (28 <= Build.VERSION.SDK_INT) a()", "if (VERSION_CODES.P > Build.VERSION.SDK_INT) a()",
+            "if (Build.VERSION.SDK_INT ==\n 33) a()", "if (Build.VERSION.SDK_INT >= OTHER) a()", "if (Build.VERSION.SDK_INT in 26..40) a()",
+            "if (Build.VERSION.SDK_INT !in 26..40) a()", "when (Build.VERSION.SDK_INT) { }", "@RequiresApi(Build.VERSION_CODES.P)", "@RequiresApi(31)",
+        )) assertEquals(bad, 1, oldVersionBranches(bad).size)
+        for (good in listOf(
+            "if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) a()", "if (Build.VERSION.SDK_INT < TRANSPARENT_MIN_SDK) a()",
+            "if (Build.VERSION.SDK_INT >= 34) a()", "a(sdk = Build.VERSION.SDK_INT, b)", "@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)",
+        )) assertEquals(good, emptyList<String>(), oldVersionBranches(good))
+    }
+
+    /** The comparisons of SDK_INT in [code] (without comments or texts) that are not with Android 14 or later. */
+    private fun oldVersionBranches(code: String): List<String> {
+        val sdk = """(?:[\w.]+\.)?\bSDK_INT\b"""
+        val operand = """[\w.]+"""
+        val compared = Regex("""$sdk\s*(?:[<>]=?|[!=]=)\s*($operand)|($operand)\s*(?:[<>]=?|[!=]=)\s*$sdk""")
+        val asked = Regex("""@(?:RequiresApi|TargetApi)\(\s*(?:\w+\s*=\s*)?($operand)""")
+        val unread = Regex("""$sdk\s*!?in\b|when\s*\([^)]*\bSDK_INT\b""")
+        val old = (compared.findAll(code) + asked.findAll(code))
+            .filter { m -> androidVersion(m.groupValues.drop(1).first { it.isNotEmpty() }).let { it == null || it <= 33 } }
+        return (old + unread.findAll(code)).map { it.value }.toList()
+    }
+
+    /** The API level [operand] names: a number, a Build.VERSION_CODES or the constant of «Transparente»; null for anything else. */
+    private fun androidVersion(operand: String): Int? = operand.toIntOrNull() ?: when {
+        operand == "TRANSPARENT_MIN_SDK" -> app.seguridad.ui.theme.TRANSPARENT_MIN_SDK
+        "VERSION_CODES." in operand ->
+            runCatching { android.os.Build.VERSION_CODES::class.java.getField(operand.substringAfterLast('.')).getInt(null) }.getOrNull()
+        else -> null
     }
 
     /**

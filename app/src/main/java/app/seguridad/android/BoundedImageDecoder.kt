@@ -4,8 +4,6 @@ package app.seguridad.android
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.os.Build
-import androidx.annotation.RequiresApi
 import app.seguridad.tools.ImageTooLarge
 import app.seguridad.tools.redact.declaredSizeAllowed
 import app.seguridad.tools.redact.decodedSizeAllowed
@@ -28,7 +26,6 @@ internal class BoundedBitmap(val bitmap: Bitmap, val downscaled: Boolean)
  *   (the bitmap recycled, the caller's [invalidSize] thrown), never handed on.
  * What it throws otherwise (a damaged file, an OutOfMemoryError) is left to the caller to map, as before.
  */
-@RequiresApi(Build.VERSION_CODES.P)
 internal fun decodeBounded(bytes: ByteArray, invalidSize: () -> Exception, targetSize: (Int, Int) -> Pair<Int, Int>?): BoundedBitmap {
     var downscaled = false
     val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->

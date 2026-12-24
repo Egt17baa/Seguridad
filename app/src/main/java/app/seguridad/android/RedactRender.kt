@@ -3,14 +3,10 @@
 package app.seguridad.android
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
-import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.core.graphics.createBitmap
 import app.seguridad.tools.ImageOutOfMemory
 import app.seguridad.tools.ImageTooLarge
@@ -21,11 +17,9 @@ import app.seguridad.tools.photo.PhotoCleaner
 import app.seguridad.tools.photo.PhotoFailure
 import app.seguridad.tools.photo.PhotoFormat
 import app.seguridad.tools.photo.detectFormat
-import app.seguridad.tools.photo.isAvif
 import app.seguridad.tools.redact.Box
 import app.seguridad.tools.redact.declaredSizeAllowed
 import app.seguridad.tools.redact.decodedSizeAllowed
-import app.seguridad.tools.redact.redactSampleSize
 import app.seguridad.tools.redact.redactTargetSize
 import java.io.ByteArrayOutputStream
 
@@ -37,26 +31,21 @@ class RedactSource(val bitmap: Bitmap, val format: PhotoFormat, val downscaled: 
 
 /**
  * Decodes [bytes] (already limited to MAX_IMAGE_BYTES) for «Tachar». The format comes from the content, never from
- * the name or the type the picker gives.
- * - Android 9 and later: ImageDecoder, which applies the EXIF orientation, with setTargetSize above the pixel limit.
- * - Android 8: BitmapFactory with inSampleSize, and the JPEG's EXIF orientation applied with a Matrix.
+ * the name or the type the picker gives. ImageDecoder applies the EXIF orientation, with setTargetSize above the pixel limit.
  *
- * Fails closed with [PhotoFailure]: [PHOTO_UNSUPPORTED] for an unknown format, HEIC before Android 9 and AVIF before
- * Android 12; [PHOTO_DAMAGED] for anything else; [ImageOutOfMemory] when the Java heap runs out. A header that declares more than
- * declaredSizeAllowed accepts throws [ImageTooLarge] before any pixel is inflated. Whatever the preview shows is what
+ * Fails closed with [PhotoFailure]: [PHOTO_UNSUPPORTED] for an unknown format; [PHOTO_DAMAGED] for
+ * anything else; [ImageOutOfMemory] when the Java heap runs out. A header that declares more than declaredSizeAllowed
+ * accepts throws [ImageTooLarge] before any pixel is inflated. Whatever the preview shows is what
  * the copy gets: both come from this one bitmap.
  */
 fun decodeForRedaction(bytes: ByteArray): RedactSource {
     val format = detectFormat(bytes) ?: throw PhotoFailure(PHOTO_UNSUPPORTED)
-    if (format == PhotoFormat.HEIF && Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw PhotoFailure(PHOTO_UNSUPPORTED)
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && isAvif(bytes)) throw PhotoFailure(PHOTO_UNSUPPORTED)
     var bitmap: Bitmap? = null
     try {
-        val (decoded, downscaled) =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) withImageDecoder(bytes) else withBitmapFactory(bytes, format)
+        val (decoded, downscaled) = withImageDecoder(bytes)
         bitmap = decoded
         // A decoder that ignored the requested size must not take the memory the limit is there to protect (decodeBounded
-        // checks it too; this also covers BitmapFactory on Android 8).
+        // checks it too).
         if (!decodedSizeAllowed(decoded.width, decoded.height)) {
             throw PhotoFailure(PHOTO_DAMAGED)
         }
@@ -87,50 +76,8 @@ fun decodeForRedaction(bytes: ByteArray): RedactSource {
  * the low-risk changes then are decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM) (API 28, avoids F16)
  * when info.isWideGamut or the image is 16-bit, or setTargetSampleSize(n) when that alone keeps under the limit.
  */
-@RequiresApi(Build.VERSION_CODES.P)
 private fun withImageDecoder(bytes: ByteArray): Pair<Bitmap, Boolean> =
     decodeBounded(bytes, invalidSize = { PhotoFailure(PHOTO_DAMAGED) }, targetSize = ::redactTargetSize).let { it.bitmap to it.downscaled }
-
-private fun withBitmapFactory(bytes: ByteArray, format: PhotoFormat): Pair<Bitmap, Boolean> {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw PhotoFailure(PHOTO_DAMAGED)
-    if (!declaredSizeAllowed(bounds.outWidth, bounds.outHeight)) throw ImageTooLarge()
-    val sample = redactSampleSize(bounds.outWidth, bounds.outHeight)
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = sample
-        inPreferredConfig = Bitmap.Config.ARGB_8888
-        inMutable = false
-    }
-    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: throw PhotoFailure(PHOTO_DAMAGED)
-    // Only the JPEG's orientation, as ImageDecoder does from Android 9. Cosmetic: the copy is made from what is shown.
-    val orientation = if (format == PhotoFormat.JPEG) runCatching { PhotoCleaner.inspect(bytes).orientation }.getOrDefault(1) else 1
-    val matrix = orientationMatrix(orientation) ?: return decoded to (sample > 1)
-    val upright = try {
-        Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, false)
-    } catch (e: Throwable) {
-        decoded.recycle()
-        throw e
-    }
-    if (upright !== decoded) decoded.recycle()
-    return upright to (sample > 1)
-}
-
-/** EXIF orientation 2..8 as a Matrix (1 or anything else: null, nothing to do). */
-private fun orientationMatrix(orientation: Int): Matrix? {
-    val m = Matrix()
-    when (orientation) {
-        2 -> m.setScale(-1f, 1f)
-        3 -> m.setRotate(180f)
-        4 -> m.setScale(1f, -1f)
-        5 -> { m.setRotate(90f); m.postScale(-1f, 1f) }
-        6 -> m.setRotate(90f)
-        7 -> { m.setRotate(-90f); m.postScale(-1f, 1f) }
-        8 -> m.setRotate(-90f)
-        else -> return null
-    }
-    return m
-}
 
 /**
  * The redacted copy: a new ARGB_8888 bitmap where [source] is drawn and **then** every box, in opaque black (alpha

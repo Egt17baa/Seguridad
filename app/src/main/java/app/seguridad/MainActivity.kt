@@ -4,7 +4,6 @@ package app.seguridad
 
 import android.content.Intent
 import android.graphics.Color
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -110,25 +109,12 @@ class MainActivity : FragmentActivity() {
      * other app. Losing the top position to it starts the same backstop as a picker ([AWAY_BACKSTOP_MS], counted from
      * this moment with «Al salir»; the app-wide idle ticker checks it), and «PIN y códigos» counts the time away. The
      * app's own dialogs and menus are windows of this activity and never change it; a picker or the scanner already has
-     * the backstop. Back on top, the time away is checked first, as in onStart. Android 10+; before, only one app is
-     * resumed, so onPause and onResume tell it.
+     * the backstop. Back on top, the time away is checked first, as in onStart.
      */
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
         if (!nucleoListo) return
         awayInMultiWindow(!isTopResumedActivity)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        if (!nucleoListo) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) awayInMultiWindow(true)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (!nucleoListo) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) awayInMultiWindow(false)
     }
 
     private fun awayInMultiWindow(away: Boolean) {

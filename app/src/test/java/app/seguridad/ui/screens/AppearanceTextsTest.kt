@@ -51,14 +51,14 @@ class AppearanceTextsTest {
 
     /**
      * 2.1.1, tarea 4 (O-6 del dictamen del principio, con la opción B del dueño): la barra de abajo flota sobre el fondo de
-     * la app, nunca sobre el contenido; desde Android 12 difumina, como las demás barras, el fondo de la app. Sin «siempre»
+     * la app, nunca sobre el contenido; difumina, como las demás barras, el fondo de la app. Sin «siempre»
      * más translúcida (m-2 de la tarea 1) ni pastilla que «se funde» (m-5 de la tarea 2).
      */
     @Test fun styleMoreSaysWhatTheBottomBarDoes() {
         assertEquals(
-            "En «Cristal», «Vidrio» y «Transparente», la barra de abajo flota sobre el fondo de la app. Desde Android 12, " +
-                "esa barra, las demás barras y los diálogos difuminan el fondo de la app que tienen detrás; en Android 8 a 11 " +
-                "son más opacos. «Degradado» tiene la misma barra flotante, opaca. «Degradado» y «Sólido» no tienen " +
+            "En «Cristal», «Vidrio» y «Transparente», la barra de abajo flota sobre el fondo de la app. Esa barra, " +
+                "las demás barras y los diálogos difuminan el fondo de la app que tienen detrás. " +
+                "«Degradado» tiene la misma barra flotante, opaca. «Degradado» y «Sólido» no tienen " +
                 "transparencias. «Reducir transparencias» y «Alto contraste» hacen opacos todos los paneles, y «Alto " +
                 "contraste» quita también los bordes iluminados de «Vidrio».",
             STYLE_MORE,
@@ -115,7 +115,7 @@ class AppearanceTextsTest {
         assertTrue(screen, "styleShort(settings.style)" !in screen && "styleMore(settings.style)" !in screen)
     }
 
-    /** F-1, owner decision (b): the line before Android 14, like the one of the wallpaper's colours before Android 12. */
+    /** F-1, owner decision (b): the line before Android 14. */
     @Test fun theLineOfTransparentBeforeAndroid14() {
         assertEquals("«Transparente», desde Android 14.", TRANSPARENT_FROM_14)
         assertTrue(ForbiddenWords.problems(TRANSPARENT_FROM_14).isEmpty())

@@ -4,7 +4,6 @@ package app.seguridad.ui.theme
 
 import android.animation.ValueAnimator
 import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -63,7 +62,7 @@ import kotlin.math.min
 /*
  * 2.0, task 5 bis: «Cristal» (design «Aspecto «Cristal», temas y logo»). Only the general technique (O-C3): the app draws
  * its own background (a gradient and three still blobs, no image, no permission), the panels are its surface colour,
- * translucent, with a lighter edge and a highlight at the top; from Android 12 the bars, the dialogs and the sheets draw
+ * translucent, with a lighter edge and a highlight at the top; the bars, the dialogs and the sheets draw
  * that background again under themselves, blurred and cut to the panel. No refraction, no lens, no shapes that melt.
  */
 
@@ -77,7 +76,7 @@ import kotlin.math.min
 
 /**
  * The look on screen: the [colors] of the palette, the [style], whether the panels are [opaque] («Sólido», «Degradado»,
- * «Reducir transparencias» or «Alto contraste»), whether the bars and overlays [blur] (Android 12+ and not opaque) and
+ * «Reducir transparencias» or «Alto contraste»), whether the bars and overlays [blur] (when not opaque) and
  * whether the wallpaper is behind the app ([wallpaperBehind]: «Transparente» only, not opaque and not in split screen or
  * a floating window); [multiWindow] when the activity is in one of those (the preview of Ajustes asks it again).
  */
@@ -170,14 +169,14 @@ fun lookFor(
     val colors = colorsFor(palette, custom, dark, highContrast, wallpaper, colorStyle)
     return Look(
         colors, style, opaque,
-        blur = !opaque && sdk >= Build.VERSION_CODES.S,
+        blur = !opaque,
         wallpaperBehind = wallpaperBehind,
         multiWindow = multiWindow,
     )
 }
 
 internal val LocalLook = staticCompositionLocalOf {
-    lookFor(ThemeStyle.GLASS, PaletteId.NIGHT, null, reduceTransparency = false, highContrast = false, dark = true, sdk = 26)
+    lookFor(ThemeStyle.GLASS, PaletteId.NIGHT, null, reduceTransparency = false, highContrast = false, dark = true, sdk = 33)
 }
 
 /** The look on screen. */
@@ -341,8 +340,8 @@ fun GlassPanel(modifier: Modifier = Modifier, level: PanelLevel = PanelLevel.CAR
 
 /**
  * Draws a glass panel of [level] with [shape] behind what this modifies: its translucent colour, the highlight at the top
- * and the edge (the bars, a thin line above and below). A bar or an overlay on Android 12+ first draws the app's
- * background again, blurred and cut to the panel; until it knows where it is (the first frame), and on Android 8 to 11,
+ * and the edge (the bars, a thin line above and below). A bar or an overlay first draws the app's
+ * background again, blurred and cut to the panel; until it knows where it is (the first frame),
  * it is more opaque instead ([Look.alpha]). Nothing in «Sólido» and «Degradado»: the Material component keeps its own
  * colour. «Vidrio» ([Look.strong]) draws its highlight down to 0.7 of the height, its edge as a fixed gradient from the
  * top left (white) to the bottom right ([AppColors.border]; not with «Alto contraste», [litEdge]), and a soft shadow only
@@ -362,7 +361,7 @@ fun Modifier.glass(level: PanelLevel, shape: Shape): Modifier {
         val at = place.at
         val ready = blurs && at != null && backdrop.size != IntSize.Zero
         val alpha = look.alpha(level, blurNow = ready)
-        val layer = if (ready && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) blurredBackdrop(this, look, backdrop, at) else null
+        val layer = if (ready) blurredBackdrop(this, look, backdrop, at) else null
         val clip = Path().apply { addOutline(outline) }
         val fill = colors.panelColor(level).copy(alpha = alpha)
         val strong = look.strong
@@ -407,13 +406,12 @@ fun Modifier.glass(level: PanelLevel, shape: Shape): Modifier {
 }
 
 /**
- * The app's background as it is behind the panel at [at], blurred: a layer of the panel's size. Android 12+ only. In
+ * The app's background as it is behind the panel at [at], blurred: a layer of the panel's size. In
  * «Transparente» it is the layer alone at [Look.layerAlpha] ([drawAppBackground]), not the wallpaper: what shows through
  * it is whatever is already under the panel, the app's layer over the wallpaper and, behind a dialog or a sheet, the
  * screen's own content too, so it is dimmed again by this layer; the panel's opacity over that is the one the colours
  * measure (over the layer on pure white and pure black, and for a bar or an overlay, over anything).
  */
-@RequiresApi(Build.VERSION_CODES.S)
 private fun blurredBackdrop(scope: CacheDrawScope, look: Look, backdrop: Backdrop, at: Offset): GraphicsLayer {
     val layer = scope.obtainGraphicsLayer()
     val radius = with(scope) { 24.dp.toPx() }

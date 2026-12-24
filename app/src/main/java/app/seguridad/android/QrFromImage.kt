@@ -3,13 +3,9 @@
 package app.seguridad.android
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.os.Build
-import androidx.annotation.RequiresApi
 import app.seguridad.tools.ImageOutOfMemory
 import app.seguridad.tools.ImageTooLarge
 import app.seguridad.tools.qr.MAX_QR_DECODE_SIDE
-import app.seguridad.tools.qr.qrSampleSize
 import app.seguridad.tools.qr.qrTargetSize
 import app.seguridad.tools.redact.declaredSizeAllowed
 import com.google.zxing.BarcodeFormat
@@ -29,8 +25,8 @@ class QrImageUnreadable : Exception()
  * Nothing is saved and nothing is logged.
  * - The size the header declares is checked first (declaredSizeAllowed): over it, [ImageTooLarge], before any pixel is
  *   inflated.
- * - Decoded with both sides at most [MAX_QR_DECODE_SIDE]: ImageDecoder.setTargetSize from Android 9, BitmapFactory's
- *   inSampleSize on Android 8. A decoder that ignores the size requested is refused, not used.
+ * - Decoded with both sides at most [MAX_QR_DECODE_SIDE]: ImageDecoder.setTargetSize. A
+ *   decoder that ignores the size requested is refused, not used.
  * - Its pixels go to zxing through an [RGBLuminanceSource], with [MultiFormatReader] limited to QR_CODE and TRY_HARDER;
  *   a light-on-dark code is tried inverted. The Bitmap is recycled as soon as its pixels are copied.
  *
@@ -39,7 +35,7 @@ class QrImageUnreadable : Exception()
  */
 fun decodeQrFromImage(bytes: ByteArray): String? {
     val bitmap = try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) withImageDecoder(bytes) else withBitmapFactory(bytes)
+        decodeBounded(bytes, invalidSize = { QrImageUnreadable() }, targetSize = ::qrTargetSize).bitmap
     } catch (e: ImageTooLarge) {
         throw e
     } catch (e: QrImageUnreadable) {
@@ -84,20 +80,4 @@ private fun readQr(source: LuminanceSource): String? = try {
 } catch (e: RuntimeException) {
     // zxing on hostile pixels: a bug there is «no code», never a crash.
     null
-}
-
-@RequiresApi(Build.VERSION_CODES.P)
-private fun withImageDecoder(bytes: ByteArray): Bitmap =
-    decodeBounded(bytes, invalidSize = { QrImageUnreadable() }, targetSize = ::qrTargetSize).bitmap
-
-private fun withBitmapFactory(bytes: ByteArray): Bitmap {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw QrImageUnreadable()
-    if (!declaredSizeAllowed(bounds.outWidth, bounds.outHeight)) throw ImageTooLarge()
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = qrSampleSize(bounds.outWidth, bounds.outHeight)
-        inPreferredConfig = Bitmap.Config.ARGB_8888
-    }
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: throw QrImageUnreadable()
 }

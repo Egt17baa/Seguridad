@@ -33,7 +33,7 @@ enum class ThemeStyle {
 val STYLE_ORDER: List<ThemeStyle> =
     listOf(ThemeStyle.SOLID, ThemeStyle.GRADIENT, ThemeStyle.GLASS, ThemeStyle.GLASS_STRONG, ThemeStyle.TRANSPARENT)
 
-/** The palette: the six with a name, the colours Android takes from the wallpaper (Android 12+) and «Personalizado». */
+/** The palette: the six with a name, the colours Android takes from the wallpaper and «Personalizado». */
 @Serializable
 enum class PaletteId { NIGHT, OCEAN, FOREST, SUNSET, GRAPHITE, SAND, WALLPAPER, CUSTOM }
 
