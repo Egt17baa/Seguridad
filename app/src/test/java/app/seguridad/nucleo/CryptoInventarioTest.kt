@@ -693,6 +693,50 @@ class CryptoInventarioTest {
         const val IMPORTAR = "if (pw == null) withContext(Dispatchers.Default) { read() } else KdfLock.derive(Dispatchers.Default, read)"
     }
 
+    // --- Part 3, task 3.5: every entry of the bridge runs on ART ---
+
+    /** The variant's file whose calls are counted: what `PuenteSolo` runs, with CheckJNI and without it (fa0-10.sh). */
+    private val entradasDelPuente = File(repo, "app/src/pruebaAbort/java/app/seguridad/pruebaabort/EntradasDelPuente.kt")
+    private val puenteSolo = File(repo, "app/src/pruebaAbort/java/app/seguridad/pruebaabort/PuenteSolo.kt")
+
+    /** `Class.method` of each native method the bridge declares in [de], but the `probar*` ones, which the published .so does not have. */
+    private fun entradas(de: Map<String, String> = fuentes): List<String> = lineasDeCodigo(de).filter { it.first in delNucleo }.flatMap { (ruta, l) ->
+        Regex("""\bexternal fun (\w+)""").findAll(l).map { it.groupValues[1] }.filterNot { it.startsWith("probar") }.map { "${ruta.substringAfter('/').removeSuffix(".kt")}.$it" }
+    }
+
+    private fun sinLlamar(codigo: String, de: Map<String, String> = fuentes): List<String> {
+        val lineas = lineasDeCodigo(mapOf("" to codigo)).map { it.second }.filterNot { it.startsWith("import ") }
+        return entradas(de).filterNot { e -> lineas.any { Regex("""\b${Regex.escape(e)}\(""").containsMatchIn(it) } }
+    }
+
+    /** The checks of [codigo] (its `private fun x(): Boolean`) that are not once, and only once, in the list `ENTRADAS`. */
+    private fun fueraDeLaLista(codigo: String): List<String> {
+        val lineas = lineasDeCodigo(mapOf("" to codigo)).map { it.second }
+        val lista = lineas.dropWhile { !it.contains("val ENTRADAS") }.drop(1).takeWhile { it != ")" }
+        val comprueban = lineas.mapNotNull { Regex("""^private fun (\w+)\(\): Boolean\b""").find(it)?.groupValues?.get(1) }
+        assertTrue("the checks are read", comprueban.size > 10)
+        return comprueban.filter { f -> lista.count { Regex("""::$f\b""").containsMatchIn(it) } != 1 }
+    }
+
+    @Test
+    fun puenteSoloLlamaACadaEntrada() {
+        assertTrue("the four classes are read", entradas().map { it.substringBefore('.') }.toSet() == setOf("NucleoNativo") + CARRILES.split("|"))
+        val codigo = if (entradasDelPuente.isFile) entradasDelPuente.readText() else puenteSolo.readText()
+        assertEquals("every entry of the bridge is called on ART", emptyList<String>(), sinLlamar(codigo))
+        assertEquals("every check is in the list that runs", emptyList<String>(), fueraDeLaLista(codigo))
+        val principal = lineasDeCodigo(mapOf("" to puenteSolo.readText())).map { it.second }
+        assertEquals("PuenteSolo runs them", 1, principal.count { Regex("""\bcomprobarEntradas\(""").containsMatchIn(it) })
+        // It would see one that is missing: a call in a comment, and a new entry of the bridge.
+        assertEquals(listOf("NucleoPk.huella"), sinLlamar(codigo.replace("NucleoPk.huella(", "/* NucleoPk.huella( */ (")))
+        val conOtra = fuentes + ("nucleo/NucleoPk.kt" to fuentes.getValue("nucleo/NucleoPk.kt").replace("@JvmStatic external fun huella(", "@JvmStatic external fun otra(a: Int)\n    @JvmStatic external fun huella("))
+        assertEquals(listOf("NucleoPk.otra"), sinLlamar(codigo, conOtra))
+        // And a check that nobody runs: its line taken away, commented out, or a new one without it.
+        val linea = "    \"mensajes\" to ::mensajes,\n"
+        assertTrue("the line is there", linea in codigo)
+        for (otra in listOf("", "    // $linea", linea + linea)) assertEquals(listOf("mensajes"), fueraDeLaLista(codigo.replace(linea, otra)))
+        assertEquals(listOf("nueva"), fueraDeLaLista("$codigo\nprivate fun nueva(): Boolean = true\n"))
+    }
+
     // --- R8-1 to R8-3: no native call on the main thread (design, §7.2) ---
 
     /** From the brace that closes [apertura] (the text up to and with its «{») to its «}», in [codigo]. */
