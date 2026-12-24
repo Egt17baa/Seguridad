@@ -976,7 +976,7 @@ class WorkflowHardeningTest {
                 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="@NUCLEO_RUSTFLAGS"
                 for feature in test-rng:CLAVERO_FEATURE_TEST_RNG canario:CLAVERO_FEATURE_CANARIO prueba-abort:CLAVERO_FEATURE_PRUEBA_ABORT prueba-campo:CLAVERO_FEATURE_PRUEBA_CAMPO; do
                 nombre="@{feature%%:*}" marca="@{feature##*:}"
-                cargo ndk --platform 26 -t x86_64 -o "@RUNNER_TEMP/marcador-@nombre" build --release --locked --features "@nombre" --target-dir "target/marcador-@nombre"
+                cargo ndk --platform 33 -t x86_64 -o "@RUNNER_TEMP/marcador-@nombre" build --release --locked --features "@nombre" --target-dir "target/marcador-@nombre"
                 if salida="@(bash ../scripts/nucleo/comprobar-so.sh "@RUNNER_TEMP/marcador-@nombre/x86_64/libclavero_nucleo.so" 2>&1)"; then
                 echo "::error::comprobar-so.sh ha aceptado una .so de release con @nombre."
                 exit 1

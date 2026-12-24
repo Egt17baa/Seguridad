@@ -935,7 +935,7 @@ jobs:
           flags="-C link-arg=-Wl,-z,max-page-size=16384 --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup --remap-path-prefix=$PWD=/nucleo"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="$flags" CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="$flags" CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="$flags"
           echo "NUCLEO_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
-          cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$RUNNER_TEMP/jniLibs" build --release --locked
+          cargo ndk --platform 33 -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$RUNNER_TEMP/jniLibs" build --release --locked
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/arm64-v8a/libclavero_nucleo.so" aarch64-linux-android
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/armeabi-v7a/libclavero_nucleo.so" armv7-linux-androideabi
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/x86_64/libclavero_nucleo.so" x86_64-linux-android
@@ -1010,7 +1010,7 @@ jobs:
           export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="$NUCLEO_RUSTFLAGS"
           for feature in test-rng:CLAVERO_FEATURE_TEST_RNG canario:CLAVERO_FEATURE_CANARIO prueba-abort:CLAVERO_FEATURE_PRUEBA_ABORT prueba-campo:CLAVERO_FEATURE_PRUEBA_CAMPO; do
             nombre="${feature%%:*}" marca="${feature##*:}"
-            cargo ndk --platform 26 -t x86_64 -o "$RUNNER_TEMP/marcador-$nombre" build --release --locked --features "$nombre" --target-dir "target/marcador-$nombre"
+            cargo ndk --platform 33 -t x86_64 -o "$RUNNER_TEMP/marcador-$nombre" build --release --locked --features "$nombre" --target-dir "target/marcador-$nombre"
             if salida="$(bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/marcador-$nombre/x86_64/libclavero_nucleo.so" 2>&1)"; then
               echo "::error::comprobar-so.sh ha aceptado una .so de release con $nombre."
               exit 1

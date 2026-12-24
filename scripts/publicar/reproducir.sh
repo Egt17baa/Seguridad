@@ -49,7 +49,7 @@ done
 (
     cd nucleo
     CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" \
-        cargo ndk --platform 26 -t arm64-v8a -o "$carpeta/con-rutas" build --release --locked --target-dir "$carpeta/target-con-rutas"
+        cargo ndk --platform 33 -t arm64-v8a -o "$carpeta/con-rutas" build --release --locked --target-dir "$carpeta/target-con-rutas"
 )
 if salida="$(bash "$raiz/scripts/nucleo/comprobar-so.sh" "$carpeta/con-rutas/arm64-v8a/libclavero_nucleo.so" 2>&1)" \
     || ! grep -qF "carries the path of CARGO_HOME" <<< "$salida"; then
