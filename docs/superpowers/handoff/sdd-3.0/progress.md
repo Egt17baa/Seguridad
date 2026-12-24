@@ -867,3 +867,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **El plan de la parte 3, cerrado** (`1ca2e73a`), sin nada pendiente del director. Lo que falta para la primera tarea (bloque A: 3.4, 3.5 y 3.6, pasos 1 y 3) son las puertas de R42-4: `emulador` con Android 13 y con Android 16.
 - **CI #211, cerrada:** `emulador-campo` en verde en Android 13 y 16. En rojo, `jvm-check`, `medidas-arm64` y `ensayo-firma` (arreglados; en verde en la #212) y `emulador (4k33)`.
 - **CI #212:** `emulador (4k)` (Android 16) y `emulador-subida` (el caso D, segunda vez), en verde. De las puertas de R42-4 solo falta `emulador (4k33)`. Sigue en marcha `emulador-campo`, que no es puerta.
+- **CI #212, cerrada:** todo en verde, también `emulador-campo` en Android 13 y 16, salvo `emulador (4k33)`.
