@@ -1277,9 +1277,9 @@ jobs:
         timeout-minutes: 15
         run: bash scripts/emulador/fa0-08.sh Clavero.apk
 
-  # 3.0, part P, task P.1 (R6-8): the published 2.1.2, checked and signed again with the test key, updated to the APK of
-  # build in Google's image, with a vault made there: the copy from before 3.0 is that vault, byte for byte. The same rules
-  # as emulador-16k; the image is downloaded every time and never cached or uploaded (O-6 of the Abogado).
+  # 3.0, R28-3 (case D): the published 2.1.2, checked, and the APK of build, installed at once in Google's image, and two
+  # vaults that go from one to the other by their copies, with the README's steps. The same rules as emulador-16k; the image is
+  # downloaded every time and never cached or uploaded (O-6 of the Abogado).
   emulador-subida:
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 == ''
     needs: [build]
@@ -1296,7 +1296,7 @@ jobs:
         with:
           name: Clavero-apk-prueba
 
-      - name: The published 2.1.2 (sum, certificate, version and commit), signed again with the test key
+      - name: The published 2.1.2 (sum, certificate, version and commit)
         timeout-minutes: 10
         run: bash scripts/emulador/apk-2.1.2.sh "$RUNNER_TEMP/publicado"
 
@@ -1307,9 +1307,9 @@ jobs:
         timeout-minutes: 15
         run: bash scripts/emulador/esperar.sh
 
-      - name: The update, with a folder of copies, by hand and without a copy
+      - name: The move from the 2.1.2 to 3.0, with the two installed
         timeout-minutes: 45
-        run: bash scripts/emulador/subida.sh "$RUNNER_TEMP/publicado/publicado.apk" "$RUNNER_TEMP/publicado/clavero-2.1.2.apk" Clavero.apk
+        run: bash scripts/emulador/subida.sh "$RUNNER_TEMP/publicado/publicado.apk" Clavero.apk
 
   # 3.0, task S (parts P and 0 bis): Google's image with Gboard, TalkBack and the file picker, and the probe that says what
   # can be tested on it: seven answers in one run, yes or no, and red only if one is missing or a control fails. Before it, the

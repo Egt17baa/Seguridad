@@ -1,40 +1,51 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
-# 3.0, part P, task P.1 (R6-8): the update from the published 2.1.2, with a vault made there, and the copy from before 3.0:
+# 3.0, R28-3 and R28-5: the move from the published 2.1.2 to 3.0, with the two apps installed at once (case D):
 #
-#   bash scripts/emulador/subida.sh <publicado.apk> <clavero-2.1.2.apk> <nuevo.apk>
+#   bash scripts/emulador/subida.sh <publicado.apk> <nuevo.apk>
 #
-# The first two are apk-2.1.2.sh's. Three cases, each from a clean install of the 2.1.2 and then `adb install -r`:
-#   A  with a folder of automatic copies: the copy is made there with no question;
-#   B  with none: «Exportar una copia antes»;
-#   C  with none: «Seguir sin copia», and there must be no copy, or the count of A would prove nothing.
-# The copy's vault.json must be the vault.bin read as root before the update, byte for byte. Last, the control of the
-# signature: the published APK, with the upload key, cannot be updated by an APK with the test key.
+# The first is apk-2.1.2.sh's, as published. The steps are those of the README, «Si ya usas Clavero: cómo pasar a la 3.0»:
+# two vaults are made in the 2.1.2, one with a note and a file and the other with a password; each is exported, with a name of
+# its own; 3.0 is installed next to it; the first copy goes in with «Importar una copia exportada» and the second with
+# «Importar como bóveda nueva»; everything is looked at in both, and the 2.1.2 is deleted. On the way: each copy's
+# vault.json is the vault.bin of the 2.1.2 read as root, byte for byte; importing changes nothing of the 2.1.2, which still
+# opens its two vaults; and 3.0 still opens them after the 2.1.2 is gone. Not here: a 2FA code, whose screens change every
+# second and cannot be read (the JVM's tests read it, R28-5).
 #
 # A screen that could not be read is never taken for one without the text: each reading ends in yes, no or unreadable, and a
 # failure says how many there were of each. It also says the step, what was expected and which screen there was, by its
 # package, its counts, the fixed texts of `conocidos`, Clavero's buttons by the texts in its code, and the ids of another
 # app's buttons. Nothing read from the vault or
-# from the screen, and never a password; the invented names and text written here (UNA, DOS and TEXTO) do come out, as what
+# from the screen, and never a master password; the invented names and texts written here (UNA, DOS, TEXTO, CLAVE…) do come out, as what
 # was expected.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
-publicado="${1:?uso: subida.sh <publicado.apk> <clavero-2.1.2.apk> <nuevo.apk>}"
-firmado="${2:?falta clavero-2.1.2.apk}"
-nuevo="${3:?falta el APK nuevo}"
-paquete="io.github.egt17baa.seguridad"
+publicado="${1:?uso: subida.sh <publicado.apk> <nuevo.apk>}"
+nuevo="${2:?falta el APK nuevo}"
+antigua="io.github.egt17baa.seguridad"
+nueva="io.github.egt17baa.clavero"
+# The app the steps are being done in; `en` changes it.
+paquete="$antigua"
 # Invented, and only here: they are typed with `input text`, which takes no spaces.
 MAESTRA="kaluvo-remit-9402-zendra-tupi"
 OTRA_MAESTRA="ferdo-lanix-7731-quombe-asil"
 UNA="Prueba-uno"
 DOS="Prueba-dos"
 TEXTO="Nota-inventada-5083"
-CARPETA="ClaveroCopias"
-antes="$trabajo/antes.bin"
+CLAVE="Clave-inventada-6214"
+SEGUNDA="Segunda-inventada"
+ADJUNTO="Adjunto-inventado.txt"
+COPIA_UNA="Copia-una.sgbak"
+COPIA_DOS="Copia-dos.sgbak"
+original="$trabajo/original.txt"
+vuelto="$trabajo/vuelto.txt"
+boveda_una="$trabajo/una.bin"
+boveda_dos="$trabajo/dos.bin"
+otra_vez="$trabajo/otra-vez.bin"
 copia="$trabajo/copia.sgbak"
-borra() { rm -f "$antes" "$copia" "$trabajo/ui.xml" "$trabajo/ficha.txt" "$trabajo/instala.txt"; }
+borra() { rm -f "$original" "$vuelto" "$boveda_una" "$boveda_dos" "$otra_vez" "$copia" "$trabajo/ui.xml" "$trabajo/ficha.txt" "$trabajo/instala.txt"; }
 trap borra EXIT
 sub() { python3 -I "$raiz/scripts/emulador/subida.py" "$@"; }
 
@@ -45,25 +56,29 @@ crear_primera="$(texto_de EMPTY_CREATE_FIRST "$fuentes/vault/ListTexts.kt")"
 que_guardar="$(texto_de NEW_ENTRY_CHOOSE "$fuentes/vault/FormHelpers.kt")"
 ajustes_arriba="$(texto_de SETTING_LOCK_TITLE "$fuentes/settings/SettingsSearch.kt")"
 incorrecta="$(texto_de WRONG_MASTER "$fuentes/vault/Vault.kt")"
-pantallas="$fuentes/ui/screens/VaultUpgrade.kt"
-pregunta="$(texto_de CORE_COPY_TITLE "$pantallas")"
-exportar="$(texto_de CORE_COPY_EXPORT "$pantallas")"
-sin_copia="$(texto_de CORE_COPY_SKIP "$pantallas")"
-hecha="$(texto_de CORE_COPY_DONE_TITLE "$pantallas")"
-hecha_a_mano="$(texto_de CORE_COPY_DONE_MANUAL "$pantallas")"
+textos="$fuentes/vault/VaultsTexts.kt"
+cambiar="$(texto_de VAULT_CHANGE "$textos")"
+boveda_nueva="$(texto_de VAULT_NEW "$textos")"
+nombre_boveda="$(texto_de VAULT_NAME_LABEL "$textos")"
+crear="$(texto_de VAULT_CREATE "$textos")"
+elegir="$(texto_de VAULT_CHOOSE "$textos")"
+importar_nueva="$(texto_de VAULT_IMPORT_NEW "$textos")"
+importada="$(texto_de VAULT_IMPORT_NEW_DONE "$textos")"
+cerrar="$(texto_de PASSWORD_CHANGE_CLOSE "$fuentes/tools/ToolTexts.kt")"
+exportar="$(texto_de VAULT_EXPORT "$fuentes/settings/SettingsSearch.kt")"
 prefijo="$(texto_de CORE_COPY_PREFIX "$fuentes/vault/AutoBackup.kt")"
+importar="Importar una copia exportada"
+contrasena_de_la_copia="Contraseña maestra de la copia"
 bloqueada="🔒 Bóveda bloqueada"
 # The picker's, in English (the image) and in Spanish.
-usar_carpeta=("Use this folder" "Usar esta carpeta")
-permitir=("Allow" "Permitir")
+raices=("Show roots" "Mostrar raíces")
+descargas=("Downloads" "Descargas")
 guardar=("Save" "Guardar")
 conocidos=(
     "Antes de empezar" "$saltar" "Crea tu bóveda" "No coinciden" "$crear_primera" "$que_guardar" "Nueva entrada" "$bloqueada" "$incorrecta"
-    "Bloquear" "$ajustes_arriba" "Elegir carpeta" "Hacer una copia ahora" "$pregunta" "$exportar" "$sin_copia" "$hecha"
-    "$(texto_de CORE_COPY_AUTO_FAILED "$pantallas")" "$(texto_de CORE_COPY_AUTO_NOT_DONE "$pantallas")" "$(texto_de CORE_COPY_EXPORT_FAILED "$pantallas")"
-    "$(texto_de CORE_COPY_SAVE_FAILED "$pantallas")" "No se pudo abrir la bóveda" "$(texto_de NUCLEO_NO_CARGA "$fuentes/nucleo/NucleoTexts.kt")"
-    "${usar_carpeta[@]}" "${permitir[@]}" "${guardar[@]}" "$CARPETA" "Can’t use this folder" "Create new folder" "Recent" "Recent files" "Downloads" "Documents"
-    "No items" "Failed to save document" "Wait" "Close app"
+    "Bloquear" "$ajustes_arriba" "$exportar" "$boveda_nueva" "$importar" "$importar_nueva" "$importada" "$contrasena_de_la_copia" "$elegir"
+    "Copia importada" "$(texto_de COPY_WRONG_PASSWORD_OR_DAMAGED "$fuentes/vault/BackupCheckTexts.kt")" "No se pudo abrir la bóveda" "$(texto_de NUCLEO_NO_CARGA "$fuentes/nucleo/NucleoTexts.kt")"
+    "${raices[@]}" "${descargas[@]}" "${guardar[@]}" "Recent" "Recent files" "Documents" "No items" "Failed to save document" "Wait" "Close app"
 )
 CASO="Preparación"
 PASO="empezar"
@@ -71,7 +86,7 @@ NOTA=""
 
 # --- Reading and touching ---
 
-# mira <nodo|empieza|nombra|campo|enfocado> <package> <text>...: reads the screen now. 0, it is there (X, Y and DATO); 1, read and it is
+# mira <nodo|empieza|acaba|campo|enfocado|unico> <package> <text>...: reads the screen now. 0, it is there (X, Y and DATO); 1, read and it is
 # not; 2, it could not be read.
 mira() {
     local sale r=0
@@ -99,7 +114,8 @@ nombre_de() {
     for t in "${@:3}"; do que+="${que:+ o }«$t»"; done
     case "$1" in
         campo) que="el campo $que" ;;
-        nombra) que="un texto que nombre $que" ;;
+        unico) que="un solo campo de texto" ;;
+        acaba) que="un texto que acabe en $que" ;;
         empieza) if [ "$3" = "" ]; then que="ningún texto"; else que="un texto que empiece por $que"; fi ;;
     esac
     if [ "$2" = "$paquete" ]; then echo "$que de Clavero"; else echo "$que de $2"; fi
@@ -208,6 +224,9 @@ escribe() {
 
 # --- Android and its files ---
 
+# en <package>: from here on, the steps are in that app.
+en() { paquete="$1"; }
+
 abre() {
     local sale
     adb_ shell am force-stop "$paquete" > /dev/null 2>&1 || aqui_falla "Android no cierra Clavero"
@@ -224,29 +243,26 @@ lee_ficha() {
 }
 
 # Every file with that name in the shared storage, wherever the picker opened.
-busca_archivos() { echo "find /data/media/0 -path /data/media/0/Android -prune -o -type f -name '$1' -print"; }
-# lista_archivos <name>: their paths. `find` fails if a file goes away while it reads, so it is tried three times; what was
+busca_archivos() { echo "find /data/media/0 -path /data/media/0/Android -prune -o -type f -name '$1' ${2:-} -print"; }
+# lista_archivos <name> [<condition of find>]: their paths. `find` fails if a file goes away while it reads, so it is tried three times; what was
 # read by a `find` that failed is never used.
 lista_archivos() {
     local rutas
     for _ in 1 2 3; do
-        if rutas="$(adb_ shell "$(busca_archivos "$1")" 2> /dev/null)"; then tr -d '\r' <<< "$rutas"; return 0; fi
+        if rutas="$(adb_ shell "$(busca_archivos "$@")" 2> /dev/null)"; then tr -d '\r' <<< "$rutas"; return 0; fi
         sleep 1
     done
     aqui_falla "no se han podido buscar los archivos «$1» en tres intentos"
 }
-cuantos_hay() {
-    local rutas
-    rutas="$(lista_archivos "$1")" || exit 1
-    grep -c . <<< "$rutas" || true
-}
-
-# copias_de_antes <n>: how many copies from before 3.0 there are, automatic or exported by hand.
-copias_de_antes() {
-    local solas a_mano
-    solas="$(cuantos_hay "$prefijo*.sgbak")"
-    a_mano="$(cuantos_hay "seguridad-boveda-*.sgbak")"
-    [ $((solas + a_mano)) = "$1" ] || aqui_falla "hay $solas copias automáticas de antes de la 3.0 y $a_mano a mano, y tenía que haber $1 en total"
+# espera_archivo <name>: until the app has written it: RUTA is the only file with that name, and it is not empty.
+espera_archivo() {
+    local inicio=$SECONDS
+    while [ $((SECONDS - inicio)) -lt "$ESPERA" ]; do
+        RUTA="$(lista_archivos "$1" "-size +0c")" || exit 1
+        if [[ "$RUTA" =~ ^/data/media/0/[A-Za-z0-9/._-]+$ ]]; then sleep 2; return 0; fi
+        sleep 1
+    done
+    aqui_falla "en $ESPERA s no hay un solo archivo «$1» con contenido"
 }
 
 # trae <file> <here>: as root, and the bytes that arrive are the ones there.
@@ -258,47 +274,87 @@ trae() {
     [[ "${alli%% *}" =~ ^[0-9a-f]{64}$ ]] && [ "${alli%% *}" = "${aqui%% *}" ] || aqui_falla "un archivo del emulador no ha llegado entero"
 }
 
-# The vault as the 2.1.2 leaves it, with the app closed: nothing writes it any more.
-lee_boveda() {
-    PASO="leer la bóveda de la 2.1.2"
-    adb_ shell am force-stop "$paquete" > /dev/null 2>&1 || aqui_falla "Android no cierra Clavero"
-    trae "/data/data/$paquete/files/vault/vault.bin" "$antes"
+# lee_bovedas <first> <second>: the files of the two vaults of the 2.1.2, with it closed: nothing writes them.
+lee_bovedas() {
+    local ruta base="/data/data/$antigua/files"
+    adb_ shell am force-stop "$antigua" > /dev/null 2>&1 || aqui_falla "Android no cierra la 2.1.2"
+    trae "$base/vault/vault.bin" "$1"
+    ruta="$(adb_ shell "find $base/vaults -type f -name vault.bin" 2> /dev/null | tr -d '\r')" || ruta=""
+    [[ "$ruta" =~ ^$base/vaults/[A-Za-z0-9_-]+/vault\.bin$ ]] || aqui_falla "la 2.1.2 no tiene una sola bóveda además de la primera"
+    trae "$ruta" "$2"
 }
 
-# copia_igual <name> <folder, or nothing>: the only copy with that name carries the vault of before.
+# copia_igual <name> <vault>: the copy with that name carries that vault.
 copia_igual() {
-    local ruta sale
-    PASO="comparar la copia con la bóveda de la 2.1.2"
-    ruta="$(lista_archivos "$1")" || exit 1
-    [[ "$ruta" =~ ^/data/media/0/[A-Za-z0-9/._-]+$ ]] || aqui_falla "no hay una sola copia «$1»"
-    if [ -n "${2:-}" ] && [ "$(basename "$(dirname "$ruta")")" != "$2" ]; then aqui_falla "la copia no está en la carpeta elegida"; fi
-    trae "$ruta" "$copia"
-    sale="$(sub copia "$copia" "$antes" 2>&1)" || aqui_falla "$sale"
-    di "$CASO: $sale"
+    local sale
+    PASO="comparar la copia «$1» con su bóveda de la 2.1.2"
+    espera_archivo "$1"
+    trae "$RUTA" "$copia"
+    sale="$(sub copia "$copia" "$2" 2>&1)" || aqui_falla "$sale"
+    di "$CASO, «$1»: $sale"
 }
 
-# desde_cero <apk>: a clean install; nothing of the case before is left, neither its copies nor the folder the picker remembers.
-# The only place that deletes the app: between the 2.1.2 and the new one, never.
+# esta <package>: whether it is installed; an answer that cannot be read is a failure.
+esta() {
+    local sale
+    sale="$(adb_ shell "pm path $1; echo fin" 2> /dev/null | tr -d '\r')" || sale=""
+    case "$sale" in
+        fin) return 1 ;;
+        package:*fin) return 0 ;;
+        *) aqui_falla "no se sabe si $1 está instalado" ;;
+    esac
+}
+
+# desde_cero: neither of the two apps, nor their copies, nor the folder the picker remembers; then the published 2.1.2.
 desde_cero() {
-    local sale hay viejas ruta
+    local viejas ruta app
     PASO="instalar la 2.1.2 desde cero"
-    NOTA=""
-    adb_ uninstall "$paquete" > /dev/null 2>&1 || true
-    sale="$(adb_ shell "pm path $paquete; echo fin" 2> /dev/null | tr -d '\r')" || sale=""
-    [ "$sale" = fin ] || aqui_falla "no se sabe si Clavero sigue instalado, o sigue"
+    for app in "$antigua" "$nueva"; do
+        adb_ uninstall "$app" > /dev/null 2>&1 || true
+        if esta "$app"; then aqui_falla "$app sigue instalado"; fi
+    done
     viejas="$(lista_archivos "*.sgbak")"
     while read -r ruta; do
         if [[ "$ruta" =~ ^/data/media/0/[A-Za-z0-9/._-]+$ ]]; then adb_ shell "rm -f '$ruta'" < /dev/null > /dev/null 2>&1 || true; fi
     done <<< "$viejas"
-    hay="$(cuantos_hay "*.sgbak")"
-    [ "$hay" = 0 ] || aqui_falla "siguen ahí $hay copias del caso anterior"
+    viejas="$(lista_archivos "*.sgbak")"
+    [ -z "$viejas" ] || aqui_falla "siguen ahí copias de antes"
     adb_ shell pm clear "$selector" > /dev/null 2>&1 || true
-    # In the three places where the picker may open. Android does not let the root of the storage nor Download be chosen.
-    adb_ shell "for d in /sdcard /sdcard/Documents /sdcard/Download; do rm -rf \"\$d/$CARPETA\"; mkdir -p \"\$d/$CARPETA\" || exit 1; done" > /dev/null 2>&1 \
-        || aqui_falla "no se puede crear la carpeta de las copias"
-    pon "$1"
+    seq 5083 5999 > "$original"
+    adb_ push "$original" "/sdcard/Download/$ADJUNTO" > /dev/null 2>&1 || aqui_falla "no se puede dejar en Descargas el archivo que se adjunta"
+    en "$antigua"
+    pon "$publicado"
     lee_ficha
     [ "$VERSION" = 143 ] || aqui_falla "la versión instalada es la $VERSION y no la 143"
+    PRIMERA_ANTIGUA="$PRIMERA"
+}
+
+# instala_al_lado: 3.0 with a plain install, as from Releases: another app, with the 2.1.2 as it was.
+instala_al_lado() {
+    PASO="instalar la 3.0 al lado"
+    pon "$nuevo"
+    en "$nueva"
+    lee_ficha
+    [ "$VERSION" -gt 143 ] || aqui_falla "el versionCode de la 3.0 es $VERSION"
+    di "$CASO: la 3.0, con el versionCode $VERSION, se instala como otra app."
+    sigue_la_antigua
+    di "$CASO: las dos están instaladas a la vez, y la 2.1.2 es la misma instalación de antes."
+}
+sigue_la_antigua() {
+    local ahora="$paquete"
+    en "$antigua"
+    esta "$antigua" || aqui_falla "la 2.1.2 ya no está"
+    lee_ficha
+    [ "$VERSION" = 143 ] && [ "$PRIMERA" = "$PRIMERA_ANTIGUA" ] || aqui_falla "la 2.1.2 instalada ya no es la misma"
+    en "$ahora"
+}
+
+# The last step of the README: only the 2.1.2 goes.
+desinstala_la_antigua() {
+    PASO="desinstalar la 2.1.2"
+    adb_ uninstall "$antigua" > /dev/null 2>&1 || aqui_falla "Android no desinstala la 2.1.2"
+    if esta "$antigua"; then aqui_falla "la 2.1.2 sigue instalada"; fi
+    esta "$nueva" || aqui_falla "la 3.0 ya no está"
 }
 
 # pon <arguments of install>: only Android's code of the failure leaves.
@@ -307,53 +363,117 @@ pon() {
 }
 codigo_de_instalar() { grep -Eo 'INSTALL_[A-Z_]+' "$trabajo/instala.txt" | sed -n 1p | grep . || echo "sin código de Android"; }
 
-# actualiza <what>: the new one over the 2.1.2, as Play and the phone do. The same first install and a higher version, or it
-# would be another install and not an update.
-actualiza() {
-    local version primera
-    PASO="actualizar con install -r"
-    lee_ficha
-    version="$VERSION" primera="$PRIMERA"
-    adb_ install -r "$nuevo" > "$trabajo/instala.txt" 2>&1 || aqui_falla "Android no actualiza la 2.1.2 ($(codigo_de_instalar))"
-    lee_ficha
-    [ "$PRIMERA" = "$primera" ] || aqui_falla "la fecha de la primera instalación ha cambiado: no es una actualización"
-    [ "$VERSION" -gt "$version" ] || aqui_falla "el versionCode no sube ($version y $VERSION)"
-    di "$CASO: actualizada $1, del versionCode $version al $VERSION, con la misma fecha de instalación."
-}
-
 # --- The steps in Clavero ---
 
-crea_boveda() {
-    PASO="crear la bóveda en la 2.1.2"
+# primera_vez: a new install, up to «Crea tu bóveda».
+primera_vez() {
+    PASO="abrir Clavero por primera vez"
     abre
     espera_ver cualquiera nodo "$paquete" "Antes de empezar"
     baja_hasta nodo "$paquete" "Entendido"
     pulsa "$paquete" "Entendido" nodo "$paquete" "$saltar"
     pulsa "$paquete" "$saltar" nodo "$paquete" "Crea tu bóveda"
-    baja_hasta campo "$paquete" "Contraseña maestra (mínimo 10 caracteres)"
-    escribe "Contraseña maestra (mínimo 10 caracteres)" "$MAESTRA"
-    baja_hasta campo "$paquete" "Repítela"
-    escribe "Repítela" "$MAESTRA"
-    baja_hasta nodo "$paquete" "Entiendo que si olvido la contraseña maestra nadie puede recuperar lo que guarde."
-    toca_ahi
-    baja_hasta nodo "$paquete" "Crear bóveda"
-    pulsa "$paquete" "Crear bóveda" nodo "$paquete" "$crear_primera"
 }
 
-# crea_entrada <button that asks what to keep> <name> [<text>]: a note, the shortest form.
+# elige_maestra <master> <button>: the two fields, the notice and the button that makes a vault; it ends in the empty list.
+elige_maestra() {
+    baja_hasta campo "$paquete" "Contraseña maestra (mínimo 10 caracteres)"
+    escribe "Contraseña maestra (mínimo 10 caracteres)" "$1"
+    baja_hasta campo "$paquete" "Repítela"
+    escribe "Repítela" "$1"
+    baja_hasta nodo "$paquete" "Entiendo que si olvido la contraseña maestra nadie puede recuperar lo que guarde."
+    toca_ahi
+    baja_hasta nodo "$paquete" "$2"
+    pulsa "$paquete" "$2" nodo "$paquete" "$crear_primera"
+}
+
+abre_bovedas() { pulsa_final "$cambiar" nodo "$paquete" "Bóvedas"; }
+# The line that changes vaults starts with the name of the open one, so it is found by its end.
+pulsa_final() {
+    espera_ver activo acaba "$paquete" "$1"
+    toca_ahi
+    espera_ver cualquiera "${@:2}"
+}
+
+# crea_entrada <kind> <name> <field> <text>: the first one of a vault. «Añadir», for a second one, has no name in the 2.1.2.
 crea_entrada() {
-    PASO="guardar una entrada"
-    pulsa "$paquete" "$1" nodo "$paquete" "$que_guardar"
-    baja_hasta nodo "$paquete" "Nota"
-    pulsa "$paquete" "Nota" nodo "$paquete" "Nueva entrada"
+    PASO="guardar la entrada «$2»"
+    pulsa "$paquete" "$crear_primera" nodo "$paquete" "$que_guardar"
+    baja_hasta nodo "$paquete" "$1"
+    pulsa "$paquete" "$1" nodo "$paquete" "Nueva entrada"
     escribe "Nombre (p. ej. «Correo» o «Cartera»)" "$2"
-    if [ -n "${3:-}" ]; then
-        baja_hasta campo "$paquete" "Nota"
-        escribe "Nota" "$3"
-    fi
+    baja_hasta campo "$paquete" "$3"
+    escribe "$3" "$4"
     baja_hasta nodo "$paquete" "Guardar"
     # A name typed in a field does not count (subida.py): this is the one in the list.
     pulsa "$paquete" "Guardar" nodo "$paquete" "$2"
+}
+
+# elige_archivo <name> <what mira takes>: in the picker, from wherever it opens, that file of Downloads.
+elige_archivo() {
+    local inicio=$SECONDS vueltas=0
+    while [ $((SECONDS - inicio)) -lt $((ESPERA * 2)) ]; do
+        vueltas=$((vueltas + 1))
+        if mira nodo "$selector" "$1"; then
+            toca_ahi
+            espera_ver cualquiera "${@:2}"
+            return 0
+        fi
+        # The list may still be loading: Downloads is looked for in the third reading, and again if it does not come.
+        if [ $((vueltas % 4)) = 3 ] && mira nodo "$selector" "${raices[@]}"; then
+            toca_ahi
+            sleep 2
+            if mira nodo "$selector" "${descargas[@]}"; then toca_ahi; fi
+        fi
+        sleep 1
+    done
+    aqui_falla "en $((ESPERA * 2)) s no se ha visto el archivo «$1» en el selector"
+}
+
+# guarda_como <name>: in the picker, with that name in place of the one proposed, and back in Clavero.
+guarda_como() {
+    local borrar bien=""
+    espera_ver cualquiera unico "$selector"
+    toca_ahi
+    sleep 1
+    printf -v borrar 'KEYCODE_DEL %.0s' {1..60}
+    adb_ shell "input keyevent KEYCODE_MOVE_END && input keyevent $borrar && input text '$1'" > /dev/null 2>&1 || aqui_falla "Android no admite escribir el nombre"
+    cierra_teclado
+    for _ in 1 2 3 4 5; do
+        if mira unico "$selector" && [ "$DATO" = "${#1}" ]; then bien=1; break; fi
+        sleep 1
+    done
+    [ -n "$bien" ] || aqui_falla "el selector no enseña un nombre de ${#1} caracteres"
+    pulsa "$selector" "$(IFS='|'; echo "${guardar[*]}")" empieza "$paquete" ""
+    espera_archivo "$1"
+}
+
+# exporta <file>: step 2 of the README, with a name of its own for each vault.
+exporta() {
+    PASO="exportar la bóveda en «$1»"
+    pulsa "$paquete" "Ajustes" nodo "$paquete" "$ajustes_arriba"
+    baja_hasta nodo "$paquete" "$exportar"
+    pulsa "$paquete" "$exportar" nodo "$selector" "${guardar[@]}"
+    guarda_como "$1"
+}
+
+adjunta() {
+    PASO="añadir un adjunto"
+    pulsa "$paquete" "$UNA" nodo "$paquete" "Atrás"
+    baja_hasta nodo "$paquete" "Añadir adjunto"
+    pulsa "$paquete" "Añadir adjunto" empieza "$selector" ""
+    elige_archivo "$ADJUNTO" empieza "$paquete" ""
+    baja_hasta empieza "$paquete" "📎 $ADJUNTO"
+    pulsa "$paquete" "Atrás" nodo "$paquete" "Bloquear"
+}
+
+# importa <button> <file> <master> <what mira takes>: steps 3 and 4, with the master password of that vault.
+importa() {
+    baja_hasta nodo "$paquete" "$1"
+    pulsa "$paquete" "$1" empieza "$selector" ""
+    elige_archivo "$2" nodo "$paquete" "$contrasena_de_la_copia"
+    escribe "Contraseña" "$3"
+    pulsa "$paquete" "Importar" "${@:4}"
 }
 
 # abre_con <master> <what mira takes>: from «Bóveda bloqueada».
@@ -365,166 +485,111 @@ abre_con() {
     pulsa "$paquete" "Desbloquear" "$@"
 }
 
-elige_carpeta() {
-    local inicio hay=0
-    PASO="llegar a «Copia automática», en Ajustes"
-    pulsa "$paquete" "Ajustes" nodo "$paquete" "$ajustes_arriba"
-    baja_hasta nodo "$paquete" "Elegir carpeta"
-    PASO="abrir el selector de carpetas"
-    pulsa "$paquete" "Elegir carpeta" empieza "$selector" ""
-    PASO="entrar en la carpeta $CARPETA, en el selector de carpetas"
-    baja_hasta nodo "$selector" "$CARPETA"
-    toca_ahi
-    sleep 2
-    # Outside the folder the button is there and off: only then is the touch taken for lost, and repeated once.
-    if mira nodo "$selector" "${usar_carpeta[@]}" && [ "$DATO" = 0 ] && mira nodo "$selector" "$CARPETA"; then toca_ahi; fi
-    PASO="usar la carpeta, en el selector de carpetas"
-    pulsa "$selector" "$(IFS='|'; echo "${usar_carpeta[*]}")" nodo "$selector" "${permitir[@]}"
-    PASO="dar el permiso de la carpeta, en la pregunta del selector"
-    espera_ver cualquiera nombra "$selector" "$CARPETA"
-    pulsa "$selector" "$(IFS='|'; echo "${permitir[*]}")" empieza "$paquete" ""
-    PASO="esperar la primera copia automática de la 2.1.2"
-    baja_hasta empieza "$paquete" "Carpeta: "
-    inicio=$SECONDS
-    while [ $((SECONDS - inicio)) -lt "$ESPERA" ]; do
-        hay="$(cuantos_hay "seguridad-auto-*.sgbak")"
-        if [ "$hay" -gt 0 ]; then sleep 2; return 0; fi
-        sleep 1
-    done
-    aqui_falla "en $ESPERA s la 2.1.2 no ha hecho ninguna copia automática en la carpeta"
-}
-
-rechaza_otra_maestra() {
-    PASO="abrir la versión nueva con otra contraseña maestra"
-    abre
-    abre_con "$OTRA_MAESTRA" nodo "$paquete" "$incorrecta"
-    copias_de_antes 0
-}
-
-# mira_la_nota <when>: from the list, the text inside the first entry (I-2 of the review): its name alone could be there with
-# its content lost. A note is hidden until «Mostrar».
-mira_la_nota() {
-    PASO="leer la nota de la primera entrada, $1"
-    pulsa "$paquete" "$UNA" nodo "$paquete" "Atrás"
+# mira_dentro <entry> <text>: from the list, what the entry keeps hidden until «Mostrar»: its name alone could be there with
+# its content lost.
+mira_dentro() {
+    pulsa "$paquete" "$1" nodo "$paquete" "Atrás"
     baja_hasta nodo "$paquete" "Mostrar"
-    pulsa "$paquete" "Mostrar" nodo "$paquete" "$TEXTO"
-    di "$CASO: el texto de la primera entrada está entero, $1."
+    pulsa "$paquete" "Mostrar" nodo "$paquete" "$2"
 }
 
-# segunda_entrada: the vault keeps working: another entry, a lock, and the two are there with no other copy nor question. Between
-# the lock and the master password, a new process (I-1 of the review): the old one opens the vault it has in memory, and
-# only a new one reads the file that the new version wrote.
-segunda_entrada() {
-    crea_entrada "Añadir" "$DOS"
-    PASO="bloquear, cerrar Clavero y volver a abrir"
-    pulsa "$paquete" "Bloquear" nodo "$paquete" "$bloqueada"
-    abre
-    abre_con "$MAESTRA" nodo "$paquete" "$UNA"
-    # A dialog is a window of its own: with one on top, the entries would not be in the active window.
-    sleep 5
-    espera_ver cualquiera nodo "$paquete" "$UNA"
-    espera_ver cualquiera nodo "$paquete" "$DOS"
-    copias_de_antes 1
-    di "$CASO: otra maestra se rechaza; una segunda entrada se guarda, y al cerrar Clavero y abrirlo están las dos, sin otra copia."
-}
-
-# --- The cases ---
-
-caso_a() {
-    CASO="Caso A"
-    titulo "$CASO: con carpeta de copias automáticas"
-    desde_cero "$firmado"
-    crea_boveda
-    crea_entrada "$crear_primera" "$UNA" "$TEXTO"
-    elige_carpeta
-    copias_de_antes 0
-    lee_boveda
-    actualiza "con carpeta"
-    rechaza_otra_maestra
-    PASO="abrir la versión nueva con la contraseña maestra"
-    abre
-    abre_con "$MAESTRA" nodo "$paquete" "$hecha"
-    copias_de_antes 1
-    copia_igual "$prefijo*.sgbak" "$CARPETA"
-    PASO="cerrar el aviso de la copia"
-    pulsa "$paquete" "Entendido" nodo "$paquete" "$UNA"
-    mira_la_nota "tras actualizar"
-    PASO="volver a la lista"
+# mira_una and mira_dos: all there is in each vault, from its list and back to it.
+mira_una() {
+    mira_dentro "$UNA" "$TEXTO"
+    VECES=$((VECES + 1))
+    baja_hasta nodo "$paquete" "Guardar descifrado"
+    pulsa "$paquete" "Guardar descifrado" nodo "$selector" "${guardar[@]}"
+    guarda_como "Vuelto-$VECES.txt"
+    trae "$RUTA" "$vuelto"
+    cmp -s "$original" "$vuelto" || aqui_falla "el adjunto guardado no es el que se añadió"
     pulsa "$paquete" "Atrás" nodo "$paquete" "Bloquear"
-    segunda_entrada
-    mira_la_nota "tras cerrar Clavero y abrirlo"
-    di "$CASO: bien."
+}
+mira_dos() {
+    mira_dentro "$DOS" "$CLAVE"
+    pulsa "$paquete" "Atrás" nodo "$paquete" "Bloquear"
 }
 
-caso_b() {
-    CASO="Caso B"
-    titulo "$CASO: sin carpeta, con la copia a mano"
-    desde_cero "$firmado"
-    crea_boveda
-    crea_entrada "$crear_primera" "$UNA"
-    copias_de_antes 0
-    lee_boveda
-    actualiza "sin carpeta"
-    rechaza_otra_maestra
-    PASO="abrir la versión nueva con la contraseña maestra"
+abre_una() { abre_con "$MAESTRA" nodo "$paquete" "$UNA"; }
+abre_dos() { abre_con "$OTRA_MAESTRA" nodo "$paquete" "$DOS"; }
+
+# comprueba_las_dos <una|dos> <when>: step 5, in a new process, which reads both vaults from the disk; first the one the app
+# opens on (the last one opened), with the master password of the other refused before its own.
+comprueba_las_dos() {
+    local primera="$1" segunda=una ajena="$MAESTRA"
+    if [ "$primera" = una ]; then segunda=dos ajena="$OTRA_MAESTRA"; fi
+    PASO="mirar la bóveda «$primera», $2"
     abre
-    abre_con "$MAESTRA" nodo "$paquete" "$pregunta"
-    PASO="abrir el selector de guardar"
-    pulsa "$paquete" "$exportar" nodo "$selector" "${guardar[@]}"
-    PASO="guardar la copia, en el selector de guardar"
-    pulsa "$selector" "$(IFS='|'; echo "${guardar[*]}")" nodo "$paquete" "$hecha_a_mano"
-    copias_de_antes 1
-    copia_igual "seguridad-boveda-*.sgbak"
-    PASO="cerrar el aviso de la copia"
-    pulsa "$paquete" "Entendido" nodo "$paquete" "$UNA"
-    segunda_entrada
-    di "$CASO: bien."
+    abre_con "$ajena" nodo "$paquete" "$incorrecta"
+    abre
+    "abre_$primera"
+    "mira_$primera"
+    PASO="mirar la bóveda «$segunda», $2"
+    abre_bovedas
+    baja_hasta nodo "$paquete" "$elegir"
+    pulsa "$paquete" "$elegir" nodo "$paquete" "$bloqueada"
+    "abre_$segunda"
+    "mira_$segunda"
+    di "$CASO: están la nota, su adjunto byte a byte y la contraseña, cada una en su bóveda, y la contraseña maestra de otra bóveda se rechaza, $2."
 }
 
-caso_c() {
-    CASO="Caso C"
-    titulo "$CASO: sin carpeta y sin copia"
-    desde_cero "$firmado"
-    crea_boveda
-    crea_entrada "$crear_primera" "$UNA"
-    copias_de_antes 0
-    actualiza "sin carpeta"
-    PASO="abrir la versión nueva con la contraseña maestra"
-    abre
-    abre_con "$MAESTRA" nodo "$paquete" "$pregunta"
-    PASO="seguir sin copia"
-    pulsa "$paquete" "$sin_copia" nodo "$paquete" "$UNA"
-    PASO="cerrar Clavero y volver a abrir, sin que pregunte otra vez"
-    abre
-    abre_con "$MAESTRA" nodo "$paquete" "$UNA"
-    # Long enough for a question, or for a copy that should not be made, to be there.
-    sleep 5
-    espera_ver cualquiera nodo "$paquete" "$UNA"
-    copias_de_antes 0
-    di "$CASO: bien. La entrada se ve, también al cerrar Clavero y abrirlo; no pregunta otra vez y no hay ninguna copia."
+# --- The case ---
+
+caso_d() {
+    local de_antes
+    CASO="Caso D"
+    titulo "$CASO: la mudanza de la 2.1.2 a la 3.0, con las dos instaladas"
+    desde_cero
+    primera_vez
+    PASO="crear la primera bóveda en la 2.1.2"
+    elige_maestra "$MAESTRA" "Crear bóveda"
+    crea_entrada "Nota" "$UNA" "Nota" "$TEXTO"
+    adjunta
+    exporta "$COPIA_UNA"
+    PASO="crear la segunda bóveda en la 2.1.2"
+    pulsa "$paquete" "Bóveda" nodo "$paquete" "$UNA"
+    abre_bovedas
+    baja_hasta nodo "$paquete" "$boveda_nueva"
+    pulsa "$paquete" "$boveda_nueva" campo "$paquete" "$nombre_boveda"
+    escribe "$nombre_boveda" "$SEGUNDA"
+    elige_maestra "$OTRA_MAESTRA" "$crear"
+    crea_entrada "Acceso" "$DOS" "Contraseña" "$CLAVE"
+    exporta "$COPIA_DOS"
+    PASO="leer las dos bóvedas de la 2.1.2"
+    lee_bovedas "$boveda_una" "$boveda_dos"
+    copia_igual "$COPIA_UNA" "$boveda_una"
+    copia_igual "$COPIA_DOS" "$boveda_dos"
+
+    instala_al_lado
+    primera_vez
+    PASO="importar la primera copia en la 3.0"
+    importa "$importar" "$COPIA_UNA" "$MAESTRA" nodo "$paquete" "$UNA"
+    PASO="importar la segunda copia como bóveda nueva en la 3.0"
+    abre_bovedas
+    importa "$importar_nueva" "$COPIA_DOS" "$OTRA_MAESTRA" nodo "$paquete" "$importada"
+    pulsa "$paquete" "$cerrar" nodo "$paquete" "$DOS"
+    comprueba_las_dos dos "en la 3.0, tras importar"
+
+    CASO="Caso D, la 2.1.2 después"
+    PASO="ver que importar no ha cambiado nada de la 2.1.2"
+    sigue_la_antigua
+    lee_bovedas "$otra_vez" "$copia"
+    cmp -s "$boveda_una" "$otra_vez" && cmp -s "$boveda_dos" "$copia" || aqui_falla "las bóvedas de la 2.1.2 han cambiado"
+    en "$antigua"
+    comprueba_las_dos dos "en la 2.1.2, con la 3.0 al lado"
+
+    CASO="Caso D, la 3.0 sola"
+    desinstala_la_antigua
+    en "$nueva"
+    comprueba_las_dos una "en la 3.0, tras desinstalar la 2.1.2"
+    PASO="ver que no hay ninguna copia de antes de la 3.0"
+    de_antes="$(lista_archivos "$prefijo*.sgbak")"
+    [ -z "$de_antes" ] || aqui_falla "hay una copia de antes de la 3.0, y nada se ha actualizado en su sitio"
 }
 
-control_de_la_firma() {
-    local codigo
-    CASO="Control de la firma"
-    titulo "$CASO"
-    desde_cero "$publicado"
-    PASO="abrir el APK publicado"
-    abre
-    espera_ver cualquiera nodo "$paquete" "Antes de empezar"
-    PASO="actualizar el APK publicado con otra clave"
-    if adb_ install -r "$nuevo" > "$trabajo/instala.txt" 2>&1; then aqui_falla "Android actualiza el APK publicado con uno firmado con otra clave"; fi
-    codigo="$(codigo_de_instalar)"
-    [ "$codigo" = INSTALL_FAILED_UPDATE_INCOMPATIBLE ] || aqui_falla "Android no lo rechaza por la firma ($codigo)"
-    lee_ficha
-    [ "$VERSION" = 143 ] || aqui_falla "la versión instalada ya no es la 143"
-    di "$CASO: el APK publicado arranca, y Android no deja actualizarlo con otra clave (INSTALL_FAILED_UPDATE_INCOMPATIBLE)."
-}
-
-titulo "La subida desde la 2.1.2 publicada"
+titulo "De la 2.1.2 publicada a la 3.0"
 sub autoprueba
-for apk in "$publicado" "$firmado"; do [ -f "$apk" ] || falla "No está el APK $(basename "$apk")."; done
-comprobar_apk "$nuevo" "$paquete"
+[ -f "$publicado" ] || falla "No está el APK $(basename "$publicado")."
+comprobar_apk "$nuevo" "$nueva"
 version_nueva="$("$(herramienta aapt2)" dump badging "$nuevo" | sed -n "s/^package: name='[^']*' versionCode='\([0-9]*\)' versionName='\([^']*\)'.*/versionCode \1, versionName \2/p")"
 [ -n "$version_nueva" ] || falla "aapt2 no da la versión del APK nuevo."
 suma_nueva="$(sha256sum < "$nuevo")"
@@ -534,8 +599,6 @@ medida="$(adb_ shell wm size 2> /dev/null | tr -d '\r' | sed -n 's/^.* size: \([
 [[ "$medida" =~ ^[1-9][0-9]*\ [1-9][0-9]*$ ]] || falla "Android no dice cuánto mide la pantalla."
 read -r ANCHO ALTO <<< "$medida"
 apaga_teclados
-caso_a
-caso_b
-caso_c
-control_de_la_firma
-di "Casos A, B y C: bien."
+VECES=0
+caso_d
+di "Caso D: bien."
