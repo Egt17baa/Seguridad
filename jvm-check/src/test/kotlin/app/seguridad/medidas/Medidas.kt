@@ -350,7 +350,7 @@ private fun memoria(cuales: (String) -> Boolean) {
     )
     for ((caso, que) in casos.filter { cuales(it.first) }) for (cual in listOf("v2.1.2", "nucleo")) {
         val args = arrayOf("hijo-memoria", cual) + caso.split(' ')
-        var no = 4
+        var no = 1
         var si = 512
         while (si - no > 1) ((si + no) / 2).let { if (hijo(it, *args) != null) si = it else no = it }
         println("$que, $cual: montón mínimo $si MiB; residente máxima con 512 MiB de montón: ${hijo(512, *args)!!.trim()}")
