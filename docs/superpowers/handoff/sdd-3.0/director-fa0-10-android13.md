@@ -174,3 +174,74 @@ He probado los tres recuentos con pilas inventadas, fuera del repositorio:
 ### Para `progress.md`
 
 - **Ruling R65-4 (24-12-2026):** el recuento de marcos de FA0-10 cuenta solo los de la `.so`, por su posición en el APK (`base.apk (offset <posición>)`), y se cambia antes de la siguiente CI. `base.apk (offset` a secas no basta: en Android 16 los marcos del código de la app también lo llevan (código público de Android, `Unwinder::FillInDexFrame`). No cambian los límites: de 1 a 19 en las pasadas buenas y 20 o más en el control. Antes de unir, se pasa por los 22 registros guardados: las 7 buenas, de 1 a 4; los controles que no volvieron, 20 o más. La #213, si sale entera en verde, vale para empezar el bloque A y como primer verde de R65-2; el verde con marcos tiene que ser con el recuento nuevo, en 33 y en 36. Un 0 vuelve al director; de 5 a 19 en Android 16 se mira antes de contarlo.
+
+---
+
+## R65-5. Se une el recuento nuevo, y el toque perdido se explica antes de arreglarlo (24-12-2026)
+
+### 1. Los registros: sustituyen a los 22, y `a0be6eab` se une tal cual
+
+He pasado el recuento del *commit* por los 12 registros guardados y sale lo mismo que en `tabla.md`:
+
+- **Las 8 pasadas buenas:** 3 y 4.
+- **Los 4 controles:** 243, 243, 243 y 248 como mucho.
+- **La posición:** `2598000` es el único `offset` en los 12, y es la que da `emulador.py posicion` para ese APK.
+
+**Por qué valen:** los 22 eran un medio para ver que el recuento separa las pasadas buenas del control. Estos lo demuestran con su APK al lado, que con los otros quizá no se podía. Además hay una pasada con la app compilada, como en la CI. El §13 del informe ya dice que los 22 se borraron y que el recuento nuevo no pasó por ellos; esa frase se queda.
+
+Los registros no se suben al repositorio. Se guardan hasta tener los tres verdes de R65-2.
+
+**Límites:** en Android 16 sigue sin constar el recuento nuevo; lo dirá la siguiente CI, como dice R65-4. No he ejecutado los tests.
+
+### 2. El toque: se mantiene R65-2, sin espera nueva
+
+**Por qué no esperar al foco y al dibujo:**
+
+- `pulsa` ya lee la pantalla entera antes de tocar, y exige ver el botón y la línea «Ningún botón pulsado todavía.».
+- En la #213, después de perderse el toque, el foco y el destino eran los de la app de prueba (registro del trabajo `159586211366`). Nada indica que esa espera lo hubiera evitado.
+- Si la ponemos ahora y no se repite, no sabremos si lo arregló.
+
+**Lo que sí se hace, antes de la siguiente CI:** que el mensaje del toque perdido diga por qué. Al descartar un toque, Android suele escribir el motivo con la etiqueta `InputDispatcher` («Dropping event because…», «Dropped event because it is stale.»; leído en `InputDispatcher.cpp` de Android 13).
+
+- En `pulsa`, solo cuando un toque se ve perdido, se añaden al mensaje las últimas 3 líneas de `InputDispatcher` que contengan `Dropp`, o «Android no dice que lo haya descartado».
+- No cambia el momento del toque ni las veces que se repite.
+- Con un caso en `aTapIsRepeatedOnlyWhenItIsSeenToBeLost`, en rojo antes.
+
+**Cómo se cuenta:**
+
+- La #213 lleva un toque perdido. El de la #212 no cuenta como visto, porque aquel guion no lo registraba.
+- Si se repite en la siguiente CI, vuelve al director con esa línea:
+  - Si Android lo descartó, se espera a lo que diga el motivo, y no a otra cosa.
+  - Si Android lo entregó, el fallo está en la app de prueba y se mira ahí.
+
+### 3. Una cosa más, del control en Android 13
+
+«No vuelve en 26 s» no es exacto. El tope eran 90 s, así que el proceso **se acabó solo** a los 26 s.
+
+- **El control vale:** el último paso es el del montón lleno, y se ven 243 marcos del núcleo.
+- **La causa no consta.** Lo más probable es que la recursión agotara la pila.
+- En el mismo *commit* que el punto 2, el mensaje del control escribe también el código de salida, que `$salida` ya tiene: `$(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida")`. Es solo informativo; no se añade ninguna condición.
+
+### 4. Orden y puertas
+
+1. Se une `a0be6eab`.
+2. El mismo autor hace el *commit* de los puntos 2 y 3, con `jvm-check` entero.
+3. Va todo en la siguiente CI.
+
+- **El bloque A puede empezar ya.** Las nueve puertas de R42-4 están en verde en la #213. Los dos `emulador-campo` seguían en marcha cuando lo miré, y no son puerta.
+- **La #213 es el primer verde de los tres.** El toque perdido no pone la cuenta a cero.
+- **Falta un verde en 33 y en 36 con el recuento nuevo** antes del primer *commit* que toque la bóveda, los formatos o el puente.
+
+**Coste si me equivoco:** otro toque perdido, que se repite solo y queda escrito, o un rojo. Nunca un verde falso.
+
+**Revisión experto-seguridad-cripto:** solo cambia la prueba. Las líneas nuevas son del sistema y solo salen en el emulador de FA0-10, con la app de prueba y sin datos.
+
+**Revisión Ingeniero Móvil Senior:** primero el motivo que da Android y después la espera que toque. El APK publicado no cambia.
+
+**Revisión Doctor Rust PhD:** no se toca `nucleo/`. El control sigue demostrando que buscar antes la clase hace falta en Android 13.
+
+**Textos para el Abogado Digital (revisión final):** ninguno.
+
+### Para `progress.md`
+
+- **Ruling R65-5 (24-12-2026):** se une `a0be6eab`. Los 12 registros nuevos de Android 13 sustituyen a los 22 borrados: el director ha pasado por ellos el recuento del *commit*, con 3 y 4 en las 8 buenas, de 243 a 248 como mucho en los 4 controles y un solo `offset`, `2598000`. Se guardan fuera del repositorio hasta los tres verdes de R65-2. El toque perdido de la #213 se apunta y no frena; no se añade ninguna espera sin conocer la causa. Antes de la siguiente CI, el mensaje del toque perdido lleva el motivo que escribe Android (`InputDispatcher`), y el del control, el código de salida: en Android 13 el proceso se acabó solo a los 26 s, sin que conste la causa, y el control vale. Si el toque se repite en la siguiente CI, vuelve al director con ese motivo. El bloque A puede empezar: las nueve puertas de R42-4 están en verde en la #213, que es el primer verde de los tres.
