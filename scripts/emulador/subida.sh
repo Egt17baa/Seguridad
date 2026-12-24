@@ -13,6 +13,10 @@
 # opens its two vaults; and 3.0 still opens them after the 2.1.2 is gone. Not here: a 2FA code, whose screens change every
 # second and cannot be read (the JVM's tests read it, R28-5).
 #
+# At the end, 3.0 on its own, in the release APK and on ART: a vault made in it, with an entry, is read by a new process; its
+# copy is opened again as another vault; and an automatic copy goes to a folder chosen in the picker (task P.1's cases A, B and
+# C did it, and R28-3 took them away).
+#
 # A screen that could not be read is never taken for one without the text: each reading ends in yes, no or unreadable, and a
 # failure says how many there were of each. It also says the step, what was expected and which screen there was, by its
 # package, its counts, the fixed texts of `conocidos`, Clavero's buttons by the texts in its code, and the ids of another
@@ -36,16 +40,23 @@ DOS="Prueba-dos"
 TEXTO="Nota-inventada-5083"
 CLAVE="Clave-inventada-6214"
 SEGUNDA="Segunda-inventada"
+TERCERA="Tercera-inventada"
+TERCERA_MAESTRA="sorvi-pelun-3865-drasko-ombe"
+TRES="Prueba-tres"
+TEXTO_TRES="Nota-inventada-7492"
 ADJUNTO="Adjunto-inventado.txt"
 COPIA_UNA="Copia-una.sgbak"
 COPIA_DOS="Copia-dos.sgbak"
+COPIA_TRES="Copia-tres.sgbak"
+CARPETA="ClaveroCopias"
 original="$trabajo/original.txt"
 vuelto="$trabajo/vuelto.txt"
 boveda_una="$trabajo/una.bin"
 boveda_dos="$trabajo/dos.bin"
+boveda_tres="$trabajo/tres.bin"
 otra_vez="$trabajo/otra-vez.bin"
 copia="$trabajo/copia.sgbak"
-borra() { rm -f "$original" "$vuelto" "$boveda_una" "$boveda_dos" "$otra_vez" "$copia" "$trabajo/ui.xml" "$trabajo/ficha.txt" "$trabajo/instala.txt"; }
+borra() { rm -f "$original" "$vuelto" "$boveda_una" "$boveda_dos" "$boveda_tres" "$otra_vez" "$copia" "$trabajo/ui.xml" "$trabajo/ficha.txt" "$trabajo/instala.txt"; }
 trap borra EXIT
 sub() { python3 -I "$raiz/scripts/emulador/subida.py" "$@"; }
 
@@ -67,6 +78,7 @@ importada="$(texto_de VAULT_IMPORT_NEW_DONE "$textos")"
 cerrar="$(texto_de PASSWORD_CHANGE_CLOSE "$fuentes/tools/ToolTexts.kt")"
 exportar="$(texto_de VAULT_EXPORT "$fuentes/settings/SettingsSearch.kt")"
 prefijo="$(texto_de CORE_COPY_PREFIX "$fuentes/vault/AutoBackup.kt")"
+automatica="$(texto_de AUTO_BACKUP_PREFIX "$fuentes/vault/AutoBackup.kt")"
 importar="Importar una copia exportada"
 contrasena_de_la_copia="Contraseña maestra de la copia"
 bloqueada="🔒 Bóveda bloqueada"
@@ -74,11 +86,13 @@ bloqueada="🔒 Bóveda bloqueada"
 raices=("Show roots" "Mostrar raíces")
 descargas=("Downloads" "Descargas")
 guardar=("Save" "Guardar")
+usar_carpeta=("Use this folder" "Usar esta carpeta")
+permitir=("Allow" "Permitir")
 conocidos=(
     "Antes de empezar" "$saltar" "Crea tu bóveda" "No coinciden" "$crear_primera" "$que_guardar" "Nueva entrada" "$bloqueada" "$incorrecta"
     "Bloquear" "$ajustes_arriba" "$exportar" "$boveda_nueva" "$importar" "$importar_nueva" "$importada" "$contrasena_de_la_copia" "$elegir"
     "Copia importada" "$(texto_de COPY_WRONG_PASSWORD_OR_DAMAGED "$fuentes/vault/BackupCheckTexts.kt")" "No se pudo abrir la bóveda" "$(texto_de NUCLEO_NO_CARGA "$fuentes/nucleo/NucleoTexts.kt")"
-    "${raices[@]}" "${descargas[@]}" "${guardar[@]}" "Recent" "Recent files" "Documents" "No items" "Failed to save document" "Wait" "Close app"
+    "${raices[@]}" "${descargas[@]}" "${guardar[@]}" "${usar_carpeta[@]}" "${permitir[@]}" "$CARPETA" "Elegir carpeta" "Hacer una copia ahora" "Can’t use this folder" "Recent" "Recent files" "Documents" "No items" "Failed to save document" "Wait" "Close app"
 )
 CASO="Preparación"
 PASO="empezar"
@@ -86,7 +100,7 @@ NOTA=""
 
 # --- Reading and touching ---
 
-# mira <nodo|empieza|acaba|campo|enfocado|unico> <package> <text>...: reads the screen now. 0, it is there (X, Y and DATO); 1, read and it is
+# mira <nodo|empieza|acaba|nombra|campo|enfocado|unico> <package> <text>...: reads the screen now. 0, it is there (X, Y and DATO); 1, read and it is
 # not; 2, it could not be read.
 mira() {
     local sale r=0
@@ -116,6 +130,7 @@ nombre_de() {
         campo) que="el campo $que" ;;
         unico) que="un solo campo de texto" ;;
         acaba) que="un texto que acabe en $que" ;;
+        nombra) que="un texto con $que" ;;
         empieza) if [ "$3" = "" ]; then que="ningún texto"; else que="un texto que empiece por $que"; fi ;;
     esac
     if [ "$2" = "$paquete" ]; then echo "$que de Clavero"; else echo "$que de $2"; fi
@@ -284,11 +299,27 @@ lee_bovedas() {
     trae "$ruta" "$2"
 }
 
-# copia_igual <name> <vault>: the copy with that name carries that vault.
+# lista_bovedas: the files of the vaults of 3.0 other than the first. lee_la_nueva <here>: the only one that was not there at
+# the last call of apunta_bovedas or of this, with the app closed.
+lista_bovedas() {
+    adb_ shell "find /data/data/$nueva/files/vaults -type f -name vault.bin" 2> /dev/null | tr -d '\r' | sort
+}
+apunta_bovedas() { BOVEDAS="$(lista_bovedas)" || aqui_falla "no se han podido buscar las bóvedas de la 3.0"; }
+lee_la_nueva() {
+    local antes="$BOVEDAS" ruta
+    adb_ shell am force-stop "$nueva" > /dev/null 2>&1 || aqui_falla "Android no cierra la 3.0"
+    apunta_bovedas
+    ruta="$(comm -13 <(echo "$antes") <(echo "$BOVEDAS"))"
+    [[ "$ruta" =~ ^/data/data/$nueva/files/vaults/[A-Za-z0-9_-]+/vault\.bin$ ]] || aqui_falla "la 3.0 no tiene una sola bóveda nueva"
+    trae "$ruta" "$1"
+}
+
+# copia_igual <name> <vault> [<folder>]: the only copy with that name, in that folder, carries that vault.
 copia_igual() {
     local sale
-    PASO="comparar la copia «$1» con su bóveda de la 2.1.2"
+    PASO="comparar la copia «$1» con su bóveda"
     espera_archivo "$1"
+    if [ -n "${3:-}" ] && [ "$(basename "$(dirname "$RUTA")")" != "$3" ]; then aqui_falla "la copia no está en la carpeta elegida"; fi
     trae "$RUTA" "$copia"
     sale="$(sub copia "$copia" "$2" 2>&1)" || aqui_falla "$sale"
     di "$CASO, «$1»: $sale"
@@ -305,21 +336,27 @@ esta() {
     esac
 }
 
-# desde_cero: neither of the two apps, nor their copies, nor the folder the picker remembers; then the published 2.1.2.
+# desde_cero: neither of the two apps, nor their copies, nor the attachments saved, nor the folder the picker remembers; then
+# the published 2.1.2.
 desde_cero() {
-    local viejas ruta app
+    local viejas ruta app nombre
     PASO="instalar la 2.1.2 desde cero"
     for app in "$antigua" "$nueva"; do
         adb_ uninstall "$app" > /dev/null 2>&1 || true
         if esta "$app"; then aqui_falla "$app sigue instalado"; fi
     done
-    viejas="$(lista_archivos "*.sgbak")"
-    while read -r ruta; do
-        if [[ "$ruta" =~ ^/data/media/0/[A-Za-z0-9/._-]+$ ]]; then adb_ shell "rm -f '$ruta'" < /dev/null > /dev/null 2>&1 || true; fi
-    done <<< "$viejas"
-    viejas="$(lista_archivos "*.sgbak")"
-    [ -z "$viejas" ] || aqui_falla "siguen ahí copias de antes"
+    for nombre in "*.sgbak" "Vuelto-*.txt"; do
+        viejas="$(lista_archivos "$nombre")"
+        while read -r ruta; do
+            if [[ "$ruta" =~ ^/data/media/0/[A-Za-z0-9/._-]+$ ]]; then adb_ shell "rm -f '$ruta'" < /dev/null > /dev/null 2>&1 || true; fi
+        done <<< "$viejas"
+        viejas="$(lista_archivos "$nombre")"
+        [ -z "$viejas" ] || aqui_falla "siguen ahí archivos «$nombre» de antes"
+    done
     adb_ shell pm clear "$selector" > /dev/null 2>&1 || true
+    # In the three places where the picker may open. Android does not let the root of the storage nor Download be chosen.
+    adb_ shell "for d in /sdcard /sdcard/Documents /sdcard/Download; do rm -rf \"\$d/$CARPETA\"; mkdir -p \"\$d/$CARPETA\" || exit 1; done" > /dev/null 2>&1 \
+        || aqui_falla "no se puede crear la carpeta de las copias"
     seq 5083 5999 > "$original"
     adb_ push "$original" "/sdcard/Download/$ADJUNTO" > /dev/null 2>&1 || aqui_falla "no se puede dejar en Descargas el archivo que se adjunta"
     en "$antigua"
@@ -395,6 +432,15 @@ pulsa_final() {
     espera_ver cualquiera "${@:2}"
 }
 
+# crea_otra <name> <master>: one more vault, from the list of the open one, up to its empty list.
+crea_otra() {
+    abre_bovedas
+    baja_hasta nodo "$paquete" "$boveda_nueva"
+    pulsa "$paquete" "$boveda_nueva" campo "$paquete" "$nombre_boveda"
+    escribe "$nombre_boveda" "$1"
+    elige_maestra "$2" "$crear"
+}
+
 # crea_entrada <kind> <name> <field> <text>: the first one of a vault. «Añadir», for a second one, has no name in the 2.1.2.
 crea_entrada() {
     PASO="guardar la entrada «$2»"
@@ -467,6 +513,29 @@ adjunta() {
     pulsa "$paquete" "Atrás" nodo "$paquete" "Bloquear"
 }
 
+# elige_carpeta: a folder for the automatic copies of the open vault, which makes one at once.
+elige_carpeta() {
+    PASO="llegar a «Copia automática», en Ajustes"
+    pulsa "$paquete" "Ajustes" nodo "$paquete" "$ajustes_arriba"
+    baja_hasta nodo "$paquete" "Elegir carpeta"
+    PASO="abrir el selector de carpetas"
+    pulsa "$paquete" "Elegir carpeta" empieza "$selector" ""
+    PASO="entrar en la carpeta $CARPETA, en el selector de carpetas"
+    baja_hasta nodo "$selector" "$CARPETA"
+    toca_ahi
+    sleep 2
+    # Outside the folder the button is there and off: only then is the touch taken for lost, and repeated once.
+    if mira nodo "$selector" "${usar_carpeta[@]}" && [ "$DATO" = 0 ] && mira nodo "$selector" "$CARPETA"; then toca_ahi; fi
+    PASO="usar la carpeta, en el selector de carpetas"
+    pulsa "$selector" "$(IFS='|'; echo "${usar_carpeta[*]}")" nodo "$selector" "${permitir[@]}"
+    PASO="dar el permiso de la carpeta, en la pregunta del selector"
+    espera_ver cualquiera nombra "$selector" "$CARPETA"
+    pulsa "$selector" "$(IFS='|'; echo "${permitir[*]}")" empieza "$paquete" ""
+    PASO="esperar la primera copia automática"
+    baja_hasta empieza "$paquete" "Carpeta: "
+    espera_archivo "$automatica*.sgbak"
+}
+
 # importa <button> <file> <master> <what mira takes>: steps 3 and 4, with the master password of that vault.
 importa() {
     baja_hasta nodo "$paquete" "$1"
@@ -493,9 +562,11 @@ mira_dentro() {
     pulsa "$paquete" "Mostrar" nodo "$paquete" "$2"
 }
 
-# mira_una and mira_dos: all there is in each vault, from its list and back to it.
+# mira_una, mira_dos and mira_tres: all there is in each vault, from its list and back to it; the name of the file too, and
+# the ones given to the second and third vaults, which travel encrypted inside them.
 mira_una() {
     mira_dentro "$UNA" "$TEXTO"
+    baja_hasta empieza "$paquete" "📎 $ADJUNTO · "
     VECES=$((VECES + 1))
     baja_hasta nodo "$paquete" "Guardar descifrado"
     pulsa "$paquete" "Guardar descifrado" nodo "$selector" "${guardar[@]}"
@@ -505,12 +576,19 @@ mira_una() {
     pulsa "$paquete" "Atrás" nodo "$paquete" "Bloquear"
 }
 mira_dos() {
+    espera_ver cualquiera empieza "$paquete" "$SEGUNDA"
     mira_dentro "$DOS" "$CLAVE"
+    pulsa "$paquete" "Atrás" nodo "$paquete" "Bloquear"
+}
+mira_tres() {
+    espera_ver cualquiera empieza "$paquete" "$TERCERA"
+    mira_dentro "$TRES" "$TEXTO_TRES"
     pulsa "$paquete" "Atrás" nodo "$paquete" "Bloquear"
 }
 
 abre_una() { abre_con "$MAESTRA" nodo "$paquete" "$UNA"; }
 abre_dos() { abre_con "$OTRA_MAESTRA" nodo "$paquete" "$DOS"; }
+abre_tres() { abre_con "$TERCERA_MAESTRA" nodo "$paquete" "$TRES"; }
 
 # comprueba_las_dos <una|dos> <when>: step 5, in a new process, which reads both vaults from the disk; first the one the app
 # opens on (the last one opened), with the master password of the other refused before its own.
@@ -535,7 +613,6 @@ comprueba_las_dos() {
 # --- The case ---
 
 caso_d() {
-    local de_antes
     CASO="Caso D"
     titulo "$CASO: la mudanza de la 2.1.2 a la 3.0, con las dos instaladas"
     desde_cero
@@ -547,11 +624,7 @@ caso_d() {
     exporta "$COPIA_UNA"
     PASO="crear la segunda bóveda en la 2.1.2"
     pulsa "$paquete" "Bóveda" nodo "$paquete" "$UNA"
-    abre_bovedas
-    baja_hasta nodo "$paquete" "$boveda_nueva"
-    pulsa "$paquete" "$boveda_nueva" campo "$paquete" "$nombre_boveda"
-    escribe "$nombre_boveda" "$SEGUNDA"
-    elige_maestra "$OTRA_MAESTRA" "$crear"
+    crea_otra "$SEGUNDA" "$OTRA_MAESTRA"
     crea_entrada "Acceso" "$DOS" "Contraseña" "$CLAVE"
     exporta "$COPIA_DOS"
     PASO="leer las dos bóvedas de la 2.1.2"
@@ -581,9 +654,45 @@ caso_d() {
     desinstala_la_antigua
     en "$nueva"
     comprueba_las_dos una "en la 3.0, tras desinstalar la 2.1.2"
+    la_30_por_su_cuenta
+}
+
+# la_30_por_su_cuenta: with the vaults of the 2.1.2 there, one made in 3.0, its copy and the automatic one. The folder is chosen
+# last: from then on, the picker would open in it.
+la_30_por_su_cuenta() {
+    local de_antes
+    CASO="Caso D, una bóveda de la 3.0"
+    PASO="crear una bóveda en la 3.0"
+    apunta_bovedas
+    crea_otra "$TERCERA" "$TERCERA_MAESTRA"
+    crea_entrada "Nota" "$TRES" "Nota" "$TEXTO_TRES"
+    exporta "$COPIA_TRES"
+    PASO="leer del disco la bóveda de la 3.0"
+    lee_la_nueva "$boveda_tres"
+    copia_igual "$COPIA_TRES" "$boveda_tres"
+    PASO="mirar la bóveda de la 3.0 en un proceso nuevo"
+    abre
+    abre_tres
+    mira_tres
+    PASO="abrir la copia exportada de la 3.0 como otra bóveda"
+    abre_bovedas
+    importa "$importar_nueva" "$COPIA_TRES" "$TERCERA_MAESTRA" nodo "$paquete" "$importada"
+    pulsa "$paquete" "$cerrar" nodo "$paquete" "$TRES"
+    mira_tres
+    di "$CASO: está entera en un proceso nuevo, y también al importar su copia."
+    elige_carpeta
+    PASO="leer del disco la bóveda de la copia automática"
+    lee_la_nueva "$boveda_tres"
+    copia_igual "$automatica*.sgbak" "$boveda_tres" "$CARPETA"
+    PASO="abrir la bóveda que tiene carpeta, en un proceso nuevo"
+    abre
+    abre_tres
+    mira_tres
+    # Now there is a folder where one would be made, if 3.0 took the vault for one of the 2.1.2.
     PASO="ver que no hay ninguna copia de antes de la 3.0"
     de_antes="$(lista_archivos "$prefijo*.sgbak")"
     [ -z "$de_antes" ] || aqui_falla "hay una copia de antes de la 3.0, y nada se ha actualizado en su sitio"
+    di "$CASO: la copia automática está en la carpeta elegida, y no hay ninguna de antes de la 3.0."
 }
 
 titulo "De la 2.1.2 publicada a la 3.0"

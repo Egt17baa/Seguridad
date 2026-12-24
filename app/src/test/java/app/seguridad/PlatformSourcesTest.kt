@@ -1129,6 +1129,42 @@ class PlatformSourcesTest {
     }
 
     /**
+     * B-1 of the review of the block before part 3: the key of the fingerprint (CRY-A02, D-5) asks for a strong biometric on
+     * every use, never the phone's PIN, and dies when a finger is enrolled. The three calls with their exact values, once each,
+     * in the only key of the app, and none of the calls that would undo them.
+     */
+    @Test fun theFingerprintKeyKeepsItsThreeConditions() {
+        val all = mainDir().walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java") }.map { blank(it.readText()) }.toList()
+        assertEquals(1, all.sumOf { Regex("""KeyGenParameterSpec\.Builder\(|KeyProtection\.Builder\(""").findAll(it).count() })
+        val vault = code("android/BiometricVault.kt")
+        assertEquals(emptyList<String>(), fingerprintKeyProblems(vault))
+        assertEquals(1, all.count { fingerprintKeyProblems(it).isEmpty() })
+        for ((from, to) in listOf(
+            "setUserAuthenticationRequired(true)" to "setUserAuthenticationRequired(false)",
+            "KeyProperties.AUTH_BIOMETRIC_STRONG)" to "KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)",
+            "setInvalidatedByBiometricEnrollment(true)" to "setInvalidatedByBiometricEnrollment(false)",
+            "setUserAuthenticationParameters(0, " to "setUserAuthenticationParameters(30, ",
+            ".setInvalidatedByBiometricEnrollment(true)" to "",
+            "if (strongBox) setIsStrongBoxBacked(true)" to "setUserAuthenticationRequired(false)",
+            "if (strongBox) setIsStrongBoxBacked(true)" to "setUserAuthenticationValidityDurationSeconds(30)",
+        )) {
+            assertTrue(from, from in vault)
+            assertTrue(to, fingerprintKeyProblems(vault.replace(from, to)).isNotEmpty())
+        }
+    }
+
+    /** The calls that say when the key can be used, other than the three of [theFingerprintKeyKeepsItsThreeConditions]. */
+    private fun fingerprintKeyProblems(code: String): List<String> {
+        val calls = Regex("""\bset(?:UserAuthentication\w*|InvalidatedByBiometricEnrollment)\s*\(([^()]*)\)""").findAll(code)
+            .map { it.value.replace(Regex("""\s+"""), " ") }.toList()
+        val expected = listOf(
+            "setUserAuthenticationRequired(true)", "setInvalidatedByBiometricEnrollment(true)",
+            "setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)",
+        )
+        return if (calls == expected) emptyList() else listOf("the calls of the key: $calls")
+    }
+
+    /**
      * 3.0, R34-2: the app needs Android 13, so nothing in app/src/main compares the phone's version with 33 or less, nor asks
      * for an API of then, nor has a resource folder for it. Only the comparisons of Android 14 or later stay
      * (SecureWindow.kt, «Transparente»). What this cannot read (another operand, `in`, `when`) is refused, not let through.
@@ -1155,7 +1191,12 @@ class PlatformSourcesTest {
         )) assertEquals(good, emptyList<String>(), oldVersionBranches(good))
     }
 
-    /** The comparisons of SDK_INT, or of a parameter `sdk` that takes it, in [code] (without comments or texts) that are not with Android 14 or later. */
+    /**
+     * The comparisons of SDK_INT, or of a parameter `sdk` that takes it, in [code] (without comments or texts) that are not with
+     * Android 14 or later. Its limit (I-3 of the review): it reads names, not values. The version kept under another name
+     * (`val v = Build.VERSION.SDK_INT; if (v < 31)`), given to a function whose parameter is not called `sdk`, or compared by a
+     * function (`SDK_INT.compareTo(31)`, `minOf`) is not seen.
+     */
     private fun oldVersionBranches(code: String): List<String> {
         val sdk = """(?:[\w.]+\.)?\b(?:SDK_INT|sdk)\b"""
         val operand = """[\w.]+"""

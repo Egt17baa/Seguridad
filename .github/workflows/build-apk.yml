@@ -1292,7 +1292,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 == ''
     needs: [build]
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
@@ -1315,8 +1315,10 @@ jobs:
         timeout-minutes: 15
         run: bash scripts/emulador/esperar.sh
 
-      - name: The move from the 2.1.2 to 3.0, with the two installed
-        timeout-minutes: 45
+      # About 26 minutes, by its readings of the screen (some 4 s each in the runs of the cases before it): the limit is more
+      # than twice that. A step that fails ends by itself, 90 s after the last thing it saw.
+      - name: The move from the 2.1.2 to 3.0, with the two installed, and then 3.0 on its own
+        timeout-minutes: 60
         run: bash scripts/emulador/subida.sh "$RUNNER_TEMP/publicado/publicado.apk" Clavero.apk
 
   # 3.0, task S (parts P and 0 bis): Google's image with Gboard, TalkBack and the file picker, and the probe that says what

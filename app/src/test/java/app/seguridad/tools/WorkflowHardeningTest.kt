@@ -1458,6 +1458,9 @@ class WorkflowHardeningTest {
         adb_ uninstall "§antigua" > /dev/null 2>&1 || aqui_falla "Android no desinstala la 2.1.2"
         if esta "§antigua"; then aqui_falla "la 2.1.2 sigue instalada"; fi
         esta "§nueva" || aqui_falla "la 3.0 ya no está"
+        if [ -n "§{3:-}" ] && [ "§(basename "§(dirname "§RUTA")")" != "§3" ]; then aqui_falla "la copia no está en la carpeta elegida"; fi
+        [[ "§ruta" =~ ^/data/data/§nueva/files/vaults/[A-Za-z0-9_-]+/vault\.bin§ ]] || aqui_falla "la 3.0 no tiene una sola bóveda nueva"
+        [ -z "§viejas" ] || aqui_falla "siguen ahí archivos «§nombre» de antes"
         [ -z "§de_antes" ] || aqui_falla "hay una copia de antes de la 3.0, y nada se ha actualizado en su sitio"
     """.trimIndent().replace("§", "${'$'}").lines()
 
@@ -1476,6 +1479,41 @@ class WorkflowHardeningTest {
             adb_ exec-out "cat '§1'" > "§2" 2> /dev/null || aqui_falla "no se ha podido leer un archivo del emulador"
             aqui="§(sha256sum < "§2")"
             [[ "§{alli%% *}" =~ ^[0-9a-f]{64}§ ]] && [ "§{alli%% *}" = "§{aqui%% *}" ] || aqui_falla "un archivo del emulador no ha llegado entero"
+        """,
+        "espera_ver" to """
+            local modo="§1" inicio=§SECONDS r buenas=0 malas=0 apagado=0 que
+            shift
+            que="§(nombre_de "§@")"
+            while :; do
+                r=0
+                mira "§@" || r=§?
+                case "§r" in
+                    0) if [ "§modo" = cualquiera ] || [ "§DATO" = 1 ]; then return 0; fi; apagado=§((apagado + 1)) ;;
+                    1) buenas=§((buenas + 1)) ;;
+                    *) malas=§((malas + 1)) ;;
+                esac
+                [ §((SECONDS - inicio)) -lt "§ESPERA" ] || break
+                sleep 1
+            done
+            if [ §((buenas + apagado)) = 0 ]; then aqui_falla "se esperaba §que, pero en §ESPERA s no se ha podido leer la pantalla ni una vez (§malas intentos)"; fi
+            if [ "§apagado" -gt 0 ]; then aqui_falla "§que está, pero no se ha visto activado en §ESPERA s (§apagado lecturas desactivado, §buenas sin él, §malas fallidas)"; fi
+            aqui_falla "en §ESPERA s no se ha visto §que (§buenas lecturas sin él, §malas fallidas)"
+        """,
+        "pulsa" to """
+            local de="§1" nombres inicio r
+            IFS='|' read -r -a nombres <<< "§2"
+            shift 2
+            espera_ver activo nodo "§de" "§{nombres[@]}"
+            toca_ahi
+            inicio=§SECONDS
+            while [ §((SECONDS - inicio)) -lt §((ESPERA / 3)) ]; do
+                sleep 1
+                if mira "§@"; then return 0; fi
+            done
+            r=0
+            mira nodo "§de" "§{nombres[@]}" || r=§?
+            if [ "§r" = 0 ] && [ "§DATO" = 1 ]; then toca_ahi; fi
+            espera_ver cualquiera "§@"
         """,
     ).mapValues { (_, b) -> b.trimIndent().replace("§", "${'$'}").lines().joinToString("\n") { "    $it" } }
 
@@ -1517,29 +1555,41 @@ class WorkflowHardeningTest {
         }
         inOrder(
             "caso_d", "desde_cero\n", "elige_maestra \"\$MAESTRA\"", "crea_entrada \"Nota\" \"\$UNA\" \"Nota\" \"\$TEXTO\"", "adjunta\n", "exporta \"\$COPIA_UNA\"",
-            "elige_maestra \"\$OTRA_MAESTRA\"", "crea_entrada \"Acceso\" \"\$DOS\" \"Contraseña\" \"\$CLAVE\"", "exporta \"\$COPIA_DOS\"",
+            "crea_otra \"\$SEGUNDA\" \"\$OTRA_MAESTRA\"", "crea_entrada \"Acceso\" \"\$DOS\" \"Contraseña\" \"\$CLAVE\"", "exporta \"\$COPIA_DOS\"",
             "lee_bovedas \"\$boveda_una\" \"\$boveda_dos\"", "copia_igual \"\$COPIA_UNA\" \"\$boveda_una\"", "copia_igual \"\$COPIA_DOS\" \"\$boveda_dos\"",
             "instala_al_lado\n", "importa \"\$importar\" \"\$COPIA_UNA\" \"\$MAESTRA\"", "importa \"\$importar_nueva\" \"\$COPIA_DOS\" \"\$OTRA_MAESTRA\"", "comprueba_las_dos dos ",
             "sigue_la_antigua\n", "lee_bovedas \"\$otra_vez\" \"\$copia\"", "cmp -s ", "en \"\$antigua\"", "comprueba_las_dos dos ",
-            "desinstala_la_antigua\n", "en \"\$nueva\"", "comprueba_las_dos una ", "de_antes=",
+            "desinstala_la_antigua\n", "en \"\$nueva\"", "comprueba_las_dos una ", "la_30_por_su_cuenta",
         )
+        // B-4 of the review of the block: what the cases of task P.1 saw of 3.0 in the release APK, now at the end of this one.
+        inOrder("crea_otra", "abre_bovedas\n", "pulsa \"\$paquete\" \"\$boveda_nueva\"", "escribe \"\$nombre_boveda\" \"\$1\"", "elige_maestra \"\$2\" \"\$crear\"")
+        inOrder(
+            "la_30_por_su_cuenta", "apunta_bovedas\n", "crea_otra \"\$TERCERA\" \"\$TERCERA_MAESTRA\"", "crea_entrada \"Nota\" \"\$TRES\" \"Nota\" \"\$TEXTO_TRES\"",
+            "exporta \"\$COPIA_TRES\"", "lee_la_nueva \"\$boveda_tres\"", "copia_igual \"\$COPIA_TRES\" \"\$boveda_tres\"", "abre\n", "abre_tres\n", "mira_tres\n",
+            "importa \"\$importar_nueva\" \"\$COPIA_TRES\" \"\$TERCERA_MAESTRA\"", "mira_tres\n", "elige_carpeta\n", "lee_la_nueva \"\$boveda_tres\"",
+            "copia_igual \"\$automatica*.sgbak\" \"\$boveda_tres\" \"\$CARPETA\"", "abre\n", "abre_tres\n", "mira_tres\n", "de_antes=",
+        )
+        inOrder("mira_tres", "espera_ver cualquiera empieza \"\$paquete\" \"\$TERCERA\"", "mira_dentro \"\$TRES\" \"\$TEXTO_TRES\"")
+        inOrder("elige_carpeta", "pulsa \"\$selector\" \"\$(IFS='|'; echo \"\${usar_carpeta[*]}\")\"", "espera_ver cualquiera nombra \"\$selector\" \"\$CARPETA\"", "espera_archivo \"\$automatica*.sgbak\"")
+        // B-3: nothing of a run before is taken for something of this one.
+        inOrder("desde_cero", "for nombre in \"*.sgbak\" \"Vuelto-*.txt\"; do\n", "    viejas=", "    [ -z \"\$viejas\" ] || aqui_falla ", "pon \"\$publicado\"")
         // I-1 and I-2 of the review of P.1: a new process reads what was written, and the content is looked at, not only the name.
         inOrder("comprueba_las_dos", "abre\n", "abre_con \"\$ajena\" nodo \"\$paquete\" \"\$incorrecta\"", "abre\n", "\"abre_\$primera\"\n", "\"mira_\$primera\"\n", "pulsa \"\$paquete\" \"\$elegir\"", "\"abre_\$segunda\"\n", "\"mira_\$segunda\"\n")
         inOrder("mira_dentro", "pulsa \"\$paquete\" \"\$1\"", "pulsa \"\$paquete\" \"Mostrar\" nodo \"\$paquete\" \"\$2\"")
-        inOrder("mira_una", "mira_dentro \"\$UNA\" \"\$TEXTO\"", "guarda_como ", "trae \"\$RUTA\" \"\$vuelto\"", "cmp -s ")
-        inOrder("mira_dos", "mira_dentro \"\$DOS\" \"\$CLAVE\"")
+        inOrder("mira_una", "mira_dentro \"\$UNA\" \"\$TEXTO\"", "baja_hasta empieza \"\$paquete\" \"📎 \$ADJUNTO · \"", "guarda_como ", "trae \"\$RUTA\" \"\$vuelto\"", "cmp -s ")
+        inOrder("mira_dos", "espera_ver cualquiera empieza \"\$paquete\" \"\$SEGUNDA\"", "mira_dentro \"\$DOS\" \"\$CLAVE\"")
         inOrder("abre", "adb_ shell am force-stop \"\$paquete\"")
 
         // The apps are deleted only before the case and at its end, and nothing is installed over anything.
         if (Regex("uninstall").findAll(update).count() != 2 || "adb_ uninstall \"\$app\"" !in body(update, "desde_cero") || "adb_ uninstall \"\$antigua\"" !in body(update, "desinstala_la_antigua")) problems += "subida.sh deletes an app somewhere else"
-        for ((name, once) in listOf("desde_cero" to 1, "desinstala_la_antigua" to 1, "instala_al_lado" to 1)) if (Regex("(?m)^ +$name$").findAll(update).count() != once) problems += "subida.sh does $name another number of times"
+        for ((name, once) in listOf("desde_cero" to 1, "desinstala_la_antigua" to 1, "instala_al_lado" to 1, "la_30_por_su_cuenta" to 1)) if (Regex("(?m)^ +$name$").findAll(update).count() != once) problems += "subida.sh does $name another number of times"
         if (Regex("adb_ install (\\S+)").findAll(update).map { it.groupValues[1] }.toList() != listOf("\"\$@\"") || Regex("(?m)^ +pon (.*)$").findAll(update).map { it.groupValues[1] }.toList() != listOf("\"\$publicado\"", "\"\$nuevo\"")) problems += "subida.sh installs in another way"
         for (bad in listOf("pm clear \"\$paquete\"", "pm clear \"\$nueva\"", "pm clear \"\$antigua\"", "pm uninstall", "    instala ", "/data/data/\$paquete/files -", "cat \"\$trabajo", "di \"\$(cat", " pull ")) if (bad in update) problems += "subida.sh uses $bad"
         if (!update.trimEnd().endsWith("\nVECES=0\ncaso_d\ndi \"Caso D: bien.\"")) problems += "subida.sh does not run the case"
         // The invented master passwords are only typed, never said.
-        if (update.lines().any { l -> ("\$MAESTRA" in l || "\$OTRA_MAESTRA" in l) && listOf("di ", "falla ", "echo ").any { it in l } }) problems += "subida.sh says a password"
+        if (update.lines().any { l -> ("\$MAESTRA" in l || "\$OTRA_MAESTRA" in l || "\$TERCERA_MAESTRA" in l) && listOf("di ", "falla ", "echo ").any { it in l } }) problems += "subida.sh says a password"
         // The 2.1.2 would not make a vault with a weak one, and the case would fail after minutes of CI.
-        for (name in listOf("MAESTRA", "OTRA_MAESTRA")) {
+        for (name in listOf("MAESTRA", "OTRA_MAESTRA", "TERCERA_MAESTRA")) {
             val typed = Regex("(?m)^$name=\"([A-Za-z0-9-]+)\"$").find(update)?.groupValues?.get(1)
             if (typed == null || newMasterProblem(typed) != null) problems += "subida.sh: $name is not a master password Clavero takes"
         }
@@ -1688,6 +1738,20 @@ class WorkflowHardeningTest {
             "    abre_con \"\$ajena\"" to "    true \"\$ajena\"",
             "    \"mira_\$segunda\"\n" to "",
             "    pulsa \"\$paquete\" \"Mostrar\" nodo" to "    true nodo",
+            "\nespera_ver() {\n" to "\nespera_ver() {\n    return 0\n",
+            "\npulsa() {\n" to "\npulsa() {\n    return 0\n",
+            "\"*.sgbak\" \"Vuelto-*.txt\"" to "\"*.sgbak\"",
+            "|| aqui_falla \"siguen ahí archivos" to "|| di \"siguen ahí archivos",
+            "    la_30_por_su_cuenta\n" to "",
+            "    crea_otra \"\$TERCERA\"" to "    true \"\$TERCERA\"",
+            "    copia_igual \"\$COPIA_TRES\"" to "    true \"\$COPIA_TRES\"",
+            "    abre\n    abre_tres\n" to "    abre_tres\n",
+            "    importa \"\$importar_nueva\" \"\$COPIA_TRES\"" to "    true \"\$importar_nueva\" \"\$COPIA_TRES\"",
+            "    elige_carpeta\n" to "",
+            "\"\$boveda_tres\" \"\$CARPETA\"\n" to "\"\$boveda_tres\"\n",
+            "then aqui_falla \"la copia no está en la carpeta" to "then di \"la copia no está en la carpeta",
+            "    espera_ver cualquiera empieza \"\$paquete\" \"\$SEGUNDA\"\n" to "",
+            "    baja_hasta empieza \"\$paquete\" \"📎 \$ADJUNTO · \"\n" to "",
             "|| aqui_falla \"hay una copia de antes" to "|| di \"hay una copia de antes",
         )) assertTrue("subida.sh: $to", emulatorScripts(without("subida.sh", from, to)).isNotEmpty())
         for ((from, to) in listOf(

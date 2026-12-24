@@ -8,6 +8,7 @@
 #   subida.py nodo <ui.xml> <package> <text>...  «x y 1|0» of the first node with one of those texts (1: enabled)
 #   subida.py empieza <ui.xml> <package> <text>  the same, of a text that starts so
 #   subida.py acaba <ui.xml> <package> <text>    the same, of a text that ends so
+#   subida.py nombra <ui.xml> <package> <word>   the same, of a text with that word in it
 #   subida.py campo <ui.xml> <package> <label>   «x y length» of the text field with that label
 #   subida.py enfocado <ui.xml> <package> <label>  «x y 1|0»: whether that field has the focus
 #   subida.py unico <ui.xml> <package>           «x y length» of the only text field of that package
@@ -130,6 +131,10 @@ def empieza(raiz, paquete, prefijo):
 
 def acaba(raiz, paquete, final):
     return busca(raiz, paquete, lambda t: t.endswith(final.casefold()))
+
+
+def nombra(raiz, paquete, palabra):
+    return busca(raiz, paquete, lambda t: palabra.casefold() in re.split(r"[^\w-]+", t))
 
 
 def halla_campo(raiz, paquete, etiqueta):
@@ -321,6 +326,8 @@ def autoprueba():
         ("empieza, no", sale(empieza, app, "app.prueba", "Allow "), "no"),
         ("acaba", sale(acaba, app, "app.selector", " in Copias-1?"), (500, 950, 1)),
         ("acaba, no a medias", sale(acaba, app, "app.selector", "Allow"), "no"),
+        ("nombra", sale(nombra, app, "app.selector", "Copias-1"), (500, 950, 1)),
+        ("nombra, la palabra entera", sale(nombra, app, "app.selector", "Copias"), "no"),
         ("campo, la etiqueta dentro", sale(campo, app, "app.prueba", "Clave"), (500, 150, 4)),
         ("campo, la etiqueta encima", sale(campo, app, "app.prueba", "Repítela"), (500, 350, 0)),
         ("campo que no está", sale(campo, app, "app.prueba", "Usuario"), "no"),
@@ -373,7 +380,7 @@ def ficha(ruta, paquete):
 
 ORDENES = {
     "autoprueba": (autoprueba, 0, 0), "copia": (copia, 2, 2),
-    "nodo": (pantalla(nodo), 3, 9), "empieza": (pantalla(empieza), 3, 3), "acaba": (pantalla(acaba), 3, 3),
+    "nodo": (pantalla(nodo), 3, 9), "empieza": (pantalla(empieza), 3, 3), "acaba": (pantalla(acaba), 3, 3), "nombra": (pantalla(nombra), 3, 3),
     "campo": (pantalla(campo), 3, 3), "enfocado": (pantalla(enfocado), 3, 3), "unico": (pantalla(unico), 2, 2), "donde": (pantalla(lambda *args: donde(*args, fijos=textos_fijos())), 3, 99), "instalado": (ficha, 2, 2),
 }
 
@@ -381,7 +388,7 @@ ORDENES = {
 def main(args):
     orden, menos, mas = ORDENES.get(args[0] if args else "", (None, 0, 0))
     if not orden or not menos <= len(args) - 1 <= mas:
-        print("uso: subida.py autoprueba|copia|nodo|empieza|acaba|campo|enfocado|unico|donde|instalado … (véase la cabecera)", file=sys.stderr)
+        print("uso: subida.py autoprueba|copia|nodo|empieza|acaba|nombra|campo|enfocado|unico|donde|instalado … (véase la cabecera)", file=sys.stderr)
         sys.exit(2)
     try:
         orden(*args[1:])
