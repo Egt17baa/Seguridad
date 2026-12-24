@@ -809,3 +809,5 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - El controlador unió el bloque previo sin pasar `jvm-check` entero, y el informe y la revisión decían que no se había pasado. Desde R42-5, nada se une sin esa suite.
 - **Plan de la parte 3 escrito** (`5473c769`, rama local): 26 tareas en seis tramos. En revisión adversarial; después, al director. Nada se programa antes.
 - En marcha: el arreglo de R42-5, los documentos de la 0 bis y su revisión final por una mano ajena.
+- **0 bis, tarea 0b.10, pasos 3, 7 y 8, hechos** (`f4566927`, `tarea-0b.10-cierre.md`): `0bis-medidas.md` al día con la #208 y la #210; J-3, J-4, R-2, R-24 y R-25 en el diseño. En `app/src/main`, la 0 bis deja `NucleoNativo.kt` y un comentario de `Components.kt`. En el APK de *release* de la #210 no hay código del campo; sí los nombres de diez declaraciones `probarCampo*`, sin código detrás, que se borran en la parte 4. Falta el paso 4.
+- En la #211, `medidas-arm64` está en rojo por el mismo error de compilación que `jvm-check` (R42-5), no por R1-1.
