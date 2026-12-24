@@ -228,7 +228,8 @@ class PruebaCampoActivity : ComponentActivity() {
             "clave".takeIf { n.isPassword },
             "editable".takeIf { n.isEditable },
             "enfocable".takeIf { n.isFocusable },
-            "nombre".takeIf { !n.hintText.isNullOrEmpty() },
+            // The one that the screen gave it, and not just any: on Android 13 nothing else says it (campo-pantalla.sh).
+            "nombre".takeIf { n.hintText != null && vistas[n.hintText.toString()] === campo },
             "pegar".takeIf { AccessibilityNodeInfo.ACTION_PASTE in acciones },
             "poner".takeIf { AccessibilityNodeInfo.ACTION_SET_TEXT in acciones },
             "copiar".takeIf { AccessibilityNodeInfo.ACTION_COPY in acciones },
