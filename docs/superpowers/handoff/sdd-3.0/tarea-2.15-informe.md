@@ -1,6 +1,6 @@
 # 3.0, parte 2, tarea 2.15: los textos y los pendientes (pasos 1, 1 bis y 6 en parte)
 
-23-12-2026. Rama local `local/parte-2-pk`. Faltan los pasos 2 a 5, que van sobre el último código de la parte: la CI entera, otro *fuzzing*, la subida en el emulador, las revisiones y el Abogado.
+23-12-2026. Rama local `local/parte-2-pk`. Faltan los pasos 2 a 5, que van sobre el último código de la parte: la CI entera, la subida en el emulador, las revisiones y el Abogado. El *fuzzing* de cierre está hecho, abajo.
 
 ## Los textos, comprobados
 
@@ -21,9 +21,40 @@
 
 Lo demás ya estaba: la 2.7, M-14, los errores por falta de memoria, las versiones de los crates y los textos de las notas. De «Pendientes para la parte 2» solo queda abierta R6-8, la subida en el emulador.
 
+## El *fuzzing* de cierre (paso 2 bis)
+
+El 23 y el 24-12-2026 (UTC), sobre `5fffad25`. **Los ocho objetivos, 1 801 segundos cada uno y ningún fallo:** ni un *panic*, ni una reserva de más, ni una entrada lenta, ni una de las comprobaciones de `tarea-2.13-informe.md`.
+
+| Objetivo | Ejecuciones | Cobertura, al empezar y al acabar | Rasgos, al empezar y al acabar | Corpus, al empezar y al acabar |
+|---|---|---|---|---|
+| `cabecera` | 58 543 717 | 74 → 92 | 309 → 1 021 | 4 → 430 (55 KB) |
+| `texto_sg1` | 1 720 546 | 1 799 → 2 549 | 5 124 → 14 495 | 5 → 1 713 (512 KB) |
+| `flujo_abrir` | 109 712 | 1 674 → 2 456 | 5 373 → 14 645 | 3 → 1 000 (71 KB) |
+| `tarjeta` | 1 458 475 | 1 970 → 2 269 | 9 055 → 17 770 | 5 → 3 129 (338 KB) |
+| `mensaje` | 207 910 | 2 608 → 2 778 | 11 042 → 19 257 | 6 → 2 259 (617 KB) |
+| `texto_firmado` | 654 461 | 1 928 → 2 562 | 7 618 → 18 677 | 4 → 2 897 (300 KB) |
+| `archivo_contacto` | 223 198 | 2 803 → 3 005 | 11 840 → 22 514 | 6 → 2 322 (742 KB) |
+| `sobre` | 1 993 032 | 826 → 1 045 | 3 270 → 7 740 | 5 → 1 188 (272 KB) |
+
+Cobertura y rasgos son los contadores `cov` y `ft` de libFuzzer. Sirven para comparar, no son un porcentaje del código.
+
+- **Cómo:** `scripts/nucleo/fuzz.sh <objetivo> 1800`, con `cargo-fuzz` 0.13.2 y `nightly-2026-11-15`, dos o tres a la vez y con `nice -n 15`. Memoria: 2 GB como mucho por proceso (el tope de libFuzzer); el que más usó, 510 MB.
+- **El corpus de la 2.13 no se pudo usar.** Estaba en `nucleo/fuzz/target`, que git ignora, y se borró al limpiar. Se empezó por las 38 semillas. El de ahora está en el mismo sitio, y una limpieza también lo borraría.
+- **El control ya estaba hecho** en la 2.13 (`tarea-2.13-informe.md`, «Controles»): un *panic* puesto a propósito, encontrado en unos 21 s. No se ha repetido.
+
+**Lo que no cubre:**
+- El puente JNI, y lo que hace Kotlin antes de llamar: el Base64, el JSON y la URI de los contactos.
+- Entradas largas. Nada pasa de 4 096 bytes, y `flujo_abrir` se quedó en 143, con archivos de hasta tres registros.
+- Los costes reales de Argon2id: siempre 8 KiB y una pasada.
+- arm64 y armv7. Esto es x86_64, con AddressSanitizer.
+- El tiempo constante, el borrado de las claves y los fallos de lógica que ninguna comprobación mira.
+- Treinta minutos sin fallos no prueban que no los haya. `flujo_abrir`, `mensaje` y `archivo_contacto` son los que menos ejecuciones hacen, porque cifran en cada una.
+
+Se repite antes del PR final (R16-7).
+
 ## Revisión experto-seguridad-cripto
 
-Solo documentos. Ningún texto promete más de lo que hace el código.
+El *fuzzing* no encuentra fallos, y no prueba que no los haya. Lo demás son documentos. Ningún texto promete más de lo que hace el código.
 
 ## Revisión Ingeniero Móvil Senior
 
