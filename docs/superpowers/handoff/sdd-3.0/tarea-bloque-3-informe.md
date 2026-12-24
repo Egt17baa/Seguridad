@@ -216,6 +216,28 @@ El parche está probado fuera del *commit*: con él solo falla esa guarda, y su 
 - **Rojos vistos:** los tests nuevos antes del código; y el rechazo de `por_que_se_perdio`, con la guarda aflojada a propósito para `fa0-10.sh`. Los textos de Android de los tests salen de `InputDispatcher.cpp` de `android-13.0.0_r1` y `android-16.0.0_r1`.
 - **Sin ejecutar en Android:** quedaban 14 GB y otra tarea iba a montar un emulador. La línea en pantalla, la cuenta con toques reales y el `awk` y el `date` de Android los verá la CI; `motivos_del_toque` solo corre si se pierde un toque.
 
+## 16. El toque que llega y no pulsa: la medida (R67)
+
+- **`pulsa`:** el mensaje del toque perdido dice dónde se tocó, a cuántos segundos de abrir la app y dónde está el botón en la lectura de después. Sin esperas ni lecturas nuevas.
+- **App de prueba:** tres líneas más, de 40 caracteres como mucho, apuntadas en variables normales y enseñadas 300 ms después del `ACTION_DOWN`; el contador de antes, igual.
+  - «Movidos» cuenta una vez por dibujo, aunque se muevan varios botones, y se para en el último toque.
+  - «En un botón» usa el sitio que Compose da a los seis botones en ese momento.
+- **`fa0-08.sh`:** dice cuánto se ha movido «Antes de empezar» entre sus dos primeras lecturas. Se calcula después de tocar, así que no retrasa el toque.
+
+**Medida en local, Android 13 (24-12-2026): el fallo no sale.**
+
+| Qué | Botón | Toques | Sin pulsar |
+|---|---|---|---|
+| Instalar de cero, abrir y tocar | El del control | 20 | 0 |
+| Lo mismo, tras arrancar en frío con los datos borrados | El del control | 3 | 0 |
+| Instalar de cero, para ver las líneas nuevas (no pedido) | «Leer el informe» | 3 | 0 |
+
+En los tres últimos, las líneas dan lo mismo: `Toques: 1; tapados: 0.`, `Soltados: 1; anulados: 0.`, `En un botón: 1; con foco: 1.` y `Movidos: 0`, con el toque entre 9,9 y 14,8 s después del primer dibujo.
+
+**No descarta ninguna hipótesis.** Sin KVM el emulador es mucho más lento, y entre el primer dibujo y el toque pasan esos segundos; un movimiento de la pantalla en los primeros instantes ya habría acabado. Como manda R67, `pulsa` no se ha arreglado y la medida va en la siguiente CI.
+
+`motivos_del_toque`, el `awk` y el `date` de Android funcionan en el emulador: ocho números en las 26 veces, con líneas leídas y sin descartes. `fa0-08.sh` no se ha ejecutado en Android.
+
 ## Revisión experto-seguridad-cripto
 
 - Clave de la huella: con Android 13, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` y `setIsStrongBoxBacked` se llaman igual que antes (`BiometricVault.kt:141` y `:142`); su nivel lo dice `securityLevel` (`:154`). Desde la revisión, un test fija sus tres condiciones (`PlatformSourcesTest.kt:1136`). Sin cambio de alias, cifrado ni preferencias.
