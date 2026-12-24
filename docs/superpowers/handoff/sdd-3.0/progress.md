@@ -795,3 +795,17 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **Revisión independiente del bloque previo** (`tarea-bloque-3-revision.md`, sobre `26ebb5a2`): se puede unir, sin Críticos, Altos ni Medios. B-1 a B-4 y los Info, arreglados en `264252cb`; B-5 (`CLAUDE.md` viejo), arreglado con permiso del dueño (24-12-2026).
 - Owner decision (24-12-2026): sí a poner al día `CLAUDE.md` (identificador, Android 13, A14 retirada y estado). Después: «Sigue con el paso 3».
 - **Lanzada la CI #211** (`51592048771`, `4d3bd9dc`, entera): la del bloque previo a la parte 3, ya unido. Es la primera vez que el caso D corre en Android. El veredicto del campo (R39) y las dudas del bloque, al director. El plan de la parte 3, en marcha.
+- **R41-1** (`director-campo-y-bloque-3.md`): se levanta la suspensión de R39; **veredicto A, firme**. B11, 7 de 7 (#208); borde a borde, 0 de 60 en Android 13; B1 a B10 y el contrato, 3 de 3 en 13 y 16 (#210). Solo emuladores x86_64 y sin R8. C, de repuesto.
+- **R41-2:** I-1 estricta, ratificada: B11 exige que el teclado deje de verse. No se ha visto actuar en un diálogo: puerta de la parte 4.
+- **R41-3:** M-1 es un límite con nombre; el prototipo no se toca ni se pide conexión en cada toque. El campo definitivo lleva dos curas acotadas, con sus dos tests primero en rojo. El mecanismo 1 de R37-4 no estaba escrito.
+- **R41-4:** puertas. Parte 4: R8 y *release*, B11 por tipo de ventana, fila 18 sesenta veces también en Android 14, foco en Compose, DO-2 en tres estados. Móvil arm64, desde la primera pantalla. Etiqueta: R-22, R-24, R-25, O-6 y O-7.
+- **R41-5:** la 0 bis sigue abierta: faltan `0bis-medidas.md`, la revisión y auditoría con `code-review` y `security-review` (paso 4) y los pasos 7 y 8. No frena la parte 3; sí la primera tarea de la 4.
+- **R42-1:** el caso D basta para empezar la parte 3. Para cerrarla gana «Comprobar una copia» en la 3.0 de *release* con `backup-2.1.2.sgbak` (2FA, papelera, historial y adjunto). El diferencial y las copias reales de R28-5 siguen siendo puerta.
+- **R42-2:** las cinco comparaciones de versión de `pruebaAbort` y `pruebaCampo` se dejan; las del campo se van con la parte 4.
+- **R42-3:** `KEY_IN_STRONGBOX` y `backup_rules.xml` se quedan.
+- **R42-4:** puerta de la parte 3 en la CI #211: `build`, `jvm-check`, `nucleo`, `dependency-metadata`, `reproducible`, `emulador`, `prueba-abort`, `emulador-16k` y el caso D. Un rojo del guion del caso D solo deja avanzar lo que no toca `vault/`, formatos ni copias. No frenan `emulador-campo`, R1-1, un 429 ni los ensayos de publicar.
+- **R42-5:** `jvm-check` de la #211, en rojo: `PlatformSourcesTest.kt:1213` y `:1215` (de `e562e8ed`) nombran clases de `ui/` y de Android y no compilan ahí. Es del test, no de la app. Se arregla con una tabla de versiones, se pasa `jvm-check` entero y la #211 no se cancela. Desde hoy, nada se une sin esa suite.
+- **R42-6:** el plan general recoge las puertas de R41-4, R28-5 (puntos 1 a 3) y R42-1, y corrige la línea de DO-2 ya decidida.
+- El controlador unió el bloque previo sin pasar `jvm-check` entero, y el informe y la revisión decían que no se había pasado. Desde R42-5, nada se une sin esa suite.
+- **Plan de la parte 3 escrito** (`5473c769`, rama local): 26 tareas en seis tramos. En revisión adversarial; después, al director. Nada se programa antes.
+- En marcha: el arreglo de R42-5, los documentos de la 0 bis y su revisión final por una mano ajena.
