@@ -208,6 +208,14 @@ Sin compilar, la app pone 6 marcos en cada pila, sin `offset`; compilada, ningun
 
 El parche está probado fuera del *commit*: con él solo falla esa guarda, y su caso en `aTapIsRepeatedOnlyWhenItIsSeenToBeLost` sale en rojo sin el arreglo. Falta escribir la excepción de la guarda.
 
+## 15. El toque perdido, contado por la app y por Android (R65-6)
+
+- **La app de prueba** enseña siempre `Toques: 0; tapados: 0.`, contado en `dispatchTouchEvent` con `ACTION_DOWN`. Es la última línea de la pantalla, así que no mueve nada de lo que `fa0-10.sh` toca o lee; su texto no contiene ninguno de los que el guion busca, y un test lo comprueba.
+- **`motivos_del_toque`** (`comun.sh`, en `detectors`) saca ocho números de logcat con el `awk` de R65-6. Sin ocho números, o sin líneas leídas, dice «no se lee». Hay una sola llamada, la del toque perdido, y la guarda lo exige.
+- **Cambio de texto, no pedido:** el mensaje decía «no ha llegado a la app», y sería falso con `Toques: 1`. Ahora dice «no ha pulsado el botón», también en el fallo final.
+- **Rojos vistos:** los tests nuevos antes del código; y el rechazo de `por_que_se_perdio`, con la guarda aflojada a propósito para `fa0-10.sh`. Los textos de Android de los tests salen de `InputDispatcher.cpp` de `android-13.0.0_r1` y `android-16.0.0_r1`.
+- **Sin ejecutar en Android:** quedaban 14 GB y otra tarea iba a montar un emulador. La línea en pantalla, la cuenta con toques reales y el `awk` y el `date` de Android los verá la CI; `motivos_del_toque` solo corre si se pierde un toque.
+
 ## Revisión experto-seguridad-cripto
 
 - Clave de la huella: con Android 13, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` y `setIsStrongBoxBacked` se llaman igual que antes (`BiometricVault.kt:141` y `:142`); su nivel lo dice `securityLevel` (`:154`). Desde la revisión, un test fija sus tres condiciones (`PlatformSourcesTest.kt:1136`). Sin cambio de alias, cifrado ni preferencias.

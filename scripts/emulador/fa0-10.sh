@@ -44,7 +44,8 @@ aviso() {
     echo "sin aviso"
 }
 
-# que_se_ve <x> <y>: why a tap there may not arrive. The windows' names are Android's and the texts the test app's own, fixed; no data.
+# que_se_ve <x> <y>: why a tap there may not arrive. The windows' names are Android's and the texts the test app's own, fixed; no data. One
+# of them is how many taps have reached it, and how many with another window over them, which it ignores on purpose (R65-6).
 que_se_ve() {
     local foco destino
     foco="$(adb_ shell dumpsys window 2> /dev/null | tr -d '\r' | sed -n 's/.*mCurrentFocus=//p' | tail -n 1)" || true
@@ -57,12 +58,13 @@ que_se_ve() {
 # screen made after the tap still has that line and the button, in the same process: that tap was lost, and the log says how
 # many there were and which window would get it. It must be a new process of the app, with its button on the last reading.
 pulsa() {
-    local fin=$((SECONDS + ESPERA)) suyo toques=0 xy
+    local fin=$((SECONDS + ESPERA)) suyo toques=0 xy desde
     suyo="$(pid_de "$paquete")"
     # Without that line before the tap, not seeing it afterwards would prove nothing.
     se_ve "$sin_pulsar" || falla "$1: la app de prueba no está recién abierta, o no enseña «$sin_pulsar»."
     while :; do
         xy="$(py centro "$trabajo/ui.xml" "$2")" || falla "$1: no se sabe dónde está «$2»."
+        desde=$SECONDS
         toca "$2" || falla "$1: Android no admite el toque en «$2»."
         toques=$((toques + 1))
         while :; do
@@ -76,8 +78,8 @@ pulsa() {
             sleep 1
         done
         # shellcheck disable=SC2086
-        di "$1: el toque $toques en «$2» no ha llegado a la app ($(que_se_ve $xy))."
-        [ "$SECONDS" -lt "$fin" ] || falla "$1: ninguno de los $toques toques en «$2» ha llegado a la app."
+        di "$1: el toque $toques en «$2» no ha pulsado el botón ($(motivos_del_toque $((SECONDS - desde + 1))); $(que_se_ve $xy))."
+        [ "$SECONDS" -lt "$fin" ] || falla "$1: ninguno de los $toques toques en «$2» ha pulsado el botón."
         espera_texto "$2" || falla "$1: ya no sale el botón «$2»."
     done
     if [ "$toques" -gt 1 ]; then di "$1: «$2» ha necesitado $toques toques."; fi

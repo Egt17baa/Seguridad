@@ -4,8 +4,8 @@
 # 3.0, part 1 (closing task 1.6): shared by the scripts of the emulator job; it is sourced, never run.
 #
 # What reaches the log: fixed texts, counts and the harness's own one-line result. Never logcat (only how many «Fatal
-# signal» lines of one process it has, counted inside the emulator, and two counts about the process of its test
-# program), a crash report, a whole screen of Clavero or a
+# signal» lines of one process it has, counted inside the emulator, two counts about the process of its test
+# program, and eight about the taps that Android drops), a crash report, a whole screen of Clavero or a
 # screenshot. Every datum in the emulator is invented.
 
 SDK="${ANDROID_HOME:?falta ANDROID_HOME}"
@@ -118,6 +118,11 @@ senales_fatales() { cuenta "las líneas del registro" "logcat -d -b main,crash >
 # <place> where it begins there (py posicion). The code of the test app names base.apk too, and in Android 16 with an offset of its own
 # (R65-4): only the place tells them apart. Without it, 0 0.
 marcos_del_nucleo() { local m; m="$(adb_ shell "logcat -d -v threadtime --pid=$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } match(\$0, /native: #[0-9]+/) { k = substr(\$0, RSTART + 9, RLENGTH - 9) + 0; if (k <= p[\$4]) c(\$4); p[\$4] = k; if (\$0 ~ /\/base\.apk \(offset $2\)/) n[\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'" | tr -d '\r')" || m=""; [[ "$m" =~ ^[0-9]+\ [0-9]+$ ]] || falla "El recuento de marcos no son dos cifras."; echo "$m"; }
+
+# motivos_del_toque <seconds>: how many times Android has written each reason to drop a tap since that many seconds ago (InputDispatcher.cpp of
+# Android 13 and 16; R65-6). Its lines may name other windows, so only eight numbers leave the emulator: the lines read, and the seven
+# reasons below. It never fails and decides nothing. Nothing read is not a zero; and all zeros do not prove that the app got the tap.
+motivos_del_toque() { local m t a b c e f g h; m="$(adb_ shell "logcat -d -v epoch | awk -v d=\$((\$(date +%s) - $1)) '\$1 >= d { t++ } \$1 >= d && / InputDispatcher *:/ { if (/touchable window|touched window|no targets/) a++; else if (/stale/) b++; else if (/paused/) c++; else if (/not respon/) e++; else if (/untrusted touch/) f++; else if (/dispatch is disabled/) g++; else if (/[Dd]ropp|Not sending/) h++ } END { print t+0, a+0, b+0, c+0, e+0, f+0, g+0, h+0 }'" 2> /dev/null | tr -d '\r')" || m=""; [[ "$m" =~ ^[1-9][0-9]*(\ [0-9]+){7}$ ]] || { echo "los descartes de Android: no se lee"; return 0; }; read -r t a b c e f g h <<< "$m"; echo "descartes que apunta Android desde el toque: sin ventana $a, caducado $b, en pausa $c, no responde $e, tapado por otra app $f, entrada desactivada $g, otro motivo $h; líneas leídas: $t"; }
 
 # detectores_ven <what> <package> <pid> <entries in DropBox before>: the control of the three: that process was closed by a
 # signal without the core's guard, and each of them must see it, or seeing nothing afterwards would prove nothing.

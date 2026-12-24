@@ -176,6 +176,23 @@ class InformeDeCierreTest {
         assertFalse(hayInformeDe(77, listOf(guarda, 76 to CIERRE_NATIVO, 77 to 10)))
     }
 
+    /** R65-6: every tap that reaches the app counts once, when it goes down (0), and those with another window over them (flag 1) apart. */
+    @Test
+    fun cuentaLosToquesYLosTapados() {
+        var t = Toques()
+        assertEquals("Toques: 0; tapados: 0.", t.texto())
+        t = t.con(accion = 0, marcas = 0)
+        assertEquals("Toques: 1; tapados: 0.", t.texto())
+        // Up, move, cancel and a second finger are not another tap.
+        for (accion in listOf(1, 2, 3, 5, 6)) t = t.con(accion, marcas = 1)
+        assertEquals("Toques: 1; tapados: 0.", t.texto())
+        // 2 is partially obscured: Android does not filter it.
+        t = t.con(accion = 0, marcas = 1).con(accion = 0, marcas = 2).con(accion = 0, marcas = 3)
+        assertEquals("Toques: 4; tapados: 2.", t.texto())
+        // The line never passes for one that fa0-10.sh looks for.
+        for (otro in listOf(SIN_PULSAR, LEER, COMPROBAR_ART, ART_BIEN) + Modo.entries.map { it.boton }) assertFalse(otro, t.texto() in otro || otro in t.texto())
+    }
+
     /** The numbers and names of the modes and the signals are the core's. */
     @Test
     fun losModosYLasSenalesSonLosDelNucleo() {
