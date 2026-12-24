@@ -193,15 +193,16 @@ done
 
 # The control: the same with the search of the class turned off (prueba_abort.rs). `jni` calls itself again and again with the
 # heap full, so the call never comes back, and the stack that ART writes with each error has five more frames of the core each time;
-# without the recursion there are four.
+# without the recursion there are from four to ten. That holds only with the heap full to the last bytes (Lleno, in ComprobarArt.kt):
+# with some crumbs left, Android 13 may come back (CI #211; four times out of five in an emulator without KVM).
 que="El puente, sin buscar antes la clase"
 adb_ shell setprop debug.clavero.sinbusqueda 1
 [ "$(adb_ shell getprop debug.clavero.sinbusqueda | tr -d '\r')" = 1 ] || falla "$que: no se ha podido poner."
 puente_solo "$ESPERA" ""
 adb_ shell setprop debug.clavero.sinbusqueda 0
-[ "$paso" = "$lleno" ] || falla "$que: tenía que quedarse en «$lleno» y el último paso es «$paso». Sin este control, que la otra pase no prueba que la búsqueda haga falta."
 marcos="$(marcos_del_nucleo "$pid")" || exit 1
 mas="${marcos#* }"
+[ "$paso" = "$lleno" ] || falla "$que: tenía que quedarse en «$lleno» y el último paso es «$paso», con $mas marcos del núcleo en la pila como mucho. Sin este control, que la otra pase no prueba que la búsqueda haga falta."
 [ "$mas" -ge 20 ] || falla "$que: no vuelve, pero no se ve la recursión (como mucho, $mas marcos del núcleo en la pila)."
 di "$que: no vuelve en $tardado s, y la pila llega a $mas marcos del núcleo. El control vale."
 
