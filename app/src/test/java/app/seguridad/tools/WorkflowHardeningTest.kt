@@ -1247,6 +1247,51 @@ class WorkflowHardeningTest {
     }
 
     /**
+     * What `pulsa` of fa0-10.sh says and its exit code, with an app that gets the tap number [arrives] (0, none) and then ends
+     * ([ends]) or shows that it has it. [covered]: something else is on the screen after the tap, so nobody knows. [used]: another button was pressed before. Its seconds are made up.
+     */
+    private fun tapped(arrives: Int, ends: Boolean = false, covered: Boolean = false, used: Boolean = false): Pair<String, Int> {
+        val pulsa = File(repo, "scripts/emulador/fa0-10.sh").readText().substringAfter("\npulsa() {").substringBefore("\n}\n")
+        val script = """
+            set -euo pipefail
+            ESPERA=9; paquete=app; trabajo=/none; sin_pulsar=IDLE; n=0; unset SECONDS; SECONDS=0
+            falla() { echo "FALLA @*"; exit 1; }
+            di() { echo "@*"; }
+            sleep() { SECONDS=@((SECONDS + 1)); }
+            py() { echo "5 6"; }
+            que_se_ve() { echo "window at @*"; }
+            has() { [ $arrives != 0 ] && [ "@n" -ge $arrives ]; }
+            pid_de() { if has && $ends; then echo ""; else echo 7; fi; }
+            toca() { n=@((n + 1)); }
+            pantalla() { SECONDS=@((SECONDS + 1)); }
+            espera_texto() { return 0; }
+            se_ve() { if $covered && [ @n -gt 0 ]; then return 1; elif [ "@1" = IDLE ]; then ! has && ! $used; else true; fi; }
+            pulsa() {$pulsa
+            }
+            pulsa Step Button
+            echo "END @n"
+        """.trimIndent().replace("@", "${'$'}")
+        // By its input: the arguments of a process are not always UTF-8.
+        val p = ProcessBuilder("bash").redirectErrorStream(true).start()
+        p.outputStream.use { it.write(script.toByteArray()) }
+        return p.inputStream.bufferedReader().readText().trim() to p.waitFor()
+    }
+
+    /** CI #212: a lost tap is repeated only if it is seen to be lost, and the log says so; one that arrived is never repeated. */
+    @Test
+    fun aTapIsRepeatedOnlyWhenItIsSeenToBeLost() {
+        val lost = "Step: el toque 1 en «Button» no ha llegado a la app (window at 5 6)."
+        assertEquals("END 1" to 0, tapped(1))
+        assertEquals("END 1" to 0, tapped(1, ends = true))
+        assertEquals("$lost\nStep: «Button» ha necesitado 2 toques.\nEND 2" to 0, tapped(2, ends = true))
+        val (never, code) = tapped(0)
+        assertEquals(1, code)
+        assertTrue(never, never.startsWith(lost) && "FALLA Step: ninguno de los" in never.lines().last())
+        assertEquals("FALLA Step: la app de prueba no está recién abierta, o no enseña «IDLE»." to 1, tapped(1, used = true))
+        assertEquals("FALLA Step: tras 1 toques en «Button», no se sabe si ha llegado (window at 5 6)." to 1, tapped(0, covered = true))
+    }
+
+    /**
      * What the emulator scripts must keep: no screenshots, the public key only, the controls first and the «after» as strict
      * as R6-4 asks. logcat only inside [detectors], whole lines, and only numbers leave.
      */
@@ -1428,6 +1473,7 @@ class WorkflowHardeningTest {
         if (control.indexOf(bothThemes) !in control.indexOf("instala \"\$sin\"") until control.indexOf("detectores_ven ")) problems += "fa0-08.sh does not show the screen without the core with both themes"
         if (control.indexOf("detectores_ven ") !in control.indexOf("instala \"\$sin\"") until control.indexOf("instala \"\$apk\"")) problems += "fa0-08.sh trusts detectors that have not seen a report"
         val fa10 = code.getValue("fa0-10.sh")
+        if (Regex("""(?m)(^|[;&|]|\bif|\bthen)\s*toca """).findAll(fa10).count() != 1) problems += "fa0-10.sh taps without knowing if the tap arrives"
         if (Regex("for n in 1 2 3; do").findAll(fa10).count() != 2) problems += "fa0-10.sh does not repeat the control and each mode three times"
         if (fa10.indexOf("\"\$control\"") !in 0 until fa10.indexOf("sin_informe ")) problems += "fa0-10.sh runs the guard without its control first"
         return problems
@@ -1675,6 +1721,7 @@ class WorkflowHardeningTest {
         fun without(name: String, from: String, to: String) =
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
         assertTrue(emulatorScripts(without("fa0-10.sh", "for n in 1 2 3; do", "for n in 1; do")).isNotEmpty())
+        assertTrue(emulatorScripts(without("fa0-10.sh", "    pulsa \"\$1\" \"\$2\"\n", "    toca \"\$2\"\n")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "falla \"Control \$n: «no encontrado»", "di \"Control \$n: «no encontrado»")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-08.sh", "instala \"\$sin\"", "true \"\$sin\"")).isNotEmpty())
         assertTrue(emulatorScripts(without("esperar.sh", "echo \"Emulador listo.\"", "adb_ logcat -d")).isNotEmpty())

@@ -42,7 +42,7 @@ import java.time.format.DateTimeFormatter
  * real goes in it.
  */
 class PruebaAbortActivity : ComponentActivity() {
-    private var resultado by mutableStateOf("")
+    private var resultado by mutableStateOf(SIN_PULSAR)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +74,7 @@ class PruebaAbortActivity : ComponentActivity() {
             resultado = SIN_NUCLEO
             return
         }
+        resultado = CERRANDO
         // Off the main thread, as the core's real calls (I-2). The process ends there.
         Thread {
             try {

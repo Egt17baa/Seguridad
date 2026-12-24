@@ -138,6 +138,10 @@ internal const val SIN_INFORME = "No hay ningún cierre de esta app. Pulsa «Abo
     "y pulsa «Leer el informe»."
 internal const val SIN_FUNCION = "Esta app no tiene la función de la prueba. Instala el APK de prueba que deja la CI."
 internal const val NO_SE_CIERRA = "El núcleo no ha cerrado la app: no se ha podido quitar la guarda para el control."
+
+/** On the screen until the first tap arrives: while it is there, fa0-10.sh knows that its tap has not (CI #212). */
+internal const val SIN_PULSAR = "Ningún botón pulsado todavía."
+internal const val CERRANDO = "Cerrando la app desde el núcleo…"
 internal const val LEYENDO = "Leyendo el informe…"
 internal const val COMPROBANDO = "Comprobando ART…"
 internal const val ART_BIEN = "ART sigue bien con la guarda: el acceso a nulo, la pila desbordada y el recolector."

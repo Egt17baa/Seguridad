@@ -7,6 +7,7 @@
 #   emulador.py patron <tombstone.pb> <package>  counts the harness's patterns; one line, no other content of the report
 #   emulador.py centro <ui.xml> <text>           centre «x y» of the node with exactly that text; exit 1 if none
 #   emulador.py empieza <ui.xml> <package> <prefix>  text of the first node of that package starting so; exit 1 if none
+#   emulador.py textos <ui.xml> <package>        what is on the screen of the test app of FA0-10 (fixed texts, no data): the start of each, and the names of the other packages there
 #   emulador.py mapeado <apk> <abi> < maps       whether the core's .so inside the APK is mapped as code; exit 1 if not
 #   emulador.py constante <name> <file.kt>       value of a string `const val`, also one joined with + over lines; exit 1 if none
 #   emulador.py tecla <ui.xml> <package> <key>   centre «x y» of that key: its label, «ñ» or «borrar» (by any name in NOMBRES); 1 if none
@@ -761,6 +762,8 @@ def autoprueba_de_pantallas():
         ("volcado cortado", es_volcado(VENTANAS.encode()[:-20]), False),
         ("volcado, el error de cat", es_volcado("cat: /data/local/tmp/ui.xml: No such file or directory"), False),
         ("volcado, vacío", es_volcado(""), False),
+        ("textos, los suyos y el nombre de los demás", ve_textos(raiz, "app.prueba"), "ñ; de otros paquetes: app.teclado"),
+        ("textos, sin la app", ve_textos(raiz, "app.otra"), "nada de la app; de otros paquetes: app.prueba, app.teclado"),
         ("editor", lee_editor(EDITOR, "app.prueba"), ["0x81 0x1000005"]),
         ("editor, otro paquete", lee_editor(EDITOR, "app"), []),
         ("lector conectado", estado_del_lector(SERVICIOS % ("Service[label=Lector, x]", lector, "", ""), "app.lector"), "conectado"),
@@ -1030,6 +1033,17 @@ def empieza(ruta, paquete, prefijo):
     sys.exit(1)
 
 
+def ve_textos(raiz, paquete):
+    vistos = [n for n in raiz.iter("node") if (n.get("text") or "").strip()]
+    suyos = [n.get("text").replace("\n", " ")[:40] for n in vistos if n.get("package") == paquete]
+    otros = sorted({n.get("package") or "?" for n in vistos} - {paquete})
+    return f"{' | '.join(suyos) or 'nada de la app'}; de otros paquetes: {', '.join(otros) or 'nada'}"
+
+
+def textos(ruta, paquete):
+    print(ve_textos(ET.parse(ruta).getroot(), paquete))
+
+
 def mapeado(apk, abi):
     """The .so is stored uncompressed and mapped from base.apk, so its name is not in maps: its offsets are."""
     nombre = f"lib/{abi}/{SO}"
@@ -1081,7 +1095,7 @@ def elf(apk):
         sys.exit(f"{malas} de {vistas} .so de 64 bits sin alinear a 16 KB")
 
 
-ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "mapeado": (mapeado, 2), "elf": (elf, 1), "constante": (constante, 2),
+ORDENES = {"autoprueba": (autoprueba, 0), "centro": (centro, 2), "empieza": (empieza, 3), "textos": (textos, 2), "mapeado": (mapeado, 2), "elf": (elf, 1), "constante": (constante, 2),
            "tecla": (tecla, 3), "editable": (editable, 2), "borrar": (borrar, 2), "fila": (fila, 3), "cuantos": (cuantos, 2), "volcado": (volcado, 1), "editor": (editor, 2), "lector": (lector, 2),
            "resumen": (resumen, 1), "secuencias": (secuencias, 0), "quien": (quien, 1), "campo": (campo, 4), "menu": (menu, 1),
            "espacio": (espacio, 2), "tira": (tira, 3), "nodo": (nodo, 6), "eventos": (eventos, 3), "cierres": (cierres, 1), "fotogramas": (fotogramas, 2), "tapado": (tapado, 2), "permisos": (permisos, 1),
