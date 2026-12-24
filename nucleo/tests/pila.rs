@@ -13,10 +13,15 @@
 //!   revés**, lo mismo con los bytes de cada palabra de 4 u 8 cambiados de orden, como los leen SHA-1 y SHA-2.
 //! - **La profundidad** va desde quien llama hasta el byte más hondo que se ha escrito. Lo que se reserva y no se escribe no cuenta: ahí
 //!   no hay ningún secreto. La copia más honda es la que tiene que alcanzar `borrar_pila` (tarea 3.12).
-//! - **El control de la 3.12** ([`FILAS`]): cada fila de la tabla de AU1-2 tiene que encontrarse hoy, con todos sus trozos y en alguna de
-//!   sus operaciones, en *release* y donde se ha visto ([`se_exige`]). Sin él, no encontrar nada después de borrar no probaría nada. No se fija cuántas copias ni en cuál: el
-//!   mismo código deja otras en cuanto el compilador pone otra función en línea, y basta añadir un caso a este archivo para verlo.
-//!   Por eso los cifrados se miden por el núcleo y también con el crate solo.
+//! - **El marco de la prueba** es el trozo de más arriba: los argumentos y lo que el núcleo devuelve por valor. Lo que hay ahí se cuenta
+//!   aparte, porque no lo deja el núcleo y `borrar_pila`, desde dentro, no podría borrarlo.
+//! - **El control de la 3.12** (R69-3) es por operación: cada una que tenga algún secreto de [`FILAS`] tiene que dejar hoy una señal
+//!   suya, en *release* y donde se ha visto ([`se_exige`]). Una señal son [`SENAL`] trozos de 8 bytes, del derecho o del revés: no hace
+//!   falta que esté entera. Además, cada fila tiene que verse en alguna operación. Sin eso, no encontrar nada después de borrar no
+//!   probaría nada, y por eso los pares de operación y secreto sin señal se imprimen como «sin control».
+//! - No se fija cuántas copias hay ni dónde: el mismo código deja otras en cuanto el compilador pone otra función en línea, y basta
+//!   añadir un caso a este archivo para verlo. Los casos «el crate» son el mismo cifrado sin el resto del núcleo, para comparar: no son
+//!   operaciones de la app y no entran en el control.
 //! - Lo que no ve: otras formas del secreto (claves expandidas, tablas, escalares en otra base), los registros y lo que
 //!   cambie al compilar la `.so`, con otras funciones en línea. A través del puente se mide en la variante canario.
 //! - Compila los archivos de `src/` dentro de este binario (`#[path]`), como `benches/medidas.rs`: llega a lo que es `pub(crate)` sin
@@ -38,8 +43,10 @@ mod pk;
 #[path = "../src/prim/mod.rs"]
 mod prim;
 
+use core::sync::atomic::{AtomicUsize, Ordering};
 use std::alloc::System;
 use std::hint::black_box;
+use std::sync::{Mutex, PoisonError};
 
 use aes_gcm::AesGcm;
 use aes_gcm::aead::consts::{U12, U16};
@@ -51,20 +58,25 @@ use camellia::Camellia256;
 use chacha20poly1305::ChaCha20Poly1305;
 use curve25519_dalek::{EdwardsPoint, MontgomeryPoint, Scalar};
 use ed25519_dalek::{Digest, Sha512, Signer, SigningKey};
+use formato::flujo::{De, Flujo, REGISTRO, Sentido};
+use formato::sobre::{Campos, abrir_clave, envolver_clave};
 use hpke::kem::XWingRejectNonContrib as XWing;
 use hpke::{Deserializable, Kem, OpModeR, OpModeS, Serializable};
 use ml_kem::kem::{Decapsulate, Encapsulate};
 use ml_kem::ml_kem_768;
+use pk::archivo;
+use pk::archivo_firmado::{self, ArchivoFirmado};
 use pk::identidad::Identidad;
 use pk::mensaje::{self, Destinatario};
 use prim::aead::{Alg, Preparado, abrir, sellar};
 use prim::contrasena::Uso;
-use prim::kdf::{Coste, argon2id_del_puente};
+use prim::kdf::{argon2id_del_puente, pbkdf2, scrypt};
 use prim::resumen::{Resumen, hkdf_sha256, hmac_sha256, hmac_sha512, resumir, sha1_hex_contrasena};
 use rand_core::{TryCryptoRng, TryRng};
 use serpent::Serpent;
 use twofish_tablas::Twofish;
 use x25519_dalek::{PublicKey, StaticSecret};
+use zeroize::Zeroizing;
 
 /// El del núcleo: lo que se suelta se borra, como en la `.so`.
 #[global_allocator]
@@ -80,6 +92,19 @@ const SE_PUEDE: bool = cfg!(any(target_os = "linux", target_os = "android"));
 struct Resto {
     bytes: Vec<u8>,
     profundidad: usize,
+    /// Cuánto de eso, por arriba, es de la prueba ([`marcar`]).
+    marco: usize,
+}
+
+/// Hasta dónde baja el marco de la función de este archivo que llama al núcleo.
+static MARCO: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+/// Apunta en [`MARCO`] dónde acaba el marco de quien la llama: está justo encima del suyo. Lo de más arriba (los argumentos, lo que
+/// devuelve el núcleo por valor y lo que el compilador haya puesto en línea ahí) no lo puede borrar nadie desde dentro.
+#[inline(never)]
+fn marcar() {
+    let aqui = 0_u8;
+    MARCO.fetch_min(black_box(&raw const aqui).addr(), Ordering::Relaxed);
 }
 
 /// La pila propia y el hilo que corre en ella.
@@ -90,17 +115,20 @@ mod hilo {
     use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
     use std::hint::black_box;
 
-    use super::{PINTURA, Resto};
+    use super::{MARCO, PINTURA, Resto};
 
     /// Lo que mide la pila: a ninguna operación le hace falta ni la cuarta parte.
     const PILA: usize = 4 << 20;
+    /// Lo que hay debajo de la pila, sin permiso para nada: una operación que se saliera pararía ahí. Es un múltiplo de cualquier tamaño de
+    /// página.
+    const GUARDA: usize = 64 << 10;
 
     /// El hilo ha acabado la operación, y ya puede irse.
     const ACABADA: u32 = 1;
     const VETE: u32 = 2;
 
     struct Encargo<'a> {
-        operacion: &'a dyn Fn(),
+        operacion: &'a (dyn Fn() + Sync),
         /// Dónde está la pila de quien llama a la operación.
         base: AtomicUsize,
         estado: AtomicU32,
@@ -115,33 +143,38 @@ mod hilo {
             .store(black_box(&raw const marca).addr(), Ordering::Relaxed);
         (encargo.operacion)();
         encargo.estado.store(ACABADA, Ordering::Release);
-        // Quieto, sin llamar a nada que baje por la pila.
+        // Quieto, y sin llamar a nada: una llamada escribiría en la pila que se está leyendo. (En *debug* `spin_loop` es una
+        // llamada, y escribe su dirección de retorno.)
         while encargo.estado.load(Ordering::Acquire) != VETE {
-            // SAFETY: no recibe nada ni toca memoria de nadie.
-            unsafe { libc::sched_yield() };
+            core::hint::spin_loop();
         }
         ptr::null_mut()
     }
 
     /// Corre `operacion` en un hilo nuevo, con la pila pintada, y da lo que deja en ella.
-    pub(super) fn medir(operacion: &dyn Fn()) -> Resto {
+    pub(super) fn medir(operacion: &(dyn Fn() + Sync)) -> Resto {
+        MARCO.store(usize::MAX, Ordering::Relaxed);
         let encargo = Encargo {
             operacion,
             base: AtomicUsize::new(0),
             estado: AtomicU32::new(0),
         };
         // SAFETY: pide memoria nueva, sin tocar la que ya hay; se comprueba que la da.
-        let pila = unsafe {
+        let todo = unsafe {
             libc::mmap(
                 ptr::null_mut(),
-                PILA,
+                GUARDA + PILA,
                 libc::PROT_READ | libc::PROT_WRITE,
                 libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
                 -1,
                 0,
             )
         };
-        assert!(pila != libc::MAP_FAILED, "no hay sitio para la pila");
+        assert!(todo != libc::MAP_FAILED, "no hay sitio para la pila");
+        // SAFETY: son las primeras páginas de lo que se acaba de pedir, y nadie las usa.
+        assert_eq!(unsafe { libc::mprotect(todo, GUARDA, libc::PROT_NONE) }, 0);
+        // SAFETY: `GUARDA` está dentro de lo pedido.
+        let pila = unsafe { todo.byte_add(GUARDA) };
         // SAFETY: `pila` son `PILA` bytes nuestros, y todavía no los usa ningún hilo.
         unsafe { ptr::write_bytes(pila.cast::<u8>(), PINTURA, PILA) };
 
@@ -170,20 +203,20 @@ mod hilo {
             std::thread::yield_now();
         }
 
-        // SAFETY: los `PILA` bytes son nuestros y están escritos desde el principio. El hilo está quieto en su bucle, y lo que
-        // pueda escribir ahí está por encima de lo que ha dejado la operación. Volátil, para leer lo que hay y no lo que el
-        // compilador crea que hay.
-        let toda: Vec<u8> = (0..PILA)
+        // SAFETY: son bytes nuestros, dentro de los `PILA`, y están escritos desde el principio. Se lee solo por debajo de la variable
+        // local de `correr`; el hilo está en su bucle, que en *release* no escribe en la pila, así que nadie los cambia a la vez.
+        // Volátil, para leer lo que hay y no lo que el compilador crea que hay.
+        let base = encargo.base.load(Ordering::Relaxed) - pila.addr();
+        let toda: Vec<u8> = (0..base)
             .map(|i| unsafe { ptr::read_volatile(pila.cast::<u8>().add(i)) })
             .collect();
         encargo.estado.store(VETE, Ordering::Release);
         // SAFETY: el hilo existe y nadie más lo espera; después ya no usa la pila, que se devuelve una vez.
         unsafe {
             assert_eq!(libc::pthread_join(hilo, ptr::null_mut()), 0);
-            assert_eq!(libc::munmap(pila, PILA), 0);
+            assert_eq!(libc::munmap(todo, GUARDA + PILA), 0);
         }
 
-        let base = encargo.base.load(Ordering::Relaxed) - pila.addr();
         let fondo = toda
             .iter()
             .position(|&b| b != PINTURA)
@@ -192,45 +225,57 @@ mod hilo {
         Resto {
             bytes: toda[fondo..].to_vec(),
             profundidad: base - fondo,
+            // `usize::MAX` es que la operación no ha marcado: entonces todo es suyo.
+            marco: base.saturating_sub(MARCO.load(Ordering::Relaxed).saturating_sub(pila.addr())),
         }
     }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 mod hilo {
-    pub(super) fn medir(_: &dyn Fn()) -> super::Resto {
+    pub(super) fn medir(_: &(dyn Fn() + Sync)) -> super::Resto {
         unreachable!("main lo mira antes")
     }
 }
 
-const AES: &str = "AES-256-GCM: la clave";
-const CHACHA: &str = "ChaCha20-Poly1305: la clave";
-const SERPENT: &str = "Serpent-256-GCM: la clave";
+// Las filas de la tabla del plan general en las que quedaba algo.
+const AES: &str = "AES-256-GCM";
+const CHACHA: &str = "ChaCha20-Poly1305";
+const SERPENT: &str = "Serpent-256-GCM";
+const CAMELLIA: &str = "Camellia-256-GCM, del revés";
 const CASCADA: &str = "Cascada: la clave de entrada";
 const CASCADA_SERPENT: &str = "Cascada: la de la capa de Serpent";
 const CASCADA_AES: &str = "Cascada: la de la capa de AES";
 const HIBP: &str = "SHA-1 de HIBP: la contraseña";
 const H0: &str = "Argon2id: H0";
+const BOVEDA: &str = "Bóveda: la clave derivada de la maestra";
+const IDENTIDAD_ED: &str = "Abrir una identidad: la clave de Ed25519";
+const IDENTIDAD_XWING: &str = "Abrir una identidad: la de X-Wing";
 
-/// Las filas de la tabla de AU1-2 en las que quedaba algo: el control de la 3.12.
-const FILAS: [&str; 8] = [
+/// Todas: cada una tiene que tener algún secreto con ella.
+const FILAS: [&str; 12] = [
     AES,
     CHACHA,
     SERPENT,
+    CAMELLIA,
     CASCADA,
     CASCADA_SERPENT,
     CASCADA_AES,
     HIBP,
     H0,
+    BOVEDA,
+    IDENTIDAD_ED,
+    IDENTIDAD_XWING,
 ];
 
-/// Si la fila se ha visto con esta arquitectura y estos backends, y por eso se exige (`medidas-parte-3-pila.md`):
-///
-/// - la clave de AES, donde hay instrucciones de AES: por software, el crate la guarda con los bits repartidos y no aparece tal cual;
-/// - H0, solo en x86_64, como en AU1-2.
+/// Los trozos de 8 bytes, del derecho o del revés, que hacen señal. Uno solo ya no saldría por azar.
+const SENAL: usize = 2;
+
+/// Si la fila tiene que verse en este binario: lo demás no se ha visto nunca ahí.
 fn se_exige(fila: &str) -> bool {
     match fila {
-        AES => !cfg!(any(target_arch = "arm", aes_backend = "soft")),
+        // Con las instrucciones de AES del procesador, la clave pasa por la pila; por software, no.
+        AES => !cfg!(target_arch = "arm") && !cfg!(aes_backend = "soft"),
         H0 => cfg!(target_arch = "x86_64"),
         _ => true,
     }
@@ -240,7 +285,7 @@ fn se_exige(fila: &str) -> bool {
 struct Aguja {
     nombre: &'static str,
     bytes: Vec<u8>,
-    /// La fila de [`FILAS`] a la que pertenece.
+    /// La fila de [`FILAS`] de la que es señal en esa operación.
     fila: Option<&'static str>,
 }
 
@@ -268,20 +313,29 @@ struct Hallazgo {
     /// Trozos de 8 bytes que están, y los que hay.
     trozos: (usize, usize),
     al_reves: usize,
+    /// Los que están, del derecho, en el marco de la prueba. No cuentan en lo demás.
+    de_la_prueba: usize,
     /// A qué distancia de quien llama está el trozo más hondo, del derecho o del revés; 0 si no hay ninguno.
     honda: usize,
 }
 
+impl Hallazgo {
+    fn es_senal(&self) -> bool {
+        self.trozos.0.max(self.al_reves) >= SENAL
+    }
+}
+
 fn buscar(resto: &Resto, secreto: &[u8]) -> Hallazgo {
+    let (nucleo, prueba) = resto.bytes.split_at(resto.profundidad - resto.marco);
     let mut honda = 0;
     let mut estan = |bytes: &[u8]| {
         let (trozos, _) = bytes.as_chunks::<8>();
         trozos
             .iter()
             .filter(|t| {
-                let donde = resto.bytes.windows(8).position(|v| v == t.as_slice());
+                let donde = nucleo.windows(8).position(|v| v == t.as_slice());
                 if let Some(i) = donde {
-                    honda = honda.max(resto.profundidad.saturating_sub(i));
+                    honda = honda.max(resto.profundidad - i);
                 }
                 donde.is_some()
             })
@@ -299,40 +353,65 @@ fn buscar(resto: &Resto, secreto: &[u8]) -> Hallazgo {
         .into_iter()
         .max()
         .unwrap_or(0);
+    let (trozos, _) = secreto.as_chunks::<8>();
     Hallazgo {
-        enteras: resto
-            .bytes
+        enteras: nucleo
             .windows(secreto.len())
             .filter(|v| *v == secreto)
             .count(),
-        trozos: (derecho, secreto.len() / 8),
+        trozos: (derecho, trozos.len()),
         al_reves,
+        de_la_prueba: trozos
+            .iter()
+            .filter(|t| prueba.windows(8).any(|v| v == t.as_slice()))
+            .count(),
         honda,
     }
 }
 
 /// Una operación y los secretos que se le buscan.
 struct Caso {
-    nombre: &'static str,
+    nombre: String,
     agujas: Vec<Aguja>,
-    operacion: Box<dyn Fn()>,
+    /// La ejecuta una vez en su pila y da lo que queda.
+    medir: Box<dyn Fn() -> Resto>,
 }
 
 fn caso(
-    nombre: &'static str,
+    nombre: impl Into<String>,
     agujas: impl Into<Vec<Aguja>>,
-    operacion: impl Fn() + 'static,
+    operacion: impl Fn() + Sync + 'static,
 ) -> Caso {
     Caso {
-        nombre,
+        nombre: nombre.into(),
         agujas: agujas.into(),
-        operacion: Box::new(operacion),
+        medir: Box::new(move || hilo::medir(&operacion)),
     }
 }
 
-/// Deja `valor` sin soltar: soltarlo llama a otras funciones, que escriben encima de lo que se quiere mirar.
+/// Un caso cuya operación gasta lo que usa: `preparar` lo hace antes de cada vez, en otra pila.
+fn caso_con<E: Send>(
+    nombre: impl Into<String>,
+    agujas: impl Into<Vec<Aguja>>,
+    preparar: impl Fn() -> E + 'static,
+    operacion: impl Fn(&mut E) + Sync + 'static,
+) -> Caso {
+    Caso {
+        nombre: nombre.into(),
+        agujas: agujas.into(),
+        medir: Box::new(move || {
+            let estado = Mutex::new(preparar());
+            hilo::medir(&|| operacion(&mut estado.lock().unwrap_or_else(PoisonError::into_inner)))
+        }),
+    }
+}
+
+/// Deja `valor` sin soltar: soltarlo llama a otras funciones, que escriben encima de lo que se quiere mirar. Y apunta el marco de quien
+/// llama ([`marcar`]): todas las operaciones acaban aquí.
+#[inline(always)]
 fn olvidar<T>(valor: T) {
     core::mem::forget(black_box(valor));
+    marcar();
 }
 
 /// `n` bytes inventados, distintos para cada `nombre`.
@@ -396,24 +475,23 @@ fn cifrado(
     let (k1, k2, k3) = (clave.clone(), clave.clone(), clave);
     vec![
         caso(al_sellar, agujas(), move || {
-            olvidar(sellar(alg, &k1, &nonce, AAD, &texto));
+            olvidar(sellar(alg, &k1, &nonce, AAD, &texto).expect("cifra"));
         }),
         caso(al_abrir, agujas(), move || {
             olvidar(abrir(alg, &k2, &nonce, AAD, &sellado).expect("autentica"));
         }),
         caso(al_preparar, agujas(), move || {
-            olvidar(Preparado::nuevo(alg, &k3));
+            olvidar(Preparado::nuevo(alg, &k3).expect("cabe"));
         }),
     ]
 }
 
 /// El GCM de `C` como lo hace `gcm` de `prim/aead.rs`, sin el resto del núcleo: construir el cifrado y sellar.
-fn gcm<C>(nombre: &'static str, clave: &[u8], fila: Option<&'static str>) -> Caso
+fn gcm<C>(nombre: &'static str, clave: &[u8]) -> Caso
 where
     C: BlockCipherEncrypt + BlockSizeUser<BlockSize = U16> + KeyInit + 'static,
 {
-    let mut aguja = Aguja::nueva("la clave", clave);
-    aguja.fila = fila;
+    let aguja = Aguja::nueva("la clave", clave);
     let clave: Box<[u8; 32]> = caja(clave);
     caso(nombre, [aguja], move || {
         let cifrado = C::new_from_slice(&clave[..])
@@ -427,7 +505,7 @@ where
 
 /// Lo mismo con ChaCha20-Poly1305.
 fn chacha(nombre: &'static str, clave: &[u8]) -> Caso {
-    let aguja = Aguja::nueva("la clave", clave).de(CHACHA);
+    let aguja = Aguja::nueva("la clave", clave);
     let clave: Box<[u8; 32]> = caja(clave);
     caso(nombre, [aguja], move || {
         let cifrado = ChaCha20Poly1305::new_from_slice(&clave[..]).expect("32 bytes");
@@ -476,7 +554,7 @@ fn cifrados() -> Vec<Caso> {
         || {
             vec![
                 Aguja::nueva("la clave", &de_la_rfc).de(CHACHA),
-                Aguja::nueva("la de un solo uso de Poly1305", &de_poly),
+                Aguja::nueva("la de un solo uso de Poly1305", &de_poly).de(CHACHA),
             ]
         },
     ));
@@ -511,7 +589,7 @@ fn cifrados() -> Vec<Caso> {
         Alg::Camellia256Gcm,
         &clave,
         NONCE,
-        sola(None),
+        sola(Some(CAMELLIA)),
     ));
     casos.extend(cifrado(
         ("Cascada, sellar", "Cascada, abrir", "Cascada, preparar"),
@@ -539,13 +617,29 @@ fn cifrados() -> Vec<Caso> {
         },
     ));
     casos.extend([
-        gcm::<Aes256>("aes-gcm, el crate", &clave, Some(AES)),
+        gcm::<Aes256>("aes-gcm, el crate", &clave),
         chacha("chacha20poly1305, el crate", &clave),
-        gcm::<Twofish>("twofish en GCM, el crate", &clave, None),
-        gcm::<Serpent>("serpent en GCM, el crate", &clave, Some(SERPENT)),
-        gcm::<Camellia256>("camellia en GCM, el crate", &clave, None),
+        gcm::<Twofish>("twofish en GCM, el crate", &clave),
+        gcm::<Serpent>("serpent en GCM, el crate", &clave),
+        gcm::<Camellia256>("camellia en GCM, el crate", &clave),
     ]);
     casos
+}
+
+/// RFC 9106, §3.2: H0, con un carril, 32 bytes de salida, y sin clave ni datos asociados.
+fn h0(contrasena: &[u8], sal: &[u8], (memoria_kib, pasadas): (u32, u32)) -> Vec<u8> {
+    let numeros = |n: &[u32]| n.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let largo = |b: &[u8]| u32::try_from(b.len()).expect("cabe");
+    let todo = [
+        &numeros(&[1, 32, memoria_kib, pasadas, 0x13, 2, largo(contrasena)])[..],
+        contrasena,
+        &numeros(&[largo(sal)]),
+        sal,
+        &numeros(&[0, 0]),
+    ];
+    resumir(Resumen::Blake2b512, &todo.concat())
+        .expect("cabe")
+        .to_vec()
 }
 
 fn contrasenas() -> Vec<Caso> {
@@ -554,30 +648,12 @@ fn contrasenas() -> Vec<Caso> {
     let (utf8, utf16) = (texto.as_bytes(), unidades(texto));
     let en_utf16: Vec<u8> = utf16.iter().flat_map(|u| u.to_le_bytes()).collect();
     let sal: Box<[u8; 16]> = caja(&inventado("sal", 16));
-    let coste = Coste {
-        memoria_kib: 1024,
-        iteraciones: 2,
-        paralelismo: 1,
-    };
     let derivar = move |u: &[u16], sal: &[u8; 16]| {
         argon2id_del_puente(u, Uso::Existente, sal, (1024, 2, 1), 1 << 20, 32).expect("deriva")
     };
     let derivada = derivar(&utf16, &sal).to_vec();
-    // RFC 9106, §3.2: H0.
-    let numeros = |n: &[u32]| n.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
-    let h0 = resumir(
-        Resumen::Blake2b512,
-        &[
-            &numeros(&[1, 32, coste.memoria_kib, coste.iteraciones, 0x13, 2, 40])[..],
-            utf8,
-            &numeros(&[16]),
-            &sal[..],
-            &numeros(&[0, 0]),
-        ]
-        .concat(),
-    )
-    .expect("cabe");
-    let otras = utf16.clone();
+    let h0 = h0(utf8, &sal[..], (1024, 2));
+    let (otras, sal_2) = (utf16.clone(), sal.clone());
     vec![
         caso(
             "SHA-1 de HIBP",
@@ -585,7 +661,7 @@ fn contrasenas() -> Vec<Caso> {
                 Aguja::nueva("la contraseña en UTF-8", utf8).de(HIBP),
                 Aguja::nueva("la contraseña en UTF-16", &en_utf16),
             ],
-            move || olvidar(sha1_hex_contrasena(&otras)),
+            move || olvidar(sha1_hex_contrasena(&otras).expect("cabe")),
         ),
         caso(
             "Argon2id",
@@ -597,6 +673,15 @@ fn contrasenas() -> Vec<Caso> {
             ],
             move || olvidar(derivar(&utf16, &sal)),
         ),
+        caso("argon2, el crate", [Aguja::nueva("H0", &h0)], move || {
+            use argon2::{Algorithm, Argon2, Params, Version};
+            let costes = Params::new(1024, 2, 1, Some(32)).expect("vale");
+            let mut clave = vec![0; 32];
+            Argon2::new(Algorithm::Argon2id, Version::V0x13, costes)
+                .hash_password_into(texto.as_bytes(), &sal_2[..], &mut clave)
+                .expect("deriva");
+            olvidar(clave);
+        }),
     ]
 }
 
@@ -622,7 +707,7 @@ fn resumenes() -> Vec<Caso> {
                 Aguja::nueva("los datos", &datos),
                 Aguja::nueva("el resumen", &da),
             ],
-            move || olvidar(resumir(alg, &datos)),
+            move || olvidar(resumir(alg, &datos).expect("cabe")),
         )
     })
     .collect();
@@ -637,10 +722,10 @@ fn resumenes() -> Vec<Caso> {
     };
     let (k1, k2) = (clave.clone(), clave.clone());
     casos.push(caso("HMAC-SHA256", agujas(), move || {
-        olvidar(hmac_sha256(&k1, AAD));
+        olvidar(hmac_sha256(&k1, AAD).expect("cabe"));
     }));
     casos.push(caso("HMAC-SHA512", agujas(), move || {
-        olvidar(hmac_sha512(&k2, AAD));
+        olvidar(hmac_sha512(&k2, AAD).expect("cabe"));
     }));
 
     let ikm = inventado("material de HKDF", 32);
@@ -762,6 +847,7 @@ fn x_wing() -> Vec<Caso> {
     let azar = inventado("azar de X-Wing", 64);
     let (acordado, enc) =
         XWing::encap_with_rng(&publica, None, &mut Dado(azar.clone())).expect("cifra");
+    assert!(XWing::decap(&yo, None, &enc).expect("abre").0 == acordado.0);
     let enc = Box::new(enc);
     let clave = hex(XWING);
     let mut abrir: Vec<Aguja> = de_xwing().into();
@@ -778,23 +864,20 @@ fn x_wing() -> Vec<Caso> {
             ));
         }),
         caso("x-wing, encapsular", sellar, move || {
-            olvidar(XWing::encap_with_rng(
-                &publica,
-                None,
-                &mut Dado(azar.clone()),
-            ));
+            olvidar(XWing::encap_with_rng(&publica, None, &mut Dado(azar.clone())).expect("cifra"));
         }),
         caso("x-wing, desencapsular", abrir, move || {
-            olvidar(XWing::decap(&yo, None, &enc));
+            olvidar(XWing::decap(&yo, None, &enc).expect("abre"));
         }),
     ]
 }
 
+/// «HPKE», X-Wing, HKDF-SHA256 y ChaCha20-Poly1305 (RFC 9180, §5.1).
+const SUITE: &[u8] = b"HPKE\x64\x7a\x00\x01\x00\x03";
+
 /// Lo que HPKE en modo base sin PSK saca del secreto acordado con la etiqueta `que` (RFC 9180, §4 y §5.1): la clave con la que sella
 /// («key», 32 bytes), para poder buscarla, o su primer *nonce* («base_nonce», 12).
 fn de_hpke(acordado: &[u8], info: &[u8], que: &[u8], largo: u8) -> Vec<u8> {
-    // «HPKE», X-Wing, HKDF-SHA256 y ChaCha20-Poly1305.
-    const SUITE: &[u8] = b"HPKE\x64\x7a\x00\x01\x00\x03";
     let extraer = |sal: &[u8], etiqueta: &[u8], ikm: &[u8]| {
         let sal = if sal.is_empty() { &[0; 32][..] } else { sal };
         hmac_sha256(sal, &[b"HPKE-v1", SUITE, etiqueta, ikm].concat()).expect("cabe")
@@ -837,6 +920,7 @@ fn hpke_entero() -> Vec<Caso> {
             .expect("sella");
         let mut exportada = vec![0; 32];
         emisor.export(b"otra", &mut exportada).expect("cabe");
+        marcar();
         (
             Box::new(enc),
             sellado,
@@ -972,6 +1056,11 @@ fn identidades() -> Vec<Caso> {
             Aguja::nueva("la privada de X-Wing", &xwing),
         ]
     };
+    let de_identidad = vec![
+        Aguja::nueva("la semilla", &semilla),
+        Aguja::nueva("la privada de Ed25519", &ed).de(IDENTIDAD_ED),
+        Aguja::nueva("la privada de X-Wing", &xwing).de(IDENTIDAD_XWING),
+    ];
     let yo = || Box::new(Identidad::desde_semilla(&caja(&semilla)).expect("vale"));
     let (quien, para) = (yo(), yo());
     let (ed_publica, kem_publica) = (Box::new(para.ed()), Box::new(para.kem()));
@@ -983,7 +1072,9 @@ fn identidades() -> Vec<Caso> {
     let cifrar =
         move |texto: &[u8], ed: &[u8; 32], kem: &[u8; 1216], de: &Identidad, ikm: &[u8; 64]| {
             let para = Destinatario::leer(ed, kem).expect("vale");
-            mensaje::cifrar(texto, &para, Some(de), ikm).expect("cifra")
+            let cifrado = mensaje::cifrar(texto, &para, Some(de), ikm).expect("cifra");
+            marcar();
+            cifrado
         };
     let cifrado = cifrar(&texto, &ed_publica, &kem_publica, &quien, &ikm_e);
     let en_base64 = &cifrado[b"SGM1:".len()..];
@@ -1002,7 +1093,6 @@ fn identidades() -> Vec<Caso> {
     ]);
     let mut al_abrir = suyas();
     al_abrir.push(Aguja::nueva("el texto", &texto));
-    let de_identidad = suyas();
     let s: Box<[u8; 32]> = caja(&semilla);
     vec![
         caso("identidad, de su semilla", de_identidad, move || {
@@ -1015,6 +1105,360 @@ fn identidades() -> Vec<Caso> {
             let mut datos = datos.clone();
             olvidar(mensaje::abrir(&para, &mut datos).expect("autentica"));
             olvidar(datos);
+        }),
+    ]
+}
+
+// ---- La bóveda, las otras derivaciones y los archivos (R69-1) ----
+
+/// La clave de la bóveda: abrirla, abrirla con una maestra que no es, y envolverla.
+fn boveda() -> Vec<Caso> {
+    const COSTE: (i32, i32, i32) = (1024, 2, 1);
+    const MONTON: u64 = 1 << 20;
+    const MIA: &str = "una-maestra-inventada-para-medir";
+    const OTRA: &str = "otra-maestra-inventada-para-medir";
+    /// El texto Base64 de la sal solo va en los datos asociados.
+    fn campos() -> Campos<'static> {
+        Campos {
+            formato: b"seguridad-vault",
+            version: 4,
+            kdf: COSTE,
+            sal: b"c2FsIGludmVudGFkYSAxNg==",
+            revision: 3,
+            revisada: 0,
+        }
+    }
+    let maestra = unidades(MIA);
+    let otra = unidades(OTRA);
+    let sal: Box<[u8; 16]> = caja(&inventado("sal de la bóveda", 16));
+    let dek: Box<[u8; 32]> = caja(&inventado("clave de los datos", 32));
+    let kek = |maestra: &[u16]| {
+        argon2id_del_puente(maestra, Uso::Existente, &sal, COSTE, 1 << 20, 32)
+            .expect("deriva")
+            .to_vec()
+    };
+    let (buena, mala) = (kek(&maestra), kek(&otra));
+    let envolver = |sal: &[u8; 16], maestra: &[u16], dek: &[u8; 32]| {
+        envolver_clave(maestra, Uso::Nueva, sal, MONTON, &campos(), dek, &NONCE).expect("envuelve")
+    };
+    let envuelta = envolver(&sal, &maestra, &dek);
+    // El control de las agujas: esa es la clave con la que se envuelve, y lo de dentro, la de los datos.
+    let aad = formato::sobre::aad_clave(&campos(), 4).expect("cabe");
+    assert_eq!(
+        sellar(Alg::Aes256Gcm, &caja(&buena), &NONCE, &aad, &dek[..]).expect("cifra"),
+        envuelta[12..]
+    );
+    let agujas = |maestra: &str, kek: &[u8]| {
+        [
+            Aguja::nueva("H0", &h0(maestra.as_bytes(), &sal[..], (1024, 2))).de(H0),
+            Aguja::nueva("la clave derivada de la maestra", kek).de(BOVEDA),
+            Aguja::nueva("la clave de los datos", &dek[..]),
+        ]
+    };
+    let (al_abrir, al_fallar, al_envolver) = (
+        agujas(MIA, &buena),
+        agujas(OTRA, &mala),
+        agujas(MIA, &buena),
+    );
+    let abrir = |sal: &[u8; 16], maestra: &[u16], envuelta: &[u8]| {
+        let envuelta = Zeroizing::new(envuelta.to_vec());
+        abrir_clave(maestra, sal, MONTON, &campos(), envuelta)
+    };
+    assert!(abrir(&sal, &maestra, &envuelta).expect("abre")[..] == dek[..]);
+    let (s1, s2, m2, e2) = (sal.clone(), sal.clone(), maestra.clone(), envuelta.clone());
+    vec![
+        caso("bóveda, abrir su clave", al_abrir, move || {
+            olvidar(abrir(&s1, &m2, &e2).expect("abre"));
+        }),
+        caso(
+            "bóveda, abrir su clave con otra maestra",
+            al_fallar,
+            move || {
+                let falla = abrir(&s2, &otra, &envuelta).err();
+                assert_eq!(falla, Some(error::Codigo::Autenticacion));
+                olvidar(falla);
+            },
+        ),
+        caso("bóveda, envolver su clave", al_envolver, move || {
+            olvidar(envolver(&sal, &maestra, &dek));
+        }),
+    ]
+}
+
+/// Las derivaciones que no son Argon2id, con el coste más bajo: el coste cambia las vueltas y no la pila.
+fn otras_derivaciones() -> Vec<Caso> {
+    let contrasena = inventado("contraseña de una importación", 40);
+    let sal = inventado("sal", 16);
+    type Deriva = fn(&[u8], &[u8], &mut [u8]) -> Result<(), error::Codigo>;
+    let todas: [(&str, Deriva); 3] = [
+        ("scrypt", |c, s, da| scrypt(c, s, 1024, 8, 1, da)),
+        ("PBKDF2-SHA256", |c, s, da| {
+            pbkdf2(Resumen::Sha256, c, s, 10, da)
+        }),
+        ("PBKDF2-SHA512", |c, s, da| {
+            pbkdf2(Resumen::Sha512, c, s, 10, da)
+        }),
+    ];
+    todas
+        .into_iter()
+        .map(|(nombre, deriva)| {
+            let (contrasena, sal) = (contrasena.clone(), sal.clone());
+            let mut derivada = vec![0; 32];
+            deriva(&contrasena, &sal, &mut derivada).expect("deriva");
+            let agujas = [
+                Aguja::nueva("la contraseña", &contrasena),
+                Aguja::nueva("la contraseña ⊕ ipad", &con_pad(&contrasena, 0x36)),
+                Aguja::nueva("la contraseña ⊕ opad", &con_pad(&contrasena, 0x5c)),
+                Aguja::nueva("la clave derivada", &derivada),
+            ];
+            caso(nombre, agujas, move || {
+                let mut da = vec![0; 32];
+                deriva(&contrasena, &sal, &mut da).expect("deriva");
+                olvidar(da);
+            })
+        })
+        .collect()
+}
+
+/// Un lote sobre `Vec`, sin los búferes de `jni/mod.rs`: esos solo están en la `.so`.
+fn lote(f: &mut Flujo, entra: &[u8], sale: &mut Vec<u8>) {
+    f.lote(
+        entra.len(),
+        true,
+        usize::MAX,
+        |en, n, buf| {
+            buf.extend_from_slice(&entra[en..en + n]);
+            Ok(())
+        },
+        |_, datos| {
+            sale.extend_from_slice(datos);
+            Ok(())
+        },
+    )
+    .expect("pasa");
+}
+
+/// Los archivos cifrados con una contraseña, por piezas, como los pide el puente: el nombre y un lote de dos registros. La clave ya
+/// está preparada (`Flujo::nuevo` es la fila «preparar» de cada cifrado).
+fn archivos() -> Vec<Caso> {
+    let clave: Box<[u8; 32]> = caja(&inventado("clave de un archivo", 32));
+    let datos = inventado("datos", 32).repeat(REGISTRO / 32 + 10);
+    let mut casos = Vec::new();
+    for (nombre, alg) in [
+        ("AES-256-GCM", Alg::Aes256Gcm),
+        ("ChaCha20-Poly1305", Alg::ChaCha20Poly1305),
+        ("Twofish-256-GCM", Alg::Twofish256Gcm),
+        ("Serpent-256-GCM", Alg::Serpent256Gcm),
+        ("Camellia-256-GCM", Alg::Camellia256Gcm),
+        ("Cascada", Alg::Cascada),
+    ] {
+        let nuevo = {
+            let clave = clave.clone();
+            move |sentido| Flujo::nuevo(De::Sgenc, sentido, alg, &clave, [1; 7], AAD).expect("cabe")
+        };
+        let mut cifra = nuevo(Sentido::Cifrar);
+        let sellado = cifra.nombre(De::Sgenc, b"doc.pdf").expect("cabe").to_vec();
+        let mut registros = Vec::new();
+        lote(&mut cifra, &datos, &mut registros);
+        let agujas = || {
+            let mut agujas = vec![Aguja::nueva("la clave", &clave[..])];
+            if alg == Alg::Cascada {
+                for (que, info) in [
+                    ("la de la capa de AES", "AES_256_GCM"),
+                    ("la de la capa de Twofish", "TWOFISH_256_GCM"),
+                    ("la de la capa de Serpent", "SERPENT_256_GCM"),
+                ] {
+                    let info = format!("seguridad-cascade-{info}");
+                    agujas.push(Aguja::nueva(que, &hkdf(&clave[..], None, info.as_bytes())));
+                }
+            }
+            agujas
+        };
+        for (que, sentido, el_nombre, entra) in [
+            (
+                "cifrar",
+                Sentido::Cifrar,
+                b"doc.pdf".to_vec(),
+                datos.clone(),
+            ),
+            ("abrir", Sentido::Abrir, sellado, registros),
+        ] {
+            let (nuevo, sitio) = (nuevo.clone(), entra.len() + 200);
+            casos.push(caso_con(
+                format!("archivo con {nombre}, {que} el nombre y un lote"),
+                agujas(),
+                move || (nuevo(sentido), Vec::with_capacity(sitio)),
+                move |(f, sale): &mut (Flujo, Vec<u8>)| {
+                    olvidar(f.nombre(De::Sgenc, &el_nombre).expect("pasa"));
+                    lote(f, &entra, sale);
+                    olvidar(());
+                },
+            ));
+        }
+    }
+    casos
+}
+
+/// Los archivos para un contacto, firmados, y las firmas de archivo.
+fn archivos_de_clave_publica() -> Vec<Caso> {
+    const PREFIJO: [u8; 7] = [2; 7];
+    let semilla = inventado("semilla de una identidad", 32);
+    let suyas = || {
+        vec![
+            Aguja::nueva("la semilla", &semilla),
+            Aguja::nueva(
+                "la privada de Ed25519",
+                &hkdf(&semilla, None, b"seguridad-identity-ed25519-v1"),
+            ),
+            Aguja::nueva(
+                "la privada de X-Wing",
+                &hkdf(&semilla, None, b"seguridad-identity-xwing-v1"),
+            ),
+        ]
+    };
+    // La misma identidad envía y recibe. `Identidad` no se copia: cada caso tiene la suya.
+    let yo = || Box::new(Identidad::desde_semilla(&caja(&semilla)).expect("vale"));
+    let quien = yo();
+    let (ed, kem): (Box<[u8; 32]>, Box<[u8; 1216]>) = (Box::new(quien.ed()), Box::new(quien.kem()));
+    let ikm_e: Box<[u8; 64]> = caja(&inventado("ikmE de un archivo", 64));
+    let datos = inventado("datos", 32).repeat(REGISTRO / 32 + 10);
+
+    let nuevo = {
+        let (ed, kem, ikm_e) = (ed.clone(), kem.clone(), ikm_e.clone());
+        move || {
+            let para = Destinatario::leer(&ed[..], &kem[..]).expect("vale");
+            archivo::nuevo_cifrar(&para, Some(*ed), &ikm_e, PREFIJO).expect("se crea")
+        }
+    };
+    let (cabeza, mut f) = nuevo();
+    let cabeza = Box::new(cabeza);
+    let nombre = archivo::nombre(&mut f, b"doc.pdf").expect("cabe").to_vec();
+    let mut registros = Vec::new();
+    lote(&mut f, &datos, &mut registros);
+    let firma = archivo::por_firmar(&mut f)
+        .expect("toca")
+        .expect("va firmado");
+    let firma = firma.firmar(&quien).expect("es suya");
+    let fin = archivo::cerrar(&mut f, Some(firma), b"")
+        .expect("cierra")
+        .to_vec();
+
+    // La clave del archivo: lo que HPKE exporta (RFC 9180, §5.3), del secreto acordado.
+    let publica = <XWing as Kem>::PublicKey::from_bytes(&kem[..]).expect("vale");
+    let (acordado, _) =
+        XWing::encap_with_rng(&publica, None, &mut Dado(ikm_e.to_vec())).expect("cifra");
+    let exportador = de_hpke(&acordado.0, b"seguridad-file-v1", b"exp", 32);
+    let info = [
+        &[0, 32][..],
+        b"HPKE-v1",
+        SUITE,
+        b"sec",
+        b"seguridad-file-key-v1",
+    ]
+    .concat();
+    let mut clave = vec![0; 32];
+    prim::resumen::hkdf_expand_sha256(&exportador, &info, &mut clave).expect("cabe");
+    let mut nonce = [0; 12];
+    nonce[..7].copy_from_slice(&PREFIJO);
+    abrir(
+        Alg::ChaCha20Poly1305,
+        &caja(&clave),
+        &nonce,
+        &cabeza[..],
+        &nombre,
+    )
+    .expect("esa es la clave del archivo");
+    let con_la_clave = || {
+        let mut agujas = suyas();
+        agujas.push(Aguja::nueva("el secreto acordado", &acordado.0));
+        agujas.push(Aguja::nueva("la clave del archivo", &clave));
+        agujas
+    };
+
+    // Ya con el nombre y los datos: falta el final.
+    let (al_firmar, al_cerrar) = (yo(), yo());
+    let (nuevo_2, datos_2) = (nuevo.clone(), datos.clone());
+    let por_cerrar = move || {
+        let (_, mut f) = nuevo_2();
+        archivo::nombre(&mut f, b"doc.pdf").expect("cabe");
+        lote(&mut f, &datos_2, &mut Vec::new());
+        f
+    };
+    let (cabeza_2, nombre_2, registros_2) = (cabeza.clone(), nombre.clone(), registros.clone());
+    let abierto = move || {
+        let mut f = archivo::nuevo_abrir(&al_cerrar, &cabeza_2).expect("es para mí");
+        archivo::nombre(&mut f, &nombre_2).expect("autentica");
+        lote(&mut f, &registros_2, &mut Vec::new());
+        f
+    };
+    let (cabeza_3, al_abrir, al_pasar) = (cabeza.clone(), yo(), yo());
+    let (al_firmar_archivo, datos_3, datos_4) = (yo(), datos.clone(), datos.clone());
+    let suelta = {
+        let mut a = ArchivoFirmado::para_firmar();
+        a.datos(&datos).expect("cabe");
+        archivo_firmado::firmar(&quien, a.terminar().expect("toca")).expect("firma")
+    };
+    vec![
+        caso("archivo para un contacto, crearlo", con_la_clave(), {
+            let nuevo = nuevo.clone();
+            move || olvidar(nuevo())
+        }),
+        caso_con(
+            "archivo para un contacto, cifrar el nombre y un lote",
+            con_la_clave(),
+            move || (nuevo().1, Vec::with_capacity(2 * REGISTRO)),
+            move |(f, sale)| {
+                olvidar(archivo::nombre(f, b"doc.pdf").expect("cabe"));
+                lote(f, &datos, sale);
+                olvidar(());
+            },
+        ),
+        caso_con(
+            "archivo para un contacto, firmar y cerrar",
+            con_la_clave(),
+            por_cerrar,
+            move |f| {
+                let falta = archivo::por_firmar(f).expect("toca").expect("va firmado");
+                let firma = falta.firmar(&al_firmar).expect("es suya");
+                olvidar(archivo::cerrar(f, Some(firma), b"").expect("cierra"));
+            },
+        ),
+        caso(
+            "archivo para un contacto, empezar a abrirlo",
+            con_la_clave(),
+            move || {
+                olvidar(archivo::nuevo_abrir(&al_abrir, &cabeza).expect("es para mí"));
+            },
+        ),
+        caso_con(
+            "archivo para un contacto, abrir el nombre y un lote",
+            con_la_clave(),
+            move || {
+                let f = archivo::nuevo_abrir(&al_pasar, &cabeza_3).expect("es para mí");
+                (f, Vec::with_capacity(2 * REGISTRO))
+            },
+            move |(f, sale)| {
+                olvidar(archivo::nombre(f, &nombre).expect("autentica"));
+                lote(f, &registros, sale);
+                olvidar(());
+            },
+        ),
+        caso_con(
+            "archivo para un contacto, comprobar su firma",
+            con_la_clave(),
+            abierto,
+            move |f| olvidar(archivo::cerrar(f, None, &fin).expect("vale")),
+        ),
+        caso("archivo firmado, firmar", suyas(), move || {
+            let mut a = ArchivoFirmado::para_firmar();
+            a.datos(&datos_3).expect("cabe");
+            let resumen = a.terminar().expect("toca");
+            olvidar(archivo_firmado::firmar(&al_firmar_archivo, resumen).expect("firma"));
+        }),
+        caso("archivo firmado, comprobar", [], move || {
+            let mut a = ArchivoFirmado::para_verificar(&suelta).expect("vale");
+            a.datos(&datos_4).expect("cabe");
+            olvidar(a.verificar().expect("vale"));
         }),
     ]
 }
@@ -1033,7 +1477,7 @@ fn dejar<const N: usize>(secreto: &[u8]) {
 fn control() {
     const MARCO: usize = 100_000;
     let secreto = inventado("control", 32);
-    let de = |operacion: &dyn Fn()| {
+    let de = |operacion: &(dyn Fn() + Sync)| {
         let resto = hilo::medir(operacion);
         (buscar(&resto, &secreto), resto.profundidad)
     };
@@ -1062,6 +1506,17 @@ fn control() {
         .collect();
     let (al_reves, _) = de(&|| dejar::<256>(&vuelto));
     assert!(al_reves.enteras == 0 && al_reves.trozos.0 == 0 && al_reves.al_reves == 4);
+    // Lo que deja quien llama se cuenta aparte, y lo que deja la función a la que llama, no.
+    let (suya, _) = de(&|| {
+        let copia: [u8; 32] = black_box(secreto[..].try_into().expect("32"));
+        olvidar(copia);
+    });
+    assert!(suya.de_la_prueba == 4 && suya.enteras == 0);
+    let (de_otra, _) = de(&|| {
+        dejar::<4096>(&secreto);
+        olvidar(());
+    });
+    assert!(de_otra.de_la_prueba == 0 && de_otra.enteras >= 1);
 }
 
 /// Las veces que se mide cada caso.
@@ -1073,6 +1528,8 @@ fn main() {
         return;
     }
     control();
+    // Lo que ya escribe el hilo antes de empezar: por debajo de esa cifra la profundidad no es de la operación.
+    let suelo = hilo::medir(&|| olvidar(())).profundidad;
     let casos: Vec<Caso> = [
         cifrados(),
         contrasenas(),
@@ -1082,17 +1539,23 @@ fn main() {
         hpke_entero(),
         curvas(),
         identidades(),
+        boveda(),
+        otras_derivaciones(),
+        archivos(),
+        archivos_de_clave_publica(),
     ]
     .into_iter()
     .flatten()
     .collect();
     println!(
-        "| Operación | Profundidad (bytes) | Secreto | Enteras | A trozos | Al revés | La copia más honda (bytes) |"
+        "| Operación | Profundidad (bytes) | Secreto | Enteras | A trozos | Al revés | En el marco de la prueba | La copia más honda (bytes) |"
     );
-    println!("|---|---|---|---|---|---|---|");
-    let mut vistas = Vec::new();
+    println!("|---|---|---|---|---|---|---|---|");
+    let (mut vistas, mut sin_senal) = (Vec::new(), Vec::new());
+    let (mut sin_control, mut sin_ninguna) = (Vec::new(), Vec::new());
+    let mut mas_honda = (0, "");
     for caso in &casos {
-        let restos: Vec<Resto> = (0..VECES).map(|_| hilo::medir(&caso.operacion)).collect();
+        let restos: Vec<Resto> = (0..VECES).map(|_| (caso.medir)()).collect();
         let entre = |v: &[usize]| {
             let (a, b) = (v.iter().min().expect("hay"), v.iter().max().expect("hay"));
             if a == b {
@@ -1101,34 +1564,79 @@ fn main() {
                 format!("{a} a {b}")
             }
         };
-        let profundidad = entre(&restos.iter().map(|r| r.profundidad).collect::<Vec<_>>());
+        let hondas: Vec<usize> = restos.iter().map(|r| r.profundidad).collect();
+        let profundidad = entre(&hondas);
+        mas_honda = mas_honda.max((*hondas.iter().max().expect("hay"), caso.nombre.as_str()));
+        if caso.agujas.is_empty() {
+            println!(
+                "| {} | {profundidad} | — | — | — | — | — | — |",
+                caso.nombre
+            );
+        }
+        // Las filas que esta operación tiene que dejar ver, y si deja alguna.
+        let mut exigidas = caso
+            .agujas
+            .iter()
+            .filter_map(|a| a.fila)
+            .filter(|f| se_exige(f))
+            .peekable();
+        let mut tiene_senal = exigidas.peek().is_none();
+        let antes = sin_control.len();
         for aguja in &caso.agujas {
             let h: Vec<Hallazgo> = restos.iter().map(|r| buscar(r, &aguja.bytes)).collect();
             let de = |f: fn(&Hallazgo) -> usize| entre(&h.iter().map(f).collect::<Vec<_>>());
             let hay = h[0].trozos.1;
             println!(
-                "| {} | {profundidad} | {} | {} | {} de {hay} | {} de {hay} | {} |",
+                "| {} | {profundidad} | {} | {} | {} de {hay} | {} de {hay} | {} de {hay} | {} |",
                 caso.nombre,
                 aguja.nombre,
                 de(|h| h.enteras),
                 de(|h| h.trozos.0),
                 de(|h| h.al_reves),
+                de(|h| h.de_la_prueba),
                 de(|h| h.honda),
             );
-            // De la contraseña de HIBP, en x86_64 solo quedan trozos; lo demás está todo.
-            let bastan = if aguja.fila == Some(HIBP) { 1 } else { hay };
-            if h.iter().all(|h| h.trozos.0 >= bastan) {
+            if h.iter().all(Hallazgo::es_senal) {
                 vistas.extend(aguja.fila);
+                tiene_senal |= aguja.fila.is_some();
+            } else {
+                sin_control.push(format!("{}: {}", caso.nombre, aguja.nombre));
             }
+        }
+        if !caso.agujas.is_empty() && sin_control.len() - antes == caso.agujas.len() {
+            sin_ninguna.push(caso.nombre.as_str());
+        }
+        if !tiene_senal {
+            sin_senal.push(caso.nombre.as_str());
         }
     }
     println!("pila: {} casos, {VECES} veces cada uno", casos.len());
+    println!(
+        "pila: una operación vacía baja {suelo} bytes; por debajo de eso no se distingue nada"
+    );
+    let (bytes, operacion) = mas_honda;
+    println!(
+        "pila: la más honda baja {bytes} bytes («{operacion}»); por 1,5, a 4 KiB: {} KiB",
+        (bytes * 3).div_ceil(2 * 4096) * 4
+    );
+    println!(
+        "pila: {} pares sin control en este binario:",
+        sin_control.len()
+    );
+    for par in &sin_control {
+        println!("pila: sin control: {par}");
+    }
+    println!(
+        "pila: {} operaciones sin ninguna señal: en la 3.12 necesitan una copia puesta adrede: {sin_ninguna:?}",
+        sin_ninguna.len()
+    );
     // Solo en *release*: es como se compila la `.so`, y otro perfil deja otras copias.
     let faltan: Vec<&str> = FILAS.into_iter().filter(|f| !vistas.contains(f)).collect();
     let mal: Vec<&str> = faltan.iter().copied().filter(|f| se_exige(f)).collect();
-    println!("pila: filas de AU1-2 que no se ven aquí: {faltan:?}");
+    println!("pila: filas que no se ven aquí: {faltan:?}");
+    println!("pila: operaciones a las que les falta su señal: {sin_senal:?}");
     assert!(
-        cfg!(debug_assertions) || mal.is_empty(),
-        "el control de la 3.12 ya no las encuentra: {mal:?}"
+        cfg!(debug_assertions) || (mal.is_empty() && sin_senal.is_empty()),
+        "el control de la 3.12 ya no vale: filas {mal:?}, operaciones {sin_senal:?}"
     );
 }
