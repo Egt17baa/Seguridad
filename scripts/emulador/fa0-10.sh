@@ -250,7 +250,8 @@ marcos="$(marcos_del_nucleo "$pid" "$so")" || exit 1
 mas="${marcos#* }"
 [ "$paso" = "$lleno" ] || falla "$que: tenía que quedarse en «$lleno» y el último paso es «$paso», con $mas marcos del núcleo en la pila como mucho. Sin este control, que la otra pase no prueba que la búsqueda haga falta."
 [ "$mas" -ge 20 ] || falla "$que: no vuelve, pero no se ve la recursión (como mucho, $mas marcos del núcleo en la pila)."
-di "$que: no vuelve en $tardado s, y la pila llega a $mas marcos del núcleo. El control vale."
+# How it ended is only for information (R65-5): 137 is a SIGKILL, the one of the limit if it took that long; with less time, the process ended by itself.
+di "$que: no vuelve; acaba en $tardado s ($(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida")), y la pila llega a $mas marcos del núcleo. El control vale."
 
 # For information only, in a subshell: nothing here fails the run.
 adb_ shell setprop debug.ignoreappsignalhandler 1 || true

@@ -197,6 +197,17 @@ Sin compilar, la app pone 6 marcos en cada pila, sin `offset`; compilada, ningun
 
 **Tests,** en rojo antes: la línea exacta y las dos llamadas (`theEmulatorJobIsManualReadOnlyAndHasItsControls`), las pilas de las dos formas y sin posición (`theFramesOfTheAppAreNotOfTheCore`), el bucle (`aGoodRunOfTheBridgeCountsItsFrames`) y que en esa posición empiezan los bytes de la `.so` (`thePlaceOfTheCoreIsWhereItsBytesBegin`). `fa0-08.sh` usa `mapeado`, que ahora saca la posición de la misma función; no se ha ejecutado.
 
+## 14. El código de salida del control, y el toque perdido (R65-5)
+
+- **Punto 3, hecho:** el mensaje del control del puente dice cuánto tardó y con qué código de salida acabó. Solo informa. Un 137 a los 90 s es el tope de tiempo; antes de ese tope, el proceso se acabó solo.
+- **Punto 2, sin hacer: choca con una guarda.** `WorkflowHardeningTest.theEmulatorJobIsManualReadOnlyAndHasItsControls` falla con «fa0-10.sh uses logcat». Solo admite logcat en las funciones de la lista `detectors`, y de ellas solo salen números. Lo pedido saca líneas enteras, y eso lo decide el director.
+
+**Propuesta:** admitir una sola función más, `por_que_se_perdio`, fijada letra a letra, solo en `fa0-10.sh` y con una única llamada, la del toque perdido. Lee solo la etiqueta `InputDispatcher`, como mucho 3 líneas de 200 caracteres. Añade la hora de cada línea y la actual, porque las tres últimas pueden ser de antes del toque. La lista `detectors` y su regla de los números no cambian.
+
+**Límite:** la app de prueba ignora los toques con otra ventana encima, y ese descarte no pasa por `InputDispatcher`. «Android no dice que lo haya descartado» no prueba que la app lo recibiera.
+
+El parche está probado fuera del *commit*: con él solo falla esa guarda, y su caso en `aTapIsRepeatedOnlyWhenItIsSeenToBeLost` sale en rojo sin el arreglo. Falta escribir la excepción de la guarda.
+
 ## Revisión experto-seguridad-cripto
 
 - Clave de la huella: con Android 13, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` y `setIsStrongBoxBacked` se llaman igual que antes (`BiometricVault.kt:141` y `:142`); su nivel lo dice `securityLevel` (`:154`). Desde la revisión, un test fija sus tres condiciones (`PlatformSourcesTest.kt:1136`). Sin cambio de alias, cifrado ni preferencias.
