@@ -841,3 +841,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - R52: faltan `VaultLimits.kt`, `EntryHistory.kt` y `History.kt`, que importar usa hasta la parte 5.
 - D1 a D3 (Medias): definir en R3 cuándo se sabe que no se escribió, y conservar `written` y CR-3 a CR-5. E1 a E14, al autor.
 - Pueden empezar: la 3.9; la 3.8 y la 3.10, tras su corrección. La 3.11 a la 3.13 esperan a D4.
+- **El plan de la parte 3, corregido** (`local/parte-3-plan`, `dab6c228`): A1 a A7, B1 a B11, C1 a C5, R50 a R54, D1 a D3 y E1 a E14. Al director: D4, D5, la profundidad del JSON en los datos, la lista de R52, las listas de tests que cambian (R49.2) y un choque nuevo, el de R3 con cinco tests de `InternoTest` (sin memoria al escribir, hoy la bóveda sigue abierta). En marcha, el último cotejo de lo corregido.
