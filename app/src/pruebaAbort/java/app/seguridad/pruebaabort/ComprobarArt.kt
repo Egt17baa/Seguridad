@@ -86,21 +86,36 @@ private class Bloque(@JvmField val datos: ByteArray?, @JvmField val antes: Bloqu
 /**
  * The app's heap, full. In blocks of bytes, which ART's collector does not look into: with arrays of references it read the
  * 192 MB in each collection, about three for each size, and in the run #201 it had not finished in 90 s. Two sizes and the
- * blocks themselves are enough: with less than 1 % free, ART refuses whatever needs a new piece of the heap.
+ * blocks themselves, the smallest object there is (16 bytes).
+ *
+ * One refusal of the smallest is not a full heap (CI #211, Android 13): each refusal makes an error with its stack, the next
+ * collection takes them back, and those crumbs, some 50 to 150 bytes, are enough for what `jni` asks for. Then the control of
+ * fa0-10.sh may end well without showing what it controls: four times out of five in an emulator without KVM. So the errors are kept, and it is full when the
+ * smallest does not fit [SEGUIDAS] times in a row.
  */
 private class Lleno {
     @Volatile
     private var cadena: Bloque? = null
+    private val errores = arrayOfNulls<Throwable>(256)
 
     /** Whether it was full before [tope] nanoseconds. */
     fun llenar(tope: Long): Boolean {
         val hasta = System.nanoTime() + tope
+        var guardados = 0
         for (n in TAMANOS) {
-            try {
-                while (System.nanoTime() < hasta) cadena = Bloque(if (n > 0) ByteArray(n) else null, cadena)
-                return false
-            } catch (_: OutOfMemoryError) {
-                // This size does not fit any more: the next one.
+            var seguidas = 0
+            while (seguidas < if (n == 0) SEGUIDAS else 1) {
+                try {
+                    while (System.nanoTime() < hasta) {
+                        cadena = Bloque(if (n > 0) ByteArray(n) else null, cadena)
+                        seguidas = 0
+                    }
+                    return false
+                } catch (e: OutOfMemoryError) {
+                    // This size does not fit now.
+                    seguidas++
+                    if (guardados < errores.size) errores[guardados++] = e
+                }
             }
         }
         return true
@@ -108,9 +123,11 @@ private class Lleno {
 
     fun soltar() {
         cadena = null
+        errores.fill(null)
     }
 }
 
+private const val SEGUIDAS = 5
 private val TAMANOS = intArrayOf(1 shl 20, 1 shl 14, 0)
 
 /** The three checks, [espaciosDistintos] and [plataformaDistinta], each with its name for the line. A process that closes has failed too: there is no line then. */

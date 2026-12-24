@@ -25,6 +25,7 @@ paquete="io.github.egt17baa.clavero.pruebaabort"
 fuente="app/src/pruebaAbort/java/app/seguridad/pruebaabort/InformeDeCierre.kt"
 leer="$(texto_de LEER "$fuente")"
 control="$(texto_de PROVOCAR_CONTROL "$fuente")"
+sin_pulsar="$(texto_de SIN_PULSAR "$fuente")"
 
 titulo "FA0-10: lo que queda cuando falla el núcleo, sin la guarda y con ella"
 py autoprueba
@@ -43,6 +44,45 @@ aviso() {
     echo "sin aviso"
 }
 
+# que_se_ve <x> <y>: why a tap there may not arrive. The windows' names are Android's and the texts the test app's own, fixed; no data.
+que_se_ve() {
+    local foco destino
+    foco="$(adb_ shell dumpsys window 2> /dev/null | tr -d '\r' | sed -n 's/.*mCurrentFocus=//p' | tail -n 1)" || true
+    destino="$(adb_ shell dumpsys input 2> /dev/null | tr -d '\r' | py destino "${1:-0}" "${2:-0}" 2> /dev/null)" || destino="no se sabe"
+    echo "con el foco: ${foco:-nada}; el toque lo recibe: $destino; en la pantalla: $(if pantalla; then py textos "$trabajo/ui.xml" "$paquete"; else echo "no se lee, $sin_pantalla"; fi)"
+}
+
+# pulsa <what> <button>: taps it, and only comes back when the test app has the tap: its process has ended, or the line it shows until
+# the first one is gone. In the run #212 one tap never arrived and nothing said so. It taps again only if a whole reading of the
+# screen made after the tap still has that line and the button, in the same process: that tap was lost, and the log says how
+# many there were and which window would get it. It must be a new process of the app, with its button on the last reading.
+pulsa() {
+    local fin=$((SECONDS + ESPERA)) suyo toques=0 xy
+    suyo="$(pid_de "$paquete")"
+    # Without that line before the tap, not seeing it afterwards would prove nothing.
+    se_ve "$sin_pulsar" || falla "$1: la app de prueba no está recién abierta, o no enseña «$sin_pulsar»."
+    while :; do
+        xy="$(py centro "$trabajo/ui.xml" "$2")" || falla "$1: no se sabe dónde está «$2»."
+        toca "$2" || falla "$1: Android no admite el toque en «$2»."
+        toques=$((toques + 1))
+        while :; do
+            [ "$(pid_de "$paquete")" = "$suyo" ] || break 2
+            if pantalla && se_ve "$2"; then
+                if se_ve "$sin_pulsar"; then break; fi
+                break 2
+            fi
+            # shellcheck disable=SC2086
+            [ "$SECONDS" -lt "$fin" ] || falla "$1: tras $toques toques en «$2», no se sabe si ha llegado ($(que_se_ve $xy))."
+            sleep 1
+        done
+        # shellcheck disable=SC2086
+        di "$1: el toque $toques en «$2» no ha llegado a la app ($(que_se_ve $xy))."
+        [ "$SECONDS" -lt "$fin" ] || falla "$1: ninguno de los $toques toques en «$2» ha llegado a la app."
+        espera_texto "$2" || falla "$1: ya no sale el botón «$2»."
+    done
+    if [ "$toques" -gt 1 ]; then di "$1: «$2» ha necesitado $toques toques."; fi
+}
+
 # cierra <what> <button>: presses it in a new process, waits until that process is gone and leaves its pid in $pid.
 cierra() {
     local fin
@@ -50,10 +90,10 @@ cierra() {
     espera_texto "$2" || falla "$1: no sale el botón «$2»."
     pid="$(pid_de "$paquete")"
     [[ "$pid" =~ ^[0-9]+$ ]] || falla "$1: la app de prueba no tiene un proceso."
-    toca "$2"
+    pulsa "$1" "$2"
     fin=$((SECONDS + ESPERA))
     while [ "$(pid_de "$paquete")" = "$pid" ]; do
-        [ "$SECONDS" -lt "$fin" ] || falla "$1: la app de prueba no se ha cerrado ($(pantalla; aviso))."
+        [ "$SECONDS" -lt "$fin" ] || falla "$1: la app de prueba tiene el toque y no se ha cerrado ($(que_se_ve))."
         sleep 1
     done
 }
@@ -63,7 +103,7 @@ lee() {
     local fin
     abre
     espera_texto "$leer" || falla "$1: no sale el botón «$leer»."
-    toca "$leer"
+    pulsa "$1" "$leer"
     linea=""
     fin=$((SECONDS + ESPERA))
     while [ "$SECONDS" -lt "$fin" ]; do
@@ -156,7 +196,7 @@ bien="$(texto_de ART_BIEN "$fuente")"
 abre
 espera_texto "$art" || falla "ART: no sale el botón «$art»."
 pid="$(pid_de "$paquete")"
-toca "$art"
+pulsa "ART" "$art"
 espera_texto "$bien" || falla "ART: no sale el resultado bueno ($(py empieza "$trabajo/ui.xml" "$paquete" "ART falla" 2> /dev/null || echo "sin resultado"); $(marca_de "$(ultimo_cierre "$paquete")"))."
 [ "$(pid_de "$paquete")" = "$pid" ] || falla "ART: la app de prueba se ha cerrado."
 di "$bien"
@@ -193,15 +233,16 @@ done
 
 # The control: the same with the search of the class turned off (prueba_abort.rs). `jni` calls itself again and again with the
 # heap full, so the call never comes back, and the stack that ART writes with each error has five more frames of the core each time;
-# without the recursion there are four.
+# without the recursion there are from four to ten. That holds only with the heap full to the last bytes (Lleno, in ComprobarArt.kt):
+# with some crumbs left, Android 13 may come back (CI #211; four times out of five in an emulator without KVM).
 que="El puente, sin buscar antes la clase"
 adb_ shell setprop debug.clavero.sinbusqueda 1
 [ "$(adb_ shell getprop debug.clavero.sinbusqueda | tr -d '\r')" = 1 ] || falla "$que: no se ha podido poner."
 puente_solo "$ESPERA" ""
 adb_ shell setprop debug.clavero.sinbusqueda 0
-[ "$paso" = "$lleno" ] || falla "$que: tenía que quedarse en «$lleno» y el último paso es «$paso». Sin este control, que la otra pase no prueba que la búsqueda haga falta."
 marcos="$(marcos_del_nucleo "$pid")" || exit 1
 mas="${marcos#* }"
+[ "$paso" = "$lleno" ] || falla "$que: tenía que quedarse en «$lleno» y el último paso es «$paso», con $mas marcos del núcleo en la pila como mucho. Sin este control, que la otra pase no prueba que la búsqueda haga falta."
 [ "$mas" -ge 20 ] || falla "$que: no vuelve, pero no se ve la recursión (como mucho, $mas marcos del núcleo en la pila)."
 di "$que: no vuelve en $tardado s, y la pila llega a $mas marcos del núcleo. El control vale."
 

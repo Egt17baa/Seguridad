@@ -129,6 +129,47 @@ En la CI #211 falló el caso `con_v3`. El APK con v2 y v3 se rechazaba por sus t
 - `ComprobarFirmaTest`: 4 fallos de 5 antes del arreglo. Después, con las otras 7 clases que miran la publicación: 79 tests, 0 fallos.
 - `./gradlew -p jvm-check test`, entero otra vez: 236 clases, 3231 tests, 0 fallos, 0 saltados.
 
+## 10. El control del puente en Android 13 (CI #211)
+
+**Causa: la prueba no llenaba el montón del todo.** Ni la protección es inocua en Android 13, ni el control estaba apagado. Medido con el mismo APK en un emulador de Android 13 (`aosp_atd` x86_64, sin KVM), con la búsqueda quitada:
+
+| Llenado | Pasadas | Resultado |
+|---|---|---|
+| El de antes | 5 | 4 vuelven, como en la #211. **Una no vuelve en 300 s**, con 243 marcos del núcleo en la pila |
+| El nuevo | 9 | Ninguna vuelve en 45 s, con 124 a 243 marcos |
+
+- **Qué pasa.** Sin la búsqueda, `jni` pide 48 bytes (`NewStringUTF`, el nombre de la clase) cuando ya ha fallado la salida de 1 MiB. Si no caben, vuelve a buscar la misma clase para saber qué ha fallado, y se llama a sí mismo. Es la recursión de Android 16.
+- **Por qué volvía.** Cada `OutOfMemoryError` ocupa memoria con su pila, y la recolección siguiente la devuelve. Quedaban de 0 a 144 bytes, según la pasada, y con unas migajas esos 48 caben.
+- **La búsqueda hace falta en Android 13,** y la publicada la hace siempre. Aquella pasada buena era cierta, pero demostraba menos de lo que decía.
+
+**El arreglo** (`ComprobarArt.kt`, `Lleno`): guarda los errores para que no dejen sitio, y el montón está lleno cuando el objeto más pequeño, de 16 bytes, no cabe cinco veces seguidas. El resultado esperado es **el mismo en todas las API**: no vuelve y se ven 20 marcos o más. Si falla, el mensaje dice ahora cuántos marcos hubo.
+
+**Las pasadas buenas, con el llenado nuevo:** 7 de 7 (3 con CheckJNI), con 3 a 10 marcos.
+
+**Sin medir:** Android 16 con el llenado nuevo, y Android 13 con KVM. Lo dirá la CI.
+
+## 11. El toque sin respuesta (CI #212)
+
+**La causa exacta no se puede saber:** el registro solo dice que el proceso seguía abierto a los 90 s. No la he reproducido: 6 toques nada más abrir la app llegaron los 6. Un toque perdido es lo más probable, y sigue siendo una hipótesis.
+
+**Qué cambia** (`pulsa`, en `fa0-10.sh`; lo usan los cierres, «Leer el informe» y «Comprobar ART»):
+
+- La app de prueba enseña «Ningún botón pulsado todavía.» hasta que recibe el primer toque. El guion exige verla antes de tocar.
+- Repite el toque solo si una lectura entera de la pantalla, hecha después, tiene todavía esa línea y el botón, en el mismo proceso. Escribe cada toque perdido y cuántos hicieron falta.
+- Si no se sabe, falla. El mensaje dice qué ventana tiene el foco, cuál recibiría el toque y qué textos se ven de la app de prueba, que son fijos.
+- Si el toque llega y la app no se cierra, falla con otro mensaje. Así se distinguen las dos hipótesis.
+
+**Probado en Android 13:** con un toque desviado, lo repite y lo escribe; con otra ventana encima, falla y la nombra. `WorkflowHardeningTest.aTapIsRepeatedOnlyWhenItIsSeenToBeLost` cubre los seis casos.
+
+**En otros guiones:** `subida.sh` y `campo.sh` ya comprueban sus toques. **Tienen el mismo riesgo** `fa0-08.sh` y `abre_crea_tu_boveda` (`comun.sh`, para `sonda-google.sh`): tocan «Entendido» y el botón de saltar la guía una sola vez. No los he cambiado: un toque perdido allí da rojo, nunca un verde falso, y Clavero no tiene una línea como esa.
+
+**Ejecutado para los puntos 10 y 11:**
+
+- `fa0-10.sh`, sin cambios, no acaba en el emulador sin KVM: en una pasada DropBox no recibió el informe a tiempo, y en otra Android no se lo dio a la app. En la #211, con KVM, esa parte pasó.
+- Una copia sin los tres controles: los 9 cierres con la guarda, bien. «Comprobar ART» no acabó en 120 s. La sección del puente se midió aparte, con el mismo programa y las mismas opciones.
+- `WorkflowHardeningTest`, `NucleoFuenteTest` y `PublishedFilesNameNoModelTest`: 66 tests, 0 fallos. Los de `pruebaAbort`: 16, 0 fallos.
+- `./gradlew -p jvm-check test`, entero: 236 clases, 3232 tests, 0 fallos, 0 saltados.
+
 ## Revisión experto-seguridad-cripto
 
 - Clave de la huella: con Android 13, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` y `setIsStrongBoxBacked` se llaman igual que antes (`BiometricVault.kt:141` y `:142`); su nivel lo dice `securityLevel` (`:154`). Desde la revisión, un test fija sus tres condiciones (`PlatformSourcesTest.kt:1136`). Sin cambio de alias, cifrado ni preferencias.
