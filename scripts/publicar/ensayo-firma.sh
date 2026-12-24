@@ -62,6 +62,28 @@ rechaza clave_de_prueba "no es la clave de subida" "$t/prueba.apk" "$subida"
 # Three reasons: its scheme, its block in the signing zone and what its v2 block says of v3. No other.
 rechaza con_v3 "solo con v2, y lo está con: v2, v3" "$t/v3.apk" "$huella" 3
 
+# The v2 signature is really checked, whatever the APK's minSdk: with one bit of it changed, only apksigner can tell.
+python3 -I - "$t/firmado.apk" "$t/rota.apk" << 'PY'
+import struct, sys
+d = bytearray(open(sys.argv[1], "rb").read())
+en = struct.unpack("<I", d[-6:-2])[0]
+i = en - struct.unpack("<Q", d[en - 24:en - 16])[0]
+while struct.unpack("<I", d[i + 8:i + 12])[0] != 0x7109871A:
+    i += 8 + struct.unpack("<Q", d[i:i + 8])[0]
+# Signers, signer, signed data; then the signatures: their size, that of the first, its algorithm and its size.
+i += 12 + 8
+i += 4 + struct.unpack("<I", d[i:i + 4])[0]
+d[i + 16 + 100] ^= 1
+open(sys.argv[2], "wb").write(d)
+PY
+codigo=0
+salida="$(comprueba "$sin" "$t/rota.apk" "$huella" 2>&1)" || codigo=$?
+if [ "$codigo" = 1 ] && [[ "$salida" == *"apksigner no da por buena la firma"* && "$salida" != *"zona de firma"* && "$salida" != *"bloque v2"* && "$salida" != *entradas* ]]; then
+    bien firma_v2_rota
+else
+    falla firma_v2_rota "salida $codigo: $salida"
+fi
+
 # Another classes.dex with one more byte, signed as it should: the signature is good, and the APK is not the one that was checked.
 python3 -I - "$sin" "$t/cambiado.apk" << 'PY'
 import sys, zipfile

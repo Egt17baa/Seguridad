@@ -96,7 +96,8 @@ class ComprobarFirmaTest {
             writeText("#!/usr/bin/env bash\n$body\n")
             assertTrue(setExecutable(true))
         }
-        tool("apksigner", "cat <<'X'\n$says\nX\nexit $code")
+        // From Android 8 on, whatever the APK's minSdk: from 28 on, apksigner says nothing of the v2 next to a v3.
+        tool("apksigner", "[ \"\${*:1:5}\" = \"verify --verbose --print-certs --min-sdk-version 26\" ] && [ \$# = 6 ] || exit 9\ncat <<'X'\n$says\nX\nexit $code")
         tool("zipalign", "[ \"$*\" = \"-c -P 16 4 \$4 \$5\" ] || [ \"$*\" = \"-c -P 16 4 \$5\" ] || exit 9\nexit ${if (aligned) 0 else 1}")
         val a = File(tmp.root, "a.apk").apply { writeBytes(unsigned) }
         val b = File(tmp.root, "b.apk").apply { writeBytes(signed) }
@@ -165,6 +166,10 @@ class ComprobarFirmaTest {
         refused("la zona de firma no es solo v2 y el relleno", check(signed(pairs = listOf(good[0], good[0]))))
         refused("la zona de firma no es solo v2 y el relleno", check(signed(pairs = good + (0x504b4453 to ByteArray(4)))))
         refused("la zona de firma no es solo v2 y el relleno", check(signed(pairs = good.drop(1))))
+        // v3 and v3.1 next to v2, even if apksigner only spoke of v2.
+        for (v3 in listOf(0xf05368c0.toInt(), 0x1b93ad61)) for (pairs in listOf(listOf(good[0], v3 to v2(), good[1]), listOf(v3 to v2()) + good)) {
+            refused("la zona de firma no es solo v2 y el relleno", check(signed(pairs = pairs)))
+        }
         refused("el relleno de la zona de firma lleva datos", check(signed(pairs = listOf(good[0], paddingId to ByteArray(100).also { it[7] = 1 }))))
         refused("una zona de firma con dos tamaños", check(signed(firstSize = 8)))
         refused("una zona de firma que no cuadra", check(signed(tail = ByteArray(5))))
@@ -182,6 +187,7 @@ class ComprobarFirmaTest {
         refused("apksigner no da por buena la firma", check(signed(), code = 1))
         refused("solo con v2, y lo está con: v1, v2", check(signed(), says = verified(v1 = true)))
         refused("solo con v2, y lo está con: v2, v3", check(signed(), says = verified(v3 = true)))
+        refused("solo con v2, y lo está con: v3", check(signed(), says = verified(v2 = false, v3 = true)))
         refused("solo con v2, y lo está con: ninguno", check(signed(), says = verified(v2 = false)))
         refused("no tiene un solo firmante", check(signed(), says = verified(signers = 2)))
         refused("no es la clave de subida", check(signed(), says = verified(certificate = "cd".repeat(32))))
