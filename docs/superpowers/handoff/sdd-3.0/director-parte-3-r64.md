@@ -318,3 +318,50 @@ Ningún texto nuevo. Para su revisión: `VAULT_NO_MEMORY` dice «La bóveda sigu
 En la línea de R64, la última frase («Antes de la 3.11, repaso corto…») se sustituye por: «El repaso corto está hecho; sus siete defectos, en la segunda parte de R64».
 
 - **Ruling R64, segunda parte (24-12-2026):** D-1 a D-7 de `repaso-corto-r55.md`, ciertos los siete. Una sola función `publicar`, bajo `opening`, con `epoch`, `active()` y la `abierta` antigua soltada en el mismo paso. `guardando` se limpia al confirmar. **D-3 pasa hoy, también en la 2.1.3:** importar como bóveda nueva y quedarse sin memoria al abrirla la borra y dice que sigue guardada. Se arregla en la 3.2, primer *commit*, sin versión 2.x; crear se deshace como hoy. `enElDisco` da `NO` sin archivo solo con `Files.notExists` y si antes no había bóveda. Cambiar la maestra ya escrita da `true`; en la duda se desactiva la huella y no se ofrece A6 (riesgo con nombre). `sesionAdjuntos` en `Cerrando`, solo con `disco` vacío. En la duda al importar o al cambiar la maestra, siempre sin cabecera. La 3.11 y la 3.12 empiezan con sus literales pegados; la 3.13, con los suyos y la 3.2 cerrada. Sin otra pasada de papel: la revisión de la 3.13 lleva la tabla D-1 a D-7 con su test.
+
+---
+
+# Director, parte 3: R64, dos encajes finales
+
+Mirado sobre el plan en `c973851b` y el código. Solo lectura, nada ejecutado.
+
+## 1. D-3 en la 3.2: sí
+
+Con esto **se lee al abrir, sin reiniciar**. La fila «`unlockLocked`, sin cabecera» de la 3.1 vuelve a leer el disco: con `Hay` sigue con ella y con `NoHay` pasa a `NoVault`. `load()` no estorba, porque solo lee en `Loading` (`VaultStore.kt:489`), y `lock()` sin cabecera deja el `Locked` como está.
+
+Literal, en la 3.2:
+
+> En `replace`, si la importación falla en la duda y no había cabecera, el estado pasa a `Locked` sin cabecera:
+> ```kotlin
+> if (importada == Escrito.NO_SE_SABE && vault == null) synchronized(opening) { _state.value = VaultState.Locked }
+> ```
+> Vale también al importar en «Crea tu bóveda». Con `NO`, el estado no cambia. Si había cabecera, tampoco, hasta la 3.13.
+
+- `importarComoNuevaEnLaDudaSeQueda` prueba los dos casos **sin reiniciar**. Con el archivo escrito, abre con su maestra. Sin él, abrir da `NoVault`, y el hueco se puede borrar.
+- Ese test no exige los adjuntos hasta la 3.13 (CR-6).
+- `InternoTest:437` no cambia: falla antes de `empieza`, así que es `NO` y sigue `NoVault`.
+
+## 2. `sesionConfirmar`: sí, con dos precisiones
+
+Con `Libre` hay que confirmar de verdad. Además, el sitio no puede soltarse antes de confirmar. Eso puede pasar si se bloquea la abierta mientras escribe y a la vez se importa otra como nueva: son dos `mutex` distintos.
+
+Literal, en la §3.2:
+
+> El número entregado se guarda en el sitio, no en la sesión. `sesionConfirmar` lo mira bajo el cerrojo de la tabla, y otra vez al tomar el turno. Si es el entregado y la marca no es `Libre`, va bien y no hace nada, aunque la sesión ya no exista. Con `Libre`, confirma.
+
+En L178, la frase de soltar pasa a:
+
+> Abrir solo suelta antes las `Bloqueada` que tengan sesión, el turno libre y ningún número entregado sin confirmar.
+
+Test en la 3.11: `abrir_otra_no_pierde_lo_entregado`. Con una `Bloqueada` y sus bytes entregados, se abre otra, y confirmar la primera va bien.
+
+## Los dos ajustes: confirmados
+
+- **`habia = cabecera != null` en la llamada de `save`:** sí. La cabecera solo cambia con el `mutex` tomado y después de `save`, así que en ese punto sigue siendo la de antes de escribir.
+- **`ui/screens/VaultBackup.kt` en los archivos de la 3.13:** sí.
+
+No queda nada más del director. La 3.2, la 3.11 y la 3.12 pueden empezar con esto pegado.
+
+## Para `progress.md`
+
+- **R64, encajes finales (24-12-2026):** al importar en la duda y sin cabecera, `replace` deja `Locked` sin cabecera ya en la 3.2, y abrir vuelve a leer el disco sin reiniciar. `sesionConfirmar` del número entregado va bien con cualquier marca; ese número vive en el sitio, y abrir otra bóveda no lo suelta hasta confirmarlo. Confirmados `habia = cabecera != null` y `VaultBackup.kt` en la 3.13.
