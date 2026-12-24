@@ -10,7 +10,8 @@
 # the Java heap is read and deleted in the emulator by the app itself, and this script fails if it is still there.
 #
 # What makes the rest worth something has to be right, or this fails: every needle was written down, a copy of each left on
-# purpose is seen in a block, in a stack and in the Java heap, and reading them from Kotlin leaves no copies. The leaks themselves
+# purpose is seen in a block, in a stack (the main one too) and in the Java heap, reading them from Kotlin leaves no copies, and all
+# the memory was read but for a closed list. The keys must not be in the Java heap either (R68-3). The other leaks
 # are told and do not fail it yet (`informa`): today they are the expected red of the plan. The gate of each stretch of part 3
 # moves them to `exige`.
 set -euo pipefail
@@ -20,7 +21,7 @@ apk="${1:?uso: canario.sh <apk de la variante canario>}"
 paquete="io.github.egt17baa.clavero.canario"
 carpeta="/data/data/$paquete/files"
 resultado="$trabajo/canario.txt"
-exige="agujas controles contaminacion"
+exige="agujas controles contaminacion cobertura claves-java"
 informa="bloqueada java"
 
 titulo "El canario: qué queda en la memoria"
@@ -38,7 +39,10 @@ until [ "$(adb_ shell "[ -f $carpeta/canario.txt ] && echo si" | tr -d '\r')" = 
     sleep 5
 done
 adb_ exec-out cat "$carpeta/canario.txt" > "$resultado"
-restos="$(adb_ shell "ls $carpeta" | tr -d '\r' | grep -E '^canario\.hprof|^canario\.sgbak' || true)"
+# The result itself has to be in the list: an ls that fails would say that nothing is left.
+listado="$(adb_ shell "ls $carpeta" | tr -d '\r')" || falla "No se puede mirar qué ha dejado la app de prueba."
+grep -qx 'canario\.txt' <<< "$listado" || falla "No se puede mirar qué ha dejado la app de prueba."
+restos="$(grep -E '^canario\.hprof|^canario\.sgbak' <<< "$listado" || true)"
 adb_ uninstall "$paquete" > /dev/null
 [ -z "$restos" ] || falla "La app de prueba ha dejado su volcado o su copia."
 [ "$(tail -n 1 "$resultado")" = FIN ] || falla "El resultado no está entero."
@@ -47,7 +51,7 @@ while IFS= read -r linea; do
     case "$linea" in
         FIN) ;;
         "ERROR "*) falla "El recorrido no acaba: ${linea#ERROR }" ;;
-        "VEREDICTO "* | "Leer la memoria "* | "Tras "* | "Contaminación, "* | "Control en "* | "El volcado de Java"* | "En el volcado de Java"* | "  "*) di "$linea" ;;
+        "VEREDICTO "* | "Leer la memoria "* | "Tras "* | "Contaminación, "* | "Control en "* | "El volcado de Java"* | "En el volcado de Java"* | "Mostrado, "* | "  "*) di "$linea" ;;
         *) falla "El resultado tiene una línea que no se espera." ;;
     esac
 done < "$resultado"
@@ -63,7 +67,7 @@ done
 for que in $informa; do
     linea="$(grep "^VEREDICTO $que: " "$resultado" || true)"
     case "$linea" in
-        "VEREDICTO $que: BIEN") di "Informativo, $que: nada." ;;
+        "VEREDICTO $que: BIEN") di "Informativo, $que: BIEN sin que se esperase. Si se repite, pásalo a exige en la puerta de su tramo."; echo "::warning::El canario da BIEN en «$que», que era un rojo esperado." ;;
         "VEREDICTO $que: MAL. "*) di "Informativo, $que: rojo esperado hasta la puerta de su tramo de la parte 3. ${linea#VEREDICTO "$que": MAL. }" ;;
         *) falla "No hay veredicto de «$que»." ;;
     esac

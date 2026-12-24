@@ -606,11 +606,16 @@ class NucleoFuenteTest {
     /**
      * R66 of the director (part 3, task 3.4): the hooks of the canary. Without its feature `crate::canario` does not exist, so a
      * hook without its cfg does not compile; what nothing else would see is one that changes what is published by saying
-     * `not(feature = "canario")`. The hooks are these three and nowhere else, and its native methods are the ones of its class.
+     * `not(feature = "canario")`, `not(any(feature = "canario", …))` or `!cfg!(feature = "canario")`: so its feature is only named in
+     * a whole line `#[cfg(feature = "canario")]` (B-2 of the review of the task). The hooks are these three and nowhere else, and its native methods are the ones of its class.
      */
     private fun ganchosDelCanario(rust: Map<String, String>): List<String> {
         val problemas = mutableListOf<String>()
-        for ((nombre, texto) in rust) if (Regex("""not\s*\(\s*feature\s*=\s*"canario"""").containsMatchIn(texto)) problemas += "$nombre: not(feature = canario)"
+        for ((nombre, texto) in rust) {
+            val dichas = Regex("""feature\s*=\s*"canario"""").findAll(texto).count()
+            val enteras = texto.lines().count { it.trim() == "#[cfg(feature = \"canario\")]" }
+            if (dichas != enteras) problemas += "$nombre: the feature canario named in another way"
+        }
         val usos = rust.mapValues { (_, texto) -> Regex("""\n\s*(#\[cfg\(feature = "canario"\)])?\s*(crate::canario::[^\n]+)""").findAll(texto).map { it.groupValues[1].isNotEmpty() to it.groupValues[2] }.toList() }
             .filterValues { it.isNotEmpty() }
         val esperados = mapOf(
@@ -630,6 +635,9 @@ class NucleoFuenteTest {
         fun con(archivo: String, de: String, a: String) = ganchosDelCanario(rust + (archivo to rust.getValue(archivo).also { assertTrue(de, de in it) }.replaceFirst(de, a)))
         assertTrue(con("cierre.rs", "use ", "#[cfg(not(feature = \"canario\"))]\nuse ").isNotEmpty())
         assertTrue(con("cierre.rs", "use ", "#[cfg(all(not( feature=\"canario\" )))]\nuse ").isNotEmpty())
+        for (otra in listOf("#[cfg(not(any(feature = \"canario\", test)))]\nuse ", "#[cfg_attr(feature = \"canario\", inline)]\nuse ", "const X: bool = !cfg!(feature = \"canario\");\nuse ")) {
+            assertTrue(otra, con("cierre.rs", "use ", otra).isNotEmpty())
+        }
         assertTrue(con("formato/sobre.rs", "    #[cfg(feature = \"canario\")]\n", "").isNotEmpty())
         assertTrue(con("formato/sobre.rs", "    crate::canario::apuntar_claves(&kek, dek);\n", "").isNotEmpty())
         assertTrue(con("prim/kdf.rs", "\nuse ", "\ncrate::canario::otra();\nuse ").isNotEmpty())

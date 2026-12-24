@@ -20,7 +20,7 @@ internal object NucleoCanario {
     @JvmStatic
     external fun patrones(): IntArray
 
-    /** Vacía el anillo del asignador: empieza otro paso. */
+    /** Empieza otro paso: la cuenta de sucesos del asignador, de cero. Lo que se sabe de cada bloque no se olvida. */
     @JvmStatic
     external fun paso()
 

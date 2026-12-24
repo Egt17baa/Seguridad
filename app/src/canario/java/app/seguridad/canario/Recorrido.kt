@@ -3,8 +3,11 @@
 package app.seguridad.canario
 
 import android.app.Activity
+import android.content.ClipboardManager
 import android.os.Debug
+import android.os.SystemClock
 import app.seguridad.SeguridadApp
+import app.seguridad.android.CLIP_LABEL
 import app.seguridad.android.copySensitive
 import app.seguridad.crypto.TotpSecret
 import app.seguridad.crypto.totpCode
@@ -18,12 +21,17 @@ import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultState
 import app.seguridad.vault.newIdentityEntry
 import app.seguridad.vault.query
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.lang.ref.Reference
 import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.experimental.xor
 
 private const val LARGO = 24
@@ -33,6 +41,7 @@ private const val BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 
 /** Lo que se espera a que la pantalla se dibuje otra vez y a que lo que estaba en marcha termine. */
 private const val CALMA_MS = 3_000L
+private const val TOPE_PORTAPAPELES_S = 60L
 
 /** Cuántas veces más se leen de Kotlin la clave del adjunto y la semilla en el control de contaminación (R66-3). */
 private const val LECTURAS_DE_MAS = 8
@@ -41,9 +50,10 @@ private const val LECTURAS_DE_MAS = 8
  * 3.0, parte 3, tarea 3.4 (diseño, §9.4): crea una bóveda con datos inventados por la misma capa que las pantallas, la usa y la
  * bloquea, y tras cada paso el núcleo busca esos datos en la memoria del proceso (`nucleo/src/canario.rs`).
  *
- * - Cada paso corre en un hilo que acaba con él, para que lo suyo no quede en una pila viva.
+ * - Cada paso corre en un hilo que acaba con él, para que lo suyo no quede en una pila viva. Solo las llamadas a la bóveda van como
+ *   en las pantallas, desde el principal ([enPrincipal]; las que ellas llevan a `Dispatchers.IO`, también): su pila no acaba nunca.
  * - De los datos solo se quedan aquí sus números: cada uno se inventa, se apunta tapado en el núcleo y se borra. La maestra, que
- *   una persona escribiría otra vez para abrir, se guarda tapada.
+ *   una persona escribiría otra vez para abrir, y el texto testigo, que se pinta más de una vez, se guardan tapados.
  * - Las líneas del resultado tienen números y nombres de aguja, nunca un dato. El volcado de Java y la copia de la bóveda se
  *   borran aquí mismo.
  */
@@ -52,8 +62,9 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
     private val store = app.container.vault
     private val azar = SecureRandom()
     private val salida = mutableListOf<String>()
-    private val maestraTapada = ShortArray(LARGO)
-    private val tapa = ShortArray(LARGO)
+    private val sinCubrir = mutableListOf<String>()
+    private val maestraTapada = Tapado()
+    private val testigoTapado = Tapado()
 
     /** Los `id` de las entradas, que no son ningún secreto. */
     private val ids = List(ENTRADAS) { UUID.randomUUID().toString() }
@@ -65,13 +76,19 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         paso("crear la bóveda") { runBlocking { crear() } }
         paso("añadir las entradas, el adjunto y la identidad") { runBlocking { anadir() } }
         contaminacion()
-        bloqueada += fugas("tras añadir", paso("bloquear") { runBlocking { bloquear() } }, "np")
+        bloqueada += sobraBloqueada("tras añadir", paso("bloquear") { runBlocking { bloquear() } })
+        // Lo siguiente reutiliza la memoria que deja abrir, y lo taparía: aquí no hay nada en medio, ni un barrido.
+        bloqueada += sobraBloqueada("tras solo abrir", paso("abrir y bloquear sin más") { runBlocking { abrir(); bloquear() } })
         paso("abrir") { runBlocking { abrir() } }
         paso("buscar") { buscar() }
         paso("abrir la ficha") { runBlocking { ficha() } }
         paso("cerrar la ficha") { pinta("") }
         paso("copiar") { runBlocking { copiar() } }
-        bloqueada += fugas("tras copiar", paso("bloquear otra vez") { runBlocking { bloquear() } }, "np")
+        val ultimo = paso("bloquear otra vez") { runBlocking { bloquear() } }
+        bloqueada += sobraBloqueada("tras copiar", ultimo)
+        salida += "Mostrado, en bloques que el núcleo ya soltó: ${enBloquesSoltados(ultimo)} copias."
+        // Sin ninguna del testigo, lo que quede de lo mostrado no es del dibujo, y la regla no vale (R68-2).
+        if (ultimo.fugas("n", "s-") { it == TESTIGO } == 0) bloqueada += "el texto testigo no deja ninguna copia"
         val java = volcado()
         salida += lineas("El volcado de Java, con la bóveda bloqueada", java)
         controles(java, bloqueada)
@@ -83,19 +100,26 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         val patrones = parejas(nativo { NucleoCanario.patrones() })
         val faltan = agujasQueFaltan(patrones).map { it.nombre }
         val sinVer = mutableListOf<String>()
-        fun mira(donde: String, zona: Char, i: Informe) {
-            val otros = controlesQueFaltan(patrones, i, zona)
-            salida += "Control en $donde: se ven ${patrones.size - otros.size} de ${patrones.size} patrones."
-            if (otros.isNotEmpty()) sinVer += "en $donde no se ve: " + otros.joinToString(", ") { (n, forma) -> "${AGUJAS.first { it.numero == n }.nombre} (forma $forma)" }
+        fun mira(sitio: Sitio, i: Informe) {
+            sinCubrir += sinCubrir("control en ${sitio.nombre}", i)
+            val otros = controlesQueFaltan(patrones, i, sitio)
+            salida += "Control en ${sitio.nombre}: se ven ${patrones.size - otros.size} de ${patrones.size} patrones."
+            if (otros.isNotEmpty()) sinVer += "en ${sitio.nombre} no se ve: " + otros.joinToString(", ") { (n, forma) -> "${AGUJAS.first { it.numero == n }.nombre} (forma $forma)" }
         }
         avisa("Los controles")
-        enHilo { mira("un bloque del núcleo", 'n', leerInforme(nativo { NucleoCanario.controlar(NucleoCanario.EN_BLOQUE) })) }
-        enHilo { mira("la pila", 'p', leerInforme(nativo { NucleoCanario.controlar(NucleoCanario.EN_PILA) })) }
+        enHilo { mira(Sitio.BLOQUE, leerInforme(nativo { NucleoCanario.controlar(NucleoCanario.EN_BLOQUE) })) }
+        enHilo { mira(Sitio.PILA, leerInforme(nativo { NucleoCanario.controlar(NucleoCanario.EN_PILA) })) }
+        enHilo {
+            val desde = SystemClock.elapsedRealtime()
+            val bytes = runBlocking { enPrincipal { nativo { NucleoCanario.controlar(NucleoCanario.EN_PILA) } } }
+            salida += "Control en la pila del hilo principal: lo ha parado ${SystemClock.elapsedRealtime() - desde} ms."
+            mira(Sitio.PILA_PRINCIPAL, leerInforme(bytes))
+        }
         enHilo {
             val copias = patrones.indices.map { i -> nativo { NucleoCanario.copia(i) } }
             try {
-                mira("el montón de Java", 'j', leerInforme(nativo { NucleoCanario.barrer() }))
-                mira("el volcado de Java", 'h', volcado())
+                mira(Sitio.JAVA, leerInforme(nativo { NucleoCanario.barrer() }))
+                mira(Sitio.VOLCADO, volcado())
             } finally {
                 copias.forEach { it.fill(0) }
                 Reference.reachabilityFence(copias)
@@ -103,24 +127,22 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         }
         salida += veredicto("agujas", if (faltan.isEmpty()) emptyList() else listOf("faltan ${faltan.joinToString(", ")}"))
         salida += veredicto("controles", sinVer)
+        salida += veredicto("cobertura", sinCubrir)
+        salida += veredicto("claves-java", listOfNotNull(contadas("en el volcado", java, "h") { it in CLAVES_EN_JAVA }))
         salida += veredicto("bloqueada", bloqueada)
-        salida += veredicto("java", fugas("lo nunca mostrado", java, "h") { it.nuncaMostrada })
-        // Lo que la regla del plan no juzga (tarea 3.4, mira 3), dicho aparte.
-        salida += "En el volcado de Java, de lo demás: ${java.fugas("h") { !it.nuncaMostrada }} copias."
+        salida += veredicto("java", listOfNotNull(contadas("lo nunca mostrado", java, "h") { it.clase == Clase.NUNCA_MOSTRADA }))
+        // Lo que no se juzga (tarea 3.4, mira 3), dicho aparte.
+        salida += "En el volcado de Java, de lo demás: ${java.fugas("h") { it !in CLAVES_EN_JAVA && it.clase != Clase.NUNCA_MOSTRADA }} copias."
     }
 
     private suspend fun crear() {
-        store.load()
+        enPrincipal { store.load() }
         check(store.state.value is VaultState.NoVault) { "ya hay una bóveda" }
         val maestra = letras(LETRAS, LARGO)
         try {
             apunta(MAESTRA, NucleoCanario.DE_TEXTO, maestra)
-            val bytes = ByteArray(LARGO).also(azar::nextBytes)
-            for (i in maestra.indices) {
-                tapa[i] = (bytes[i].toInt() or 0x5A00).toShort()
-                maestraTapada[i] = maestra[i].code.toShort() xor tapa[i]
-            }
-            store.create(maestra)
+            maestraTapada.guarda(maestra)
+            enPrincipal { store.create(maestra) }
         } finally {
             maestra.fill('\u0000')
         }
@@ -128,9 +150,9 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
     }
 
     private suspend fun abrir() {
-        val maestra = CharArray(LARGO) { (maestraTapada[it] xor tapa[it]).toInt().toChar() }
+        val maestra = maestraTapada.claro()
         try {
-            store.unlock(maestra)
+            enPrincipal { store.unlock(maestra) }
         } finally {
             maestra.fill('\u0000')
         }
@@ -138,18 +160,26 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
     }
 
     private suspend fun anadir() {
-        for (n in ids.indices) check(store.upsert(entrada(n))) { "no se guarda una entrada" }
+        for (n in ids.indices) entrada(n).let { e -> check(enPrincipal { store.upsert(e) }) { "no se guarda una entrada" } }
         val texto = letras(LETRAS, LARGO)
         val contenido = ByteArray(LARGO) { texto[it].code.toByte() }
         try {
             apunta(ADJUNTO, NucleoCanario.DE_TEXTO, texto)
-            check(store.addAttachment(ids[0], ByteArrayInputStream(contenido), "adjunto.txt")) { "no se guarda el adjunto" }
+            check(enPrincipal { withContext(Dispatchers.IO) { store.addAttachment(ids[0], ByteArrayInputStream(contenido), "adjunto.txt") } }) { "no se guarda el adjunto" }
         } finally {
             texto.fill('\u0000')
             contenido.fill(0)
         }
-        check(store.upsert(newIdentityEntry(System.currentTimeMillis()))) { "no se guarda la identidad" }
+        val identidad = newIdentityEntry(System.currentTimeMillis())
+        check(enPrincipal { store.upsert(identidad) }) { "no se guarda la identidad" }
         lasDeKotlin()
+        val testigo = letras(LETRAS, LARGO)
+        try {
+            apunta(TESTIGO, NucleoCanario.DE_TEXTO, testigo)
+            testigoTapado.guarda(testigo)
+        } finally {
+            testigo.fill('\u0000')
+        }
     }
 
     /** Una entrada con todos los campos. Los de la última llevan una «ñ»: en UTF-8 y en Latin-1 son distintos, y ART los guarda en UTF-16. */
@@ -205,6 +235,7 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
             salida += "Contaminación, $cuando: nativas ${i.fugas("n") { it in LEIDAS_DE_KOTLIN }}, " +
                 "pilas ${i.fugas("p") { it in LEIDAS_DE_KOTLIN }}, Java ${i.fugas("j") { it in LEIDAS_DE_KOTLIN }}."
         }
+        sinCubrir += sinCubrir("contaminación, antes", antes) + sinCubrir("contaminación, después", despues)
         salida += veredicto("contaminacion", contamina(antes, despues))
     }
 
@@ -213,15 +244,17 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         val titulo = datos.entries.first { it.id == ids[0] }.title
         val vistas = datos.live.query(EntryFilter(text = titulo), datos, System.currentTimeMillis(), weak = { false })
         check(vistas.map { it.id } == listOf(ids[0])) { "la búsqueda no da la entrada" }
-        pinta(vistas.joinToString("\n") { "${it.title}\n${it.username}" })
+        pinta(vistas.joinToString("\n") { "${it.title}\n${testigo()}\n${it.username}" })
     }
 
     private suspend fun ficha() {
         val e = abierta().entries.first { it.id == ids[0] }
-        val adjunto = checkNotNull(store.openAttachment(e.id, e.attachments.single().id)) { "no se abre el adjunto" }
+        val adjunto = checkNotNull(enPrincipal { store.openAttachment(e.id, e.attachments.single().id) }) { "no se abre el adjunto" }
         try {
             val codigo = checkNotNull(totpCode(checkNotNull(e.totp), System.currentTimeMillis())) { "no hay código" }.first
-            pinta(listOf(e.title, e.username, e.password, e.url, e.notes, e.fields.single().value, codigo, String(adjunto, Charsets.US_ASCII)).joinToString("\n"))
+            // El testigo va en medio, como un campo más: Android reutiliza por párrafos los búferes en los que mide el texto, y en el
+            // último se queda otra cosa que en los demás.
+            pinta(listOf(e.title, e.username, e.password, testigo(), e.url, e.notes, e.fields.single().value, codigo, String(adjunto, Charsets.US_ASCII)).joinToString("\n"))
         } finally {
             adjunto.fill(0)
         }
@@ -229,18 +262,30 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
 
     private suspend fun copiar() {
         val e = abierta().entries.first { it.id == ids[0] }
-        actividad.runOnUiThread { copySensitive(actividad, e.password) }
+        // Que ha llegado se sabe por el aviso y la etiqueta. El texto no se lee: leerlo dejaría copias de la prueba.
+        val portapapeles = actividad.getSystemService(ClipboardManager::class.java)
+        val llega = CountDownLatch(1)
+        val aviso = ClipboardManager.OnPrimaryClipChangedListener { if (portapapeles.primaryClipDescription?.label.toString() == CLIP_LABEL) llega.countDown() }
+        portapapeles.addPrimaryClipChangedListener(aviso)
+        try {
+            enPrincipal { copySensitive(actividad, e.password) }
+            check(llega.await(TOPE_PORTAPAPELES_S, TimeUnit.SECONDS)) { "la contraseña no llega al portapapeles" }
+        } finally {
+            portapapeles.removePrimaryClipChangedListener(aviso)
+        }
         val copia = File(app.filesDir, "canario.sgbak")
         try {
-            check(copia.outputStream().use { store.exportBackup(it) } && copia.length() > 0) { "no se hace la copia" }
+            check(enPrincipal { withContext(Dispatchers.IO) { copia.outputStream().use { store.exportBackup(it) } } } && copia.length() > 0) { "no se hace la copia" }
         } finally {
             copia.delete()
         }
     }
 
     private suspend fun bloquear() {
-        store.lock()
-        store.awaitIdle()
+        enPrincipal {
+            store.lock()
+            store.awaitIdle()
+        }
         check(store.state.value is VaultState.Locked) { "no se bloquea" }
         pinta("")
     }
@@ -255,6 +300,7 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         lateinit var informe: Informe
         enHilo { informe = barre() }
         salida += lineas("Tras $nombre", informe)
+        sinCubrir += sinCubrir("tras $nombre", informe)
         return informe
     }
 
@@ -295,6 +341,27 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
     }
 
     private fun apunta(aguja: Aguja, como: Int, c: CharArray) = nativo { NucleoCanario.apuntar(aguja.numero, como, c) }
+
+    private fun testigo(): String = testigoTapado.claro().let { c -> String(c).also { c.fill('\u0000') } }
+
+    /** Como llaman las pantallas a la bóveda. */
+    private suspend fun <T> enPrincipal(que: suspend CoroutineScope.() -> T): T = withContext(Dispatchers.Main, que)
+
+    /** Unas letras guardadas de forma que el buscador no las encuentre. */
+    private inner class Tapado {
+        private val tapado = ShortArray(LARGO)
+        private val tapa = ShortArray(LARGO)
+
+        fun guarda(claro: CharArray) {
+            val bytes = ByteArray(LARGO).also(azar::nextBytes)
+            for (i in claro.indices) {
+                tapa[i] = (bytes[i].toInt() or 0x5A00).toShort()
+                tapado[i] = claro[i].code.toShort() xor tapa[i]
+            }
+        }
+
+        fun claro() = CharArray(LARGO) { (tapado[it] xor tapa[it]).toInt().toChar() }
+    }
 
     private inline fun <T> nativo(f: () -> T): T = Nucleo.llamar(Nucleo.Contexto.OTRA, f)
 

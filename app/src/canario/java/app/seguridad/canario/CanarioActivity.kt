@@ -3,6 +3,7 @@
 package app.seguridad.canario
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,10 +21,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.dp
 import app.seguridad.SeguridadApp
 import app.seguridad.android.secureWindow
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** El resultado, en la carpeta privada: lo lee `scripts/emulador/canario.sh`, que sabe que está entero por su última línea. */
@@ -36,7 +40,11 @@ private const val FIN = "FIN"
  */
 class CanarioActivity : ComponentActivity() {
     private var estado by mutableStateOf(EN_MARCHA)
-    private var pintado by mutableStateOf("")
+    private var pintado by mutableStateOf(Pintado(0, ""))
+
+    /** El número del último [Pintado] que se ha dibujado entero. */
+    @Volatile
+    private var dibujado = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,7 +61,14 @@ class CanarioActivity : ComponentActivity() {
                         Text(TITULO, style = MaterialTheme.typography.headlineSmall)
                         Text(EXPLICACION)
                         Text(estado, style = MaterialTheme.typography.bodyLarge)
-                        Text(pintado)
+                        val este = pintado
+                        Text(
+                            este.texto,
+                            Modifier.drawWithContent {
+                                drawContent()
+                                dibujado = este.numero
+                            },
+                        )
                     }
                 }
             }
@@ -68,7 +83,7 @@ class CanarioActivity : ComponentActivity() {
             listOf("ERROR $SIN_NUCLEO")
         } else {
             try {
-                Recorrido(this, avisa = { runOnUiThread { estado = "$EN_MARCHA $it" } }, pinta = { runOnUiThread { pintado = it } }).correr()
+                Recorrido(this, avisa = { runOnUiThread { estado = "$EN_MARCHA $it" } }, pinta = ::pintar).correr()
             } catch (e: Throwable) {
                 // La clase y dónde, sin su mensaje, que podría llevar un dato.
                 val donde = e.stackTrace.firstOrNull { it.className.startsWith("app.seguridad") }
@@ -82,7 +97,33 @@ class CanarioActivity : ComponentActivity() {
         runOnUiThread { estado = HECHA }
     }
 
+    /**
+     * Pinta [texto] y vuelve cuando su fotograma ha salido, o falla: sin haberse dibujado, lo que se cuenta de lo mostrado no dice
+     * nada. Nunca desde el hilo principal.
+     */
+    private fun pintar(texto: String) {
+        val numero = pintado.numero + 1
+        runOnUiThread { pintado = Pintado(numero, texto) }
+        val hasta = SystemClock.elapsedRealtime() + TOPE_DIBUJO_MS
+        while (dibujado != numero) {
+            check(SystemClock.elapsedRealtime() < hasta) { "el texto no se dibuja" }
+            Thread.sleep(20)
+        }
+        // Dibujado en el hilo principal. El que lo pinta de verdad va detrás y en orden: con el fotograma siguiente fuera, este ya salió.
+        val fuera = CountDownLatch(1)
+        runOnUiThread {
+            window.decorView.viewTreeObserver.registerFrameCommitCallback { fuera.countDown() }
+            window.decorView.invalidate()
+        }
+        check(fuera.await(TOPE_DIBUJO_MS, TimeUnit.MILLISECONDS)) { "el fotograma no sale" }
+    }
+
+    private class Pintado(val numero: Int, val texto: String)
+
     private companion object {
+        /** Sin aceleración, el emulador tarda. */
+        const val TOPE_DIBUJO_MS = 60_000L
+
         val empezado = AtomicBoolean()
     }
 }

@@ -8,8 +8,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 3.0, parte 3, tarea 3.4: qué da por bueno el recorrido del canario. Se ejecuta con `:app:testCanarioUnitTest`. */
+private const val FIN = "leido 9 0 0 0 0\n"
+
 class JuicioTest {
-    private fun informe(vararg lineas: String) = leerInforme((lineas.toList() + "leido 4096 0 7").joinToString("\n", postfix = "\n").toByteArray())
+    private fun informe(vararg lineas: String) = leerInforme((lineas.toList() + "leido 4096 0 0 7 0").joinToString("\n", postfix = "\n").toByteArray())
     private val dos = parejas(intArrayOf(3, 1, 3, 2))
 
     @Test
@@ -17,29 +19,37 @@ class JuicioTest {
         assertEquals(AGUJAS.size, AGUJAS.map { it.numero }.toSet().size)
         assertEquals(AGUJAS.size, AGUJAS.map { it.nombre }.toSet().size)
         assertEquals(listOf(1, 2), listOf(KEK.numero, CLAVE_DE_LOS_DATOS.numero))
-        // Dos entradas enteras y la identidad no se enseñan nunca.
-        assertEquals(2 * Campo.entries.size + 2, AGUJAS.count { it.nuncaMostrada })
-        assertTrue(Campo.entries.none { aguja(0, it).nuncaMostrada })
+        // Dos entradas enteras, el secreto del 2FA de la primera, en texto y en bytes, y la identidad no se enseñan nunca.
+        assertEquals(2 * Campo.entries.size + 2 + 2, AGUJAS.count { it.clase == Clase.NUNCA_MOSTRADA })
+        assertEquals(listOf(Campo.SECRETO_2FA, Campo.BYTES_2FA), Campo.entries.filter { aguja(0, it).clase != Clase.MOSTRADA })
+        assertEquals(setOf(KEK, CLAVE_DE_LOS_DATOS, MAESTRA, CLAVE_DEL_ADJUNTO, CLAVE_DEL_ADJUNTO_64), AGUJAS.filter { it.clase == Clase.CLAVE }.toSet())
+        assertEquals(listOf(TESTIGO), AGUJAS.filter { it.clase == Clase.TESTIGO })
     }
 
     @Test
     fun sinSuFinalUnInformeNoVale() {
         val i = informe("3 1 n scudo:primary v 0 2", "3 2 p principal - 1 1")
         assertEquals(Hallazgo(3, 1, 'n', "scudo:primary", 'v', false, 2), i.hallazgos[0])
-        assertEquals(Triple(4096L, 0L, 7L), Triple(i.leido, i.sinLeer, i.sucesos))
-        for (malo in listOf("", "3 1 n x v 0 2\n", "leido 0 0 0\n", "leido 9 0\n", "3 1 q x v 0 2\nleido 9 0 0\n", "3 1 n x v 0\nleido 9 0 0\n")) {
+        assertEquals(listOf(4096L, 0L, 0L, 7L), listOf(i.leido, i.sinLeer, i.idos, i.sucesos))
+        for (malo in listOf(
+            "", "3 1 n x v 0 2\n", "leido 0 0 0 0 0\n", "leido 9 0 0\n", "leido 9 0 0 0 2\n", "3 1 q x v 0 2\n$FIN", "3 1 n x v 0\n$FIN", "3 4 n x v 0 2\n$FIN",
+            // B-3: una aguja que nadie ha puesto en la lista.
+            "18 1 n x v 0 2\n$FIN", "0 1 n x v 0 2\n$FIN",
+        )) {
             assertThrows(malo, IllegalArgumentException::class.java) { leerInforme(malo.toByteArray()) }
         }
+        assertEquals(listOf(3 to 1), parejas(intArrayOf(3, 1)))
+        for (malos in listOf(intArrayOf(3), intArrayOf(3, 1, 18, 0), intArrayOf(0, 0))) assertThrows(IllegalArgumentException::class.java) { parejas(malos) }
     }
 
     /** Lo que no se ha podido leer se dice, y dónde: ahí no se sabe si hay algo. */
     @Test
     fun loQueNoSeLeeSeDice() {
-        val i = leerInforme("3 1 n x v 0 2\nsinleer goldfish 8192\nsinleer - 1024\nleido 4096 9216 7\n".toByteArray())
+        val i = leerInforme("3 1 n x v 0 2\nsinleer goldfish 8192\nsinleer - 1024\nleido 4096 9216 3072 7 0\n".toByteArray())
         assertEquals(listOf("goldfish" to 8192L, "-" to 1024L), i.zonasSinLeer)
-        assertEquals("Paso: nativas 2. Leídos 4 KiB; sin poder leer, 9 KiB (goldfish, 8 KiB; -, 1 KiB); el núcleo ha dado y soltado 7 bloques.", lineas("Paso", i)[0])
+        assertEquals("Paso: nativas 2. Leídos 4 KiB; sin poder leer, 9 KiB (goldfish, 8 KiB; -, 1 KiB); ya no estaban, 3 KiB; el núcleo ha dado y soltado 7 bloques.", lineas("Paso", i)[0])
         // Las partes tienen que sumar el total.
-        assertThrows(IllegalArgumentException::class.java) { leerInforme("sinleer x 1\nleido 4096 2 7\n".toByteArray()) }
+        assertThrows(IllegalArgumentException::class.java) { leerInforme("sinleer x 1\nleido 4096 2 0 7 0\n".toByteArray()) }
     }
 
     @Test
@@ -53,10 +63,57 @@ class JuicioTest {
     /** El control tiene que ser de esa forma, en esa zona, y ser un control: una fuga no lo suple. */
     @Test
     fun cadaPatronTieneSuControl() {
-        assertEquals(emptyList<Any>(), controlesQueFaltan(dos, informe("3 1 n x v 1 1", "3 2 n x v 1 1"), 'n'))
-        assertEquals(listOf(3 to 2), controlesQueFaltan(dos, informe("3 1 n x v 1 1", "3 2 n x v 0 1"), 'n'))
-        assertEquals(listOf(3 to 2), controlesQueFaltan(dos, informe("3 1 n x v 1 1", "3 2 p x v 1 1"), 'n'))
-        assertEquals(dos, controlesQueFaltan(dos, informe(), 'j'))
+        fun faltan(sitio: Sitio, vararg lineas: String) = controlesQueFaltan(dos, informe(*lineas), sitio)
+        assertEquals(emptyList<Any>(), faltan(Sitio.BLOQUE, "3 1 n x v 1 1", "3 2 n x v 1 1"))
+        assertEquals(listOf(3 to 2), faltan(Sitio.BLOQUE, "3 1 n x v 1 1", "3 2 n x v 0 1"))
+        assertEquals(listOf(3 to 2), faltan(Sitio.BLOQUE, "3 1 n x v 1 1", "3 2 p x v 1 1"))
+        // Visto y sin saber de quién es, o de uno ya soltado, no vale: el anillo no atribuye.
+        assertEquals(dos, faltan(Sitio.BLOQUE, "3 1 n x - 1 1", "3 2 n x s 1 1"))
+        // Cada pila, la suya.
+        assertEquals(emptyList<Any>(), faltan(Sitio.PILA, "3 1 p canario - 1 1", "3 2 p canario - 1 1"))
+        assertEquals(dos, faltan(Sitio.PILA, "3 1 p principal - 1 1", "3 2 p principal - 1 1"))
+        assertEquals(emptyList<Any>(), faltan(Sitio.PILA_PRINCIPAL, "3 1 p principal - 1 1", "3 2 p principal - 1 1"))
+        assertEquals(dos, faltan(Sitio.PILA_PRINCIPAL, "3 1 p canario - 1 1", "3 2 p desconocido - 1 1"))
+        assertEquals(emptyList<Any>(), faltan(Sitio.JAVA, "3 1 j x - 1 1", "3 2 j y - 1 1"))
+        assertEquals(dos, faltan(Sitio.JAVA))
+    }
+
+    /** Lo que no se ha mirado no puede dar un verde. */
+    @Test
+    fun laCobertura() {
+        fun de(cuerpo: String) = sinCubrir("tras abrir", leerInforme(cuerpo.toByteArray()))
+        assertEquals(emptyList<String>(), de("sinleer goldfish_address_space 8192\nleido 9 8192 4096 7 0\n"))
+        assertEquals(listOf("tras abrir: sin leer scudo:primary, 8 KiB"), de("sinleer goldfish_address_space 1024\nsinleer scudo:primary 8192\nleido 9 9216 0 7 0\n"))
+        // Por su nombre exacto.
+        for (otra in listOf("goldfish_address_space_b", "goldfish", "-")) assertEquals(otra, 1, de("sinleer $otra 4096\nleido 9 4096 0 7 0\n").size)
+        assertEquals(listOf("tras abrir: el anillo del asignador se ha desbordado"), de("leido 9 0 0 7 1\n"))
+    }
+
+    /** R68-2: qué es un fallo con la bóveda bloqueada. 1 es la KEK, 7 la semilla, 9 el testigo; 12 la contraseña de la entrada 1 y 16 su 2FA; 22 es de la 2. */
+    @Test
+    fun loQueSobraBloqueada() {
+        fun sobra(vararg lineas: String) = sobraBloqueada("tras copiar", informe(*lineas))
+        assertEquals(emptyList<String>(), sobra())
+        for (nada in listOf("1", "3", "5", "6", "7", "16", "17", "22")) for (sitio in listOf("n x v", "n x s", "n x -", "p y -")) {
+            assertEquals("$nada $sitio", 1, sobra("9 2 n x - 0 9", "$nada 0 $sitio 0 1").size)
+        }
+        // Lo mostrado: tantas como el testigo, sí; una más, no. En una pila o en un bloque vivo, nunca.
+        assertEquals(emptyList<String>(), sobra("9 2 n x - 0 2", "12 2 n x - 0 2", "4 2 n x s 0 1"))
+        assertEquals(listOf("tras copiar, mostrado y con más copias que el testigo (2): 3 (contraseña de la entrada 1 3)"), sobra("9 2 n x - 0 2", "12 2 n x - 0 2", "12 1 n x s 0 1", "4 2 n x - 0 1"))
+        assertEquals(1, sobra("12 2 n x - 0 1").size)
+        assertEquals(listOf("tras copiar, mostrado y en una pila: 1 (contraseña de la entrada 1 1)"), sobra("9 2 n x - 0 9", "12 2 p x - 0 1"))
+        assertEquals(listOf("tras copiar, mostrado y en un bloque vivo del núcleo: 1 (contraseña de la entrada 1 1)"), sobra("9 2 n x - 0 9", "12 2 n x v 0 1"))
+        // Ni los controles, ni Java, que se juzga en su volcado.
+        assertEquals(emptyList<String>(), sobra("1 0 n x v 1 1", "1 0 j x - 0 1"))
+        assertEquals(3, enBloquesSoltados(informe("12 2 n x s 0 3", "12 2 n x - 0 4", "9 2 n x s 0 5", "1 0 n x s 0 6")))
+    }
+
+    /** R68-3: las cuatro, y no más, no pueden quedar en el montón de Java. */
+    @Test
+    fun lasClavesEnJava() {
+        assertEquals(setOf(1, 2, 3, 5), CLAVES_EN_JAVA.map { it.numero }.toSet())
+        val i = informe("3 2 h hprof - 0 1", "5 0 h hprof - 0 2", "6 1 h hprof - 0 4", "1 0 j x - 0 8")
+        assertEquals("el volcado: 3 (contraseña maestra 1, clave del adjunto, en bytes 2)", contadas("el volcado", i, "h") { it in CLAVES_EN_JAVA })
     }
 
     @Test
@@ -71,13 +128,15 @@ class JuicioTest {
     @Test
     fun losVeredictos() {
         val i = informe("3 1 n x v 0 2", "20 1 n x v 0 3", "20 1 h hprof - 0 4", "10 1 h hprof - 0 5", "3 1 n x v 1 6")
-        assertEquals(listOf("al bloquear: 5 copias de 2 agujas"), fugas("al bloquear", i, "np"))
-        assertEquals(listOf("el volcado: 4 copias de 1 agujas"), fugas("el volcado", i, "h") { it.nuncaMostrada })
-        assertEquals(emptyList<String>(), fugas("al bloquear", informe("3 1 n x v 1 6", "3 1 j x - 0 6"), "np"))
+        assertEquals("al bloquear: 5 (contraseña maestra 2, título de la entrada 2 3)", contadas("al bloquear", i, "np") { true })
+        assertEquals("el volcado: 4 (título de la entrada 2 4)", contadas("el volcado", i, "h") { it.clase == Clase.NUNCA_MOSTRADA })
+        assertEquals(null, contadas("al bloquear", informe("3 1 n x v 1 6", "3 1 j x - 0 6"), "np") { true })
         assertEquals("VEREDICTO java: BIEN", veredicto("java", emptyList()))
         assertEquals("VEREDICTO java: MAL. a; b", veredicto("java", listOf("a", "b")))
         val texto = lineas("Paso 1", i)
-        assertEquals("Paso 1: nativas 5, volcado de Java 9. Leídos 4 KiB; sin poder leer, 0 KiB; el núcleo ha dado y soltado 7 bloques.", texto[0])
-        assertTrue(texto.toString(), "  contraseña maestra: nativas 2 (x, bloque vivo del núcleo)" in texto)
+        assertEquals("Paso 1: nativas 5, volcado de Java 9. Leídos 4 KiB; sin poder leer, 0 KiB; ya no estaban, 0 KiB; el núcleo ha dado y soltado 7 bloques.", texto[0])
+        assertTrue(texto.toString(), "  contraseña maestra: nativas 2 (x, UTF-8, bloque vivo del núcleo)" in texto)
+        // Cada forma, por su lado.
+        assertTrue("  KEK: nativas 1 (x, bytes); nativas 2 (x, UTF-16); nativas 4 (x, Latin-1)" in lineas("Paso", informe("1 0 n x - 0 1", "1 2 n x - 0 2", "1 3 n x - 0 4")))
     }
 }

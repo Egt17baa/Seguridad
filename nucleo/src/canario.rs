@@ -14,6 +14,8 @@
 //! los registros y lo que guarda el sistema. Y mide la variante: el gancho toma la dirección de la KEK, así que su pila puede no ser
 //! igual que la de la `.so` publicada.
 
+#[cfg(target_os = "android")]
+use core::ffi::c_ulong;
 use core::ffi::c_void;
 use core::fmt::Write as _;
 use core::hint::black_box;
@@ -28,7 +30,7 @@ use jni::sys::jint;
 use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::asignador::{dueno_canario, paso_canario, sucesos_canario};
+use crate::asignador::{desbordado_canario, dueno_canario, paso_canario, sucesos_canario};
 use crate::error::Codigo;
 use crate::jni::{copiar_utf16, entrada};
 
@@ -374,22 +376,32 @@ fn limpio(nombre: &str) -> String {
     if n.is_empty() { "-" } else { n }.to_owned()
 }
 
-/// Una línea de `maps`. `None` si no se puede escribir en ella o no se entiende.
-fn tramo(linea: &str) -> Option<Tramo> {
-    let mut campos = linea.splitn(6, ' ');
-    let (desde, hasta) = campos.next()?.split_once('-')?;
-    let permisos = campos.next()?.as_bytes();
-    let nombre = campos.nth(3).unwrap_or_default().trim();
-    if permisos.get(1) != Some(&b'w') {
-        return None;
+/// Una línea de `maps`: `None` si no se puede escribir en ella. Una que no se entiende es [`Codigo::Interno`]: no se sabría qué ha
+/// quedado sin mirar.
+fn tramo(linea: &str) -> Result<Option<Tramo>, Codigo> {
+    let leida = (|| {
+        let mut campos = linea.splitn(6, ' ');
+        let (desde, hasta) = campos.next()?.split_once('-')?;
+        let permisos = campos.next()?.as_bytes();
+        let nombre = campos.nth(3).unwrap_or_default().trim();
+        let desde = usize::from_str_radix(desde, 16).ok()?;
+        let hasta = usize::from_str_radix(hasta, 16).ok()?;
+        let &[_, b'w' | b'-', _, b'p' | b's'] = permisos else {
+            return None;
+        };
+        (desde < hasta).then_some((desde, hasta, permisos, nombre))
+    })();
+    let (desde, hasta, permisos, nombre) = leida.ok_or(Codigo::Interno)?;
+    if permisos[1] != b'w' {
+        return Ok(None);
     }
     let sin_marco = nombre.trim_start_matches("[anon:").trim_end_matches(']');
     let (zona, region) = if let Some(hilo) = sin_marco.strip_prefix("stack_and_tls:") {
-        // El nombre del hilo lo pone el código, nunca el usuario.
+        // El nombre del hilo lo pone el código, nunca el usuario. El hilo puede haber acabado ya.
         let suyo = std::fs::read_to_string(format!("/proc/self/task/{hilo}/comm"));
         (
             Zona::Pila,
-            limpio(suyo.as_deref().unwrap_or("principal").trim()),
+            limpio(suyo.as_deref().unwrap_or("desconocido").trim()),
         )
     } else if nombre == "[stack]" {
         (Zona::Pila, "principal".to_owned())
@@ -401,13 +413,22 @@ fn tramo(linea: &str) -> Option<Tramo> {
             limpio(sin_marco.rsplit('/').next().unwrap_or_default()),
         )
     };
-    Some(Tramo {
-        desde: usize::from_str_radix(desde, 16).ok()?,
-        hasta: usize::from_str_radix(hasta, 16).ok()?,
-        compartido: permisos.get(3) == Some(&b's'),
+    Ok(Some(Tramo {
+        desde,
+        hasta,
+        compartido: permisos[3] == b's',
         zona,
         region,
-    })
+    }))
+}
+
+/// Los tramos de `maps` en los que se puede escribir.
+fn tramos(maps: &str) -> Result<Vec<Tramo>, Codigo> {
+    maps.lines().filter_map(|l| tramo(l).transpose()).collect()
+}
+
+fn tramos_de_ahora() -> Result<Vec<Tramo>, Codigo> {
+    tramos(&std::fs::read_to_string("/proc/self/maps").map_err(|_| Codigo::Interno)?)
 }
 
 /// Las páginas de un tramo privado que no están ni en la memoria ni en el intercambio son ceros o lo que dice su archivo: no hay nada
@@ -444,18 +465,44 @@ fn presentes(mapa: Option<&File>, tramo: &Tramo, pagina: usize) -> Vec<(usize, u
     trozos
 }
 
-/// La página de este sistema. `KernelPageSize` de `smaps` la dice sin `libc`.
-fn pagina() -> usize {
-    use std::io::{BufRead, BufReader};
-    let linea = File::open("/proc/self/smaps").ok().and_then(|f| {
-        BufReader::new(f)
-            .lines()
-            .map_while(Result::ok)
-            .find(|l| l.starts_with("KernelPageSize:"))
-    });
-    linea
-        .and_then(|l| l.split_whitespace().nth(1)?.parse::<usize>().ok())
-        .map_or(PAGINA_MINIMA, |k| k * 1024)
+/// Lo que se va a leer de los `presentes` de un tramo: el búfer propio, `mio`, parte en dos el que lo tiene, y el que empieza donde
+/// acabó el último, también si era de otro tramo, va `pegado`.
+fn repartir(
+    presentes: &[(usize, usize)],
+    mio: (usize, usize),
+    leido_hasta: &mut usize,
+) -> Vec<Trozo> {
+    let mut trozos = Vec::new();
+    for &(desde, hasta) in presentes {
+        for (desde, hasta) in [(desde, hasta.min(mio.0)), (desde.max(mio.1), hasta)] {
+            if desde < hasta {
+                let pegado = desde == *leido_hasta;
+                trozos.push(Trozo {
+                    desde,
+                    hasta,
+                    pegado,
+                });
+                *leido_hasta = hasta;
+            }
+        }
+    }
+    trozos
+}
+
+/// La página de este sistema, de `KernelPageSize` en `smaps`, que la dice sin `libc`. Con otra se leería mal `pagemap`, así que si no
+/// está es un error.
+fn pagina() -> Result<usize, Codigo> {
+    let f = File::open("/proc/self/smaps").map_err(|_| Codigo::Interno)?;
+    pagina_de(std::io::BufReader::new(f)).ok_or(Codigo::Interno)
+}
+
+fn pagina_de(smaps: impl std::io::BufRead) -> Option<usize> {
+    let linea = smaps
+        .lines()
+        .map_while(Result::ok)
+        .find(|l| l.starts_with("KernelPageSize:"))?;
+    let k = linea.split_whitespace().nth(1)?.parse::<usize>().ok()?;
+    (k.is_power_of_two() && k >= 4).then_some(k * 1024)
 }
 
 /// Lo que se ha encontrado, sumado.
@@ -474,8 +521,10 @@ struct Hallazgo {
 struct Informe {
     hallazgos: Vec<Hallazgo>,
     leidos: u64,
-    /// Lo que no se ha dejado leer, por región: la memoria de un dispositivo (la de la GPU, por ejemplo).
+    /// Lo que no se ha dejado leer y sigue ahí, por región: la memoria de un dispositivo (la de la GPU, por ejemplo).
     sin_leer: Vec<(String, u64)>,
+    /// Los bytes que ya no estaban al ir a leerlos: la pila de un hilo que acaba a mitad del barrido, por ejemplo.
+    idos: u64,
 }
 
 impl Informe {
@@ -484,6 +533,7 @@ impl Informe {
             hallazgos: Vec::new(),
             leidos: 0,
             sin_leer: Vec::new(),
+            idos: 0,
         }
     }
 
@@ -515,7 +565,23 @@ impl Informe {
         }
     }
 
-    /// Una línea por hallazgo, otra por región que no se ha podido leer y una última con lo leído, lo que no se ha podido leer y los sucesos del asignador en este paso.
+    /// Reparte lo que no se ha dejado leer de `region`: `ahora` son los tramos de después de intentarlo. Lo que ya no está se cuenta
+    /// aparte, y lo que sigue, aunque sea en parte o con otro nombre, no se ha mirado.
+    fn no_leidos(&mut self, region: &str, fallos: &[(usize, usize)], ahora: &[Tramo]) {
+        for &(desde, hasta) in fallos {
+            let siguen: usize = ahora
+                .iter()
+                .map(|t| t.hasta.min(hasta).saturating_sub(t.desde.max(desde)))
+                .sum();
+            self.idos += (hasta - desde - siguen) as u64;
+            if siguen > 0 {
+                self.no_se_lee(region, siguen as u64);
+            }
+        }
+    }
+
+    /// Una línea por hallazgo, otra por región que no se ha podido leer y una última: lo leído, lo que no se ha podido leer, lo que ya
+    /// no estaba, los sucesos del asignador en este paso y si el anillo se ha desbordado.
     fn texto(&self) -> String {
         let mut t = String::new();
         for h in &self.hallazgos {
@@ -536,10 +602,12 @@ impl Informe {
         }
         let _ = writeln!(
             t,
-            "leido {} {} {}",
+            "leido {} {} {} {} {}",
             self.leidos,
             self.sin_leer.iter().map(|(_, n)| n).sum::<u64>(),
-            sucesos_canario()
+            self.idos,
+            sucesos_canario(),
+            u8::from(desbordado_canario())
         );
         t
     }
@@ -550,18 +618,17 @@ static LEIDO: Mutex<[u8; BUFER]> = Mutex::new([0; BUFER]);
 
 /// Unos bytes seguidos que se leen. `pegado`: lo de justo antes también se ha leído, en otro trozo. Pasa con dos zonas contiguas de
 /// `maps`, como las de scudo, que crece de 256 en 256 KiB: una copia a caballo entre las dos no está entera en ninguna.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Trozo {
     desde: usize,
     hasta: usize,
     pegado: bool,
 }
 
-/// Lee `[desde, hasta)` de `de` a trozos que se solapan lo justo, y busca. `fuera` es lo que no se lee nunca.
+/// Lee `[desde, hasta)` de `de` a trozos que se solapan lo justo, y busca. Da lo que no se ha dejado leer.
 fn barrer_tramo(
     b: &Buscador<'_>,
     de: &File,
-    region: &str,
     Trozo {
         desde,
         hasta,
@@ -570,7 +637,8 @@ fn barrer_tramo(
     bufer: &mut [u8],
     informe: &mut Informe,
     mut visto: impl FnMut(&mut Informe, usize, &Patron, bool),
-) {
+) -> Vec<(usize, usize)> {
+    let mut fallos: Vec<(usize, usize)> = Vec::new();
     // Pegado, empieza un poco antes, y de ahí solo cuenta lo que cruza: lo demás ya se contó.
     let mut en = if pegado {
         desde.saturating_sub(b.mas_largo - 1)
@@ -582,9 +650,12 @@ fn barrer_tramo(
         let n = match de.read_at(&mut bufer[..pedido], en as u64) {
             Ok(n) if n > 0 => n,
             _ => {
-                // Una página que no se deja leer (la zona de un dispositivo): se cuenta, y se sigue detrás.
+                // Una página que no se deja leer (la zona de un dispositivo): se apunta, y se sigue detrás.
                 let salto = pedido.min(PAGINA_MINIMA - en % PAGINA_MINIMA);
-                informe.no_se_lee(region, salto as u64);
+                match fallos.last_mut() {
+                    Some(u) if u.1 == en => u.1 = en + salto,
+                    _ => fallos.push((en, en + salto)),
+                }
                 en += salto;
                 continue;
             }
@@ -604,6 +675,7 @@ fn barrer_tramo(
         informe.leidos += (en + avanza).saturating_sub(en.max(desde)) as u64;
         en += avanza;
     }
+    fallos
 }
 
 /// Si justo antes de `en` está el sello: el que cae en el trozo anterior.
@@ -624,44 +696,36 @@ fn barrer(l: &Lista) -> Result<Informe, Codigo> {
     let b = Buscador::nuevo(l);
     let memoria = File::open("/proc/self/mem").map_err(|_| Codigo::Interno)?;
     let paginas = File::open("/proc/self/pagemap").ok();
-    let pagina = pagina();
+    let pagina = pagina()?;
     let mut leido = LEIDO.lock().unwrap_or_else(PoisonError::into_inner);
     let mio = {
         let r = leido.as_ptr_range();
         (r.start as usize, r.end as usize)
     };
-    let maps = std::fs::read_to_string("/proc/self/maps").map_err(|_| Codigo::Interno)?;
     let mut informe = Informe::nuevo();
     let mut leido_hasta = 0;
-    for t in maps.lines().filter_map(tramo) {
-        for (desde, hasta) in presentes(paginas.as_ref(), &t, pagina) {
-            // El búfer propio parte el trozo en dos.
-            for (a, z) in [(desde, hasta.min(mio.0)), (desde.max(mio.1), hasta)] {
-                if a >= z {
-                    continue;
-                }
-                barrer_tramo(
-                    &b,
-                    &memoria,
-                    &t.region,
-                    Trozo {
-                        desde: a,
-                        hasta: z,
-                        pegado: a == leido_hasta,
-                    },
-                    &mut leido[..],
-                    &mut informe,
-                    |inf, en, p, control| {
-                        let dueno = match dueno_canario(en) {
-                            Some(true) => 'v',
-                            Some(false) => 's',
-                            None => '-',
-                        };
-                        inf.sumar(p, t.zona, &t.region, dueno, control);
-                    },
-                );
-                leido_hasta = z;
-            }
+    for t in tramos_de_ahora()? {
+        let presentes = presentes(paginas.as_ref(), &t, pagina);
+        let mut fallos = Vec::new();
+        for trozo in repartir(&presentes, mio, &mut leido_hasta) {
+            fallos.extend(barrer_tramo(
+                &b,
+                &memoria,
+                trozo,
+                &mut leido[..],
+                &mut informe,
+                |inf, en, p, control| {
+                    let dueno = match dueno_canario(en) {
+                        Some(true) => 'v',
+                        Some(false) => 's',
+                        None => '-',
+                    };
+                    inf.sumar(p, t.zona, &t.region, dueno, control);
+                },
+            ));
+        }
+        if !fallos.is_empty() {
+            informe.no_leidos(&t.region, &fallos, &tramos_de_ahora()?);
         }
     }
     leido.zeroize();
@@ -706,10 +770,9 @@ fn barrer_hprof(l: &Lista, ruta: &OsStr) -> Result<Informe, Codigo> {
     let b = Buscador::nuevo(l);
     let mut leido = LEIDO.lock().unwrap_or_else(PoisonError::into_inner);
     let mut informe = Informe::nuevo();
-    barrer_tramo(
+    let fallos = barrer_tramo(
         &b,
         &f,
-        "hprof",
         Trozo {
             desde: 0,
             hasta,
@@ -722,7 +785,7 @@ fn barrer_hprof(l: &Lista, ruta: &OsStr) -> Result<Informe, Codigo> {
         },
     );
     leido.zeroize();
-    if !informe.sin_leer.is_empty() {
+    if !fallos.is_empty() {
         return Err(Codigo::Interno);
     }
     Ok(informe)
@@ -743,6 +806,7 @@ fn controlar(l: &Lista, donde: jint) -> Result<Informe, Codigo> {
         EN_BLOQUE => {
             let mut sitio = Zeroizing::new(vec![0u8; n]);
             copiar_controles(l, &mut sitio);
+            black_box(&sitio);
             let informe = barrer(l);
             black_box(&sitio);
             informe
@@ -767,8 +831,10 @@ fn preparar() -> Result<jint, Codigo> {
     }
     #[cfg(target_os = "android")]
     {
-        // SAFETY: `PR_SET_DUMPABLE` solo toma un entero y no toca la memoria del proceso.
-        let _ = unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 1, 0, 0, 0) };
+        // Es variádica y lee cuatro `unsigned long`: con enteros de 32 bits, la mitad alta no estaría definida.
+        let (si, no): (c_ulong, c_ulong) = (1, 0);
+        // SAFETY: `PR_SET_DUMPABLE` solo toma enteros, de este tamaño, y no toca la memoria del proceso.
+        let _ = unsafe { libc::prctl(libc::PR_SET_DUMPABLE, si, no, no, no) };
     }
     File::open("/proc/self/mem").map_err(|_| Codigo::Interno)?;
     Ok(1)
@@ -1082,13 +1148,25 @@ mod tests {
         );
         let en_pila = controlar(&l, EN_PILA).unwrap();
         assert_eq!(cuentas(&en_pila, 9, true), 3);
-        // Borradas las copias, y con un barrido hecho, no hay ninguna.
+        // Borradas las copias, y con un barrido hecho, no queda ninguna fuera de las pilas: ni control ni de las otras, así que el
+        // buscador no se ve a sí mismo.
+        let nativas = |i: &Informe, control| {
+            i.hallazgos
+                .iter()
+                .filter(|h| h.zona == Zona::Nativa && h.control == control)
+                .map(|h| h.cuenta)
+                .sum::<u32>()
+        };
         let nada = barrer(&l).unwrap();
-        assert_eq!(cuentas(&nada, 9, true), 0);
+        assert_eq!((nativas(&nada, true), nativas(&nada, false)), (0, 0));
         assert!(nada.leidos > 0);
-        // Una copia cualquiera no es un control.
+        // Una copia cualquiera se ve, y no es un control.
         let copia: Vec<u8> = unidades(3).iter().flat_map(|u| u.to_le_bytes()).collect();
-        assert!(cuentas(&barrer(&l).unwrap(), 9, false) > 0);
+        let con_ella = barrer(&l).unwrap();
+        assert_eq!(
+            (nativas(&con_ella, true), nativas(&con_ella, false)),
+            (0, 1)
+        );
         black_box(copia);
     }
 
@@ -1114,7 +1192,6 @@ mod tests {
             barrer_tramo(
                 &b,
                 &f,
-                "x",
                 Trozo {
                     desde: 0,
                     hasta: datos.len(),
@@ -1159,17 +1236,9 @@ mod tests {
                         hasta,
                         pegado,
                     };
-                    barrer_tramo(
-                        &b,
-                        &f,
-                        "x",
-                        trozo,
-                        &mut bufer,
-                        &mut informe,
-                        |i, _, p, c| {
-                            i.sumar(p, Zona::Archivo, "x", '-', c);
-                        },
-                    );
+                    barrer_tramo(&b, &f, trozo, &mut bufer, &mut informe, |i, _, p, c| {
+                        i.sumar(p, Zona::Archivo, "x", '-', c);
+                    });
                 }
                 let partida = corte > 70 + LARGO_SELLO && corte < 70 + n;
                 let esperadas = u32::from(pegado || !partida);
@@ -1219,7 +1288,10 @@ mod tests {
 
     #[test]
     fn las_zonas() {
-        let de = |s: &str| tramo(s).map(|t| (t.zona, t.region, t.compartido));
+        let de = |s: &str| {
+            let t = tramo(s).unwrap();
+            t.map(|t| (t.zona, t.region, t.compartido))
+        };
         let caso = |z, r: &str, c| Some((z, r.to_owned(), c));
         assert_eq!(
             de("7000-8000 rw-p 00000000 00:00 0    [anon:dalvik-main space (region space)]"),
@@ -1245,12 +1317,164 @@ mod tests {
             de("7000-8000 rw-p 00000000 00:00 0"),
             caso(Zona::Nativa, "-", false)
         );
+        // La de un hilo que ya no está no es la del principal.
         assert_eq!(
-            tramo("7000-8000 rw-p 00000000 00:00 0    [anon:stack_and_tls:0]").map(|t| t.zona),
-            Some(Zona::Pila)
+            de("7000-8000 rw-p 00000000 00:00 0    [anon:stack_and_tls:0]"),
+            caso(Zona::Pila, "desconocido", false)
         );
         assert!(de("7000-8000 r--p 00000000 00:00 0    [anon:x]").is_none());
         assert!(de("7000-8000 r-xp 00000000 00:00 0    /x.so").is_none());
+    }
+
+    /// Una línea que no se entiende no es «nada que mirar».
+    #[test]
+    fn una_linea_de_maps_que_no_se_entiende_es_un_error() {
+        for mala in [
+            "",
+            "7000 rw-p 00000000 00:00 0",
+            "7000-80g0 rw-p 00000000 00:00 0",
+            "7000-8000",
+            "7000-8000 rw 00000000 00:00 0",
+            "7000-8000 r?-p 00000000 00:00 0",
+            "7000-8000 rw-x 00000000 00:00 0",
+            "8000-8000 rw-p 00000000 00:00 0",
+        ] {
+            assert_eq!(tramo(mala).err(), Some(Codigo::Interno), "{mala}");
+        }
+        let buena = "7000-8000 rw-p 00000000 00:00 0 \n8000-9000 r--p 00000000 00:00 0\n";
+        assert_eq!(tramos(buena).unwrap().len(), 1);
+        assert!(tramos(&format!("{buena}otra cosa\n")).is_err());
+    }
+
+    /// Lo que no se deja leer se dice con su región, y lo que ya no está, aparte.
+    #[test]
+    fn lo_que_no_se_lee_y_lo_que_ya_no_esta() {
+        let mut i = Informe::nuevo();
+        let ahora =
+            tramos("2000-6000 rw-s 00000000 00:01 7 /dev/x\n9000-9800 rw-p 00000000 00:00 0\n")
+                .unwrap();
+        i.no_leidos("gpu", &[(0x2000, 0x3000), (0x5000, 0x5800)], &ahora);
+        i.no_leidos("hilo", &[(0x7000, 0x8000)], &ahora);
+        assert!(
+            i.texto()
+                .starts_with("sinleer gpu 6144\nleido 0 6144 4096 ")
+        );
+        // De una zona que se ha encogido, sin mirar es lo que queda.
+        i.no_leidos("hilo", &[(0x9000, 0xA000)], &ahora);
+        assert!(
+            i.texto()
+                .starts_with("sinleer gpu 6144\nsinleer hilo 2048\nleido 0 8192 6144 ")
+        );
+    }
+
+    /// Lo que falla al leer sale con sus límites. Un archivo que acaba antes hace de zona que no se deja leer.
+    #[test]
+    #[cfg_attr(miri, ignore = "Miri no lee archivos con el aislamiento puesto")]
+    fn los_fallos_de_lectura_se_dan() {
+        let mut l = Lista::nueva();
+        l.apuntar_texto(9, &unidades(4)).unwrap();
+        let ruta = std::env::temp_dir().join(format!("canario-f-{}", std::process::id()));
+        std::fs::write(&ruta, vec![1u8; 6000]).unwrap();
+        let f = File::open(&ruta).unwrap();
+        let mut informe = Informe::nuevo();
+        let trozo = Trozo {
+            desde: 0,
+            hasta: 20_000,
+            pegado: false,
+        };
+        let b = Buscador::nuevo(&l);
+        let fallos = barrer_tramo(&b, &f, trozo, &mut [0; 8192], &mut informe, |_, _, _, _| ());
+        let (desde, hasta) = fallos[0];
+        assert_eq!((fallos.len(), hasta), (1, 20_000));
+        assert!((5000..=6000).contains(&desde), "{desde}");
+        std::fs::remove_file(ruta).unwrap();
+    }
+
+    /// Qué páginas se leen: las presentes y las del intercambio, y todas si `pagemap` no se lee o el tramo es compartido.
+    #[test]
+    #[cfg_attr(miri, ignore = "Miri no lee archivos con el aislamiento puesto")]
+    fn las_paginas_presentes() {
+        const P: usize = 4096;
+        let mut mapa = vec![0u8; 700 * 8];
+        // La 3 presente, la 4 en el intercambio, la 6 presente, y dos a los lados del trozo de 512 con el que se lee.
+        for (i, bits) in [(3, 0x80), (4, 0x40), (6, 0x80), (513, 0x80), (514, 0x80)] {
+            mapa[i * 8 + 7] = bits;
+        }
+        // Los demás bits altos no dicen que esté.
+        mapa[5 * 8 + 7] = 0x3F;
+        let ruta = std::env::temp_dir().join(format!("canario-p-{}", std::process::id()));
+        std::fs::write(&ruta, &mapa).unwrap();
+        let f = File::open(&ruta).unwrap();
+        let de = |a: usize, z: usize, tipo: &str| {
+            let linea = format!("{:x}-{:x} rw-{tipo} 0 00:00 0", a * P, z * P);
+            let t = tramos(&linea).unwrap().remove(0);
+            presentes(Some(&f), &t, P)
+                .iter()
+                .map(|&(a, z)| (a / P, z / P))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(de(2, 600, "p"), [(3, 5), (6, 7), (513, 515)]);
+        assert_eq!(de(4, 7, "p"), [(4, 5), (6, 7)]);
+        assert_eq!(de(2, 600, "s"), [(2, 600)], "compartido");
+        assert_eq!(de(650, 800, "p"), [(650, 800)], "pagemap no llega");
+        std::fs::remove_file(ruta).unwrap();
+    }
+
+    /// El reparto: lo contiguo va pegado, también de un tramo al siguiente, y el búfer propio no se lee.
+    #[test]
+    fn el_reparto_en_trozos() {
+        let trozo = |desde, hasta, pegado| Trozo {
+            desde,
+            hasta,
+            pegado,
+        };
+        let mut hasta = 0;
+        let lejos = (900, 950);
+        assert_eq!(
+            repartir(&[(10, 20), (30, 40)], lejos, &mut hasta),
+            [trozo(10, 20, false), trozo(30, 40, false)]
+        );
+        // El tramo siguiente empieza donde acabó el anterior.
+        assert_eq!(
+            repartir(&[(40, 50), (60, 70)], lejos, &mut hasta),
+            [trozo(40, 50, true), trozo(60, 70, false)]
+        );
+        assert_eq!(repartir(&[], lejos, &mut hasta), []);
+        // El búfer en medio, al principio, al final y ocupándolo todo. Lo de detrás del búfer no va pegado a nada leído.
+        for (mio, espera) in [
+            (
+                (120, 130),
+                vec![trozo(100, 120, false), trozo(130, 200, false)],
+            ),
+            ((90, 130), vec![trozo(130, 200, false)]),
+            ((180, 210), vec![trozo(100, 180, false)]),
+            ((100, 200), vec![]),
+        ] {
+            assert_eq!(repartir(&[(100, 200)], mio, &mut 0), espera, "{mio:?}");
+        }
+        // Lo anterior acabó donde empieza el búfer: entre los dos trozos está él.
+        let mut hasta = 120;
+        assert_eq!(
+            repartir(&[(120, 200)], (120, 130), &mut hasta),
+            [trozo(130, 200, false)]
+        );
+    }
+
+    #[test]
+    fn la_pagina_de_smaps() {
+        let de = |s: &str| pagina_de(s.as_bytes());
+        assert_eq!(
+            de("Size: 8 kB\nKernelPageSize:       16 kB\nKernelPageSize: 4 kB\n"),
+            Some(16384)
+        );
+        for mala in [
+            "",
+            "Size: 4 kB\n",
+            "KernelPageSize: x kB\n",
+            "KernelPageSize: 0 kB\n",
+        ] {
+            assert_eq!(de(mala), None, "{mala}");
+        }
     }
 
     /// Los ganchos de `formato/sobre.rs`: crear una bóveda y abrirla apuntan su KEK y su clave de los datos, y ninguna más.
