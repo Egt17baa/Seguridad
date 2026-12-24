@@ -7,9 +7,9 @@
 #
 # Fails if:
 #   - a LOAD segment is aligned to less than 0x4000 (16 KB pages);
-#   - the .so carries a marker of a test feature (I-1): CLAVERO_FEATURE_TEST_RNG, CLAVERO_FEATURE_CANARIO,
-#     CLAVERO_FEATURE_PRUEBA_ABORT (3.0, part 1, task 1.6) or CLAVERO_FEATURE_PRUEBA_CAMPO (part 0 bis), the last two the
-#     features of the test variants pruebaAbort and pruebaCampo, which are never published;
+#   - the .so carries a marker of a test feature (I-1): CLAVERO_FEATURE_TEST_RNG, CLAVERO_FEATURE_CANARIO (part 3,
+#     task 3.4), CLAVERO_FEATURE_PRUEBA_ABORT (3.0, part 1, task 1.6) or CLAVERO_FEATURE_PRUEBA_CAMPO (part 0 bis), the last three
+#     the features of the test variants canario, pruebaAbort and pruebaCampo, which are never published;
 #   - it needs liblog or imports __android_log*, or exports any dynamic symbol other than JNI_OnLoad;
 #   - it does not import sigaction, sigfillset and _exit from libc: the guard against crash reports (src/cierre.rs, 3.0, part
 #     1, task 1.6), the only code of the core that uses them, is not in it;

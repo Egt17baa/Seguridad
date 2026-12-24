@@ -70,6 +70,10 @@ private fun conBytes(azar: Random, da: (ByteArray?) -> Unit) {
             null
         },
     )
+    secuencias(azar, ::leer)
+}
+
+private fun secuencias(azar: Random, leer: (ByteArray) -> Unit) {
     for (n in 0..0xFFFF) leer(byteArrayOf((n shr 8).toByte(), n.toByte()))
     val limites = intArrayOf(0x00, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC0, 0xC1, 0xC2, 0xDF, 0xE0, 0xE1, 0xEC, 0xED, 0xEE, 0xEF, 0xF0, 0xF1, 0xF3, 0xF4, 0xF5, 0xF8, 0xFF)
     // Every three and four of the limits: the overlong ones, the surrogates and what is past U+10FFFF.
@@ -90,7 +94,96 @@ private fun conUnidades(azar: Random, da: (ByteArray?) -> Unit) {
             null
         },
     )
+    unidades(azar, ::escribir)
+}
+
+private fun unidades(azar: Random, escribir: (String) -> Unit) {
     for (u in 0..0xFFFF) escribir(u.toChar().toString())
     val limites = "a\u007F\u0080\u07FF\u0800\uD7FF\uD800\uD83D\uDBFF\uDC00\uDD10\uDFFF\uE000\uFFFF"
     repeat(CASOS) { escribir(String(CharArray(azar.nextInt(7)) { limites.random(azar) })) }
 }
+
+// 3.0, part 3, task 3.5, step 6 (R35-2, R69-7): what 2.1.2 reads and writes the vault with does not refuse, it replaces. There ART does
+// not answer as the JVM, and Android rules, so here it is not compared with a digest but, case by case, with the rule written below.
+
+private const val MALO = '\uFFFD'
+
+/** The closed list of what the JVM answers otherwise: a surrogate written in UTF-8, ED and then A0 to BF. */
+private fun empiezaSustituto(b: ByteArray, i: Int) = i + 1 < b.size && b[i] == 0xED.toByte() && (b[i + 1].toInt() and 0xFF) in 0xA0..0xBF
+
+/**
+ * How bad UTF-8 is read: one U+FFFD for each piece that could not go on, the longest one (the rule of `utf8_chunks` of Rust, which the
+ * core uses). So a surrogate gives one per byte, three if it is whole; with [comoLaJvm], one for all of it.
+ */
+internal fun leerSustituyendo(b: ByteArray, comoLaJvm: Boolean): String = buildString {
+    var i = 0
+    while (i < b.size) {
+        if (comoLaJvm && empiezaSustituto(b, i)) {
+            append(MALO)
+            i += if (i + 2 < b.size && (b[i + 2].toInt() and 0xC0) == 0x80) 3 else 2
+            continue
+        }
+        val primero = b[i++].toInt() and 0xFF
+        val siguen = when (primero) {
+            in 0x00..0x7F -> 0
+            in 0xC2..0xDF -> 1
+            in 0xE0..0xEF -> 2
+            in 0xF0..0xF4 -> 3
+            else -> -1
+        }
+        var punto = if (siguen > 0) primero and (0x3F shr siguen) else primero
+        // The second byte has its own limits: no overlong ones, no surrogates and nothing past U+10FFFF.
+        var vale = when (primero) {
+            0xE0 -> 0xA0..0xBF
+            0xED -> 0x80..0x9F
+            0xF0 -> 0x90..0xBF
+            0xF4 -> 0x80..0x8F
+            else -> 0x80..0xBF
+        }
+        var faltan = siguen
+        while (faltan > 0 && i < b.size && (b[i].toInt() and 0xFF) in vale) {
+            punto = (punto shl 6) or (b[i++].toInt() and 0x3F)
+            vale = 0x80..0xBF
+            faltan--
+        }
+        if (faltan == 0) appendCodePoint(punto) else append(MALO)
+    }
+}
+
+/** How text is written: the same on both, a «?» for each lone surrogate. */
+internal fun escribirSustituyendo(t: String): ByteArray {
+    val solo = StringBuilder()
+    for ((i, c) in t.withIndex()) {
+        val suelto = (c.isHighSurrogate() && t.getOrNull(i + 1)?.isLowSurrogate() != true) || (c.isLowSurrogate() && t.getOrNull(i - 1)?.isHighSurrogate() != true)
+        solo.append(if (suelto) '?' else c)
+    }
+    // The strict encoder, already compared with the JVM's: it would fail with one left.
+    val b = Charsets.UTF_8.newEncoder().onMalformedInput(CodingErrorAction.REPORT).encode(CharBuffer.wrap(solo))
+    return ByteArray(b.remaining()).also { b.get(it) }
+}
+
+/**
+ * Null if here `String(bytes, UTF_8)` and `toByteArray(UTF_8)` answer by those rules, or the first cases that do not: the invented bytes
+ * and how many characters came out. [leer] and [escribir] are only for the test.
+ */
+internal fun sustitucionDistinta(
+    comoLaJvm: Boolean = false,
+    leer: (ByteArray) -> String = { String(it, Charsets.UTF_8) },
+    escribir: (String) -> ByteArray = { it.toByteArray(Charsets.UTF_8) },
+): String? {
+    val mal = mutableListOf<String>()
+    fun mira(b: ByteArray) {
+        if (mal.size >= MUESTRA) return
+        val sale = leer(b)
+        if (sale != leerSustituyendo(b, comoLaJvm)) mal += "leer ${b.toHexString(HexFormat.UpperCase)} da ${sale.length}"
+    }
+    // The whole surrogates, all of them, first: they are the ones that differ.
+    for (b in 0xA0..0xBF) for (c in 0x80..0xBF) mira(byteArrayOf(0xED.toByte(), b.toByte(), c.toByte()))
+    secuencias(Random(35), ::mira)
+    unidades(Random(35)) { t ->
+        if (mal.size < MUESTRA && !escribir(t).contentEquals(escribirSustituyendo(t))) mal += "escribir ${t.map { it.code.toString(16) }}"
+    }
+    return mal.joinToString().ifEmpty { null }
+}
+
+private const val MUESTRA = 3

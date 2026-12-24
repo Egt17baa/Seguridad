@@ -128,12 +128,12 @@ class AppNameTest {
     fun onlyTheTestVariantChangesTheIdentity() {
         val gradle = read("app/build.gradle.kts")
         assertEquals(
-            listOf("applicationIdSuffix = \".pruebaabort\"", "applicationIdSuffix = \".pruebacampo\""),
+            listOf("applicationIdSuffix = \".pruebaabort\"", "applicationIdSuffix = \".pruebacampo\"", "applicationIdSuffix = \".canario\""),
             Regex("""applicationIdSuffix\s*=\s*"[^"]*"""").findAll(gradle).map { it.value }.toList(),
         )
         assertFalse("the release build type has no suffix", "applicationIdSuffix" in gradle.substringAfter("release {").substringBefore("\n        }"))
         val script = read("scripts/check-manifest.sh")
-        for ((tipo, nombre) in listOf("pruebaAbort" to "Prueba de cierre de Clavero", "pruebaCampo" to "Prueba del campo de Clavero")) {
+        for ((tipo, nombre) in listOf("pruebaAbort" to "Prueba de cierre de Clavero", "pruebaCampo" to "Prueba del campo de Clavero", "canario" to "Prueba de memoria de Clavero")) {
             val variante = gradle.substringAfter("create(\"$tipo\") {", "").substringBefore("\n        }")
             assertTrue(variante, "applicationIdSuffix = \".${tipo.lowercase()}\"" in variante)
             assertTrue(variante, "isDebuggable = false" in variante)

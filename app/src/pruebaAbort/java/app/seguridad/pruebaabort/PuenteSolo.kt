@@ -7,9 +7,10 @@ import android.system.Os
 import java.io.FileDescriptor
 
 /**
- * [comprobarPuente] in a process with ART and nothing else, started by fa0-10.sh with `app_process64` and this same APK (part 2,
- * CI #201): no screen and no messages from Android. In an app, a message that arrives while the heap is full makes Android itself
- * close the process (`FatalError`, «Error thrown during binder transaction»), and that says nothing about the core.
+ * [comprobarPuente] and [comprobarEntradas] in a process with ART and nothing else, started by fa0-10.sh with `app_process64` and
+ * this same APK (part 2, CI #201): no screen and no messages from Android. In an app, a message that arrives while the heap is full
+ * makes Android itself close the process (`FatalError`, «Error thrown during binder transaction»), and that says nothing about the
+ * core.
  *
  * It writes its number and whether CheckJNI is on, then each step and the result, one per line. The bytes are made before the heap
  * is full, and `Os.write` asks for no memory.
@@ -24,7 +25,10 @@ internal object PuenteSolo {
         }
         System.load(args[0])
         escribe("${android.os.Process.myPid()} ${if (conCheckJni()) 1 else 0}")
-        escribe(comprobarPuente(::escribe))
+        // The entries after the last step, and only if the rest went well: the heap has to go first ([comprobarPuente]), and they add
+        // no line, so a process that closes in one of them leaves no result and [PASO_FIN] as its last step.
+        val puente = comprobarPuente(::escribe)
+        escribe(if (puente == PUENTE_BIEN) comprobarEntradas() else puente)
     }
 
     /** ART's own answer: a run that asked for CheckJNI and did not get it would prove less than it says. */

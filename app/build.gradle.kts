@@ -85,13 +85,23 @@ android {
             isDebuggable = false
             signingConfig = signingConfigs.getByName("debug")
         }
+        // 3.0, part 3, task 3.4: a third test app that is never published, the canary of §9.4 of the design: it makes a vault with
+        // invented data and looks for them in its own memory. The same rules as pruebaAbort, with the feature canario; its code
+        // lives only in src/canario.
+        create("canario") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".canario"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     // 3.0, part 0: the .so of the Rust core (gradle/nucleo.gradle.kts), for three ABIs: cargoAndroid's for debug and
-    // release, cargoAndroidPruebaAbort's (task 1.6) only for pruebaAbort, cargoAndroidPruebaCampo's only for pruebaCampo. Never in main, which every variant merges.
+    // release, cargoAndroidPruebaAbort's (task 1.6) only for pruebaAbort, cargoAndroidPruebaCampo's only for pruebaCampo, cargoAndroidCanario's only for canario. Never in main, which every variant merges.
     sourceSets.getByName("debug").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibs").get().asFile.path)
     sourceSets.getByName("release").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibs").get().asFile.path)
     sourceSets.getByName("pruebaAbort").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibsPruebaAbort").get().asFile.path)
     sourceSets.getByName("pruebaCampo").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibsPruebaCampo").get().asFile.path)
+    sourceSets.getByName("canario").jniLibs.directories.add(layout.buildDirectory.dir("nucleoJniLibsCanario").get().asFile.path)
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -188,8 +198,8 @@ licenseReport {
 // Task 1.6 (the FA0-10 gate): the unit tests of the test variant pruebaAbort (src/testPruebaAbort: what its screen looks for
 // in the crash report). AGP 9 makes host tests only for the debug build type by default; this adds
 // testPruebaAbortUnitTest, which the CI job prueba-abort runs with --tests 'app.seguridad.pruebaabort.*'. The same for the
-// tests of pruebaCampo (part 0 bis, src/testPruebaCampo) and the job prueba-campo.
-for (variante in listOf("pruebaAbort", "pruebaCampo")) {
+// tests of pruebaCampo (part 0 bis, src/testPruebaCampo) and the job prueba-campo, and of canario (task 3.4, src/testCanario).
+for (variante in listOf("pruebaAbort", "pruebaCampo", "canario")) {
     androidComponents.beforeVariants(androidComponents.selector().withBuildType(variante)) { variant ->
         variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
     }
@@ -315,10 +325,11 @@ tasks.withType<Test>().configureEach {
     inputs.dir("src/main/res").withPropertyName("resReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("src/main/assets").withPropertyName("assetsReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("src/main/java").withPropertyName("sourcesReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
-    // Task 1.6 and part 0 bis: the code, strings and manifests of the test variants (SourceTextsTest, AppNameTest). jvm-check
+    // Task 1.6, part 0 bis and task 3.4: the code, strings and manifests of the test variants (SourceTextsTest, AppNameTest). jvm-check
     // already takes all of ../app/src.
     inputs.dir("src/pruebaAbort").withPropertyName("testVariantReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("src/pruebaCampo").withPropertyName("fieldVariantReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("src/canario").withPropertyName("canaryVariantReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     // Audit C-1: PublishedFilesNameNoModelTest reads every document and the advisor skill's table of names.
     inputs.dir("../docs").withPropertyName("docsReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files("../.claude/skills/advisor/SKILL.md").withPropertyName("modelNamesReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)

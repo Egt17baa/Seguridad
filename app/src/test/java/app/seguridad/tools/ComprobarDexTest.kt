@@ -47,6 +47,9 @@ class ComprobarDexTest {
     fun veElCodigoDeLaVariante() {
         da(1, "lleva código de la variante de prueba pruebaCampo", comprueba(listOf(nucleo, variante)))
         da(1, "lleva código de la variante de prueba pruebaCampo", comprueba(listOf(nucleo + r8("ab12")), mapa("ab12", "app.seguridad.pruebacampo.Vista -> a.b:\n")))
+        // 3.0, part 3, task 3.4: the same for the variant that reads its own memory.
+        da(1, "lleva código de la variante de prueba canario", comprueba(listOf(nucleo, "Lapp/seguridad/canario/NucleoCanario;")))
+        da(1, "lleva código de la variante de prueba canario", comprueba(listOf(nucleo + r8("ab12")), mapa("ab12", "app.seguridad.canario.Recorrido -> a.b:\n")))
         da(0, "OK", comprueba(listOf(nucleo + r8("ab12")), mapa("ab12")))
         da(0, "OK", comprueba(listOf(nucleo)))
         da(2, "no se ha podido leer", comprueba(listOf("nada")))

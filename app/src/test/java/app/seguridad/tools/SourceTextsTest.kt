@@ -70,13 +70,14 @@ class SourceTextsTest {
     }
 
     /**
-     * 3.0: the test variants pruebaAbort (part 1, task 1.6) and pruebaCampo (part 0 bis), never published, have their own
+     * 3.0: the test variants pruebaAbort (part 1, task 1.6) pruebaCampo (part 0 bis) and canario (part 3, task 3.4), never published, have their own
      * code and strings in app/src/, which the test above does not walk. Their texts pass the same check: the owner reads them.
      */
     @Test
     fun theTestVariantTextsUseNoForbiddenWord() {
         testVariantTexts("pruebaAbort", "PruebaAbortActivity.kt", atLeast = 10)
         testVariantTexts("pruebaCampo", "PruebaCampoActivity.kt", atLeast = 10)
+        testVariantTexts("canario", "CanarioActivity.kt", atLeast = 10)
     }
 
     private fun testVariantTexts(name: String, source: String, atLeast: Int) {

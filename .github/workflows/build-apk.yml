@@ -1521,3 +1521,146 @@ jobs:
         with:
           name: Clavero-prueba-campo
           path: Clavero-prueba-campo.apk
+
+  # 3.0, part 3, task 3.4 (§9.4 of the design): the test app canario, only in a manual run off main. The same rules as prueba-abort: never
+  # published, its own applicationId (….canario), not debuggable, signed with the public debug key, its core built with the feature
+  # canario, no environment and no secret. Its artifact is for the job emulador-canario.
+  canario:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 == ''
+    needs: [nucleo]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the Gradle wrapper (see the build job)
+        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install the Rust core's toolchain and cargo-ndk
+        run: |
+          (cd nucleo && rustup toolchain install)
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      # See the build job (task P.3).
+      - name: Install the Android SDK and NDK, each with its SHA-256
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          bash scripts/android-sdk.sh "$sdk"
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "ANDROID_NDK_HOME=$sdk/ndk/30.0.16248370"
+          } >> "$GITHUB_ENV"
+
+      # 3.0, part P: only this step may try again, and only a failed download (scripts/gradle-complementos.sh).
+      - name: Get the Gradle plugins (only a failed download is tried again)
+        run: bash scripts/gradle-complementos.sh
+
+      - name: Test the rules of the canary
+        run: ./gradlew :app:testCanarioUnitTest --tests 'app.seguridad.canario.*' --no-daemon
+
+      - name: Build the test app
+        run: ./gradlew :app:assembleCanario --no-daemon
+
+      # What makes it the test app, and nothing else: its package, not debuggable, the public debug key, and the core with
+      # the marker of canario in each of the three ABIs (comprobar-so.sh rejects it for that marker, as it must).
+      - name: Check the test app
+        run: |
+          set -o pipefail
+          apk=app/build/outputs/apk/canario/app-canario.apk
+          build_tools="$ANDROID_HOME/build-tools/37.0.0"
+          badging="$("$build_tools/aapt2" dump badging "$apk")"
+          if ! grep -q "^package: name='io.github.egt17baa.clavero.canario'" <<< "$badging"; then
+            echo "::error::La app de prueba no tiene el paquete io.github.egt17baa.clavero.canario."
+            exit 1
+          fi
+          if grep -q '^application-debuggable' <<< "$badging"; then
+            echo "::error::La app de prueba es debuggable: no se mediría como en un móvil normal."
+            exit 1
+          fi
+          bash scripts/check-manifest.sh "$apk"
+          if salida="$(bash scripts/check-manifest.sh --release "$apk" 2>&1)" || ! grep -q "variante de prueba canario" <<< "$salida"; then
+            echo "::error::check-manifest.sh --release no ha rechazado la app de prueba, o no por ser la de prueba: $salida"
+            exit 1
+          fi
+          if salida="$(bash scripts/comprobar-dex.sh "$apk" 2>&1)" || ! grep -q "lleva código de la variante de prueba canario" <<< "$salida"; then
+            echo "::error::comprobar-dex.sh no ha visto el código de prueba en la app de prueba: $salida"
+            exit 1
+          fi
+          certs="$("$build_tools/apksigner" verify --print-certs "$apk")"
+          fp="$(grep -m 1 'certificate SHA-256 digest' <<< "$certs" | awk '{print toupper($NF)}')"
+          if [ "$fp" != "C0014DF66F103A436485115FE0880512C9F05DB39E0E3A94D659997EE9411834" ]; then
+            echo "::error::La app de prueba no está firmada con la clave pública de depuración ($fp)."
+            exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/ca" && mkdir -p "$RUNNER_TEMP/ca"
+          unzip -q -o "$apk" 'lib/*/libclavero_nucleo.so' -d "$RUNNER_TEMP/ca"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="$RUNNER_TEMP/ca/lib/$abi/libclavero_nucleo.so"
+            if salida="$(bash scripts/nucleo/comprobar-so.sh "$so" 2>&1)" || ! grep -q "carries CLAVERO_FEATURE_CANARIO" <<< "$salida"; then
+              echo "::error::La .so de $abi de la app de prueba no lleva canario: $salida"
+              exit 1
+            fi
+          done
+          cp "$apk" Clavero-canario.apk
+          {
+            echo "### App de prueba del canario"
+            echo
+            echo "\`Clavero-canario.apk\`: solo para las pruebas en el emulador (docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md). **No se publica.**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Clavero-canario
+          path: Clavero-canario.apk
+
+  # 3.0, part 3, task 3.4: the canary in the emulator. It makes a vault with invented data and looks for them in the memory of the
+  # process. It is red without its controls; the leaks are only told until the gate of each stretch of part 3 (`exige`, in
+  # canario.sh). The same rules as the job emulador: nothing uploaded, and never a dump of the memory in the log.
+  emulador-canario:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.fila_18 == ''
+    needs: [canario]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      # One Android in red does not cut the other.
+      fail-fast: false
+      matrix:
+        # As the job emulador: Android 13, the lowest one of 3.0, and Android 16.
+        imagen: [4k33, 4k]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Clavero-canario
+
+      # The rest runs even if an earlier check fails, so one run answers everything; the job is red all the same.
+      - name: Probe (KVM and the emulator)
+        id: arranque
+        if: ${{ !cancelled() }}
+        env:
+          IMAGEN: ${{ matrix.imagen }}
+        run: bash scripts/emulador/arrancar.sh "$IMAGEN"
+
+      - name: Probe (the start and adb root)
+        id: sonda
+        if: ${{ !cancelled() && steps.arranque.outcome == 'success' }}
+        timeout-minutes: 15
+        run: bash scripts/emulador/esperar.sh
+
+      - name: The canary, what is left in the memory
+        if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
+        timeout-minutes: 30
+        run: bash scripts/emulador/canario.sh Clavero-canario.apk
