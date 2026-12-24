@@ -13,8 +13,9 @@
 //!   revés**, lo mismo con los bytes de cada palabra de 4 u 8 cambiados de orden, como los leen SHA-1 y SHA-2.
 //! - **La profundidad** va desde quien llama hasta el byte más hondo que se ha escrito. Lo que se reserva y no se escribe no cuenta: ahí
 //!   no hay ningún secreto. La copia más honda es la que tiene que alcanzar `borrar_pila` (tarea 3.12).
-//! - **El marco de la prueba** es el trozo de más arriba: los argumentos y lo que el núcleo devuelve por valor. Lo que hay ahí se cuenta
-//!   aparte, porque no lo deja el núcleo y `borrar_pila`, desde dentro, no podría borrarlo.
+//! - **El marco de la prueba** es el de la función que llama al núcleo: los argumentos que se pasan por valor y lo que el núcleo
+//!   devuelve por valor. Lo que hay ahí se cuenta aparte. Al núcleo se le llama con [`nucleo`], que no se pone en línea, para que ningún
+//!   marco suyo acabe en ese.
 //! - **El control de la 3.12** (R69-3) es por operación: cada una que tenga algún secreto de [`FILAS`] tiene que dejar hoy una señal
 //!   suya, en *release* y donde se ha visto ([`se_exige`]). Una señal son [`SENAL`] trozos de 8 bytes, del derecho o del revés: no hace
 //!   falta que esté entera. Además, cada fila tiene que verse en alguna operación. Sin eso, no encontrar nada después de borrar no
@@ -86,6 +87,10 @@ use zeroize::Zeroizing;
 /// El del núcleo: lo que se suelta se borra, como en la `.so`.
 #[global_allocator]
 static ASIGNADOR: AsignadorQueBorra<System> = AsignadorQueBorra::sobre(System);
+
+/// Lo que borrará `borrar_pila` en cada entrada, en bytes. Provisional (R69-2, R71): se fija con la mayor de estas profundidades y las del
+/// puente en ART, y en la 3.12 pasa a `src/pila.rs`.
+const ZONA: usize = 104 * 1024;
 
 /// Lo que hay en la pila antes de empezar.
 const PINTURA: u8 = 0xC7;
@@ -254,11 +259,14 @@ const CASCADA_AES: &str = "Cascada: la de la capa de AES";
 const HIBP: &str = "SHA-1 de HIBP: la contraseña";
 const H0: &str = "Argon2id: H0";
 const BOVEDA: &str = "Bóveda: la clave derivada de la maestra";
+const ARCHIVO: &str = "Archivo para un contacto: su clave, al crearlo y al empezar a abrirlo";
 const IDENTIDAD_ED: &str = "Abrir una identidad: la clave de Ed25519";
 const IDENTIDAD_XWING: &str = "Abrir una identidad: la de X-Wing";
 
+const ENVOLVER: &str = "bóveda, envolver su clave";
+
 /// Todas: cada una tiene que tener algún secreto con ella.
-const FILAS: [&str; 12] = [
+const FILAS: [&str; 13] = [
     AES,
     CHACHA,
     SERPENT,
@@ -269,6 +277,7 @@ const FILAS: [&str; 12] = [
     HIBP,
     H0,
     BOVEDA,
+    ARCHIVO,
     IDENTIDAD_ED,
     IDENTIDAD_XWING,
 ];
@@ -276,9 +285,11 @@ const FILAS: [&str; 12] = [
 /// Los trozos de 8 bytes, del derecho o del revés, que hacen señal. Uno solo ya no saldría por azar.
 const SENAL: usize = 2;
 
-/// Si la fila tiene que verse en este binario: lo demás no se ha visto nunca ahí.
-fn se_exige(fila: &str) -> bool {
+/// Si la fila tiene que verse en esa operación de este binario: lo demás no se ha visto nunca ahí.
+fn se_exige(operacion: &str, fila: &str) -> bool {
     match fila {
+        // Por software, al envolver solo se ha visto un trozo de los cuatro: no llega a señal.
+        BOVEDA if operacion == ENVOLVER => !cfg!(aes_backend = "soft"),
         // Con las instrucciones de AES del procesador, la clave pasa por la pila; por software, no.
         AES => !cfg!(target_arch = "arm") && !cfg!(aes_backend = "soft"),
         H0 => cfg!(target_arch = "x86_64"),
@@ -411,6 +422,14 @@ fn caso_con<E: Send>(
     }
 }
 
+/// Llama al núcleo en una función aparte. Sin ella, el compilador lo pone en línea en la clausura de la prueba, y lo que deja se
+/// contaría como de la prueba (N-2 del repaso). Lo que devuelve por valor va directo al marco de quien llama; un `.expect` va fuera, para
+/// que no deje otra copia aquí.
+#[inline(never)]
+fn nucleo<R>(operacion: impl FnOnce() -> R) -> R {
+    operacion()
+}
+
 /// Deja `valor` sin soltar: soltarlo llama a otras funciones, que escriben encima de lo que se quiere mirar. Y apunta el marco de quien
 /// llama ([`marcar`]): todas las operaciones acaban aquí.
 #[inline(always)]
@@ -480,13 +499,13 @@ fn cifrado(
     let (k1, k2, k3) = (clave.clone(), clave.clone(), clave);
     vec![
         caso(al_sellar, agujas(), move || {
-            olvidar(sellar(alg, &k1, &nonce, AAD, &texto).expect("cifra"));
+            olvidar(nucleo(|| sellar(alg, &k1, &nonce, AAD, &texto)).expect("cifra"));
         }),
         caso(al_abrir, agujas(), move || {
-            olvidar(abrir(alg, &k2, &nonce, AAD, &sellado).expect("autentica"));
+            olvidar(nucleo(|| abrir(alg, &k2, &nonce, AAD, &sellado)).expect("autentica"));
         }),
         caso(al_preparar, agujas(), move || {
-            olvidar(Preparado::nuevo(alg, &k3).expect("cabe"));
+            olvidar(nucleo(|| Preparado::nuevo(alg, &k3)).expect("cabe"));
         }),
     ]
 }
@@ -499,12 +518,15 @@ where
     let aguja = Aguja::nueva("la clave", clave);
     let clave: Box<[u8; 32]> = caja(clave);
     caso(nombre, [aguja], move || {
-        let cifrado = C::new_from_slice(&clave[..])
-            .map(AesGcm::<C, U12>::from)
-            .unwrap_or_else(|_| unreachable!("32 bytes"));
-        let mut buf = vec![7; 200];
-        let etiqueta = cifrado.encrypt_inout_detached(&NONCE.into(), AAD, (&mut buf[..]).into());
-        olvidar((buf, etiqueta.expect("cabe")));
+        olvidar(nucleo(|| {
+            let cifrado = C::new_from_slice(&clave[..])
+                .map(AesGcm::<C, U12>::from)
+                .unwrap_or_else(|_| unreachable!("32 bytes"));
+            let mut buf = vec![7; 200];
+            let etiqueta =
+                cifrado.encrypt_inout_detached(&NONCE.into(), AAD, (&mut buf[..]).into());
+            (buf, etiqueta.expect("cabe"))
+        }));
     })
 }
 
@@ -513,10 +535,13 @@ fn chacha(nombre: &'static str, clave: &[u8]) -> Caso {
     let aguja = Aguja::nueva("la clave", clave);
     let clave: Box<[u8; 32]> = caja(clave);
     caso(nombre, [aguja], move || {
-        let cifrado = ChaCha20Poly1305::new_from_slice(&clave[..]).expect("32 bytes");
-        let mut buf = vec![7; 200];
-        let etiqueta = cifrado.encrypt_inout_detached(&NONCE.into(), AAD, (&mut buf[..]).into());
-        olvidar((buf, etiqueta.expect("cabe")));
+        olvidar(nucleo(|| {
+            let cifrado = ChaCha20Poly1305::new_from_slice(&clave[..]).expect("32 bytes");
+            let mut buf = vec![7; 200];
+            let etiqueta =
+                cifrado.encrypt_inout_detached(&NONCE.into(), AAD, (&mut buf[..]).into());
+            (buf, etiqueta.expect("cabe"))
+        }));
     })
 }
 
@@ -666,7 +691,7 @@ fn contrasenas() -> Vec<Caso> {
                 Aguja::nueva("la contraseña en UTF-8", utf8).de(HIBP),
                 Aguja::nueva("la contraseña en UTF-16", &en_utf16),
             ],
-            move || olvidar(sha1_hex_contrasena(&otras).expect("cabe")),
+            move || olvidar(nucleo(|| sha1_hex_contrasena(&otras)).expect("cabe")),
         ),
         caso(
             "Argon2id",
@@ -676,16 +701,18 @@ fn contrasenas() -> Vec<Caso> {
                 Aguja::nueva("la contraseña en UTF-16", &en_utf16),
                 Aguja::nueva("la clave derivada", &derivada),
             ],
-            move || olvidar(derivar(&utf16, &sal)),
+            move || olvidar(nucleo(|| derivar(&utf16, &sal))),
         ),
         caso("argon2, el crate", [Aguja::nueva("H0", &h0)], move || {
             use argon2::{Algorithm, Argon2, Params, Version};
-            let costes = Params::new(1024, 2, 1, Some(32)).expect("vale");
-            let mut clave = vec![0; 32];
-            Argon2::new(Algorithm::Argon2id, Version::V0x13, costes)
-                .hash_password_into(texto.as_bytes(), &sal_2[..], &mut clave)
-                .expect("deriva");
-            olvidar(clave);
+            olvidar(nucleo(|| {
+                let costes = Params::new(1024, 2, 1, Some(32)).expect("vale");
+                let mut clave = vec![0; 32];
+                Argon2::new(Algorithm::Argon2id, Version::V0x13, costes)
+                    .hash_password_into(texto.as_bytes(), &sal_2[..], &mut clave)
+                    .expect("deriva");
+                clave
+            }));
         }),
     ]
 }
@@ -712,7 +739,7 @@ fn resumenes() -> Vec<Caso> {
                 Aguja::nueva("los datos", &datos),
                 Aguja::nueva("el resumen", &da),
             ],
-            move || olvidar(resumir(alg, &datos).expect("cabe")),
+            move || olvidar(nucleo(|| resumir(alg, &datos)).expect("cabe")),
         )
     })
     .collect();
@@ -727,10 +754,10 @@ fn resumenes() -> Vec<Caso> {
     };
     let (k1, k2) = (clave.clone(), clave.clone());
     casos.push(caso("HMAC-SHA256", agujas(), move || {
-        olvidar(hmac_sha256(&k1, AAD).expect("cabe"));
+        olvidar(nucleo(|| hmac_sha256(&k1, AAD)).expect("cabe"));
     }));
     casos.push(caso("HMAC-SHA512", agujas(), move || {
-        olvidar(hmac_sha512(&k2, AAD).expect("cabe"));
+        olvidar(nucleo(|| hmac_sha512(&k2, AAD)).expect("cabe"));
     }));
 
     let ikm = inventado("material de HKDF", 32);
@@ -745,9 +772,11 @@ fn resumenes() -> Vec<Caso> {
             Aguja::nueva("la clave derivada", &hkdf(&ikm, None, b"info")),
         ],
         move || {
-            let mut clave = vec![0; 32];
-            hkdf_sha256(&ikm, None, b"info", &mut clave).expect("cabe");
-            olvidar(clave);
+            olvidar(nucleo(|| {
+                let mut clave = vec![0; 32];
+                hkdf_sha256(&ikm, None, b"info", &mut clave).expect("cabe");
+                clave
+            }));
         },
     ));
     casos
@@ -803,13 +832,15 @@ fn ml_kem() -> Vec<Caso> {
     ];
     vec![
         caso("ml-kem, la clave de su semilla", agujas, move || {
-            olvidar(Box::new(privada(&semilla)));
+            olvidar(Box::new(nucleo(|| privada(&semilla))));
         }),
         caso("ml-kem, encapsular", sellar, move || {
-            olvidar(publica.encapsulate_with_rng(&mut Dado(azar.clone())));
+            olvidar(nucleo(|| {
+                publica.encapsulate_with_rng(&mut Dado(azar.clone()))
+            }));
         }),
         caso("ml-kem, desencapsular", abrir, move || {
-            olvidar(yo.decapsulate(&cifrado));
+            olvidar(nucleo(|| yo.decapsulate(&cifrado)));
         }),
     ]
 }
@@ -865,14 +896,17 @@ fn x_wing() -> Vec<Caso> {
     vec![
         caso("x-wing, la clave de sus bytes", de_xwing(), move || {
             olvidar(Box::new(
-                <XWing as Kem>::PrivateKey::from_bytes(&clave).expect("32 bytes"),
+                nucleo(|| <XWing as Kem>::PrivateKey::from_bytes(&clave)).expect("32 bytes"),
             ));
         }),
         caso("x-wing, encapsular", sellar, move || {
-            olvidar(XWing::encap_with_rng(&publica, None, &mut Dado(azar.clone())).expect("cifra"));
+            olvidar(
+                nucleo(|| XWing::encap_with_rng(&publica, None, &mut Dado(azar.clone())))
+                    .expect("cifra"),
+            );
         }),
         caso("x-wing, desencapsular", abrir, move || {
-            olvidar(XWing::decap(&yo, None, &enc).expect("abre"));
+            olvidar(nucleo(|| XWing::decap(&yo, None, &enc)).expect("abre"));
         }),
     ]
 }
@@ -925,7 +959,6 @@ fn hpke_entero() -> Vec<Caso> {
             .expect("sella");
         let mut exportada = vec![0; 32];
         emisor.export(b"otra", &mut exportada).expect("cabe");
-        marcar();
         (
             Box::new(enc),
             sellado,
@@ -958,19 +991,21 @@ fn hpke_entero() -> Vec<Caso> {
     let texto_claro = texto.clone();
     vec![
         caso("hpke, enviar, sellar y exportar", sella, move || {
-            olvidar(enviar(&publica, &azar, &texto_claro));
+            olvidar(nucleo(|| enviar(&publica, &azar, &texto_claro)));
         }),
         caso("hpke, recibir, abrir y exportar", abrir, move || {
-            let mut receptor: Receptor =
-                hpke::setup_receiver(&OpModeR::Base, &*yo, &*enc, INFO).expect("es para mí");
-            let mut buf = sellado.clone();
-            let etiqueta = AeadTag::from_bytes(&etiqueta).expect("16 bytes");
-            receptor
-                .open_inout_detached((&mut buf[..]).into(), AAD, &etiqueta)
-                .expect("autentica");
-            let mut exportada = vec![0; 32];
-            receptor.export(b"otra", &mut exportada).expect("cabe");
-            olvidar((buf, exportada));
+            olvidar(nucleo(|| {
+                let mut receptor: Receptor =
+                    hpke::setup_receiver(&OpModeR::Base, &*yo, &*enc, INFO).expect("es para mí");
+                let mut buf = sellado.clone();
+                let etiqueta = AeadTag::from_bytes(&etiqueta).expect("16 bytes");
+                receptor
+                    .open_inout_detached((&mut buf[..]).into(), AAD, &etiqueta)
+                    .expect("autentica");
+                let mut exportada = vec![0; 32];
+                receptor.export(b"otra", &mut exportada).expect("cabe");
+                (buf, exportada)
+            }));
         }),
     ]
 }
@@ -1008,11 +1043,11 @@ fn curvas() -> Vec<Caso> {
             "ed25519-dalek, la clave de su semilla",
             agujas(),
             move || {
-                olvidar(Box::new(SigningKey::from_bytes(&s1)));
+                olvidar(Box::new(nucleo(|| SigningKey::from_bytes(&s1))));
             },
         ),
         caso("ed25519-dalek, firmar", agujas(), move || {
-            olvidar(clave.sign(AAD));
+            olvidar(nucleo(|| clave.sign(AAD)));
         }),
         caso(
             "x25519-dalek, acordar",
@@ -1022,7 +1057,8 @@ fn curvas() -> Vec<Caso> {
                 Aguja::nueva("el secreto acordado", &acordado),
             ],
             move || {
-                olvidar(StaticSecret::from(*m1).diffie_hellman(&suya));
+                let secreta = StaticSecret::from(*m1);
+                olvidar(nucleo(|| secreta.diffie_hellman(&suya)));
             },
         ),
         caso(
@@ -1033,7 +1069,8 @@ fn curvas() -> Vec<Caso> {
                 Aguja::nueva("el punto", &acordado),
             ],
             move || {
-                olvidar(punto.mul_clamped(*m2));
+                let escalar = *m2;
+                olvidar(nucleo(|| punto.mul_clamped(escalar)));
             },
         ),
         caso(
@@ -1043,7 +1080,8 @@ fn curvas() -> Vec<Caso> {
                 &Scalar::from_bytes_mod_order(*s2).to_bytes(),
             )],
             move || {
-                olvidar(EdwardsPoint::mul_base(&Scalar::from_bytes_mod_order(*s2)));
+                let escalar = Scalar::from_bytes_mod_order(*s2);
+                olvidar(nucleo(|| EdwardsPoint::mul_base(&escalar)));
             },
         ),
     ]
@@ -1077,9 +1115,7 @@ fn identidades() -> Vec<Caso> {
     let cifrar =
         move |texto: &[u8], ed: &[u8; 32], kem: &[u8; 1216], de: &Identidad, ikm: &[u8; 64]| {
             let para = Destinatario::leer(ed, kem).expect("vale");
-            let cifrado = mensaje::cifrar(texto, &para, Some(de), ikm).expect("cifra");
-            marcar();
-            cifrado
+            mensaje::cifrar(texto, &para, Some(de), ikm).expect("cifra")
         };
     let cifrado = cifrar(&texto, &ed_publica, &kem_publica, &quien, &ikm_e);
     let en_base64 = &cifrado[b"SGM1:".len()..];
@@ -1101,14 +1137,18 @@ fn identidades() -> Vec<Caso> {
     let s: Box<[u8; 32]> = caja(&semilla);
     vec![
         caso("identidad, de su semilla", de_identidad, move || {
-            olvidar(Box::new(Identidad::desde_semilla(&s).expect("vale")));
+            olvidar(Box::new(
+                nucleo(|| Identidad::desde_semilla(&s)).expect("vale"),
+            ));
         }),
         caso("mensaje firmado, cifrar", al_cifrar, move || {
-            olvidar(cifrar(&texto, &ed_publica, &kem_publica, &quien, &ikm_e));
+            olvidar(nucleo(|| {
+                cifrar(&texto, &ed_publica, &kem_publica, &quien, &ikm_e)
+            }));
         }),
         caso("mensaje firmado, abrir", al_abrir, move || {
             let mut datos = datos.clone();
-            olvidar(mensaje::abrir(&para, &mut datos).expect("autentica"));
+            olvidar(nucleo(|| mensaje::abrir(&para, &mut datos)).expect("autentica"));
             olvidar(datos);
         }),
     ]
@@ -1155,7 +1195,7 @@ fn boveda() -> Vec<Caso> {
     );
     let agujas = |maestra: &str, kek: &[u8]| {
         [
-            Aguja::nueva("H0", &h0(maestra.as_bytes(), &sal[..], (1024, 2))).de(H0),
+            Aguja::nueva("H0", &h0(maestra.as_bytes(), &sal[..], (1024, 2))),
             Aguja::nueva("la clave derivada de la maestra", kek).de(BOVEDA),
             Aguja::nueva("la clave de los datos", &dek[..]),
         ]
@@ -1173,19 +1213,19 @@ fn boveda() -> Vec<Caso> {
     let (s1, s2, m2, e2) = (sal.clone(), sal.clone(), maestra.clone(), envuelta.clone());
     vec![
         caso("bóveda, abrir su clave", al_abrir, move || {
-            olvidar(abrir(&s1, &m2, &e2).expect("abre"));
+            olvidar(nucleo(|| abrir(&s1, &m2, &e2)).expect("abre"));
         }),
         caso(
             "bóveda, abrir su clave con otra maestra",
             al_fallar,
             move || {
-                let falla = abrir(&s2, &otra, &envuelta).err();
+                let falla = nucleo(|| abrir(&s2, &otra, &envuelta)).err();
                 assert_eq!(falla, Some(error::Codigo::Autenticacion));
                 olvidar(falla);
             },
         ),
-        caso("bóveda, envolver su clave", al_envolver, move || {
-            olvidar(envolver(&sal, &maestra, &dek));
+        caso(ENVOLVER, al_envolver, move || {
+            olvidar(nucleo(|| envolver(&sal, &maestra, &dek)));
         }),
     ]
 }
@@ -1218,7 +1258,7 @@ fn otras_derivaciones() -> Vec<Caso> {
             ];
             caso(nombre, agujas, move || {
                 let mut da = vec![0; 32];
-                deriva(&contrasena, &sal, &mut da).expect("deriva");
+                nucleo(|| deriva(&contrasena, &sal, &mut da)).expect("deriva");
                 olvidar(da);
             })
         })
@@ -1294,8 +1334,8 @@ fn archivos() -> Vec<Caso> {
                 agujas(),
                 move || (nuevo(sentido), Vec::with_capacity(sitio)),
                 move |(f, sale): &mut (Flujo, Vec<u8>)| {
-                    olvidar(f.nombre(De::Sgenc, &el_nombre).expect("pasa"));
-                    lote(f, &entra, sale);
+                    olvidar(nucleo(|| f.nombre(De::Sgenc, &el_nombre)).expect("pasa"));
+                    nucleo(|| lote(f, &entra, sale));
                     olvidar(());
                 },
             ));
@@ -1379,6 +1419,13 @@ fn archivos_de_clave_publica() -> Vec<Caso> {
         agujas.push(Aguja::nueva("la clave del archivo", &clave));
         agujas
     };
+    // Donde nace la clave: ahí se exige. En los demás pasos solo queda la que ya está preparada.
+    let al_nacer = || {
+        let mut agujas = con_la_clave();
+        let ultima = agujas.pop().expect("la clave del archivo").de(ARCHIVO);
+        agujas.push(ultima);
+        agujas
+    };
 
     // Ya con el nombre y los datos: falta el final.
     let (al_firmar, al_cerrar) = (yo(), yo());
@@ -1404,17 +1451,17 @@ fn archivos_de_clave_publica() -> Vec<Caso> {
         archivo_firmado::firmar(&quien, a.terminar().expect("toca")).expect("firma")
     };
     vec![
-        caso("archivo para un contacto, crearlo", con_la_clave(), {
+        caso("archivo para un contacto, crearlo", al_nacer(), {
             let nuevo = nuevo.clone();
-            move || olvidar(nuevo())
+            move || olvidar(nucleo(&nuevo))
         }),
         caso_con(
             "archivo para un contacto, cifrar el nombre y un lote",
             con_la_clave(),
             move || (nuevo().1, Vec::with_capacity(2 * REGISTRO)),
             move |(f, sale)| {
-                olvidar(archivo::nombre(f, b"doc.pdf").expect("cabe"));
-                lote(f, &datos, sale);
+                olvidar(nucleo(|| archivo::nombre(f, b"doc.pdf")).expect("cabe"));
+                nucleo(|| lote(f, &datos, sale));
                 olvidar(());
             },
         ),
@@ -1423,16 +1470,18 @@ fn archivos_de_clave_publica() -> Vec<Caso> {
             con_la_clave(),
             por_cerrar,
             move |f| {
-                let falta = archivo::por_firmar(f).expect("toca").expect("va firmado");
-                let firma = falta.firmar(&al_firmar).expect("es suya");
-                olvidar(archivo::cerrar(f, Some(firma), b"").expect("cierra"));
+                olvidar(nucleo(|| {
+                    let falta = archivo::por_firmar(f).expect("toca").expect("va firmado");
+                    let firma = falta.firmar(&al_firmar).expect("es suya");
+                    archivo::cerrar(f, Some(firma), b"").expect("cierra")
+                }));
             },
         ),
         caso(
             "archivo para un contacto, empezar a abrirlo",
-            con_la_clave(),
+            al_nacer(),
             move || {
-                olvidar(archivo::nuevo_abrir(&al_abrir, &cabeza).expect("es para mí"));
+                olvidar(nucleo(|| archivo::nuevo_abrir(&al_abrir, &cabeza)).expect("es para mí"));
             },
         ),
         caso_con(
@@ -1443,8 +1492,8 @@ fn archivos_de_clave_publica() -> Vec<Caso> {
                 (f, Vec::with_capacity(2 * REGISTRO))
             },
             move |(f, sale)| {
-                olvidar(archivo::nombre(f, &nombre).expect("autentica"));
-                lote(f, &registros, sale);
+                olvidar(nucleo(|| archivo::nombre(f, &nombre)).expect("autentica"));
+                nucleo(|| lote(f, &registros, sale));
                 olvidar(());
             },
         ),
@@ -1452,18 +1501,22 @@ fn archivos_de_clave_publica() -> Vec<Caso> {
             "archivo para un contacto, comprobar su firma",
             con_la_clave(),
             abierto,
-            move |f| olvidar(archivo::cerrar(f, None, &fin).expect("vale")),
+            move |f| olvidar(nucleo(|| archivo::cerrar(f, None, &fin)).expect("vale")),
         ),
         caso("archivo firmado, firmar", suyas(), move || {
-            let mut a = ArchivoFirmado::para_firmar();
-            a.datos(&datos_3).expect("cabe");
-            let resumen = a.terminar().expect("toca");
-            olvidar(archivo_firmado::firmar(&al_firmar_archivo, resumen).expect("firma"));
+            olvidar(nucleo(|| {
+                let mut a = ArchivoFirmado::para_firmar();
+                a.datos(&datos_3).expect("cabe");
+                let resumen = a.terminar().expect("toca");
+                archivo_firmado::firmar(&al_firmar_archivo, resumen).expect("firma")
+            }));
         }),
         caso("archivo firmado, comprobar", [], move || {
-            let mut a = ArchivoFirmado::para_verificar(&suelta).expect("vale");
-            a.datos(&datos_4).expect("cabe");
-            olvidar(a.verificar().expect("vale"));
+            olvidar(nucleo(|| {
+                let mut a = ArchivoFirmado::para_verificar(&suelta).expect("vale");
+                a.datos(&datos_4).expect("cabe");
+                a.verificar().expect("vale")
+            }));
         }),
     ]
 }
@@ -1517,6 +1570,15 @@ fn control() {
         olvidar(copia);
     });
     assert!(suya.de_la_prueba == 4 && suya.enteras == 0);
+    // Lo que se pone en línea al llamar con `nucleo` es del núcleo, no de quien llama.
+    let (en_linea, _) = de(&|| {
+        olvidar(nucleo(|| {
+            let mut marco = [0x11_u8; 4096];
+            marco[..32].copy_from_slice(&secreto);
+            black_box(&marco)[40]
+        }));
+    });
+    assert!(en_linea.de_la_prueba == 0 && en_linea.enteras >= 1);
     let (de_otra, _) = de(&|| {
         dejar::<4096>(&secreto);
         olvidar(());
@@ -1583,7 +1645,7 @@ fn main() {
             .agujas
             .iter()
             .filter_map(|a| a.fila)
-            .filter(|f| se_exige(f))
+            .filter(|f| se_exige(&caso.nombre, f))
             .peekable();
         let mut tiene_senal = exigidas.peek().is_none();
         let antes = sin_control.len();
@@ -1637,11 +1699,15 @@ fn main() {
     );
     // Solo en *release*: es como se compila la `.so`, y otro perfil deja otras copias.
     let faltan: Vec<&str> = FILAS.into_iter().filter(|f| !vistas.contains(f)).collect();
-    let mal: Vec<&str> = faltan.iter().copied().filter(|f| se_exige(f)).collect();
+    let mal: Vec<&str> = faltan.iter().copied().filter(|f| se_exige("", f)).collect();
     println!("pila: filas que no se ven aquí: {faltan:?}");
     println!("pila: operaciones a las que les falta su señal: {sin_senal:?}");
     assert!(
         cfg!(debug_assertions) || (mal.is_empty() && sin_senal.is_empty()),
         "el control de la 3.12 ya no vale: filas {mal:?}, operaciones {sin_senal:?}"
+    );
+    assert!(
+        cfg!(debug_assertions) || bytes * 3 <= ZONA * 2,
+        "«{operacion}» baja {bytes} bytes: por 1,5 no cabe en la ZONA de {ZONA}"
     );
 }

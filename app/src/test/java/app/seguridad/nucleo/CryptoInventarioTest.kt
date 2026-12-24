@@ -695,6 +695,9 @@ class CryptoInventarioTest {
 
     // --- Part 3, task 3.5: every entry of the bridge runs on ART ---
 
+    /** The functions of that file that take nothing and check nothing: they give the data of the others. */
+    private val NO_COMPRUEBAN = setOf("archivo")
+
     /** The variant's file whose calls are counted: what `PuenteSolo` runs, with CheckJNI and without it (fa0-10.sh). */
     private val entradasDelPuente = File(repo, "app/src/pruebaAbort/java/app/seguridad/pruebaabort/EntradasDelPuente.kt")
     private val puenteSolo = File(repo, "app/src/pruebaAbort/java/app/seguridad/pruebaabort/PuenteSolo.kt")
@@ -709,11 +712,16 @@ class CryptoInventarioTest {
         return entradas(de).filterNot { e -> lineas.any { Regex("""\b${Regex.escape(e)}\(""").containsMatchIn(it) } }
     }
 
-    /** The checks of [codigo] (its `private fun x(): Boolean`) that are not once, and only once, in the list `ENTRADAS`. */
+    /**
+     * The checks of [codigo] that are not once, and only once, in the list `ENTRADAS`: every function of the file itself (not in a class)
+     * that takes nothing, whatever its visibility and with its type written or not, but those of [NO_COMPRUEBAN].
+     */
     private fun fueraDeLaLista(codigo: String): List<String> {
         val lineas = lineasDeCodigo(mapOf("" to codigo)).map { it.second }
         val lista = lineas.dropWhile { !it.contains("val ENTRADAS") }.drop(1).takeWhile { it != ")" }
-        val comprueban = lineas.mapNotNull { Regex("""^private fun (\w+)\(\): Boolean\b""").find(it)?.groupValues?.get(1) }
+        // Not trimmed: what starts a line without spaces is the file's own.
+        val comprueban = SinComentarios(codigo).leer().lines()
+            .mapNotNull { Regex("""^(?:@\S+ +)*(?:\w+ +)*fun +(\w+)\( *\)""").find(it)?.groupValues?.get(1) } - NO_COMPRUEBAN
         assertTrue("the checks are read", comprueban.size > 10)
         return comprueban.filter { f -> lista.count { Regex("""::$f\b""").containsMatchIn(it) } != 1 }
     }
@@ -734,7 +742,10 @@ class CryptoInventarioTest {
         val linea = "    \"mensajes\" to ::mensajes,\n"
         assertTrue("the line is there", linea in codigo)
         for (otra in listOf("", "    // $linea", linea + linea)) assertEquals(listOf("mensajes"), fueraDeLaLista(codigo.replace(linea, otra)))
-        assertEquals(listOf("nueva"), fueraDeLaLista("$codigo\nprivate fun nueva(): Boolean = true\n"))
+        for (nueva in listOf("private fun nueva(): Boolean = true", "private fun nueva() = true", "internal fun nueva(): Boolean {", "fun nueva() = conLosDos { a, b ->", "@Suppress(\"x\") internal inline fun nueva() = true")) {
+            assertEquals(nueva, listOf("nueva"), fueraDeLaLista("$codigo\n$nueva\n"))
+        }
+        assertTrue("the ones left out are still there", NO_COMPRUEBAN.all { Regex("""(?m)^private fun $it\(\)""").containsMatchIn(codigo) })
     }
 
     // --- R8-1 to R8-3: no native call on the main thread (design, §7.2) ---
