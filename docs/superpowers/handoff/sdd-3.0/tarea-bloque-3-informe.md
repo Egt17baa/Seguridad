@@ -170,6 +170,14 @@ En la CI #211 falló el caso `con_v3`. El APK con v2 y v3 se rechazaba por sus t
 - `WorkflowHardeningTest`, `NucleoFuenteTest` y `PublishedFilesNameNoModelTest`: 66 tests, 0 fallos. Los de `pruebaAbort`: 16, 0 fallos.
 - `./gradlew -p jvm-check test`, entero: 236 clases, 3232 tests, 0 fallos, 0 saltados.
 
+## 12. Los marcos de las pasadas buenas (R65-1)
+
+Cada pasada buena del puente exige de 1 a 19 marcos y escribe el número. El caso, con 0, 1, 19 y 20, es `WorkflowHardeningTest.aGoodRunOfTheBridgeCountsItsFrames`, en rojo antes del cambio: ejecuta el bucle real del guion con funciones simuladas.
+
+**En Android 13,** `marcos_del_nucleo` sobre los registros de las 7 pasadas buenas del punto 10 da como mucho 10, 10, 4 y 4 sin CheckJNI, y 10, 10 y 4 con él. El guion nuevo no se ha ejecutado en un emulador.
+
+**Límite, para el director:** `marcos_del_nucleo` cuenta todo lo que está en `base.apk`, también el código de la app de prueba. Del núcleo son 4 como mucho en las siete; los otros 6, cuando salen, son de la app. Una pila con marcos de la app y ninguno del núcleo pasaría el mínimo de 1. No hay ninguna así en los 22 registros. Para cerrarlo habría que contar solo las líneas `base.apk (offset`, en `comun.sh`, que no se toca ahora.
+
 ## Revisión experto-seguridad-cripto
 
 - Clave de la huella: con Android 13, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` y `setIsStrongBoxBacked` se llaman igual que antes (`BiometricVault.kt:141` y `:142`); su nivel lo dice `securityLevel` (`:154`). Desde la revisión, un test fija sus tres condiciones (`PlatformSourcesTest.kt:1136`). Sin cambio de alias, cifrado ni preferencias.
