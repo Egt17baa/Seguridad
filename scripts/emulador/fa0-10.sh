@@ -228,7 +228,11 @@ for checkjni in 0 1; do
     puente_solo "$ESPERA" "$([ "$checkjni" = 0 ] || echo -Xcheck:jni)"
     [ "$pid_y_checkjni" = "$pid $checkjni" ] || falla "$que: ART no lo tiene así."
     [ "$salida" = "$pid $checkjni"$'\n'"$pasos"$'\n'"$bien"$'\nsalida 0' ] || falla "$que: $(grep -x -E 'El puente falla: [[:alpha:] ,]+\.' <<< "$salida" || echo "no acaba bien"). Último paso: $paso. $(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida"), en $tardado s."
-    di "$que. $bien En $tardado s."
+    # R65-1: an error of memory from before the core would also end well.
+    marcos="$(marcos_del_nucleo "$pid")" || exit 1
+    mas="${marcos#* }"
+    [ "$mas" -ge 1 ] && [ "$mas" -lt 20 ] || falla "$que: acaba bien, pero con $mas marcos del núcleo en la pila como mucho: tenían que ser de 1 a 19. Sin ninguno, la memoria faltó antes de llegar al núcleo."
+    di "$que. $bien En $tardado s, con $mas marcos del núcleo en la pila como mucho."
 done
 
 # The control: the same with the search of the class turned off (prueba_abort.rs). `jni` calls itself again and again with the

@@ -1291,6 +1291,38 @@ class WorkflowHardeningTest {
         assertEquals("FALLA Step: tras 1 toques en «Button», no se sabe si ha llegado (window at 5 6)." to 1, tapped(0, covered = true))
     }
 
+    /** What the two good runs of the bridge in fa0-10.sh say, and their exit code, if the stacks have up to [frames] frames of the core. */
+    private fun goodRuns(frames: Int): Pair<String, Int> {
+        val loop = File(repo, "scripts/emulador/fa0-10.sh").readText().substringAfter("\nfor checkjni in 0 1; do\n").substringBefore("\ndone\n")
+        val script = """
+            set -euo pipefail
+            ESPERA=9; pasos=STEPS; bien=GOOD; paso=END; tardado=2; pid=7; checkjni=0
+            falla() { echo "FALLA @*"; exit 1; }
+            di() { echo "@*"; }
+            puente_solo() { pid_y_checkjni="7 @checkjni"; salida=@'7 '@checkjni@'\nSTEPS\nGOOD\nsalida 0'; }
+            marcos_del_nucleo() { [ "@1" = 7 ]; echo "0 $frames"; }
+            for checkjni in 0 1; do
+        """.trimIndent().replace("@", "${'$'}") + "\n$loop\ndone\n"
+        val p = ProcessBuilder("bash").redirectErrorStream(true).start()
+        p.outputStream.use { it.write(script.toByteArray()) }
+        return p.inputStream.bufferedReader().readText().trim() to p.waitFor()
+    }
+
+    /** R65-1: with no frame of the core, the memory ran out before it; with 20, it is the recursion of the control. */
+    @Test
+    fun aGoodRunOfTheBridgeCountsItsFrames() {
+        for (n in listOf(1, 19)) {
+            val (says, code) = goodRuns(n)
+            assertEquals(says, 0, code)
+            assertEquals(says, 2, says.lines().count { "GOOD" in it && Regex("""\b$n marcos del núcleo""").containsMatchIn(it) })
+        }
+        for (n in listOf(0, 20)) {
+            val (says, code) = goodRuns(n)
+            assertEquals("$n: $says", 1, code)
+            assertTrue(says, says.startsWith("FALLA El puente, con CheckJNI a 0: acaba bien, pero con $n marcos del núcleo") && says.lines().size == 1)
+        }
+    }
+
     /**
      * What the emulator scripts must keep: no screenshots, the public key only, the controls first and the «after» as strict
      * as R6-4 asks. logcat only inside [detectors], whole lines, and only numbers leave.
