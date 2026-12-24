@@ -19,6 +19,10 @@ from pathlib import Path
 MAGIA = b"APK Sig Block 42"
 V2, RELLENO = 0x7109871A, 0x42726577
 PAGINA = 4096
+# The lowest Android apksigner looks at the signature for. By itself it takes the APK's minSdk and, from 28 on, with a v3 there it
+# neither checks the v2 nor speaks of it. From 26 on, the lowest of what was published before 3.0, it looks at both; what is
+# asked of the later ones is asked too.
+DESDE = "26"
 
 
 class Ilegible(Exception):
@@ -120,7 +124,7 @@ def contenido(sin_firmar, firmado):
 def firma(firmado, huella, herramientas):
     """The problems of the signature, as apksigner and zipalign see them."""
     males = []
-    p = subprocess.run([str(herramientas / "apksigner"), "verify", "--verbose", "--print-certs", firmado], capture_output=True, text=True, check=False)
+    p = subprocess.run([str(herramientas / "apksigner"), "verify", "--verbose", "--print-certs", "--min-sdk-version", DESDE, firmado], capture_output=True, text=True, check=False)
     if p.returncode != 0:
         males.append("apksigner no da por buena la firma")
     esquemas = dict(re.findall(r"^Verified using v([\d.]+) scheme .*: (true|false)$", p.stdout, re.MULTILINE))

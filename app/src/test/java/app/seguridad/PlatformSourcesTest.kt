@@ -1208,11 +1208,19 @@ class PlatformSourcesTest {
         return (old + unread.findAll(code)).map { it.value }.toList()
     }
 
-    /** The API level [operand] names: a number, a Build.VERSION_CODES or the constant of «Transparente»; null for anything else. */
+    /**
+     * The names [androidVersion] knows, written here: jvm-check compiles this class without Android's classes and without ui/.
+     * WallpaperWindowTest ties TRANSPARENT_MIN_SDK to 34.
+     */
+    private val androidVersions = mapOf(
+        "O" to 26, "O_MR1" to 27, "P" to 28, "Q" to 29, "R" to 30, "S" to 31, "S_V2" to 32, "TIRAMISU" to 33,
+        "UPSIDE_DOWN_CAKE" to 34, "VANILLA_ICE_CREAM" to 35, "BAKLAVA" to 36,
+    )
+
+    /** The API level [operand] names: a number, a Build.VERSION_CODES of the table or the constant of «Transparente»; null for anything else. */
     private fun androidVersion(operand: String): Int? = operand.toIntOrNull() ?: when {
-        operand == "TRANSPARENT_MIN_SDK" -> app.seguridad.ui.theme.TRANSPARENT_MIN_SDK
-        "VERSION_CODES." in operand ->
-            runCatching { android.os.Build.VERSION_CODES::class.java.getField(operand.substringAfterLast('.')).getInt(null) }.getOrNull()
+        operand == "TRANSPARENT_MIN_SDK" -> 34
+        "VERSION_CODES." in operand -> androidVersions[operand.substringAfterLast('.')]
         else -> null
     }
 
