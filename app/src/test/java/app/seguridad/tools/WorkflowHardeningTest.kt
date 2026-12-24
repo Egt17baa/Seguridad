@@ -1370,7 +1370,12 @@ class WorkflowHardeningTest {
         needs(
             "campo-pantalla.sh", "\ncomienza \"\$apk\"\n", "for vez in 1 2 3; do\n    b8_nodo\n    b9_dialogo_y_b8_eventos\n    vuelve\n    vacia_componiendo\n    giro\n",
             "\ncon_talkback\n", "fallo \"B8, el control de los eventos\"", "[ \"\$malos\" -eq 0 ] || fallo", "[ \"\${BASH_REMATCH[2]}\" -le 16000 ] || fallo",
-            "espera_que accesibilidad apagada", "pm grant", "\ncuenta_fallos \"El campo no convive como se espera\"\n",
+            "espera_que accesibilidad apagada", "pm grant",
+            // CI #209: only Android 13's dump may say no name, and the view always has to say it, and that it is this one.
+            "    [ \"\$dicho\" = \"\$5\" ] || fallo \"\$1\" \"la vista da: ", "    pide foco || true\n    [ \"\$dicho\" = \"\${PROPIOS[\$2]}\" ] || fallo \"\$1\" ",
+            "\nen_el_volcado=\"con su nombre\"\nif [ \"\$(adb_ shell getprop ro.build.version.sdk | tr -d '\\r')\" = 33 ]; then en_el_volcado=\"el volcado no dice nombres\"; fi\n",
+            "suyo=\"password, focusable, \$en_el_volcado\" acciones=\"clave editable enfocable nombre pegar poner\"\n",
+            "\ncuenta_fallos \"El campo no convive como se espera\"\n",
         )
         needs("campo.sh", "if [ \"\$todos\" -eq 0 ]; then fallo ", "elif [ \"\$malos\" -gt 0 ]; then fallo ", "py cierres ")
         // CI #197: a screen that could not be read is not one without the app, and it says why in words of its own.
@@ -1813,6 +1818,9 @@ class WorkflowHardeningTest {
             "llega ordena \$n || { fallo" to "ordena \$n || { true",
             "\n        if oye \"De Android\"; then\n" to "\n        if true; then\n",
             "\ncon_talkback\n" to "\n",
+            "sdk | tr -d '\\r')\" = 33 ]" to "sdk | tr -d '\\r')\" != 1 ]",
+            "enfocable nombre pegar poner\"\n" to "enfocable pegar poner\"\n",
+            "[ \"\$dicho\" = \"\$5\" ] || fallo" to "true || fallo",
             "\nmira_cierres\n" to "\n",
             "\ncuenta_fallos " to "\ntrue ",
         )) assertTrue(from, emulatorScripts(without("campo-pantalla.sh", from, to)).isNotEmpty())
