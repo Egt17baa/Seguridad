@@ -131,7 +131,6 @@ internal const val PROVOCAR_ABORTO = "Abortar con la guarda"
 internal const val PROVOCAR_NULO = "Escribir en nulo con la guarda"
 internal const val PROVOCAR_TRAMPA = "Ejecutar la trampa con la guarda"
 internal const val COMPROBAR_ART = "Comprobar ART"
-internal const val COMPROBAR_PUENTE = "Comprobar el puente"
 internal const val LEER = "Leer el informe"
 internal const val SIN_ANDROID_12 = "Esta prueba necesita Android 12 o más: antes, Android no da a la app el informe de su cierre."
 internal const val SIN_NUCLEO = "El núcleo no se ha cargado en este móvil, así que no se puede provocar el cierre."
@@ -143,9 +142,17 @@ internal const val LEYENDO = "Leyendo el informe…"
 internal const val COMPROBANDO = "Comprobando ART…"
 internal const val ART_BIEN = "ART sigue bien con la guarda: el acceso a nulo, la pila desbordada y el recolector."
 internal const val ART_MAL = "ART falla con la guarda: "
-internal const val COMPROBANDO_PUENTE = "Comprobando el puente…"
 internal const val PUENTE_BIEN = "El puente va bien: el montón lleno y las excepciones pendientes."
 internal const val PUENTE_MAL = "El puente falla: "
+
+// The steps of PuenteSolo, one per line: with no result, fa0-10.sh says the last one it saw.
+internal const val PASO_ANTES = "antes de llenar el montón"
+internal const val PASO_LLENANDO = "llenando el montón"
+internal const val PASO_LLENO = "montón lleno, dentro del núcleo"
+internal const val PASO_SUELTO = "montón suelto"
+internal const val PASO_EXCEPCIONES = "excepciones pendientes"
+internal const val PASO_FIN = "fin de los pasos"
+internal val PASOS = listOf(PASO_ANTES, PASO_LLENANDO, PASO_LLENO, PASO_SUELTO, PASO_EXCEPCIONES, PASO_FIN)
 
 /**
  * What the core does in each mode of [app.seguridad.nucleo.NucleoNativo.probarAbort], with the numbers of

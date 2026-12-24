@@ -63,12 +63,14 @@ compara() {
     fi
 }
 
+# One test of each is enough: it resolves the same as all of them, and AvisosOsvTest reads the two files, which are empty here.
 cd "$clon"
 GRADLE_USER_HOME="$destino/cache-app" ./gradlew --write-verification-metadata sha256 help :app:assembleRelease :app:lintRelease \
-  :app:testDebugUnitTest :app:checkLicense :app:bundleRelease :app:assembleDebug :app:lintDebug -PfirmaDePrueba=true \
+  :app:testDebugUnitTest --tests 'app.seguridad.tools.AppNameTest' :app:checkLicense :app:bundleRelease :app:assembleDebug :app:lintDebug \
+  :app:testPruebaCampoUnitTest --tests 'app.seguridad.pruebacampo.*' :app:assemblePruebaCampo -PfirmaDePrueba=true \
   --no-daemon --max-workers=1 || falla "Gradle ha fallado en la app: no se ha comparado nada."
 compara "${archivos[0]}"
-GRADLE_USER_HOME="$destino/cache-jvm" ./gradlew -p jvm-check --write-verification-metadata sha256 help test --no-daemon --max-workers=1 || falla "Gradle ha fallado en jvm-check: su archivo no se ha comparado."
+GRADLE_USER_HOME="$destino/cache-jvm" ./gradlew -p jvm-check --write-verification-metadata sha256 help test --tests 'app.seguridad.tools.AppNameTest' --no-daemon --max-workers=1 || falla "Gradle ha fallado en jvm-check: su archivo no se ha comparado."
 compara "${archivos[1]}"
 
 [ "$iguales" = true ] || exit 1

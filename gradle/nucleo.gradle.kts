@@ -29,6 +29,11 @@ val cargoHost = tasks.register<Exec>("cargoHost") {
 tasks.withType<Test>().configureEach {
     dependsOn(cargoHost)
     systemProperty("java.library.path", File(nucleoDir, "target/jvm/debug").path)
+    // 3.0, part 2 (R1-1 of its audit): with AVX-512, the JVM's second compiler gets the oracle's `verifySignedText` wrong now and
+    // then, and it refuses a good signature: a false red, or a false green where a refusal is expected (tarea-2.14-informe.md).
+    // Without AVX-512 it does not happen. On another processor, where that is not known, without that compiler. Only the tests:
+    // the measurements (jvm-check, `medidas`) keep the JVM as it is, or their times would not be true.
+    jvmArgs(if (System.getProperty("os.arch") in listOf("amd64", "x86_64")) "-XX:UseAVX=2" else "-XX:TieredStopAtLevel=1")
 }
 
 // Task 0.6: the .so of the APK, for the three ABIs, with 16 KB pages. Only the packaging tasks depend on it (never the

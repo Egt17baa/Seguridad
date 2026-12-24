@@ -103,6 +103,7 @@ La CI #198 dio rojo en `emulador`: «ART falla con la guarda: espacios». La lis
 - La excepción de la JVM es una constante con un solo valor (`EspaciosDeAndroid.kt`). La usan `CaracterizacionTest.sg1` y `TextoDiferencialTest.espaciosDeKotlin`, y falla sola si cambia uno de los dos lados.
 - Los once casos de la tabla son tests: `elEspacioQueSoloQuitaAndroid`, en `TextoDiferencialTest` y en `FirmasDiferencialTest`. El oráculo no se ha tocado.
 - **Medido en Android 16 (CI #200, emulador x86_64, sobre `35f63e44`, antes del arreglo):** «solo Android: U+180E; solo el núcleo: ninguno», en las 65 536 unidades. Se cumple la condición de R35-1.
+- **Medido otra vez con la lista corregida (CI #201):** ninguna diferencia.
 - **Sin medir en Android 13.** `ComprobarArt` nombra los caracteres que difieran, para verlo cuando corra en la API 33 (R34-4).
 
 ## Inventario de las funciones de la plataforma (R35-2, 23-12-2026)
@@ -123,9 +124,9 @@ Qué funciones de Java o de Android usaba la 2.1.2 en lo que hoy hace el núcleo
 | `lastIndexOf`, `replace`, `substring` | El bloque firmado | No hace falta: comparan unidades, sin tablas |
 | Cifrados, KDF, resúmenes y firmas | Todo | Fuera de la regla: son primitivas y tienen sus vectores |
 
-Sigue en Kotlin, y por eso no puede cambiar: buscar el `SG1:` dentro de un texto, los espacios de mensajes, tarjetas y claves en hexadecimal, los nombres de archivo, el JSON y el Base64 de la bóveda.
+Sigue en Kotlin, y por eso no puede cambiar: buscar el `SG1:` dentro de un texto, los espacios de mensajes, tarjetas y claves en hexadecimal, los nombres de archivo, el JSON y el Base64 de la bóveda. También el UTF-8 **no** estricto (`toByteArray` y `toString(UTF_8)`), que cambia lo que no vale en vez de rechazarlo: el texto de un `SG1:` (`Crypto.kt:443` y `:489`), el nombre de un `.sgenc` (`FileCrypto.kt:95` y `:167`) y los datos asociados de la bóveda (`Vault.kt:225`) (R1-4).
 
-**Sin medir todavía en Android:** las tres comprobaciones de `plataformaDistinta` y la de los espacios con la lista ya corregida. Las respuestas de la JVM están fijadas en `InformeDeCierreTest.laPlataformaDeLaJvm`. En API 33, después de la parte 2 (R34-4).
+**Medido en Android 16 (CI #201, emulador x86_64):** bien las tres comprobaciones de `plataformaDistinta` y la de los espacios con la lista ya corregida. `fa0-10.sh` solo sigue si sale `ART_BIEN`, y `comprobarArt` solo lo da si las dos van bien. Las respuestas de la JVM están fijadas en `InformeDeCierreTest.laPlataformaDeLaJvm`. **Sin medir en Android 13**, después de la parte 2 (R34-4).
 
 ## Revisión experto-seguridad-cripto
 

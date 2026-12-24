@@ -80,6 +80,12 @@ Añadido por mi cuenta, en la línea de I-2: fuera de borde a borde, si la fila 
 - **Sin descargas al ejecutar:** las dos imágenes de Android las trae Gradle, comprobadas, y Robolectric va en modo sin red.
 - **Bouncy Castle sigue en 1.87** en esos tests.
 - **Las sumas que faltaban,** contrastadas con las que publica Maven Central (23-12-2026): por SHA-256, el POM de Tomcat, `guava-33.7.2-android.jar` y el POM de `snakeyaml` 2.7; por SHA-512, el `.jar` de Tomcat. Las cuatro coinciden con `verification-metadata.xml` (la del `.jar`, a través del archivo que tiene ese SHA-256).
+- **Dos sumas que faltaban (CI #206).** Con la caché de Gradle ya llena, aquí no se veía: hay POM que Gradle no vuelve a leer y entonces no comprueba. En la CI, con la caché vacía, sí.
+  - `bc-jdk18on-bom` 1.86.2 es la lista de versiones de Bouncy Castle que declara `robolectric` 4.18.1, no una biblioteca. `bcprov-jdk18on` se queda en 1.87. `guava-parent` 33.7.2-jre es el POM padre de la Guava que trae Robolectric.
+  - Comparadas las 211 configuraciones de `:app` antes de Robolectric y ahora, solo cambian las de los tests de `pruebaCampo`. Ni el APK ni los demás tests cambian de versión.
+  - Las dos sumas coinciden con el `.sha256` que publica Maven Central.
+  - **Para que no vuelva a pasar:** `scripts/regenerar-metadatos.sh` y la orden del README, que son la receta con la caché vacía, no incluían las tareas de `pruebaCampo`; ahora sí. Después de tocar una dependencia, también solo de tests, se ejecuta esa receta antes de lanzar la CI.
+  - Al probarla salió otro fallo, anterior: el guion vacía los dos archivos y `AvisosOsvTest` los lee, así que siempre acababa en rojo. Ahora corre solo un test de `debug`, uno de `jvm-check` y los del campo: las dependencias que resuelve son las mismas. Con esas órdenes, los dos archivos de sumas salen de cero idénticos, byte a byte (el de `jvm-check`, probado aparte).
 - **Tiempo:** unos 50 s más de tests en `prueba-campo`, y la descarga de unos 550 MB, que aquí no se ha medido.
 - `isIncludeAndroidResources` vale para todas las variantes: los tests de `debug` preparan también sus recursos. El APK no cambia.
 

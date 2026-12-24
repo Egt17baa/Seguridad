@@ -1190,13 +1190,15 @@ class WorkflowHardeningTest {
         }
     }
 
-    /** CSI-1 of the review of task 1.6: what reads each trace of a crash report; the last one is the only use of logcat. */
+    /** CSI-1 of the review of task 1.6: what reads each trace of a crash report. The last two are the only uses of logcat: a count, and
+     * (Z2-1 of the audit of part 2) two counts of the process of the test program, which pass only if they are two numbers. */
     private val detectors = listOf(
         "hay_tombstones() { cuenta \"los tombstones\" 'f=\"\$(ls /data/tombstones/)\" && echo \"\$f\" | grep -c .'; }",
         "tombstones_de() { cuenta \"los tombstones de \$1\" \"ls /data/tombstones/ > /dev/null && grep -r -l -F \$1 /data/tombstones/ | grep -c .\"; }",
         "en_dropbox() { cuenta \"las entradas de DropBox\" 'f=\"\$(ls /data/system/dropbox/)\" && echo \"\$f\" | grep -c SYSTEM_TOMBSTONE'; }",
         "senales_fatales() { cuenta \"las líneas del registro\" \"logcat -d -b main,crash > /data/local/tmp/registro && [ -s /data/local/tmp/registro ] && " +
             "grep -a -c 'Fatal signal .* pid \$1 ' /data/local/tmp/registro; rm -f /data/local/tmp/registro\"; }",
+        "marcos_del_nucleo() { local m; m=\"\$(adb_ shell \"logcat -d -v threadtime --pid=\$1 | awk 'function c(t) { if (n[t]) { if (!a || n[t] < a) a = n[t]; if (n[t] > m) m = n[t] } n[t] = 0 } match(\\\$0, /native: #[0-9]+/) { k = substr(\\\$0, RSTART + 9, RLENGTH - 9) + 0; if (k <= p[\\\$4]) c(\\\$4); p[\\\$4] = k; if (\\\$0 ~ /\\/base\\.apk/) n[\\\$4]++ } END { for (t in n) c(t); print a + 0, m + 0 }'\" | tr -d '\\r')\" || m=\"\"; [[ \"\$m\" =~ ^[0-9]+\\ [0-9]+\$ ]] || falla \"El recuento de marcos no son dos cifras.\"; echo \"\$m\"; }",
     )
 
     /**
@@ -1213,15 +1215,41 @@ class WorkflowHardeningTest {
         done
     """.trimIndent().replace("@", "${'$'}")
 
+    /** What `marcos_del_nucleo` says of [log], with a false adb that reads it from its input. */
+    private fun framesOf(log: String): String {
+        val line = File(repo, "scripts/emulador/comun.sh").readLines().single { it.startsWith("marcos_del_nucleo() {") }
+        val script = "falla() { exit 1; }\nadb_() { sh -c \"\${2/logcat -d -v threadtime --pid=7/cat}\"; }\n$line\nmarcos_del_nucleo 7\n"
+        val p = ProcessBuilder("bash", "-c", script).redirectErrorStream(true).start()
+        p.outputStream.use { it.write(log.toByteArray()) }
+        return p.inputStream.bufferedReader().readText().trim().also { assertEquals(it, 0, p.waitFor()) }
+    }
+
+    /** I-3 of the last review of zone 1: with their first lines lost in the log, six stacks of 4 frames are not one of 24. */
+    @Test
+    fun theFramesOfTwoStacksAreNeverAdded() {
+        fun stack(core: Int, thread: Int = 9, first: Int = 0) = (first..core + 5).joinToString("") { n ->
+            val so = if (n in 4 until 4 + core) "/data/app/x/base.apk (offset 1000)" else "/apex/com.android.art/lib64/libart.so"
+            "12-23 19:23:44.088     7  %4d W app_process64:   native: #%02d pc 00107f54  %s\n".format(thread, n, so)
+        }
+        assertEquals("4 4", framesOf(stack(4).repeat(6)))
+        assertEquals("4 4", framesOf(stack(4, first = 1).repeat(6)))
+        assertEquals("4 4", framesOf((1..6).joinToString("") { stack(4, thread = it, first = 1) }))
+        // Two threads at the same time, line by line.
+        assertEquals("4 9", framesOf(stack(4, 1).lines().zip(stack(9, 2).lines()).joinToString("\n") { (a, b) -> "$a\n$b" } + "\n" + stack(9, 2)))
+        assertEquals("4 24", framesOf(stack(4) + stack(9) + stack(24)))
+        assertEquals("4 114", framesOf(stack(4) + stack(114)))
+        assertEquals("0 0", framesOf(""))
+    }
+
     /**
      * What the emulator scripts must keep: no screenshots, the public key only, the controls first and the «after» as strict
-     * as R6-4 asks. logcat only inside the count of one process's «Fatal signal» lines, whose number is all that leaves.
+     * as R6-4 asks. logcat only inside [detectors], whole lines, and only numbers leave.
      */
     private fun emulatorScripts(all: Map<String, String>): List<String> {
         val problems = mutableListOf<String>()
         val code = all.mapValues { (_, s) -> s.lines().filterNot { it.trimStart().startsWith("#") }.joinToString("\n") }
         for ((name, s) in code) {
-            if ("logcat" in s.replace(detectors.last(), "")) problems += "$name uses logcat"
+            if ("logcat" in detectors.fold(s) { t, d -> t.replace(d, "") }) problems += "$name uses logcat"
             for (bad in listOf("screencap", "screenrecord", "bugreport", "set -x")) if (bad in s) problems += "$name uses $bad"
             if (name.endsWith(".sh") && name != "comun.sh" && "set -euo pipefail" !in s) problems += "$name without set -euo pipefail"
         }
@@ -1248,7 +1276,7 @@ class WorkflowHardeningTest {
             "fa0-10.sh", "py autoprueba", "comprobar_apk", "for n in 1 2 3; do", "\" reason=5 \"",
             "falla \"Control \$n: «no encontrado» sin control positivo.", "detectores_ven \"Control \$n\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
             "[ \"\$estado\" = \"x86_64: [status=speed]\" ] || falla", "\"PROVOCAR_ABORTO 6\" \"PROVOCAR_NULO 11\" \"PROVOCAR_TRAMPA 4\"",
-            "sin_informe \"\$que\" \"\$paquete\" \"\$pid\" \"\$senal\" \"\$dropbox\"", "compile -m speed -f", "falla \"ART: no sale el resultado bueno", "!= \"pila=0 monton=0 registro=0 app=1\" ] || falla",
+            "sin_informe \"\$que\" \"\$paquete\" \"\$pid\" \"\$senal\" \"\$dropbox\"", "compile -m speed -f", "falla \"ART: no sale el resultado bueno", "[ \"\$paso\" = \"\$lleno\" ] || falla", "[ \"\$mas\" -ge 20 ] || falla", "[ \"\$pid_y_checkjni\" = \"\$pid \$checkjni\" ] || falla", "!= \"pila=0 monton=0 registro=0 app=1\" ] || falla",
             "[ \"\$app\" = \"\$cuenta\" ] || falla",
         )
         needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
@@ -1583,6 +1611,14 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("fa0-10.sh", "falla \"Control \$n: «no encontrado»", "di \"Control \$n: «no encontrado»")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-08.sh", "instala \"\$sin\"", "true \"\$sin\"")).isNotEmpty())
         assertTrue(emulatorScripts(without("esperar.sh", "echo \"Emulador listo.\"", "adb_ logcat -d")).isNotEmpty())
+        // Z2-1: another line of logcat, and that one without its process or without its closed list.
+        val marcos = detectors.last()
+        for ((from, to) in listOf(" --pid=\$1" to "", "[[ \"\$m\" =~ ^[0-9]+\\ [0-9]+\$ ]] || falla" to "true || falla", "awk '" to "cat; awk '")) {
+            assertTrue(from, from in marcos)
+            assertTrue(from, emulatorScripts(without("comun.sh", marcos, marcos.replace(from, to))).any { "uses logcat" in it })
+        }
+        assertTrue(emulatorScripts(scripts + ("comun.sh" to scripts.getValue("comun.sh") + marcos.replace("() {", "_otra() {") + "\n")).isNotEmpty())
+        assertTrue(emulatorScripts(without("fa0-10.sh", "[ \"\$mas\" -ge 20 ] || falla", "true || falla")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "    sleep 20\n", "")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "grep -a -c 'Fatal signal", "grep -a 'Fatal signal")).isNotEmpty())
         assertTrue(emulatorScripts(without("comun.sh", "[ \"\$n\" = \"\$5\" ] || falla", "true || falla")).isNotEmpty())

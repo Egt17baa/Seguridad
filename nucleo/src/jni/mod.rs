@@ -808,7 +808,14 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     // Z2-1: con el montón de Java lleno, `jni` 0.22.4 busca esta clase para saber qué ha fallado; si la busca entonces por
     // primera vez, tampoco cabe, y se llama a sí mismo hasta agotar la pila. Buscada aquí se queda para todo el proceso, en
     // un `OnceLock` estático con una referencia global (`jni-macros`, `bind_java_type.rs`), y no solo para este hilo.
-    <JOutOfMemoryError as Reference>::lookup_class(env, &LoaderContext::None)?;
+    // Solo en la prueba, y si se le pide, no se busca: es el control de que hace falta.
+    #[cfg(feature = "prueba-abort")]
+    let buscar = !crate::prueba_abort::sin_busqueda();
+    #[cfg(not(feature = "prueba-abort"))]
+    let buscar = true;
+    if buscar {
+        <JOutOfMemoryError as Reference>::lookup_class(env, &LoaderContext::None)?;
+    }
     let clase = env.find_class(jni_str!("app/seguridad/nucleo/NucleoNativo"))?;
     let excepcion = env.find_class(jni_str!("app/seguridad/nucleo/NucleoException"))?;
     let excepcion = env.new_global_ref(excepcion)?;

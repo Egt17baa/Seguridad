@@ -14,11 +14,11 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Part 2, Z2-1 and Z2-2 of its audit: the bridge itself on ART. A Java exception pending when the core throws its own (CheckJNI
- * closes the process if it is not cleared first), and the app's heap full to its last bytes when a result has to come out (`jni` called
- * itself until the stack ran out). A failure of either closes the process, so there is no line. The heap goes first: that search
- * of `jni` only failed the first time in a process.
+ * closes the process if it is not cleared first), and the app's heap full when a result has to come out (`jni` called itself until
+ * the stack ran out). A failure of either closes the process, so there is no line. The heap goes first: that search of `jni` only
+ * failed the first time in a process. [paso] gets each step (`PASO_…`), so a run with no result says where it was.
  */
-internal fun comprobarPuente(): String {
+internal fun comprobarPuente(paso: (String) -> Unit): String {
     val clave = ByteArray(32)
     val nonce = ByteArray(12)
     val nada = ByteArray(0)
@@ -31,12 +31,40 @@ internal fun comprobarPuente(): String {
     }
     val mal = mutableListOf<String>()
     val datos = ByteArray(1 shl 20)
-    // Every class of both paths, those of each `catch` too, loaded before the heap is full.
+    // Every class of both paths, those of each `catch` too, the text of the step and the call itself: all made before the heap is
+    // full. ART makes the String of a constant the first time it is used, and then it would not fit.
+    val dentro = StringBuilder(PASO_LLENO).toString()
+    val sella: () -> Unit = { sellar(datos) }
+    // Android's own threads, those of its finalizers, also need memory then: they fail, or take more than their limit, and their
+    // error would close the app, which is not what is checked here. Only while the heap is full.
+    val anterior = Thread.getDefaultUncaughtExceptionHandler()
+    val deAndroid = Thread.currentThread().threadGroup?.parent
+    val sinCerrar = Thread.UncaughtExceptionHandler { hilo, e ->
+        if (e !is OutOfMemoryError && (deAndroid == null || hilo.threadGroup !== deAndroid)) anterior?.uncaughtException(hilo, e)
+    }
+    paso(PASO_ANTES)
     if (sellar(nada) != 16 || !faltaMemoria { NucleoNativo.probarError(2) } || !faltaMemoria { throw OutOfMemoryError() } || faltaMemoria { }) mal += "antes"
-    if (!sinSitio { sellar(datos) }) mal += "montón lleno"
+    if (Lleno().llenar(0)) mal += "el tope de tiempo"
+    val lleno = Lleno()
+    paso(PASO_LLENANDO)
+    Thread.setDefaultUncaughtExceptionHandler(sinCerrar)
+    if (lleno.llenar(TOPE_DE_LLENAR)) {
+        paso(dentro)
+        val bien = faltaMemoria(sella)
+        // Before anything else: nothing works well with the heap full.
+        lleno.soltar()
+        paso(PASO_SUELTO)
+        if (!bien) mal += "montón lleno"
+    } else {
+        lleno.soltar()
+        mal += "no se llena a tiempo"
+    }
     if (sellar(datos) != datos.size + 16) mal += "después del montón lleno"
+    Thread.setDefaultUncaughtExceptionHandler(anterior)
+    paso(PASO_EXCEPCIONES)
     if (codigo(5) != Codigo.SIN_MEMORIA) mal += "OutOfMemoryError pendiente"
     if (codigo(6) != Codigo.INTERNO) mal += "otra excepción pendiente"
+    paso(PASO_FIN)
     return if (mal.isEmpty()) PUENTE_BIEN else PUENTE_MAL + mal.joinToString() + "."
 }
 
@@ -50,22 +78,40 @@ private fun faltaMemoria(f: () -> Unit): Boolean = try {
     true
 }
 
-/** [faltaMemoria] with the app's heap full to blocks of a few bytes. */
-private fun sinSitio(f: () -> Unit): Boolean {
-    // A chain of arrays, each one with the one before inside, so nothing else is needed to keep them.
-    var cadena: Array<Any?>? = null
-    var n = 1 shl 18
-    while (n > 0) {
-        try {
-            while (true) cadena = arrayOfNulls<Any?>(n).also { it[0] = cadena }
-        } catch (_: OutOfMemoryError) {
-            n = n shr 1
+/** Nanoseconds: 60 s, less than what fa0-10.sh waits, so the app itself says that it could not fill it. */
+private const val TOPE_DE_LLENAR = 60_000_000_000L
+
+private class Bloque(@JvmField val datos: ByteArray?, @JvmField val antes: Bloque?)
+
+/**
+ * The app's heap, full. In blocks of bytes, which ART's collector does not look into: with arrays of references it read the
+ * 192 MB in each collection, about three for each size, and in the run #201 it had not finished in 90 s. Two sizes and the
+ * blocks themselves are enough: with less than 1 % free, ART refuses whatever needs a new piece of the heap.
+ */
+private class Lleno {
+    @Volatile
+    private var cadena: Bloque? = null
+
+    /** Whether it was full before [tope] nanoseconds. */
+    fun llenar(tope: Long): Boolean {
+        val hasta = System.nanoTime() + tope
+        for (n in TAMANOS) {
+            try {
+                while (System.nanoTime() < hasta) cadena = Bloque(if (n > 0) ByteArray(n) else null, cadena)
+                return false
+            } catch (_: OutOfMemoryError) {
+                // This size does not fit any more: the next one.
+            }
         }
+        return true
     }
-    val bien = faltaMemoria(f)
-    // Read after the call, so it is alive during it.
-    return bien && cadena != null
+
+    fun soltar() {
+        cadena = null
+    }
 }
+
+private val TAMANOS = intArrayOf(1 shl 20, 1 shl 14, 0)
 
 /** The three checks, [espaciosDistintos] and [plataformaDistinta], each with its name for the line. A process that closes has failed too: there is no line then. */
 internal fun comprobarArt(): String {

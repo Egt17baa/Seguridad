@@ -15,7 +15,7 @@
 #    of the detectors sees anything (sin_informe in comun.sh). The app must say the same.
 # 3. ART, with the app compiled ahead of time: null accesses, stack overflows and collections still work under the guard.
 # 4. The bridge on ART (Z2-1 and Z2-2 of the audit of part 2), without and with CheckJNI: the heap full, and an exception
-#    pending when the core throws its own.
+#    pending when the core throws its own. Then its control, without what fixes Z2-1.
 # 5. For information only: whether the report comes back with debug.ignoreappsignalhandler, for who debugs.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
@@ -162,22 +162,48 @@ espera_texto "$bien" || falla "ART: no sale el resultado bueno ($(py empieza "$t
 di "$bien"
 adb_ shell am force-stop "$paquete"
 
-puente="$(texto_de COMPROBAR_PUENTE "$fuente")"
 bien="$(texto_de PUENTE_BIEN "$fuente")"
+lleno="$(texto_de PASO_LLENO "$fuente")"
+pasos="$(for n in PASO_ANTES PASO_LLENANDO PASO_LLENO PASO_SUELTO PASO_EXCEPCIONES PASO_FIN; do texto_de "$n" "$fuente"; done)"
+instalado="$(adb_ shell pm path "$paquete" | tr -d '\r' | sed -n 's/^package://p')"
+[[ "$instalado" =~ ^/data/app/[^\ \']+/base\.apk$ ]] || falla "El puente: no se sabe dónde está el APK de prueba."
+memoria="$(adb_ shell getprop dalvik.vm.heapgrowthlimit | tr -d '\r')"
+[[ "$memoria" =~ ^[0-9]+m$ ]] || falla "El puente: no se sabe cuánta memoria da Android a una app."
+
+# puente_solo <seconds> <option of ART>: PuenteSolo (pruebaAbort) in a process of its own, with no screen, the memory of an app and
+# the core of the APK. It leaves $salida, all it wrote; $pid_y_checkjni; $paso, the last step it knows, and $tardado.
+puente_solo() {
+    local inicio=$SECONDS
+    salida="$(ADB_TOPE=$(($1 + 30)) adb_ shell "CLASSPATH=$instalado timeout -s KILL $1 app_process64 -Xmx$memoria $2 / app.seguridad.pruebaabort.PuenteSolo '$instalado!/lib/x86_64/libclavero_nucleo.so' 2> /dev/null; echo \"salida \$?\"" | tr -d '\r')" || true
+    tardado=$((SECONDS - inicio))
+    pid_y_checkjni="$(sed -n 1p <<< "$salida")"
+    pid="${pid_y_checkjni%% *}"
+    [[ "$pid" =~ ^[0-9]+$ ]] || falla "$que: no arranca."
+    paso="$(grep -x -F -e "$pasos" <<< "$salida" | tail -n 1)" || paso="ninguno"
+}
+adb_ shell am force-stop "$paquete"
+adb_ shell setprop debug.clavero.sinbusqueda 0
 for checkjni in 0 1; do
     que="El puente, con CheckJNI a $checkjni"
-    adb_ shell setprop debug.checkjni "$checkjni"
-    [ "$(adb_ shell getprop debug.checkjni | tr -d '\r')" = "$checkjni" ] || falla "$que: no se ha podido poner."
-    abre
-    espera_texto "$puente" || falla "$que: no sale el botón «$puente»."
-    pid="$(pid_de "$paquete")"
-    toca "$puente"
-    espera_texto "$bien" || falla "$que: no sale el resultado bueno ($(py empieza "$trabajo/ui.xml" "$paquete" "El puente falla" 2> /dev/null || echo "sin resultado"); $(marca_de "$(ultimo_cierre "$paquete")"))."
-    [ "$(pid_de "$paquete")" = "$pid" ] || falla "$que: la app de prueba se ha cerrado."
-    di "$que. $bien"
-    adb_ shell am force-stop "$paquete"
+    puente_solo "$ESPERA" "$([ "$checkjni" = 0 ] || echo -Xcheck:jni)"
+    [ "$pid_y_checkjni" = "$pid $checkjni" ] || falla "$que: ART no lo tiene así."
+    [ "$salida" = "$pid $checkjni"$'\n'"$pasos"$'\n'"$bien"$'\nsalida 0' ] || falla "$que: $(grep -x -E 'El puente falla: [[:alpha:] ,]+\.' <<< "$salida" || echo "no acaba bien"). Último paso: $paso. $(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida"), en $tardado s."
+    di "$que. $bien En $tardado s."
 done
-adb_ shell setprop debug.checkjni 0
+
+# The control: the same with the search of the class turned off (prueba_abort.rs). `jni` calls itself again and again with the
+# heap full, so the call never comes back, and the stack that ART writes with each error has five more frames of the core each time;
+# without the recursion there are four.
+que="El puente, sin buscar antes la clase"
+adb_ shell setprop debug.clavero.sinbusqueda 1
+[ "$(adb_ shell getprop debug.clavero.sinbusqueda | tr -d '\r')" = 1 ] || falla "$que: no se ha podido poner."
+puente_solo "$ESPERA" ""
+adb_ shell setprop debug.clavero.sinbusqueda 0
+[ "$paso" = "$lleno" ] || falla "$que: tenía que quedarse en «$lleno» y el último paso es «$paso». Sin este control, que la otra pase no prueba que la búsqueda haga falta."
+marcos="$(marcos_del_nucleo "$pid")" || exit 1
+mas="${marcos#* }"
+[ "$mas" -ge 20 ] || falla "$que: no vuelve, pero no se ve la recursión (como mucho, $mas marcos del núcleo en la pila)."
+di "$que: no vuelve en $tardado s, y la pila llega a $mas marcos del núcleo. El control vale."
 
 # For information only, in a subshell: nothing here fails the run.
 adb_ shell setprop debug.ignoreappsignalhandler 1 || true
