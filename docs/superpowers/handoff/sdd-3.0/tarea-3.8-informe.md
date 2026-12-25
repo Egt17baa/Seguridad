@@ -94,12 +94,27 @@ Está todo fijado en los dos lados:
 1. **El Base64 malo y el orden de abrir.** `leer_archivo` da `Danado` antes de que nadie mire la versión o el coste, como dice el contrato. Hoy se miran antes, y con un `data` malo la maestra buena sí abre la clave. La 3.11 pide «el orden de hoy»: para tenerlo, cada Base64 tendría que salir como su propio `Result`. ¿Se cambia el contrato?
 2. **`null` con la clave repetida.** El plan dice «ese valor» y «la última». He seguido al oráculo. Conviene corregir el plan.
 3. **Un número entre comillas que se acaba con los datos** (`"lastUnlockAt":"1`). La 2.1.2 lanza `StringIndexOutOfBoundsException`, que `VaultCrypto.read` no captura; Rust da `Danado`. Solo llega ahí un JSON sellado con la clave buena: una copia hostil con contraseña conocida. ¿Entra en las diferencias admitidas de la §2.2?
-4. **La profundidad en la bóveda propia.** El tope de 16 es del plan. La 2.1.2 solo lo pone en las copias. Lo que escribe la app no se acerca.
+4. **La profundidad en la bóveda propia: aquí no hay diferencia; me equivoqué.** La 2.1.2 mira los 16 niveles siempre, también en la bóveda propia: `jsonNestingWithin` va antes de `if (copy)` (`Vault.kt:461-462` en `v2.1.2`). Lo fija `laProfundidadDeLosDatos` (R73).
 5. **La memoria de unos datos hostiles.** Una entrada ocupa 592 bytes y su JSON más corto, unos 62: casi diez veces. Al crecer, la lista dobla su sitio y durante la copia conviven la vieja y la nueva. Si falta memoria da `SinMemoria`, sin cerrar la app. En una copia lo acota la 3.9, que debería contar ese doble. En la bóveda propia no hay tope.
 6. **`Archivo` lleva un campo más, `sal_texto`** (`modelo.rs:14`). Los datos asociados usan el texto de la sal tal como viene, y de los bytes no se recupera siempre.
 7. **Los exponentes en ART.** La tabla coincide con la JVM. Que Android redondee igual `10^n` no está comprobado; se puede mirar en el paso 6 de la 3.5.
 8. **Un sustituto suelto se escribe como «?»**, igual que hoy: se pierde al guardar, y dos etiquetas distintas pueden quedar con el mismo nombre. No lo he cambiado.
 9. **La condición de «24 MiB más el almacén».** `el_json_se_reserva_una_vez` lo demuestra en el PC con 24 MiB: una reserva del tamaño justo y nada más. En un móvil se mide en la puerta 1.
+
+## Después de la revisión y de R73
+
+Lo de arriba describe la etapa 1, `7dd1fa41`. Encima:
+
+- **R73, 1 y 6.** `leer_archivo` ya no mira el Base64. `Archivo<'_>` guarda `sal_texto` y `envuelta_texto`, y `data` va prestado. `sal()`, `envuelta()` y `datos()` lo decodifican al pedirlo y, si está mal, dan `Autenticacion`. Uno malo no estorba a los otros (`el_base64_del_archivo`), y lo decodificado se borra también si falla a mitad (`el_base64_se_borra`).
+- **R73, 2.** El código ya hacía lo del oráculo; se corrigió el plan.
+- **R73, 3.** `vuelta`, en `JsonBovedaDiferencialTest`, cuenta como rechazo la `StringIndexOutOfBoundsException` solo si los datos se acaban dentro de un número entre comillas. `losDatosCortados` corta unos datos por cada sitio y comprueba que solo sale ahí.
+- **R73, 8.** `dos_etiquetas_con_el_mismo_nombre`, en Rust y contra el oráculo.
+- **B-1.** `cada_campo_en_su_sitio` y `cada_booleano_en_su_sitio` miran el modelo. Cruzar a propósito `username` con `password`, o `favorites` con `expiringSoon`, al leer y al escribir, los pone en rojo; `weak` con `noTotp` solo al leer, también.
+- **B-2, la parte sin puente.** Los nombres de los cinco enumerados, en Rust y contra `entries` del oráculo, y las reglas sin caso. La de `savedAt` se ve en rojo si una versión hereda la fecha. Falta `jsonComoElOraculo`, que necesita las entradas de prueba.
+- **I-1.** El *fuzzing* del archivo escribe lo leído, lo vuelve a leer y compara cada campo.
+- **I-2.** Si `Texto` deja de llevar `Zeroizing`, sus tests no compilan.
+- **I-3 e I-4.** En `Bloque.escribir`, cada parte solo tiene el sitio que se midió. Si el texto crece o encoge, se borra el bloque y da `ARGUMENTO_INVALIDO`. Un número de partes negativo se rechaza.
+- **I-5.** Quitado.
 
 ## Revisión experto-seguridad-cripto
 
