@@ -61,7 +61,19 @@ class BloqueTest {
         }
         // Un número de partes enorme no reserva nada por él.
         mal { Bloque.leer(ByteArray(8) { -1 }, -1) }
+        mal { Bloque.leer(ByteArray(4) { -1 }, -1) }
         mal { Bloque.leer(byteArrayOf(-1, -1, -1, 0x7F), Int.MAX_VALUE) }
+    }
+
+    /** Un texto que cambia entre crear su parte y escribirla: nunca sale un bloque con ceros de más ni con las partes corridas. */
+    @Test fun elTextoQueCambiaDeLargo() {
+        for (ahora in listOf("h", "hola y más")) for (otras in listOf(emptyArray(), arrayOf(Parte.numeros(longArrayOf(1, 2))))) {
+            val texto = StringBuilder("hola")
+            val parte = Parte.texto(texto)
+            texto.setLength(0)
+            texto.append(ahora)
+            mal { Bloque.escribir(parte, *otras) }
+        }
     }
 
     /** Lo que no cabe se dice antes de reservar. Cuatro partes que son la misma no gastan memoria. */
