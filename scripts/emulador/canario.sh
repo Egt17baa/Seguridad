@@ -14,6 +14,8 @@
 # the memory was read but for a closed list. The keys must not be in the Java heap either (R68-3). The other leaks
 # are told and do not fail it yet (`informa`): today they are the expected red of the plan. The gate of each stretch of part 3
 # moves them to `exige`.
+#
+# CANARIO_SIN_RESERVAS=1, only by hand: the trial of R68-5, with no pool of buffers in kotlinx.serialization. The CI never sets it.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
@@ -27,6 +29,7 @@ informa="bloqueada java"
 titulo "El canario: qué queda en la memoria"
 comprobar_apk "$apk" "$paquete"
 instala "$apk" "$paquete"
+[ "${CANARIO_SIN_RESERVAS:-}" != 1 ] || adb_ shell touch "/data/data/$paquete/sin-reservas" || falla "No se puede pedir la prueba sin reservas."
 adb_ shell am start -W -n "$paquete/app.seguridad.canario.CanarioActivity" > /dev/null 2>&1 || falla "No se abre la app de prueba."
 pid="$(pid_de "$paquete")"
 [ -n "$pid" ] || falla "La app de prueba no sigue abierta."
@@ -51,10 +54,14 @@ while IFS= read -r linea; do
     case "$linea" in
         FIN) ;;
         "ERROR "*) falla "El recorrido no acaba: ${linea#ERROR }" ;;
-        "VEREDICTO "* | "Leer la memoria "* | "Tras "* | "Contaminación, "* | "Control en "* | "El volcado de Java"* | "En el volcado de Java"* | "Mostrado, "* | "  "*) di "$linea" ;;
+        "VEREDICTO "* | "Leer la memoria "* | "Tras "* | "Contaminación, "* | "Control en "* | "El volcado de Java"* | "En el volcado de Java"* | "Mostrado, "* | "Reservas de kotlinx.serialization: "* | "  "*) di "$linea" ;;
         *) falla "El resultado tiene una línea que no se espera." ;;
     esac
 done < "$resultado"
+
+# The normal run never carries the trial, and the trial never passes for it.
+reservas="$(grep -c '^Reservas de kotlinx.serialization: ninguna' "$resultado" || true)"
+[ "$reservas" = "${CANARIO_SIN_RESERVAS:-0}" ] || falla "La prueba sin reservas no es la que se ha pedido."
 
 for que in $exige; do
     linea="$(grep "^VEREDICTO $que: " "$resultado" || true)"
