@@ -124,3 +124,8 @@ harness = false
 [[test]]
 name = "pila"
 harness = false
+
+# Los 64 MiB seguidos en 32 bits (parte 3, tarea 3.5, paso 5): ocupa las direcciones de su proceso, así que va solo.
+[[test]]
+name = "direcciones"
+harness = false

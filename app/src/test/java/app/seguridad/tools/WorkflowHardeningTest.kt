@@ -643,7 +643,7 @@ class WorkflowHardeningTest {
         export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc
         export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER="qemu-arm -cpu max -L /usr/arm-linux-gnueabihf"
         cargo test --locked --release --target aarch64-unknown-linux-gnu
-        cargo test --locked --release --target armv7-unknown-linux-gnueabihf
+        bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --release --target armv7-unknown-linux-gnueabihf
     """.trimIndent().lines()
 
     private fun releaseSoftAndQemu(y: String): List<String> {
@@ -673,6 +673,7 @@ class WorkflowHardeningTest {
         assertTrue(releaseSoftAndQemu(altered("--cfg keccak_backend=\"soft\"", "")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered(" --cfg curve25519_dalek_backend=\"serial\"", "")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("cargo test --locked --release --target armv7-unknown-linux-gnueabihf", "true")).isNotEmpty())
+        assertTrue(releaseSoftAndQemu(altered("bash ../scripts/nucleo/todos-con-tests.sh ", "")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("qemu-aarch64 -cpu max", "qemu-aarch64")).isNotEmpty())
         // M-5 of its review: the step still fails when a test does.
         val nombre = "- name: Tests in release, with software backends and on aarch64 and armv7 (R-C)\n"
@@ -694,6 +695,37 @@ class WorkflowHardeningTest {
         val job = Regex("""(?m)^  nucleo:\n""").find(yaml)!!.value
         assertTrue("the whole job", releaseSoftAndQemu(altered(job, "$job    continue-on-error: true\n")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=\"qemu-arm", "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=\"true")).isNotEmpty())
+    }
+
+    /** Part 3, task 3.5, step 3 (R40-3): what todos-con-tests.sh, which runs the armv7 tests, says of a run made up here. */
+    @Test fun aBinaryWithNoTestFailsTheArmv7Run() {
+        val nucleo = File(repo, "nucleo")
+        val tests = File(nucleo, "tests").listFiles()!!.filter { it.extension == "rs" }.map { "tests/${it.name}" }.sorted()
+        val sinArnes = mapOf(
+            "tests/pila.rs" to "pila: 77 casos, 5 veces cada uno", "tests/semillas.rs" to "semillas: 38, sin fallos",
+            "tests/direcciones.rs" to "direcciones: cabe en un hueco de 64 MiB y 4 KiB",
+        )
+        // A new one without the harness needs its line in the script, and here.
+        assertEquals(sinArnes.keys, Regex("""\[\[test]]\nname = "(\w+)"\nharness = false""").findAll(File(nucleo, "Cargo.toml").readText()).map { "tests/${it.groupValues[1]}.rs" }.toSet())
+        fun resultado(n: Int) = "test result: ok. $n passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+        val bueno = (listOf("unittests src/lib.rs") + tests).flatMap { listOf("     Running $it (target/x)", sinArnes[it] ?: resultado(if (it == "tests/canario.rs") 0 else 3)) } +
+            listOf("   Doc-tests clavero_nucleo", resultado(0))
+        fun corre(lineas: List<String>, codigo: Int = 0): Pair<Int, String> {
+            val p = ProcessBuilder("bash", "../scripts/nucleo/todos-con-tests.sh", "sh", "-c", "cat; exit $codigo").directory(nucleo).redirectErrorStream(true).start()
+            p.outputStream.use { it.write((lineas.joinToString("\n") + "\n").toByteArray()) }
+            val dice = p.inputStream.readBytes().decodeToString()
+            return p.waitFor() to dice
+        }
+        corre(bueno).let { (sale, dice) -> assertEquals(dice, 0, sale) }
+        assertEquals("the failure of cargo is its own", 101, corre(bueno, 101).first)
+        for (cual in listOf("src/lib.rs") + tests - "tests/canario.rs") {
+            val en = bueno.indexOfFirst { " $cual " in it }
+            for (vacio in listOf(resultado(0), "")) corre(bueno.toMutableList().also { it[en + 1] = vacio }).let { (sale, dice) ->
+                assertTrue("$cual: $dice", sale == 1 && "::error::$cual: ningún test" in dice)
+            }
+            corre(bueno.filterIndexed { i, _ -> i != en && i != en + 1 }).let { (sale, dice) -> assertTrue("$cual: $dice", sale == 1 && "::error::$cual: no se ha ejecutado" in dice) }
+        }
+        corre(bueno.map { if (it.startsWith("semillas")) "semillas: 0, sin fallos" else it }).let { (sale, dice) -> assertTrue(dice, sale == 1 && "tests/semillas.rs: ningún test" in dice) }
     }
 
     /**
@@ -810,7 +842,7 @@ class WorkflowHardeningTest {
             // Part 3, task 3.4: the canary, with nothing of build's.
             emulatorJob(
                 y, "emulador-canario", "[canario]", listOf("Clavero-canario"),
-                listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "canario.sh Clavero-canario.apk"),
+                listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "canario.sh Clavero-canario.apk", "pila.sh Clavero-canario.apk"),
             ) + inputOfRow18(y)
 
     /**
@@ -1559,6 +1591,14 @@ class WorkflowHardeningTest {
             "[ \"\$estado\" = \"x86_64: [status=speed]\" ] || falla", "\"PROVOCAR_ABORTO 6\" \"PROVOCAR_NULO 11\" \"PROVOCAR_TRAMPA 4\"",
             "sin_informe \"\$que\" \"\$paquete\" \"\$pid\" \"\$senal\" \"\$dropbox\"", "compile -m speed -f", "falla \"ART: no sale el resultado bueno", "[ \"\$paso\" = \"\$lleno\" ] || falla", "[ \"\$mas\" -ge 20 ] || falla", "[ \"\$pid_y_checkjni\" = \"\$pid \$checkjni\" ] || falla", "!= \"pila=0 monton=0 registro=0 app=1\" ] || falla",
             "[ \"\$app\" = \"\$cuenta\" ] || falla",
+            // Part 3, task 3.5 (CS-1). The powers of ten (R73, 7) are asked for and told, never judged.
+            "[ -n \"\$potencias\" ] && [ \"\$salida\" = \"\$bien\"\$'\\n'\"\$potencias\"\$'\\nsalida 0' ] || falla ", "\ndi \"Informativo. \$potencias\"\n",
+        )
+        // Task 3.5, step 2: it judges no figure, only whether the measure can be trusted, and nothing but names and numbers reaches the log.
+        needs(
+            "pila.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "for opcion in \"\" -Xcheck:jni; do", "= \$'FIN\\nsalida 0' ] || falla ",
+            "[ \"\${BASH_REMATCH[1]}\" -ge 65536 ] && [ \"\${BASH_REMATCH[2]}\" -lt 69632 ]; } || falla ", "-ge 30 ] || falla ",
+            "if grep -q -v -x -E '[[:alnum:] ,áéíóúñ]+: [0-9]+ a [0-9]+' <<< \"\$lineas\"; then falla ",
         )
         needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
             "adb_ shell 'rm -f /data/tombstones/*'\ndropbox=\"\$(en_dropbox)\"\nadb_ shell kill -ABRT \"\$pid\"\nsin_informe ")
@@ -1971,7 +2011,7 @@ class WorkflowHardeningTest {
 
         val dir = File(repo, "scripts/emulador")
         val scripts = dir.listFiles { f -> f.isFile }!!.associate { it.name to it.readText() }
-        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "campo-contrato.sh", "campo-gboard.sh", "campo-memoria.sh", "campo-pantalla.sh", "campo.sh", "canario.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
+        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "campo-contrato.sh", "campo-gboard.sh", "campo-memoria.sh", "campo-pantalla.sh", "campo.sh", "canario.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "pila.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
         assertEquals(emptyList<String>(), emulatorScripts(scripts))
         fun without(name: String, from: String, to: String) =
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
@@ -1980,6 +2020,9 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("canario.sh", "<<< \"\$listado\" || falla", "<<< \"\$listado\" || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "echo \"::warning::El canario", "true \"El canario")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$restos\" ] || falla", "[ -z \"\$restos\" ] || di")).isNotEmpty())
+        assertTrue(emulatorScripts(without("pila.sh", "-lt 69632 ]; } || falla", "-lt 69632 ]; } || di")).isNotEmpty())
+        assertTrue(emulatorScripts(without("pila.sh", "<<< \"\$lineas\"; then falla", "<<< \"\$lineas\"; then di")).isNotEmpty())
+        assertTrue(emulatorScripts(without("fa0-10.sh", "\$'\\nsalida 0' ] || falla \"\$que: \$(grep -x -E 'Sin sitio", "\$'\\nsalida 0' ] || di \"\$que: \$(grep -x -E 'Sin sitio")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "    pulsa \"\$1\" \"\$2\"\n", "    toca \"\$2\"\n")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "falla \"Control \$n: «no encontrado»", "di \"Control \$n: «no encontrado»")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-08.sh", "instala \"\$sin\"", "true \"\$sin\"")).isNotEmpty())

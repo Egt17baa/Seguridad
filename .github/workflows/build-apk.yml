@@ -874,6 +874,7 @@ jobs:
       # or AVX2) and the serial one of curve25519-dalek, which is the phones' (part 2), and on the phones' two ARM processors under qemu, from Ubuntu's own packages (qemu-user and the cross
       # gcc; no third-party action). aarch64 with -cpu max runs the ARMv8 AES, PMULL and SHA paths; armv7 the 32-bit ones.
       # Each run has its own target directory. Argon2 has no software switch: its portable path is the one under qemu.
+      # Part 3, task 3.5: the armv7 run also fails if a binary ran no test (todos-con-tests.sh).
       - name: Tests in release, with software backends and on aarch64 and armv7 (R-C)
         working-directory: nucleo
         run: |
@@ -888,7 +889,7 @@ jobs:
           export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc
           export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER="qemu-arm -cpu max -L /usr/arm-linux-gnueabihf"
           cargo test --locked --release --target aarch64-unknown-linux-gnu
-          cargo test --locked --release --target armv7-unknown-linux-gnueabihf
+          bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --release --target armv7-unknown-linux-gnueabihf
 
       - name: Licences, bans, sources and advisories (cargo-deny)
         working-directory: nucleo
@@ -1664,3 +1665,9 @@ jobs:
         if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
         timeout-minutes: 30
         run: bash scripts/emulador/canario.sh Clavero-canario.apk
+
+      # Task 3.5, step 2: how deep the stack goes in each entry of the bridge. It uses the same app, after the canary has read its result.
+      - name: The stack through the bridge
+        if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash scripts/emulador/pila.sh Clavero-canario.apk
