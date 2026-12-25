@@ -86,6 +86,7 @@ mod tests {
     use crate::asignador::pruebas::borrados;
     use crate::error::Codigo;
     use crate::prim::fallos;
+    use zeroize::Zeroizing;
 
     static_assertions::assert_not_impl_any!(Texto: core::fmt::Debug, core::fmt::Display, Clone, PartialEq);
 
@@ -126,6 +127,9 @@ mod tests {
             Some(Codigo::ArgumentoInvalido)
         );
     }
+
+    /// Lo de dentro va en el tipo que se borra. El test de abajo no lo ve: el asignador también borra.
+    const _: fn(&Texto) -> &Zeroizing<Vec<u16>> = |t| &t.0;
 
     /// Una sola reserva, del tamaño justo, que se borra entera; vacío, ninguna.
     #[test]

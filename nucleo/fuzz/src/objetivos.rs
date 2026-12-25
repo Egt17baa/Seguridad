@@ -18,6 +18,7 @@ use zeroize::Zeroizing;
 use crate::bloque::{self, Parte};
 use crate::boveda::json_escribir::escribir_datos;
 use crate::boveda::json_leer::{leer_archivo, leer_datos};
+use crate::boveda::modelo::Archivo;
 use crate::boveda::texto::Texto;
 use crate::error::Codigo;
 use crate::formato::cabecera::{
@@ -710,6 +711,48 @@ pub fn bloque(datos: &[u8]) -> bool {
     true
 }
 
+/// Un archivo con los campos de `a`, en otro orden y sin escapes que no hagan falta. Los datos, vueltos a codificar.
+fn archivo_escrito(a: &Archivo<'_>) -> Vec<u8> {
+    let texto = |t: &[u8]| {
+        let mut v = vec![b'"'];
+        for &b in t {
+            if matches!(b, b'"' | b'\\') {
+                v.push(b'\\');
+            }
+            v.push(b);
+        }
+        v.push(b'"');
+        v
+    };
+    let datos = a.datos().unwrap_or_default();
+    let mut url = Vec::new();
+    crate::formato::base64::escribir(&[&datos], &mut url);
+    for b in &mut url {
+        match b {
+            b'-' => *b = b'+',
+            b'_' => *b = b'/',
+            _ => {}
+        }
+    }
+    let (memoria, pasadas, carriles) = a.kdf;
+    [
+        format!(
+            r#"{{"revision":{},"masterCheckedAt":{},"version":{},"kdf":{{"parallelism":{carriles},"iterations":{pasadas},"memoryKiB":{memoria}}},"data":"#,
+            a.revision, a.revisada, a.version
+        )
+        .into_bytes(),
+        texto(&url),
+        b",\"wrappedKey\":".to_vec(),
+        texto(&a.envuelta_texto),
+        b",\"salt\":".to_vec(),
+        texto(&a.sal_texto),
+        b",\"format\":".to_vec(),
+        texto(&a.formato),
+        b"}".to_vec(),
+    ]
+    .concat()
+}
+
 /// El JSON de la bóveda: en el 0, el archivo; en el 1, los datos de la versión 4, y en el 2, la lista de las de antes. Lo que se
 /// escribe se vuelve a leer y da los mismos bytes.
 pub fn json_boveda(datos: &[u8]) -> bool {
@@ -717,11 +760,21 @@ pub fn json_boveda(datos: &[u8]) -> bool {
     if m == 0 {
         return match leer_archivo(json) {
             Ok(a) => {
-                assert_eq!(a.campos().version, a.version);
-                true
+                let otra = archivo_escrito(&a);
+                let otra = leer_archivo(&otra).expect("lo escrito se lee");
+                assert_eq!(a.formato, otra.formato);
+                assert_eq!((a.version, a.kdf), (otra.version, otra.kdf));
+                assert_eq!((a.revisada, a.revision), (otra.revisada, otra.revision));
+                assert_eq!(a.sal_texto, otra.sal_texto);
+                assert_eq!(a.envuelta_texto, otra.envuelta_texto);
+                assert!(a.sal() == otra.sal() && a.envuelta() == otra.envuelta());
+                assert!(a.datos().is_err() || a.datos() == otra.datos());
+                let base64 = [a.sal().err(), a.envuelta().err(), a.datos().err()];
+                assert!(base64.iter().flatten().all(|&e| e == Codigo::Autenticacion));
+                base64.iter().all(Option::is_none)
             }
             Err(e) => {
-                assert!(matches!(e, Codigo::FormatoNoCompatible | Codigo::Danado));
+                assert_eq!(e, Codigo::FormatoNoCompatible);
                 false
             }
         };

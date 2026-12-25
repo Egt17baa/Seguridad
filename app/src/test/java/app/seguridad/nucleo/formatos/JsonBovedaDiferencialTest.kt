@@ -5,12 +5,16 @@ package app.seguridad.nucleo.formatos
 import app.seguridad.oraculo.crypto.Aead
 import app.seguridad.oraculo.crypto.CryptoFailure
 import app.seguridad.oraculo.crypto.aead
+import app.seguridad.oraculo.vault.EntryType
+import app.seguridad.oraculo.vault.FieldKind
+import app.seguridad.oraculo.vault.NotesFormat
+import app.seguridad.oraculo.vault.SortOrder
+import app.seguridad.oraculo.vault.TagColor
 import app.seguridad.oraculo.vault.VaultCrypto
 import app.seguridad.oraculo.vault.VaultFile
 import app.seguridad.oraculo.vault.VaultKdf
 import app.seguridad.oraculo.vault.dataAad
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.util.Base64
 
@@ -22,16 +26,27 @@ import java.util.Base64
 class JsonBovedaDiferencialTest {
     private val clave = ByteArray(32) { 9 }
 
-    /** Lo que la v2.1.2 escribe de lo que lee de [json], o nulo si no lo lee. */
-    private fun vuelta(json: ByteArray, version: Int = 4): String? {
+    /**
+     * Lo que la v2.1.2 escribe de lo que lee de [json], o nulo si no lo lee. No leerlo es un [CryptoFailure] o, solo si los datos se
+     * acaban dentro de un número entre comillas, una [StringIndexOutOfBoundsException] (diferencia 11 de la §2.2, R73). Cualquier
+     * otra excepción es un fallo.
+     */
+    private fun vuelta(json: ByteArray, version: Int = 4): String? = try {
+        leeYEscribe(json, version)
+    } catch (_: CryptoFailure) {
+        null
+    } catch (e: StringIndexOutOfBoundsException) {
+        if (!numeroCortado.containsMatchIn(json.decodeToString())) throw e
+        null
+    }
+
+    private val numeroCortado = Regex(""":\s*"-?[0-9][-+0-9eE]*$""")
+
+    private fun leeYEscribe(json: ByteArray, version: Int): String {
         val f = VaultFile(format = VaultFile.FORMAT, version = version, kdf = VaultKdf(1024, 1, 1), salt = "", wrappedKey = "", data = "")
         val nonce = ByteArray(12)
         val sellado = Base64.getEncoder().encodeToString(nonce + aead(Aead.AES_256_GCM, true, clave, nonce, dataAad(f, version), json))
-        val leida = try {
-            VaultCrypto.read(f.copy(data = sellado), clave)
-        } catch (_: CryptoFailure) {
-            return null
-        }
+        val leida = VaultCrypto.read(f.copy(data = sellado), clave)
         // Se escribe en UTF-8: un sustituto suelto ya no está.
         return VaultCrypto.readJson(VaultCrypto.write(f.copy(version = 4), clave, leida), clave)
     }
@@ -125,6 +140,7 @@ class JsonBovedaDiferencialTest {
             """"folderId":"x","folderId":null""" to "", """"deletedAt":5,"deletedAt":null""" to "", """"folderId":7""" to null, """"totp":null""" to "", """"totp":{}""" to null, """"totp":[]""" to null, """"totp":{"secret":null}""" to null,
             """"fields":[{"id":"","name":"","kind":"NOPE","value":""}]""" to null, """"fields":[{"id":"","name":"","kind":null,"value":""}]""" to null,
             """"fields":[{"id":"","name":"","kind":"DATE","value":"","expires":null}]""" to ""","fields":[{"id":"","name":"","kind":"DATE","value":""}]""",
+            """"totp":{"secret":"s"},"totp":null""" to "", """"expiresAt":5,"expiresAt":null""" to "", """"rotateMonths":5,"rotateMonths":null""" to "", """"lastUsedAt":5,"lastUsedAt":null""" to "", """"passwordChangedAt":5,"passwordChangedAt":null""" to "",
             """"type":"note"""" to null, """"type":null""" to null, """"title":null""" to null, """"rotateMonths":0,"expiresAt":0""" to ""","expiresAt":0,"rotateMonths":0""",
         )
     }
@@ -158,6 +174,7 @@ class JsonBovedaDiferencialTest {
             """{"tagColors":{"\ud800":"RED","\ud801":"BLUE","?":"RED"}}""" to """{"tagColors":{"?":"RED","?":"BLUE","?":"RED"}}""",
             """{"tagColors":{}}""" to "{}", """{"tagColors":{"a":"RED" "b":"BLUE"}}""" to null, """{"tagColors":{"a":"RED",}}""" to null, """{"tagColors":{"a":"NOPE"}}""" to null, """{"tagColors":{"a":null}}""" to null,
             """{"tagColors":{"a"}}""" to null, """{"tagColors":[]}""" to null,
+            """{"folders":[{"id":"","name":"","parentId":"x","parentId":null}]}""" to """{"folders":[{"id":"","name":""}]}""", vista("""{"folderId":"x","folderId":null}""") to vista("{}"),
             vista("{}") to vista("{}"), vista("null") to null, vista("""{"types":["ZZ"]}""") to null, vista("""{"types":null,"tags":null,"folderId":null,"sort":null}""") to vista("{}"),
             vista("""{"types":["SEED","NOTE","SEED"],"tags":["b","a","b","c","a"],"sort":"ZZ"}""") to vista("""{"types":["SEED","NOTE"],"tags":["b","a","c"]}"""),
         )) assertEquals(entra, sale, vuelta(entra))
@@ -204,6 +221,10 @@ class JsonBovedaDiferencialTest {
         assertEquals(null, vuelta(boveda(con(con(e(""","notes":1"""))))))
         assertEquals(null, vuelta(boveda(con(con("null")))))
         val version = ""","history":[{"savedAt":1,"entry":${e()}}]"""
+        // Con la entrada repetida, la última; y lo que le falta a una versión no lo toma de la anterior.
+        assertEquals(limpia, vuelta(boveda(e(""","history":[{"savedAt":1,"entry":${e(""","notes":"x"""")},"entry":${e()}}]"""))))
+        assertEquals(null, vuelta(boveda(e(""","history":[{"savedAt":1,"entry":${e()}},{"entry":${e()}}]"""))))
+        assertEquals(null, vuelta(boveda(e(""","history":[{"savedAt":1,"entry":${e()}},{"savedAt":1}]"""))))
         assertEquals(limpia, vuelta(boveda(e("""$version,"history":null"""))))
         assertEquals(boveda(e()), vuelta(boveda(e("""$version,"history":[]"""))))
     }
@@ -220,12 +241,60 @@ class JsonBovedaDiferencialTest {
     }
 
     /**
-     * Un número entre comillas en el que se acaban los datos no da un `CryptoFailure` en la v2.1.2, sino la excepción de Java. Solo
-     * puede pasar en unos datos sellados con la clave de la bóveda. El núcleo los rechaza como cualquier otro JSON a medias.
+     * Unos datos cortados por cualquier sitio no se leen. Dentro de un número entre comillas, la v2.1.2 no da un [CryptoFailure] sino la
+     * excepción de Java, y ninguna otra parte la da. El núcleo los rechaza como cualquier otro JSON a medias.
      */
-    @Test fun elNumeroConComillasQueSeAcaba() {
-        val cortado = """{"lastUnlockAt":"1"""
-        assertThrows(StringIndexOutOfBoundsException::class.java) { vuelta(cortado) }
-        assertEquals(null, vuelta(cortado.dropLast(1)))
+    @Test fun losDatosCortados() {
+        val json = """{"name":"12","lastUnlockAt":"-12e0","favorite":"true","views":[{"id":"1","name":"","filter":{"text":"5","weak":"true"}}],"folders":[{"id":"","name":"","order":"3"}],"tagColors":{"1":"RED"},"nueva":["1",{"a":"2"}]}"""
+        assertEquals("{\"folders\":", vuelta(json)?.take(11))
+        val conLaDeJava = json.indices.filter { n ->
+            val cortado = json.take(n).toByteArray()
+            assertEquals(json.take(n), null, vuelta(cortado))
+            runCatching { leeYEscribe(cortado, 4) }.exceptionOrNull() is StringIndexOutOfBoundsException
+        }
+        // Desde la primera cifra hasta antes de las comillas de cierre.
+        fun desde(cifra: String) = json.indexOf(cifra).let { it + 1..it + cifra.length }
+        assertEquals(desde("12e0").toList() + desde("3").toList(), conLaDeJava)
+    }
+
+    /** También en la bóveda propia, y no solo en una copia: 16 niveles se leen y 17 no (`VaultCrypto.read`, antes de `copy`). */
+    @Test fun laProfundidadDeLosDatos() {
+        fun hondo(n: Int) = """{"nueva":${"[".repeat(n - 1)}${"]".repeat(n - 1)},"name":"[[[[[[[[[[[[[[[[[["}"""
+        assertEquals("""{"name":"[[[[[[[[[[[[[[[[[["}""", vuelta(hondo(16)))
+        for (n in listOf(17, 100_000)) assertEquals("$n", null, vuelta(hondo(n)))
+    }
+
+    /** Leer el archivo no mira su Base64: eso va después, en el orden de abrir (R73). Aquí, qué textos valen. */
+    @Test fun elBase64DelArchivo() {
+        fun vale(t: String) = runCatching { Base64.getDecoder().decode(t) }.isSuccess
+        for ((base64, bien) in listOf("", "Zg", "Zg==", "Zh", "Zm8=", "Zm9v", "+/+/", "\\u005ag").map { it to true } +
+            listOf("Z", "Zg=", "Zg===", "=", "-_-_", "Zm9v Zm9v", "Zm9v\\n", "Zmñ", "\\u0000AAA", "Zm8=A", "\\ud800AAA").map { it to false }) {
+            val f = VaultCrypto.decodeFile("""{"format":"seguridad-vault","kdf":{"memoryKiB":1,"iterations":1,"parallelism":1},"salt":"$base64","wrappedKey":"$base64","data":"$base64"}""")
+            for (t in listOf(f.salt, f.wrappedKey, f.data)) assertEquals(base64, bien, vale(t))
+        }
+    }
+
+    /** Dos textos con un sustituto suelto se escriben igual, «?». Al volver a leerlos ya son el mismo: límite de la v2.1.2 (R73). */
+    @Test fun dosEtiquetasConElMismoNombre() {
+        fun json(a: String, b: String, filtro: String, colores: String) =
+            """{"entries":[{"id":"a","type":"NOTE","title":"t","createdAt":1,"updatedAt":2,"tags":["$a","$b"]}],"views":[{"id":"v","name":"n","filter":{"tags":[$filtro]}}],"tagColors":{$colores}}"""
+        val una = json("?", "?", """"?","?"""", """"?":"RED","?":"BLUE"""")
+        assertEquals(una, vuelta(json("\\ud800", "\\udfff", """"\ud800","\udfff"""", """"\ud800":"RED","\udfff":"BLUE"""")))
+        assertEquals(json("?", "?", """"?"""", """"?":"BLUE""""), vuelta(una))
+    }
+
+    /** Los nombres de cada enumerado de la v2.1.2, los mismos que `los_nombres_de_los_enumerados`, en Rust. */
+    @Test fun losEnumeradosDeLaApp() {
+        fun nombres(v: List<Enum<*>>) = v.joinToString(" ") { it.name }
+        assertEquals("LOGIN SEED NOTE TOTP IDENTITY CONTACT CARD WIFI LICENSE PASSPORT", nombres(EntryType.entries))
+        assertEquals("TEXT HIDDEN NUMBER DATE", nombres(FieldKind.entries))
+        assertEquals("PLAIN LIMITED", nombres(NotesFormat.entries))
+        assertEquals("NAME UPDATED CREATED USED", nombres(SortOrder.entries))
+        assertEquals("RED ORANGE YELLOW GREEN TEAL BLUE PURPLE GRAY", nombres(TagColor.entries))
+        // En el JSON van con ese nombre.
+        for (t in EntryType.entries) uno(""""createdAt":1,"updatedAt":2""").replace("NOTE", t.name).let { assertEquals(it, vuelta(it)) }
+        for (k in FieldKind.entries) uno(""""createdAt":1,"updatedAt":2,"fields":[{"id":"","name":"","kind":"$k","value":""}]""").let { assertEquals(it, vuelta(it)) }
+        for (c in TagColor.entries) """{"tagColors":{"a":"$c"}}""".let { assertEquals(it, vuelta(it)) }
+        for (o in SortOrder.entries - SortOrder.NAME) """{"views":[{"id":"","name":"","filter":{"sort":"$o"}}]}""".let { assertEquals(it, vuelta(it)) }
     }
 }

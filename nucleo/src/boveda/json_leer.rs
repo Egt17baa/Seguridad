@@ -35,31 +35,37 @@ const PROFUNDIDAD: usize = 16;
 /// Un poco más de lo que mide el nombre más largo de un campo o de un valor de enumerado (19).
 const NOMBRE: usize = 24;
 
-/// Lee el archivo de la bóveda (`VaultCrypto.decodeFile`) y decodifica su Base64. No mira si el formato y la versión se
-/// conocen ni si el coste vale. No tiene tope de profundidad.
-///
-/// Da [`Codigo::FormatoNoCompatible`] si el JSON no se lee y [`Codigo::Danado`] si lo que está mal es el Base64.
-pub(crate) fn leer_archivo(archivo: &[u8]) -> Result<Archivo, Codigo> {
+/// Lee el archivo de la bóveda (`VaultCrypto.decodeFile`). No mira si el formato y la versión se conocen, si el coste vale ni si
+/// el Base64 está bien. No tiene tope de profundidad. Si el JSON no se lee, da [`Codigo::FormatoNoCompatible`].
+pub(crate) fn leer_archivo(archivo: &[u8]) -> Result<Archivo<'_>, Codigo> {
     let mut l = Lector::nuevo(archivo);
-    let c = l.archivo().and_then(|c| l.fin().map(|()| c)).map_err(|e| {
-        if e == MAL {
-            Codigo::FormatoNoCompatible
+    l.archivo()
+        .and_then(|a| l.fin().map(|()| a))
+        .map_err(|e| match e {
+            MAL => Codigo::FormatoNoCompatible,
+            e => e,
+        })
+}
+
+/// El Base64 de cada campo. Uno malo es [`Codigo::Autenticacion`], como en la 2.1.2: no se distingue de lo que no se abre (R73).
+impl Archivo<'_> {
+    pub(crate) fn sal(&self) -> Result<Vec<u8>, Codigo> {
+        Ok(sin_borrar(de_utf8(&self.sal_texto)?))
+    }
+
+    /// La clave envuelta. Se abre en su sitio, y por eso va en el tipo que se borra; los datos, igual.
+    pub(crate) fn envuelta(&self) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+        de_utf8(&self.envuelta_texto)
+    }
+
+    pub(crate) fn datos(&self) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+        let c = &self.datos_texto;
+        if c.llana {
+            de_utf8(c.crudo)
         } else {
-            e
+            base64(c.unidades(), c.unidades().count())
         }
-    })?;
-    let (sal, envuelta, datos) = (base64(&c.sal)?, base64(&c.envuelta)?, base64(&c.datos)?);
-    Ok(Archivo {
-        formato: plano(&c.formato)?,
-        version: c.version,
-        kdf: c.kdf,
-        sal_texto: plano(&c.sal)?,
-        sal: sin_borrar(sal),
-        envuelta,
-        datos,
-        revisada: c.revisada,
-        revision: c.revision,
-    })
+    }
 }
 
 /// Lee los datos en claro de una bóveda de esa `version` (`VaultCrypto.read`, sin descifrar). Todo lo que no se lee es
@@ -119,37 +125,29 @@ fn anida_hasta(json: &[u8], tope: usize) -> bool {
     true
 }
 
-/// Los campos del archivo, con los textos en Base64 aún sin mirar.
-struct Crudo<'a> {
-    formato: Cadena<'a>,
-    version: i32,
-    kdf: (i32, i32, i32),
-    sal: Cadena<'a>,
-    envuelta: Cadena<'a>,
-    datos: Cadena<'a>,
-    revisada: i64,
-    revision: i64,
+/// `Base64.getDecoder().decode` de Java: el alfabeto normal, con las reglas de [`leer_como_el_jdk`].
+fn base64(
+    unidades: impl Iterator<Item = u16>,
+    cuantas: usize,
+) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+    // Al alfabeto de Base64url. Un `-` y un `_` no son de este: cualquier otra unidad que tampoco lo sea.
+    let unidades = unidades.map(|u| match u {
+        0x2B => 0x2D,
+        0x2F => 0x5F,
+        0x2D | 0x5F => 0,
+        u => u,
+    });
+    let mut v = Zeroizing::new(Vec::new());
+    leer_como_el_jdk(unidades, cuantas, &mut v).map_err(|e| match e {
+        Codigo::Danado => Codigo::Autenticacion,
+        e => e,
+    })?;
+    Ok(v)
 }
 
-/// `Base64.getDecoder().decode` de Java: el alfabeto normal, con las reglas de [`leer_como_el_jdk`].
-fn base64(c: &Cadena<'_>) -> Result<Zeroizing<Vec<u8>>, Codigo> {
-    /// Al alfabeto de Base64url. Un `-` y un `_` no son de este: cualquier otra unidad que tampoco lo sea.
-    fn a_url(u: u16) -> u16 {
-        match u {
-            0x2B => 0x2D,
-            0x2F => 0x5F,
-            0x2D | 0x5F => 0,
-            u => u,
-        }
-    }
-    let mut v = Zeroizing::new(Vec::new());
-    if c.llana {
-        let unidades = c.crudo.iter().map(|&b| a_url(u16::from(b)));
-        leer_como_el_jdk(unidades, c.crudo.len(), &mut v)?;
-    } else {
-        leer_como_el_jdk(c.unidades().map(a_url), c.unidades().count(), &mut v)?;
-    }
-    Ok(v)
+/// [`base64`] de un texto en UTF-8. Lo que no es ASCII no es Base64, así que basta con ir por los bytes.
+fn de_utf8(texto: &[u8]) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+    base64(texto.iter().map(|&b| b.into()), texto.len())
 }
 
 /// Un texto que está a la vista en el archivo, en UTF-8.
@@ -164,7 +162,7 @@ fn sin_borrar(mut v: Zeroizing<Vec<u8>>) -> Vec<u8> {
 
 /// Un texto del JSON, sin las comillas y sin decodificar. Sus escapes ya están comprobados.
 #[derive(Clone, Copy)]
-struct Cadena<'a> {
+pub(super) struct Cadena<'a> {
     crudo: &'a [u8],
     /// Todo ASCII y sin escapes: cada byte es una unidad.
     llana: bool,
@@ -648,11 +646,11 @@ impl Lector<'_> {
 
 /// Cada tipo de la bóveda. Un campo obligatorio que falta es [`MAL`].
 impl<'a> Lector<'a> {
-    fn archivo(&mut self) -> Result<Crudo<'a>, Codigo> {
+    fn archivo(&mut self) -> Result<Archivo<'a>, Codigo> {
         let (mut formato, mut kdf, mut sal, mut envuelta, mut datos) =
             (None, None, None, None, None);
         let (mut version, mut revisada, mut revision) = (0, 0, 0);
-        // No usa `objeto`: los textos que se quedan son prestados del archivo.
+        // No usa `objeto`: los textos son prestados del archivo. Solo se copian al final, uno de cada.
         self.abre(b'{')?;
         while let Some(clave) = self.miembro()? {
             match clave.nombre(&mut [0; NOMBRE]) {
@@ -667,13 +665,14 @@ impl<'a> Lector<'a> {
                 _ => self.salta()?,
             }
         }
-        Ok(Crudo {
-            formato: formato.ok_or(MAL)?,
+        let (formato, sal, envuelta) = (formato.ok_or(MAL)?, sal.ok_or(MAL)?, envuelta.ok_or(MAL)?);
+        Ok(Archivo {
+            formato: plano(&formato)?,
             version,
             kdf: kdf.ok_or(MAL)?,
-            sal: sal.ok_or(MAL)?,
-            envuelta: envuelta.ok_or(MAL)?,
-            datos: datos.ok_or(MAL)?,
+            sal_texto: plano(&sal)?,
+            envuelta_texto: plano(&envuelta)?,
+            datos_texto: datos.ok_or(MAL)?,
             revisada,
             revision,
         })
@@ -994,7 +993,7 @@ struct Marco {
     ficha: Ficha,
     adjuntos: Vec<Adjunto>,
     historial: Vec<Version>,
-    /// La versión de su historial que se está leyendo.
+    /// La versión de su historial que se está leyendo. Al cerrarla se vacían, y la siguiente no las hereda.
     guardada: Option<i64>,
     version: Option<Ficha>,
 }
@@ -1037,7 +1036,6 @@ impl Marco {
             Donde::Historial { mut primero } => {
                 self.donde = if l.otro(&mut primero, b']')? {
                     l.abre(b'{')?;
-                    (self.guardada, self.version) = (None, None);
                     Donde::Version
                 } else {
                     Donde::Entrada
@@ -1046,7 +1044,7 @@ impl Marco {
             Donde::Version => {
                 let Some(clave) = l.miembro()? else {
                     let version = Version {
-                        guardada: self.guardada.ok_or(MAL)?,
+                        guardada: self.guardada.take().ok_or(MAL)?,
                         ficha: self.version.take().ok_or(MAL)?,
                     };
                     poner(&mut self.historial, version)?;
@@ -1128,6 +1126,8 @@ mod tests {
     use super::{Lector, leer_archivo, leer_datos};
     use crate::asignador::pruebas::borrados;
     use crate::boveda::json_escribir::escribir_datos;
+    use crate::boveda::modelo::{ClaseCampo, Color, FormatoNotas, Orden, Tipo};
+    use crate::boveda::texto::Texto;
     use crate::error::Codigo;
     use crate::prim::fallos;
 
@@ -1319,6 +1319,14 @@ mod tests {
                 r#""fields":[{"id":"","name":"","kind":"DATE","value":"","expires":null}]"#,
                 Some(r#","fields":[{"id":"","name":"","kind":"DATE","value":""}]"#),
             ),
+            (r#""totp":{"secret":"s"},"totp":null"#, Some("")),
+            (r#""expiresAt":5,"expiresAt":null"#, Some("")),
+            (r#""rotateMonths":5,"rotateMonths":null"#, Some("")),
+            (r#""lastUsedAt":5,"lastUsedAt":null"#, Some("")),
+            (
+                r#""passwordChangedAt":5,"passwordChangedAt":null"#,
+                Some(""),
+            ),
             (r#""type":"note""#, None),
             (r#""type":null"#, None),
             (r#""title":null"#, None),
@@ -1447,6 +1455,11 @@ mod tests {
                 r#"{"tagColors":{"\ud800":"RED","\ud801":"BLUE","?":"RED"}}"#.into(),
                 Some(r#"{"tagColors":{"?":"RED","?":"BLUE","?":"RED"}}"#.into()),
             ),
+            (
+                r#"{"folders":[{"id":"","name":"","parentId":"x","parentId":null}]}"#.into(),
+                Some(r#"{"folders":[{"id":"","name":""}]}"#.into()),
+            ),
+            (vista(r#"{"folderId":"x","folderId":null}"#), Some(vista("{}"))),
             (r#"{"tagColors":{}}"#.into(), Some("{}".into())),
             (r#"{"tagColors":{"a":"RED" "b":"BLUE"}}"#.into(), None),
             (r#"{"tagColors":{"a":"RED",}}"#.into(), None),
@@ -1475,7 +1488,6 @@ mod tests {
             (&b"\\ud83d\\udd10\\/\\u00e9"[..], "\u{1F510}/é"),
             (b"a\nb\tc\0d", "a\\nb\\tc\\u0000d"),
             (b"\\ud800x", "?x"),
-            // Un sustituto escapado y otro en su sitio hacen un carácter.
             (
                 b"\xE2\x82|\xF0\x9F\x98|\xF0\x9F",
                 "\u{FFFD}|\u{FFFD}|\u{FFFD}",
@@ -1632,6 +1644,137 @@ mod tests {
         );
     }
 
+    fn son(textos: &[(&Texto, &str)]) {
+        for (n, (t, dice)) in textos.iter().enumerate() {
+            assert!(t.es(dice), "el {n}, que tenía que ser {dice}");
+        }
+    }
+
+    /// Cada campo está en su sitio del modelo, no solo en el JSON que sale: dos cruzados al leer y al escribir darían el mismo.
+    #[test]
+    fn cada_campo_en_su_sitio() {
+        fn uno<T>(v: &[T]) -> &T {
+            assert_eq!(v.len(), 1);
+            &v[0]
+        }
+        fn hay(t: Option<&Texto>) -> &Texto {
+            t.expect("está")
+        }
+        let d = leer_datos(boveda_completa().as_bytes(), 4).expect("se lee");
+        assert_eq!(d.orden, [0]);
+        let e = uno(&d.almacen).0.as_ref().expect("está");
+        let guardadas: Vec<i64> = e.historial.iter().map(|v| v.guardada).collect();
+        assert_eq!(guardadas, [11, 12]);
+        for f in [&e.ficha, &e.historial[0].ficha, &e.historial[1].ficha] {
+            son(&[
+                (&f.id, "i"),
+                (&f.titulo, "t"),
+                (&f.usuario, "u"),
+                (&f.contrasena, "p"),
+                (&f.url, "l"),
+                (&f.notas, "n"),
+                (&f.frase, "s"),
+                (uno(&f.etiquetas), "x"),
+                (&f.semilla, "m"),
+                (&f.tarjeta, "b"),
+                (&f.verificada_por, "qr"),
+                (hay(f.carpeta.as_ref()), "c"),
+            ]);
+            assert_eq!(
+                (f.tipo, f.formato_notas),
+                (Tipo::Acceso, FormatoNotas::Limitado)
+            );
+            assert_eq!((f.creada, f.cambiada, f.verificada_en), (1, 2, 5));
+            assert_eq!(
+                (f.borrada, f.caduca, f.rotar_meses),
+                (Some(6), Some(7), Some(8))
+            );
+            assert_eq!((f.usada, f.contrasena_cambiada), (Some(9), Some(10)));
+            assert!(f.favorita && f.verificada);
+            let t = f.totp.as_ref().expect("está");
+            son(&[
+                (&t.secreto, "S"),
+                (&t.emisor, "e"),
+                (&t.cuenta, "c"),
+                (hay(t.algoritmo.as_ref()), "SHA256"),
+            ]);
+            assert_eq!((t.digitos, t.periodo), (8, 60));
+            let antigua = uno(&f.contrasenas);
+            son(&[(&antigua.contrasena, "v")]);
+            assert_eq!(antigua.cambiada, 3);
+            let c = uno(&f.campos);
+            son(&[(&c.id, "1"), (&c.nombre, "2"), (&c.valor, "3")]);
+            assert_eq!((c.clase, c.caduca), (ClaseCampo::Oculto, true));
+        }
+        let a = uno(&e.adjuntos);
+        son(&[
+            (&a.id, "d"),
+            (&a.nombre, "f"),
+            (&a.sha256, "h"),
+            (&a.clave, "k"),
+        ]);
+        assert_eq!(a.tamano, 4);
+
+        let o = &d.organizacion;
+        son(&[(&o.etiqueta, "0a"), (&o.nombre, "Casa")]);
+        assert_eq!((o.copia_comprobada, o.ultima_apertura), (13, 14));
+        assert_eq!((o.papelera_saltada, o.plantillas), (true, 2));
+        let (etiqueta, color) = uno(&o.colores);
+        son(&[(etiqueta, "x")]);
+        assert_eq!(*color, Color::Rojo);
+        let c = uno(&o.carpetas);
+        son(&[(&c.id, "c"), (&c.nombre, "C"), (hay(c.madre.as_ref()), "d")]);
+        assert_eq!(c.orden, 3);
+        let v = uno(&o.vistas);
+        let f = &v.filtro;
+        son(&[
+            (&v.id, "v"),
+            (&v.nombre, "V"),
+            (&f.texto, "q"),
+            (uno(&f.etiquetas), "z"),
+            (hay(f.carpeta.as_ref()), "c"),
+        ]);
+        assert_eq!(
+            (&f.tipos[..], f.orden),
+            (&[Tipo::TarjetaBancaria][..], Orden::Usada)
+        );
+    }
+
+    /// Los booleanos, uno a uno: solo cambia el suyo.
+    #[test]
+    fn cada_booleano_en_su_sitio() {
+        let filtro = [
+            "includeSubfolders",
+            "favorites",
+            "weak",
+            "noTotp",
+            "expiringSoon",
+        ];
+        for (n, nombre) in filtro.iter().enumerate() {
+            let valor = n != 0; // el primero vale `true` si no está
+            let json =
+                format!(r#"{{"views":[{{"id":"","name":"","filter":{{"{nombre}":{valor}}}}}]}}"#);
+            let d = leer_datos(json.as_bytes(), 4).expect("se lee");
+            let f = &d.organizacion.vistas[0].filtro;
+            let hay = [
+                !f.subcarpetas,
+                f.favoritas,
+                f.debiles,
+                f.sin_totp,
+                f.caducan,
+            ];
+            assert_eq!(hay, core::array::from_fn(|i| i == n), "{nombre}");
+            assert_eq!(vuelta(json.as_bytes()), Some(json));
+        }
+        for (n, nombre) in ["favorite", "verified"].iter().enumerate() {
+            let json = uno(&format!(r#""createdAt":1,"updatedAt":2,"{nombre}":true"#));
+            let d = leer_datos(json.as_bytes(), 4).expect("se lee");
+            let f = &d.almacen[0].0.as_ref().expect("está").ficha;
+            assert_eq!([f.favorita, f.verificada], [n == 0, n == 1], "{nombre}");
+            assert_eq!(vuelta(json.as_bytes()), Some(json));
+        }
+    }
+
     /// Las versiones salen sin historial ni adjuntos (`withPlainVersions`), que se leen igual: si están mal, no se lee nada.
     #[test]
     fn las_versiones_de_las_versiones() {
@@ -1655,6 +1798,21 @@ mod tests {
             None
         );
         assert_eq!(vuelta(boveda(&con(&con("null"))).as_bytes()), None);
+        // Con la entrada repetida, la última; y lo que le falta a una versión no lo toma de la anterior.
+        let notas = e(r#","notes":"x""#);
+        let vacia = e("");
+        let varias = |v: &str| vuelta(boveda(&e(&format!(r#","history":[{v}]"#))).as_bytes());
+        assert_eq!(
+            varias(&format!(
+                r#"{{"savedAt":1,"entry":{notas},"entry":{vacia}}}"#
+            ))
+            .as_ref(),
+            Some(&limpia)
+        );
+        for segunda in [format!(r#"{{"entry":{vacia}}}"#), r#"{"savedAt":1}"#.into()] {
+            let v = format!(r#"{{"savedAt":1,"entry":{vacia}}},{segunda}"#);
+            assert_eq!(varias(&v), None, "{segunda}");
+        }
         // El `null` no toca el historial que ya hubiera; otra lista, sí.
         let version = format!(r#","history":[{{"savedAt":1,"entry":{}}}]"#, e(""));
         assert_eq!(
@@ -1710,7 +1868,8 @@ mod tests {
 
     #[test]
     fn el_archivo() {
-        let a = leer_archivo(archivo("Zm8=").as_bytes()).expect("se lee");
+        let entero = archivo("Zm8=");
+        let a = leer_archivo(entero.as_bytes()).expect("se lee");
         assert_eq!(
             (a.version, a.kdf, a.revisada, a.revision),
             (4, (65_536, 3, 1), 5, -6)
@@ -1720,9 +1879,11 @@ mod tests {
             (&b"seguridad-vault"[..], &b"+//+"[..])
         );
         assert_eq!(
-            (&a.sal[..], &a.envuelta[..], &a.datos[..]),
-            (&[0xFB, 0xFF, 0xFE][..], &b"f"[..], &b"fo"[..])
+            (a.sal(), &a.envuelta_texto[..]),
+            (Ok(vec![0xFB, 0xFF, 0xFE]), &b"Zg"[..])
         );
+        assert!(a.envuelta().is_ok_and(|v| **v == *b"f"));
+        assert!(a.datos().is_ok_and(|v| **v == *b"fo"));
         let c = a.campos();
         assert_eq!(
             (c.formato, c.version, c.kdf),
@@ -1736,10 +1897,8 @@ mod tests {
             .replace("5,", "null,")
             .replace(r#","revision":-6"#, "");
         let a = leer_archivo(corto.as_bytes()).expect("se lee");
-        assert_eq!(
-            (a.version, a.revisada, a.revision, a.datos.len()),
-            (0, 0, 0, 0)
-        );
+        assert_eq!((a.version, a.revisada, a.revision), (0, 0, 0));
+        assert!(a.datos().is_ok_and(|v| v.is_empty()));
         // Un formato con un sustituto suelto: en UTF-8, como `toByteArray`.
         let raro = archivo("").replace("seguridad-vault", "\\ud800ñ");
         assert_eq!(
@@ -1770,11 +1929,31 @@ mod tests {
         }
     }
 
-    /// El Base64, con las reglas de `Base64.getDecoder()`: el alfabeto normal, y nunca espacios.
+    /// El Base64, con las reglas de `Base64.getDecoder()`: el alfabeto normal, y nunca espacios. No impide leer el archivo, y uno malo
+    /// no estorba a los otros dos (R73).
     #[test]
     fn el_base64_del_archivo() {
-        for bien in ["", "Zg", "Zg==", "Zh", "Zm8=", "Zm9v", "+/+/"] {
-            assert!(leer_archivo(archivo(bien).as_bytes()).is_ok(), "{bien}");
+        let con = |sal: &str, envuelta: &str, datos: &str| {
+            let json = archivo("DATOS")
+                .replace("\"Zg\"", &format!("\"{envuelta}\""))
+                .replace(r"+/\/+", sal)
+                .replace("DATOS", datos);
+            let a = leer_archivo(json.as_bytes()).expect("el archivo se lee");
+            let como = |r: Result<usize, Codigo>| match r {
+                Ok(_) => true,
+                Err(e) => {
+                    assert_eq!(e, Codigo::Autenticacion);
+                    false
+                }
+            };
+            (
+                como(a.sal().map(|v| v.len())),
+                como(a.envuelta().map(|v| v.len())),
+                como(a.datos().map(|v| v.len())),
+            )
+        };
+        for bien in ["", "Zg", "Zg==", "Zh", "Zm8=", "Zm9v", "+/+/", r"\u005ag"] {
+            assert_eq!(con(bien, bien, bien), (true, true, true), "{bien}");
         }
         for mal in [
             "Z",
@@ -1783,23 +1962,56 @@ mod tests {
             "=",
             "-_-_",
             "Zm9v Zm9v",
-            "Zm9v\\n",
+            r"Zm9v\n",
             "Zmñ",
-            "\\u0000AAA",
+            r"\u0000AAA",
             "Zm8=A",
+            r"\ud800AAA",
         ] {
-            assert_eq!(
-                leer_archivo(archivo(mal).as_bytes()).err(),
-                Some(Codigo::Danado),
-                "{mal}"
-            );
+            assert_eq!(con(mal, "Zg", "Zg"), (false, true, true), "{mal}");
+            assert_eq!(con("Zg", mal, "Zg"), (true, false, true), "{mal}");
+            assert_eq!(con("Zg", "Zg", mal), (true, true, false), "{mal}");
         }
-        // Mal el JSON y mal el Base64: dice lo primero.
+        // Mal el JSON y mal el Base64: el JSON.
         let malo = archivo("Z") + "x";
         assert_eq!(
             leer_archivo(malo.as_bytes()).err(),
             Some(Codigo::FormatoNoCompatible)
         );
+    }
+
+    /// Lo decodificado se borra entero al soltarlo, también lo que llevaba cuando se ve que está mal.
+    #[test]
+    fn el_base64_se_borra() {
+        for (datos, vale) in [("Zm9v".repeat(50), true), ("Zm9v".repeat(50) + "-", false)] {
+            let json = archivo(&datos);
+            let a = leer_archivo(json.as_bytes()).expect("se lee");
+            let antes = borrados();
+            assert_eq!(a.datos().is_ok(), vale);
+            assert_eq!(borrados() - antes, datos.len() / 4 * 3 + 2);
+            fallos::fallar_la(1);
+            assert_eq!(a.datos().err(), Some(Codigo::SinMemoria));
+        }
+    }
+
+    /// Dos textos con un sustituto suelto se escriben igual, «?». Al volver a leerlos ya son el mismo: límite de la 2.1.2 (R73).
+    #[test]
+    fn dos_etiquetas_con_el_mismo_nombre() {
+        let json = |a: &str, b: &str, filtro: &str, colores: &str| {
+            format!(
+                r#"{{"entries":[{{"id":"a","type":"NOTE","title":"t","createdAt":1,"updatedAt":2,"tags":["{a}","{b}"]}}],"views":[{{"id":"v","name":"n","filter":{{"tags":[{filtro}]}}}}],"tagColors":{{{colores}}}}}"#
+            )
+        };
+        let una = json("?", "?", r#""?","?""#, r#""?":"RED","?":"BLUE""#);
+        let dos = json("?", "?", r#""?""#, r#""?":"BLUE""#);
+        let entra = json(
+            r"\ud800",
+            r"\udfff",
+            r#""\ud800","\udfff""#,
+            r#""\ud800":"RED","\udfff":"BLUE""#,
+        );
+        assert_eq!(vuelta(entra.as_bytes()).as_ref(), Some(&una));
+        assert_eq!(vuelta(una.as_bytes()), Some(dos));
     }
 
     /// Falla cada reserva, una por una: siempre `SinMemoria`, y todo lo que ya se había leído se suelta borrado.
@@ -1824,7 +2036,14 @@ mod tests {
             0
         };
         assert_eq!(todas(&|| leer_datos(json.as_bytes(), 4).map(|_| ())), 99);
-        assert_eq!(todas(&|| leer_archivo(archivo.as_bytes()).map(|_| ())), 9);
+        assert_eq!(
+            todas(&|| {
+                let a = leer_archivo(archivo.as_bytes())?;
+                (a.sal()?, a.envuelta()?, a.datos()?);
+                Ok(())
+            }),
+            11
+        );
         // La última que falla suelta casi lo mismo que una lectura entera.
         let antes = borrados();
         drop(leer_datos(json.as_bytes(), 4));
