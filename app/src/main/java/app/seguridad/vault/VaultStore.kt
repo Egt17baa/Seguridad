@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
@@ -494,7 +495,8 @@ class VaultStore(
      */
     private suspend fun leerDelDisco(): EnDisco = try {
         withContext(io) {
-            if (!file.exists()) return@withContext EnDisco.NoHay
+            // «Not there» only when that is known: [File.exists] also says no when it cannot tell (R72, 4).
+            if (!file.exists()) return@withContext if (Files.notExists(file.toPath())) EnDisco.NoHay else EnDisco.NoSeSabe(IOException())
             val text = file.readText()
             try {
                 EnDisco.Hay(VaultCrypto.decodeFile(text))
@@ -615,20 +617,23 @@ class VaultStore(
 
     /**
      * 3.0, task 3.1: the vault file reads well and its attachments' folder was set aside alone ([keepAside] cut half way): it
-     * goes back before anything opens, so before any collection. Only with no folder in its place, exactly one without its
-     * file (with more, nobody knows whose they are) and no vault file set aside at all (R70, A3): that one may be whose
-     * folder it is, and the collection of this vault would delete what only it can open. Never throws: if it cannot be done,
-     * the vault opens all the same, its attachments say they are missing, and the next read tries again.
+     * goes back before anything opens, so before any collection. Only with no folder in its place, or an empty one (R72, 3;
+     * the rename replaces it at once, and fails if it has anything by then), exactly one without its file (with more, nobody
+     * knows whose they are) and no vault file set aside at all (R70, A3): that one may be whose folder it is, and the
+     * collection of this vault would delete what only it can open. What cannot be listed counts as having something. Once
+     * started, it ends even if the caller is cancelled (the vault would open without its attachments). Never throws: if it
+     * cannot be done, the vault opens all the same, its attachments say they are missing, and the next start tries again.
      */
     private suspend fun devolverAdjuntos() {
         try {
-            withContext(io) {
+            withContext(NonCancellable + io) {
                 val carpeta = attachments.dir
                 val otras = file.absoluteFile.parentFile?.list()?.any { it.startsWith(file.name + BAD_MARK) } ?: true // Not known: nothing moves.
-                if (!carpeta.exists() && !otras) carpetasSinPareja().singleOrNull()?.let { mover(apartado(carpeta, it), carpeta) }
+                val libre = carpeta.list()?.isEmpty() ?: Files.notExists(carpeta.toPath())
+                if (libre && !otras) carpetasSinPareja().singleOrNull()?.let { mover(apartado(carpeta, it), carpeta) }
             }
         } catch (e: Throwable) {
-            // Tried again at the next read.
+            // Tried again at the next start.
         }
     }
 
@@ -2084,29 +2089,33 @@ class VaultStore(
      */
     suspend fun importReplace(text: String, master: CharArray): Boolean {
         val since = epoch // Before the disk is looked at (3.0, task 3.1): leaving the app during it counts too.
-        checkCanReplace()
-        return importText(text, master, since)
+        val vacia = checkCanReplace()
+        return importText(text, master, since, vacia)
     }
 
     /**
      * Only an open vault, or none (the "Crea tu bóveda" screen), is ever replaced: never one that is locked. A
      * [CryptoFailure], as the import dialog shows its message. 3.0, task 3.1: only with no vault known, it takes the mutex
      * and reads the disk, before the copy is read; [replace] does it again. A file to set aside waits for [replace].
+     * Returns whether there was none, decided before waiting for the mutex (R72, 1): such an import replaces nothing, so
+     * one that is there afterwards, open or not, refuses it, here and in [replace].
      */
-    private suspend fun checkCanReplace() {
-        if (vault == null) {
-            mutex.withLock { if (vault == null && cierraElPaso(leerDelDisco())) throw CryptoFailure(REPLACE_NEEDS_OPEN) }
+    private suspend fun checkCanReplace(): Boolean {
+        val vacia = vault == null
+        if (vacia) {
+            mutex.withLock { if (vault != null || cierraElPaso(leerDelDisco())) throw CryptoFailure(REPLACE_NEEDS_OPEN) }
         }
         if (vault != null && _state.value !is VaultState.Unlocked) throw CryptoFailure(REPLACE_NEEDS_OPEN)
         // 3.0, task 1.7: nor while the copy before 3.0 waits.
         if (coreCopies.pending) throw CryptoFailure(coreRefusal())
         // 2.0: not while the upgrade waits for the user's choice (its dialog is in front of everything anyway).
         if (upgrade != null) throw CryptoFailure(upgradeRefusal())
+        return vacia
     }
 
-    private suspend fun importText(text: String, master: CharArray, since: Int, newTag: Boolean = false): Boolean {
+    private suspend fun importText(text: String, master: CharArray, since: Int, vacia: Boolean, newTag: Boolean = false): Boolean {
         val incoming = withContext(compute) { copyRead(CopyReadStep.DECODE_FILE) { VaultCrypto.decodeFile(text) } }
-        return replace(incoming, master, null, since, newTag)
+        return replace(incoming, master, null, since, vacia, newTag)
     }
 
     /**
@@ -2130,7 +2139,7 @@ class VaultStore(
         // Leaving the app while the disk is looked at (3.0, task 3.1) or the file is read still locks: the copy is imported,
         // but stays locked.
         val since = epoch
-        checkCanReplace()
+        val vacia = checkCanReplace()
         val buffered = BufferedInputStream(input)
         val head = withContext(io) {
             buffered.mark(BACKUP_HEAD_BYTES)
@@ -2141,7 +2150,7 @@ class VaultStore(
             val bytes = withContext(io) { copyRead(CopyReadStep.READ) { buffered.readAtMost(VAULT_IMPORT_MAX_BYTES + 1) } }
             if (bytes.size > VAULT_IMPORT_MAX_BYTES) throw CryptoFailure(IMPORT_TOO_BIG)
             val text = withContext(compute) { copyRead(CopyReadStep.TEXT) { bytes.decodeToString() } }
-            return importText(text, master, since, newTag)
+            return importText(text, master, since, vacia, newTag)
         }
         val temp = File(attachments.dir.absoluteFile.parentFile, IMPORT_DIR_PREFIX + randomBytes(8).joinToString("") { "%02x".format(it) })
         return try {
@@ -2149,7 +2158,7 @@ class VaultStore(
             // the folder goes in the finally below.
             val contents = withContext(io) { copyRead(CopyReadStep.READ) { BackupReader().read(buffered, temp) } }
             val incoming = withContext(compute) { copyRead(CopyReadStep.DECODE_FILE) { VaultCrypto.decodeFile(contents.vaultJson) } }
-            replace(incoming, master, contents to temp, since, newTag)
+            replace(incoming, master, contents to temp, since, vacia, newTag)
         } finally {
             withContext(NonCancellable) { withContext(io) { temp.deleteRecursively() } }
         }
@@ -2157,17 +2166,21 @@ class VaultStore(
 
     /**
      * [importReplace]; [backup] is the copy read and its temporary folder, null for a JSON export. [since] is [epoch]
-     * when the import started: a lock since then leaves the imported vault locked. Returns [ReplacePrepared.droppedRequest].
+     * when the import started: a lock since then leaves the imported vault locked. [vacia] is what [checkCanReplace] said: there was
+     * no vault to replace when it started. Returns [ReplacePrepared.droppedRequest].
      */
     private suspend fun replace(
         incoming: VaultFile,
         master: CharArray,
         backup: Pair<BackupContents, File>?,
         since: Int,
+        vacia: Boolean,
         newTag: Boolean = false,
     ): Boolean = mutex.withLock {
-        // 3.0, task 3.1: only with no vault known («Crea tu bóveda») is the disk read, again since [checkCanReplace]. With one,
-        // open or locked meanwhile, the import goes on as always.
+        // R72, 1: one found, made, opened or imported while the copy was read is not what this import was asked to replace.
+        if (vacia && vault != null) throw CryptoFailure(REPLACE_NEEDS_OPEN)
+        // 3.0, task 3.1: only with no vault known («Crea tu bóveda») is the disk read, again since [checkCanReplace]. With one
+        // since the start, open or locked meanwhile, the import goes on as always.
         val leido = if (vault == null) leerDelDisco() else null
         if (leido != null && cierraElPaso(leido)) throw CryptoFailure(REPLACE_NEEDS_OPEN)
         val key = derive { VaultCrypto.unlock(incoming, master) }

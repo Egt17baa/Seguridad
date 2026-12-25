@@ -9,7 +9,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -26,6 +28,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
+import java.nio.file.Files
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -43,6 +46,14 @@ class ApartarTest {
             miradas++
             alMirar()
             return super.exists()
+        }
+
+        /** With it, the folder of the vault cannot be listed through this file. */
+        var sinListado = false
+        override fun getAbsoluteFile(): File = if (!sinListado) super.getAbsoluteFile() else object : File(super.getAbsoluteFile().path) {
+            override fun getParentFile(): File = object : File(super.getParentFile()!!.path) {
+                override fun list(): Array<String>? = null
+            }
         }
     }
 
@@ -62,10 +73,11 @@ class ApartarTest {
         archivo: File = boveda,
         writeFile: (File, String) -> Unit = { f, t -> f.writeText(t) },
         io: CoroutineDispatcher = Dispatchers.Unconfined,
+        active: () -> Boolean = { true },
         mover: (File, File) -> Boolean = File::renameTo,
     ) = VaultStore(
         archivo, io, Dispatchers.Unconfined, now = { hora }, kdf = { KdfParams(1024, 1, 1) }, writeFile = writeFile,
-        beforeCreate = { ajustesDeCrear++ }, beforeReplace = { ajustesDeImportar++; ReplacePrepared(false) {} }, mover = mover,
+        beforeCreate = { ajustesDeCrear++ }, beforeReplace = { ajustesDeImportar++; ReplacePrepared(false) {} }, active = active, mover = mover,
     )
 
     private fun apartado(f: File, sello: String) = File(f.path + ".bad-" + sello)
@@ -355,7 +367,93 @@ class ApartarTest {
         assertEquals("otra, de antes", apartado(boveda, "1000").readText())
     }
 
+    /** Review of task 3.1, H-2: the screen that asked for [VaultStore.load] goes just as the folder is about to come back. */
+    @Test fun laCarpetaVuelveAunqueSeCanceleElArranque() = runTest {
+        conBoveda()
+        assertTrue(att.renameTo(apartado(att, "5000")))
+        lateinit var arranque: Job
+        val io = object : CoroutineDispatcher() {
+            var saltos = 0
+            override fun isDispatchNeeded(context: CoroutineContext): Boolean {
+                if (++saltos == 3) arranque.cancel() // The leftovers of an import, the vault file, and then the folder.
+                return false
+            }
+            override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+        }
+        val s = store(io = io)
+        arranque = launch { s.load() }
+        arranque.join()
+        assertTrue(arranque.isCancelled)
+        assertEquals(VaultState.Locked, s.state.value)
+        assertEquals(emptyList<String>(), apartados())
+        assertEsLaDeSiempre(s)
+    }
+
+    /** Review, H-5, and R72, 3: an empty folder in its place is replaced by the one set aside; one with anything in it, never. */
+    @Test fun laCarpetaVuelveSobreUnaVaciaYNuncaSobreOtraConAlgo() = runTest {
+        for (conAlgo in listOf(false, true)) {
+            vacia()
+            conBoveda()
+            val suyos = adjuntos()
+            assertTrue(att.renameTo(apartado(att, "5000")))
+            assertTrue(att.mkdir())
+            if (conAlgo) File(att, "uno").writeText("otro")
+            val s = store()
+            s.load()
+            assertEquals(VaultState.Locked, s.state.value)
+            if (conAlgo) {
+                assertEquals(mapOf("uno" to "otro".toByteArray().toList()), adjuntos())
+                assertEquals(suyos, adjuntos(apartado(att, "5000")))
+            } else {
+                assertEquals(emptyList<String>(), apartados())
+                assertEsLaDeSiempre(s)
+            }
+        }
+    }
+
+    /** R72, 3: what is in its place and cannot be listed counts as something: not even asked to move over it. */
+    @Test fun laCarpetaNoVuelveSobreLoQueNoSePuedeListar() = runTest {
+        conBoveda()
+        assertTrue(att.renameTo(apartado(att, "5000")))
+        att.writeText("no es una carpeta")
+        val movidos = ArrayList<String>()
+        store { de, a -> movidos += "${de.name} > ${a.name}"; de.renameTo(a) }.load()
+        assertEquals(emptyList<String>(), movidos)
+        assertEquals("no es una carpeta", att.readText())
+        assertEquals(listOf("att.bad-5000"), apartados())
+    }
+
+    /** Review, H-4: with no way to know whether another vault was set aside, nothing moves. */
+    @Test fun sinPoderListarLaCarpetaNoVuelve() = runTest {
+        conBoveda()
+        assertTrue(att.renameTo(apartado(att, "5000")))
+        boveda.sinListado = true
+        val s = store()
+        s.load()
+        assertEquals(VaultState.Locked, s.state.value)
+        assertEquals(listOf("att.bad-5000"), apartados())
+        boveda.sinListado = false
+        assertEsLaDeSiempre(store().also { it.load() })
+    }
+
     // ---- Not read, and not known to be damaged ----
+
+    /** Review, H-3: [File.exists] says no also when it cannot tell (here, a link to itself): that is not «no vault». */
+    @Test fun siNoSeSabeSiEstaNoEsQueNoHaya() = runTest {
+        val enlace = File(boveda.path).toPath()
+        Files.createSymbolicLink(enlace, enlace)
+        assertFalse(boveda.exists())
+        val s = store()
+        s.load()
+        assertEquals(VaultState.Locked, s.state.value)
+        assertTrue(fallo { s.unlock(maestra) } is IOException)
+        assertTrue(fallo { s.create(maestra) } is IllegalStateException)
+        assertTrue("still in its place", Files.isSymbolicLink(enlace))
+        assertEquals(emptyList<String>(), apartados())
+        Files.delete(enlace)
+        s.unlock(maestra)
+        assertEquals("now it is known", VaultState.NoVault, s.state.value)
+    }
 
     /** R70, A5: out of memory at the first hop to io, the one that deletes what an import cut short left. */
     @Test fun sinMemoriaAlBorrarRestosArrancaIgual() = runTest {
@@ -543,6 +641,104 @@ class ApartarTest {
         }
     }
 
+    /**
+     * Review, H-1, and R72, 1: no vault when the import started, and one now: whoever asked for it replaces nothing, so it
+     * goes over neither the one another call found or made while the copy was read, nor one just opened.
+     */
+    @Test fun importarEnUnHuecoVacioNoPisaLaQueAparezcaMientrasSeLeeLaCopia() = runTest {
+        val otraImportacion = importaciones().getValue("sgbak")
+        class Otra(val vuelve: Boolean, val abierta: List<String>?, val hace: suspend (VaultStore) -> Unit)
+        val otras = mapOf(
+            "create finds it" to Otra(true, null) { assertTrue(fallo { it.create(otraMaestra) } is IllegalStateException) },
+            "unlock finds it" to Otra(true, null) { assertTrue(fallo { it.unlock(otraMaestra) } is CryptoFailure) },
+            "unlock opens it" to Otra(true, listOf("Nota")) { it.unlock(maestra) },
+            "create makes it" to Otra(false, listOf("Nueva")) {
+                it.create(maestra)
+                it.upsert(VaultEntry("n", EntryType.NOTE, "Nueva", createdAt = 0, updatedAt = 0))
+                assertTrue(it.addAttachment("n", ByteArrayInputStream(ByteArray(10) { 4 }), "b.txt"))
+            },
+            "another import" to Otra(false, listOf("De la copia")) { otraImportacion(it) },
+        )
+        for ((forma, importa) in importaciones()) for ((cual, otra) in otras) {
+            val caso = "$forma, $cual"
+            vacia()
+            conBoveda()
+            val guardada = File(tmp.root, "guardada")
+            assertTrue(File(boveda.path).renameTo(guardada))
+            if (!otra.vuelve) assertTrue(att.deleteRecursively())
+            val s = store()
+            s.load()
+            assertEquals(caso, VaultState.NoVault, s.state.value)
+            lateinit var antes: ByteArray
+            lateinit var suyos: Map<String, List<Byte>>
+            fun abierta() = (s.state.value as? VaultState.Unlocked)?.entries?.map { it.title }
+            beforeCopyRead = { paso ->
+                if (paso == CopyReadStep.DECODE_FILE) {
+                    beforeCopyRead = {} // The other import reads its copy too.
+                    if (otra.vuelve) assertTrue(guardada.renameTo(File(boveda.path)))
+                    runBlocking { otra.hace(s) }
+                    assertEquals("$caso: before", otra.abierta, abierta())
+                    antes = boveda.readBytes()
+                    suyos = adjuntos()
+                    ajustesDeImportar = 0
+                }
+            }
+            val e = fallo { importa(s) }
+            assertArrayEquals(caso, antes, boveda.readBytes())
+            assertEquals(caso, suyos, adjuntos())
+            assertEquals("$caso: as it was", otra.abierta, abierta())
+            if (otra.abierta == null) assertEquals(caso, VaultState.Locked, s.state.value)
+            assertTexto("Abre la bóveda antes de importar una copia", e)
+            assertEquals(caso, emptyList<String>(), apartados())
+            assertEquals(caso, 0, ajustesDeImportar)
+        }
+    }
+
+    /** R72, 1: whether there was none is decided before waiting for the mutex: one made meanwhile is not replaced. */
+    @Test fun importarQueEsperaElMutexNoPisaLaRecienCreada() = runTest {
+        for ((caso, importa) in importaciones()) {
+            vacia()
+            val s = store()
+            s.load()
+            val mutex = VaultStore::class.java.getDeclaredField("mutex").apply { isAccessible = true }.get(s) as Mutex
+            mutex.lock()
+            val crear = launch(start = CoroutineStart.UNDISPATCHED) { s.create(maestra, name = "Casa") }
+            var copiaLeida = false
+            beforeCopyRead = { copiaLeida = true }
+            var e: Throwable? = null
+            val importar = launch(start = CoroutineStart.UNDISPATCHED) { e = fallo { importa(s) } }
+            mutex.unlock()
+            crear.join()
+            importar.join()
+            assertEquals(caso, "Casa", (s.state.value as VaultState.Unlocked).data.name)
+            assertTexto("Abre la bóveda antes de importar una copia", e)
+            assertFalse("$caso: refused before the copy is read", copiaLeida)
+        }
+    }
+
+    /** Review, H-6: from [VaultState.Locked] without its header, with the vault gone or damaged since. */
+    @Test fun importarDesdeLockedSinCabeceraYSinBovedaEntra() = runTest {
+        for ((forma, importa) in importaciones()) for (dañada in listOf(false, true)) {
+            val caso = "$forma, damaged: $dañada"
+            vacia()
+            conBoveda()
+            val suyos = adjuntos()
+            sinMemoria()
+            val s = store()
+            s.load()
+            assertEquals(caso, VaultState.Locked, s.state.value)
+            boveda.alMirar = {}
+            if (dañada) boveda.writeText("dañado") else boveda.delete()
+            importa(s)
+            assertEquals(caso, listOf("De la copia"), (s.state.value as VaultState.Unlocked).entries.map { it.title })
+            assertEquals(caso, if (dañada) listOf("att.bad-5000", "vault.bin.bad-5000") else emptyList<String>(), apartados())
+            if (dañada) {
+                assertEquals(caso, "dañado", apartado(boveda, "5000").readText())
+                assertEquals(caso, suyos, adjuntos(apartado(att, "5000")))
+            }
+        }
+    }
+
     // ---- Leaving the app, and the open vault ----
 
     @Test fun salirDeLaAppAlComprobarElDiscoDejaCerradaLaImportada() = runTest {
@@ -625,6 +821,35 @@ class ApartarTest {
         assertTrue("a wrong one is still said", fallo { s.unlock(otraMaestra) } is CryptoFailure)
         assertEquals(VaultState.Locked, s.state.value)
         assertEsLaDeSiempre(s)
+    }
+
+    @Test fun abrirDesdeNoVaultSinPoderLeerQuedaBloqueada() = runTest {
+        val s = store()
+        s.load()
+        assertEquals(VaultState.NoVault, s.state.value)
+        sinMemoria()
+        assertTexto(VAULT_NO_MEMORY, fallo { s.unlock(maestra) })
+        assertEquals(VaultState.Locked, s.state.value)
+    }
+
+    /** Review, H-4: a vault no longer shown is neither read nor set aside, to open it or to delete it. */
+    @Test fun laQueYaNoEsLaActivaNoSeLeeNiSeAparta() = runTest {
+        conBoveda()
+        sinMemoria()
+        var activa = true
+        val s = store(active = { activa })
+        s.load()
+        boveda.alMirar = {}
+        boveda.writeText("dañado")
+        activa = false
+        boveda.miradas = 0
+        assertNull(s.checkMasterToDelete(maestra))
+        assertEquals("to delete it", 0, boveda.miradas)
+        s.unlock(maestra)
+        assertEquals("to open it", 0, boveda.miradas)
+        assertEquals(VaultState.Locked, s.state.value)
+        assertEquals("dañado", boveda.readText())
+        assertEquals(emptyList<String>(), apartados())
     }
 
     @Test fun abrirSinCabeceraYSinBovedaDejaCrearla() = runTest {

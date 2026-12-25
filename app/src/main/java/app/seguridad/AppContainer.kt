@@ -59,6 +59,7 @@ import app.seguridad.vault.displayName
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.CancellationException
@@ -514,7 +515,7 @@ class AppContainer(
      */
     private suspend fun firstVaultMade(created: Boolean) {
         try {
-            val none = withContext(Dispatchers.IO) { registry.vaults.value.none { File(registry.dirOf(it.id), "vault.bin").exists() } }
+            val none = withContext(Dispatchers.IO) { !anyVaultFile() }
             if (none) settings.firstVault(created)
         } catch (e: CancellationException) {
             throw e
@@ -681,7 +682,7 @@ class AppContainer(
      * Whether any vault of the phone has its file (shared by [canAddVault] and [settingsEditableNow]); [salvo], an id not
      * looked at ([mayFillEmptySlot]). Reads the disk.
      */
-    private fun anyVaultFile(salvo: String? = null): Boolean = registry.vaults.value.any { it.id != salvo && File(registry.dirOf(it.id), "vault.bin").exists() }
+    private fun anyVaultFile(salvo: String? = null): Boolean = registry.vaults.value.any { it.id != salvo && !Files.notExists(File(registry.dirOf(it.id), "vault.bin").toPath()) }
 
     fun canAddVault(): Boolean = vault.state.value is VaultState.Unlocked || !anyVaultFile()
 
@@ -906,10 +907,12 @@ class AppContainer(
     /**
      * Whether the folder of the vault [id] has no vault file at all: no `vault.bin` (also one that could not be read) and
      * nothing set aside as damaged (`vault.bin.bad-…`, `att.bad-…`, BOV-2, kept for recovery). Only such a slot is deleted
-     * without its master and its name (review M-2). Reads the disk.
+     * without its master and its name (review M-2). A folder that cannot be listed is empty only if it is known not to be there
+     * (R72, 4). Reads the disk.
      */
     fun isEmptySlot(id: String): Boolean {
-        val names = registry.dirOf(id).list() ?: return true
+        val dir = registry.dirOf(id)
+        val names = dir.list() ?: return Files.notExists(dir.toPath())
         return names.none { it == "vault.bin" || it.startsWith("vault.bin.bad-") || it.startsWith("att.bad-") }
     }
 

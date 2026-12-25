@@ -76,8 +76,7 @@ class VaultFileWritesSourceTest {
         }.toList()
         val allowed = listOf(
             "File(registry.dirOf(id), \"vault.bin\"),",
-            "val none = withContext(Dispatchers.IO) { registry.vaults.value.none { File(registry.dirOf(it.id), \"vault.bin\").exists() } }",
-            "private fun anyVaultFile(salvo: String? = null): Boolean = registry.vaults.value.any { it.id != salvo && File(registry.dirOf(it.id), \"vault.bin\").exists() }",
+            "private fun anyVaultFile(salvo: String? = null): Boolean = registry.vaults.value.any { it.id != salvo && !Files.notExists(File(registry.dirOf(it.id), \"vault.bin\").toPath()) }",
             "return names.none { it == \"vault.bin\" || it.startsWith(\"vault.bin.bad-\") || it.startsWith(\"att.bad-\") }",
         )
         assertEquals(allowed.map { "AppContainer.kt" to it }, named)

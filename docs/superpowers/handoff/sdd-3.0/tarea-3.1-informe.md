@@ -4,6 +4,52 @@ Rama local `local/parte-3-k`, desde `edcfe8f8`. Nada subido. Especificación: la
 
 `VS` es `app/src/main/java/app/seguridad/vault/VaultStore.kt`; `AT`, `app/src/test/java/app/seguridad/vault/ApartarTest.kt`.
 
+## 0 bis. La ronda de la revisión independiente (R72)
+
+*Commit* aparte, tras unir `b9a6ea32`. Los hallazgos son los de `tarea-3.1-revision.md`, con lo que cambió el director en R72. H-1, H-2 y H-3 eran ciertos: los tres se han visto fallar.
+
+| Hallazgo | Qué se ha hecho | Test | Rojo antes |
+|---|---|---|---|
+| H-1 | `checkCanReplace` decide `vacia` antes de esperar el `mutex` (`VS:2104`). `replace` rechaza si `vacia` y ahora hay bóveda, también abierta, antes de leer el disco (`VS:2181`) | `importarEnUnHuecoVacioNoPisaLaQueAparezca…`: las dos formas por cinco casos (`create` y `unlock` que la encuentran, `unlock` que la abre, `create` que la hace y otra importación) | Sí: `vault.bin` era otro |
+| H-1, y la primera fila de H-4 | Lo mismo, con la bóveda creada mientras se espera el `mutex` | `importarQueEsperaElMutexNoPisaLaRecienCreada` | Sí: la había reemplazado |
+| H-2 | `NonCancellable + io` en `devolverAdjuntos` (`VS:629`) | `laCarpetaVuelveAunqueSeCanceleElArranque` | Sí: seguía apartada |
+| H-3, almacén | `NoHay` solo si `Files.notExists` (`VS:499`) | `siNoSeSabeSiEstaNoEsQueNoHaya` | Sí: `NoVault` |
+| H-3, `anyVaultFile` y `firstVaultMade` | Una sola función con `!Files.notExists` (`AppContainer.kt:685`, `:518`) | `aVaultFileNotKnownNotToBeThereCountsAsThere` | Sí, en la primera comprobación, `canAddVault`; la de `firstVaultMade` va detrás y no se ha visto en rojo por separado |
+| H-3, `isEmptySlot` | Sin lista, vacío solo si se sabe que no está (`AppContainer.kt:913`) | `aSlotThatCannotBeListedIsNotEmpty` (`KEPT_DAMAGED`) | Sí: decía «vacío» |
+| H-5 | Vuelve también sobre una `att/` vacía (`VS:632`) | `laCarpetaVuelveSobreUnaVacia…` | Sí, con la vacía. Con algo dentro ya pasaba |
+| H-4 y H-6 | Solo tests: el código ya lo cumplía | Los de la tabla siguiente | Solo con cambios a propósito |
+
+**Con el código cambiado a propósito,** y restaurado después:
+
+| Cambio | Test que falla |
+|---|---|
+| Listado que falla: mover igualmente | `sinPoderListarLaCarpetaNoVuelve` |
+| Abrir desde `NoVault` sin poder leer: no pasar a `Locked` | `abrirDesdeNoVaultSinPoderLeerQuedaBloqueada` |
+| Quitar `active()` al borrar, y aparte al abrir | `laQueYaNoEsLaActivaNoSeLeeNiSeAparta`, en cada una de sus dos partes |
+| Rechazar la importación desde `Locked` sin cabecera | `importarDesdeLockedSinCabeceraYSinBovedaEntra` |
+| `att` que no se puede listar: tratarla como vacía | `laCarpetaNoVuelveSobreLoQueNoSePuedeListar` |
+| La propuesta de la revisión para H-1, que deja pasar la bóveda abierta | `importarEnUnHuecoVacio…`, en «unlock opens it» |
+
+- **Tests de hoy que cambian:** solo la lista de líneas permitidas de `VaultFileWritesSourceTest`, como dice R72: la de `firstVaultMade` desaparece y la de `anyVaultFile` cambia.
+- **`ApartarTest`** tiene ahora 46 tests, y `AppContainerVaultsTest`, 37.
+- **El plan** dice ya «en el siguiente arranque» y admite la carpeta vacía (R72, 3). No he tocado la 3.13.
+- **Un archivo en el sitio de la carpeta de la bóveda:** `KEPT_DAMAGED` sale si la bóveda ya se mostraba vacía. Si se lee por primera vez así, con H-3 queda `Locked`, y borrarla pide la maestra. Tampoco se borra. Lo segundo está leído en el código, sin test.
+- **Pendiente, para después de unir:** `importando` en la pantalla (R72, 2). No está hecho.
+- **Corregidas** las dos frases falsas que señaló la revisión, en las secciones de revisión del final.
+
+**Ejecutado hasta la pausa (25-12-2026); la ronda no está cerrada:**
+
+| Orden | Resultado |
+|---|---|
+| `ApartarTest` y `AppContainerVaultsTest` antes del arreglo, con los cambios a propósito de H-4 | 83 tests, 10 fallos, los de arriba |
+| `ApartarTest` con el arreglo y los cambios a propósito | 46 tests, 4 fallos, los de arriba |
+| `:app:testDebugUnitTest` entera | **3431 tests, 0 fallos**, 0 saltados |
+| `:app:assembleDebug` y `:app:lintDebug` | Verde; lint, 0 errores y 12 avisos |
+| `./gradlew -p jvm-check test` entera | **Sin resultado:** la paré a medias por la pausa |
+| `scripts/check-cabeceras.sh` | Verde |
+
+El emulador queda para la CI de la unión.
+
 ## 0. La ronda de R70 (parte A)
 
 *Commit* aparte, tras unir `49655297`. Solo cambian los seis archivos de su lista cerrada, y este informe.
@@ -16,9 +62,9 @@ Rama local `local/parte-3-k`, desde `edcfe8f8`. Nada subido. Especificación: la
 | A4 | `VaultFileWritesSourceTest` ve `mover(…, file)`, con dos contrapruebas y la línea permitida de `anyVaultFile` | `theRuleSeesEachWayOfBreakingIt` |
 | A5 | `sinMemoriaAlBorrarRestosArrancaIgual` | Con el `catch` de `load` quitado a propósito, porque el arreglo ya estaba: `OutOfMemoryError` |
 
-- **Un detalle mío en A3:** si la carpeta no se puede listar, tampoco se mueve nada. No tiene test.
+- **Un detalle mío en A3:** si la carpeta no se puede listar, tampoco se mueve nada. Su test llegó en la ronda siguiente (§0 bis).
 - **El otro test de A2,** `aDamagedVaultWithAnotherOnThePhoneCannotBeFilled`, ya pasaba: fija que RT-22 no se debilita. Los de RT-22 siguen sin tocar.
-- **`ApartarTest`** tiene ahora 36 tests: 28 del plan y 8 míos.
+- **`ApartarTest`** tenía al cerrar esa ronda 36 tests: 28 del plan y 8 míos.
 - **Límites con nombre de R70:** «Bóvedas» y Ajustes siguen diciendo «abre antes una de las que tienes» con la única bóveda dañada y sin apartar; y con un `vault.bin.bad-…` de antes, la carpeta sola no vuelve por sí misma.
 
 **Ejecutado al cerrar la ronda:**
@@ -166,7 +212,8 @@ No he ejecutado `assembleDebug`, `lintDebug`, las demás comprobaciones de `:app
 
 ## Revisión experto-seguridad-cripto
 
-- **Pérdida de datos:** ningún camino escribe sobre un archivo que no se ha podido apartar, ni aparta uno que no se sabe si está dañado (`VS:495`, `VS:825`, `VS:2221`).
+- **Pérdida de datos:** en las dos primeras entregas esto decía que ningún camino escribía sobre un archivo sin apartar, y era falso: importar en un hueco vacío podía pisar una bóveda sana encontrada mientras se leía la copia (H-1). Desde esta ronda, esa importación se rechaza siempre que haya bóveda (`VS:2181`). Lo ilegible se aparta antes de escribir (`VS:832`, `VS:2236`), y lo que no se sabe si está dañado, o si está, ni se aparta ni se pisa (`VS:496`).
+- **Borrar sin maestra:** una carpeta que no se puede listar ya no cuenta como bóveda vacía (`AppContainer.kt:913`).
 - **Claves:** si apartar falla, la clave nueva o la de la copia se borra en los `catch` de siempre (`creationFailed`, `VS:845`, y el de `replace`). `BorradosTest` no cambia: no se añade ni se pierde ningún borrado. `checkMasterToDelete` sigue borrando la suya en su `finally`.
 - **Huella:** sin cabecera, `biometricAllowed` es falso, y una clave que llegue se borra sin leer el disco. Sin cabecera no hay regla de los 7 días ni del reloj que aplicar, así que solo abre la maestra.
 - **Bloqueo:** `since` se toma antes de mirar el disco. Salir de la app durante esa lectura deja cerrada la importada.
@@ -176,7 +223,7 @@ No he ejecutado `assembleDebug`, `lintDebug`, las demás comprobaciones de `:app
 ## Revisión Ingeniero Móvil Senior
 
 - **Hilos:** todas las lecturas y los cambios de nombre van en `io`; ninguno en el hilo principal. Con la bóveda abierta, importar no añade ninguna lectura ni espera (`importarConLaAbiertaNoLeeElDiscoAntes`).
-- **Cancelación:** `leerDelDisco` deja pasar `CancellationException`. Si `load` se cancela, el estado sigue en `Loading` y se repite. Apartar, en crear y en importar, va dentro de `NonCancellable`.
+- **Cancelación:** `leerDelDisco` deja pasar `CancellationException`. Si `load` se cancela antes de terminar de leer, el estado sigue en `Loading` y se repite. Si se cancela después, termina: la carpeta de adjuntos vuelve y el estado pasa a `Locked`. Hasta esta ronda no era así: la carpeta podía quedarse apartada con la bóveda ya en `Locked` (H-2). Apartar, en crear y en importar, va dentro de `NonCancellable`.
 - **Cierre de la app entre los dos cambios de nombre:** queda la carpeta apartada sola. El siguiente intento usa su sello o, si el archivo se lee bien, la devuelve.
 - **`mutex`:** `checkCanReplace` lo suelta antes de leer la copia y `replace` lo toma después, así que no hay anidamiento. `replace` vuelve a leer porque entre los dos puede cambiar el disco.
 - **Pantalla:** solo cambia la llamada que elige el texto en «Crea tu bóveda». No hay estado nuevo que sobreviva al giro.

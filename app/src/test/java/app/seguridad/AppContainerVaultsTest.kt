@@ -41,6 +41,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 
@@ -357,6 +358,43 @@ class AppContainerVaultsTest {
         File(c.registry.dirOf(idB).apply { mkdirs() }, "vault.bin").writeText("dañado")
         assertFalse(c.mayFillEmptySlot())
         assertFalse(c.canAddVault())
+    }
+
+    /**
+     * R72, 4 (3.0, task 3.1): a vault whose file cannot be told to be there or not (here, a link to itself) counts as there:
+     * no other is made, no guarded setting changes and the one made is not the first of the phone.
+     */
+    @Test fun aVaultFileNotKnownNotToBeThereCountsAsThere() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        twoVaults(c)
+        c.vault.destroy()
+        assertEquals(VaultState.NoVault, c.vault.state.value)
+        val file = File(c.registry.dirOf(PRIMARY_VAULT_ID), "vault.bin").toPath()
+        Files.delete(file)
+        assertTrue("known to be gone", c.canAddVault())
+        Files.createSymbolicLink(file, file)
+        assertFalse(Files.exists(file))
+        assertFalse(c.canAddVault())
+        assertFalse(c.mayFillEmptySlot())
+        assertFalse(c.settingsEditableNow())
+        c.settings.update { it.copy(simpleMode = null) }
+        c.vault.create(masterB.toCharArray(), name = "Dos")
+        assertEquals("not the first vault", null, c.settings.settings.value.simpleMode)
+    }
+
+    /** R72, 4: a folder that cannot be listed (here, a file in its place) is not an empty slot: nothing goes without its master. */
+    @Test fun aSlotThatCannotBeListedIsNotEmpty() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        val (_, idB) = twoVaults(c)
+        c.vault.destroy()
+        val dir = c.registry.dirOf(idB)
+        dir.deleteRecursively()
+        assertTrue("no folder: nothing to protect", c.isEmptySlot(idB))
+        dir.writeText("no es una carpeta")
+        assertFalse(c.isEmptySlot(idB))
+        assertEquals(VaultDeletion.KEPT_DAMAGED, c.deleteVault(idB, CharArray(0), ""))
+        assertEquals("no es una carpeta", dir.readText())
+        assertTrue(c.registry.vaults.value.any { it.id == idB })
     }
 
     /** RT-22 (ii): the screens ask the guard right before they call the store, and its texts are the Ruling's. */
