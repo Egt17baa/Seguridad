@@ -172,14 +172,24 @@ class JsonBovedaDiferencialTest {
         assertEquals("{\"name\":\"\uD800\uDC00??a\"}", vuelta("""{"name":"\ud800\udc00\udc00\ud800a"}"""))
     }
 
-    /**
-     * El UTF-8 malo que la JVM y Android sustituyen igual. No está lo que en UTF-8 sería un sustituto (`ED A0 80`): ahí Android pone tres
-     * U+FFFD y la JVM uno, y manda Android (R69-7).
-     */
+    private fun nombreEnHex(hex: String) = vuelta("{\"name\":\"".toByteArray() + hex.hexToByteArray() + "\"}".toByteArray())
+
+    /** El UTF-8 malo que la JVM y Android sustituyen igual. */
     @Test fun elUtf8Malo() {
         for ((hex, sale) in listOf(
             "e2827cf09f987cf09f" to "\uFFFD|\uFFFD|\uFFFD", "c080fffe" to "\uFFFD\uFFFD\uFFFD\uFFFD", "e1805c6ec3b1c3" to "\uFFFD\\nñ\uFFFD", "f4908080" to "\uFFFD\uFFFD\uFFFD\uFFFD", "e08080" to "\uFFFD\uFFFD\uFFFD",
-        )) assertEquals(hex, "{\"name\":\"$sale\"}", vuelta("{\"name\":\"".toByteArray() + hex.hexToByteArray() + "\"}".toByteArray()))
+            "ed7ced9f7ced9fbf" to "\uFFFD|\uFFFD|\uD7FF",
+        )) assertEquals(hex, "{\"name\":\"$sale\"}", nombreEnHex(hex))
+    }
+
+    /**
+     * Donde no lo hacen igual: `ED` seguido de `A0` a `BF`, que en UTF-8 sería un sustituto. La JVM pone un U+FFFD; Android, tres si está
+     * entero y dos si está cortado, y manda Android (R69-7). El núcleo hace lo de Android: `los_textos`, en Rust. La segunda etapa
+     * los aparta con esta regla, no con una lista de casos.
+     */
+    @Test fun elUtf8DeUnSustituto() {
+        for (hex in listOf("eda080", "edbfbf", "eda0", "edbf")) assertEquals(hex, "{\"name\":\"\uFFFD\"}", nombreEnHex(hex))
+        assertEquals("{\"name\":\"\uFFFD|\uFFFD\\n\"}", nombreEnHex("eda07cedbf5c6e"))
     }
 
     /** Las versiones salen sin historial ni adjuntos, que se leen igual: si están mal, no se lee nada. */

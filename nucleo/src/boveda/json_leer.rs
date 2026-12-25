@@ -1481,7 +1481,16 @@ mod tests {
                 "\u{FFFD}|\u{FFFD}|\u{FFFD}",
             ),
             (b"\xC0\x80\xFF\xFE", "\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}"),
-            (b"\xED\xA0\x80", "\u{FFFD}\u{FFFD}\u{FFFD}"),
+            // Lo que en UTF-8 sería un sustituto, entero y cortado. En la JVM, uno solo en los dos casos.
+            (
+                b"\xED\xA0\x80|\xED\xBF\xBF",
+                "\u{FFFD}\u{FFFD}\u{FFFD}|\u{FFFD}\u{FFFD}\u{FFFD}",
+            ),
+            (
+                b"\xED\xA0|\xED\xBF\\n\xED\xA0",
+                "\u{FFFD}\u{FFFD}|\u{FFFD}\u{FFFD}\\n\u{FFFD}\u{FFFD}",
+            ),
+            (b"\xED|\xED\x9F|\xED\x9F\xBF", "\u{FFFD}|\u{FFFD}|\u{D7FF}"),
             (b"\xE1\x80\\n\xC3\xB1\xC3", "\u{FFFD}\\nñ\u{FFFD}"),
         ] {
             let json = [b"{\"name\":\"", entra, b"\"}"].concat();
