@@ -54,7 +54,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for AsignadorQueBorra<A> {
         // SAFETY: mismo contrato que el llamante.
         let p = unsafe { self.0.alloc(layout) };
         #[cfg(feature = "canario")]
-        canario::apuntar(p, layout.size());
+        canario::apuntar(p, layout.size(), canario::Suceso::Reserva);
         p
     }
 
@@ -64,13 +64,16 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for AsignadorQueBorra<A> {
         // SAFETY: mismo contrato que el llamante.
         let p = unsafe { self.0.alloc_zeroed(layout) };
         #[cfg(feature = "canario")]
-        canario::apuntar(p, layout.size());
+        canario::apuntar(p, layout.size(), canario::Suceso::Reserva);
         p
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         // SAFETY: `ptr` es un bloque vivo de este asignador con `layout`.
         unsafe { poner_a_cero(ptr, layout.size()) };
+        // Antes de soltarlo: después, otro hilo podría recibir y apuntar ya la misma dirección.
+        #[cfg(feature = "canario")]
+        canario::apuntar(ptr, layout.size(), canario::Suceso::Suelta);
         // SAFETY: mismo contrato que el llamante.
         unsafe { self.0.dealloc(ptr, layout) };
     }
@@ -94,52 +97,159 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for AsignadorQueBorra<A> {
     }
 }
 
-/// Los bloques que ha visto el asignador, vivos y liberados (solo con la
+/// Los bloques que ha dado el asignador, vivos y liberados (solo con la
 /// *feature* `canario`, que nunca va en la `.so` de *release*). Guarda los
-/// últimos 65 536.
+/// últimos 1 048 576 sucesos (una reserva o una suelta) desde que carga.
 #[cfg(feature = "canario")]
 pub fn bloques_canario() -> impl Iterator<Item = (*const u8, usize)> {
     canario::bloques()
 }
 
+/// Cuántos sucesos ha habido desde [`paso_canario`].
+#[cfg(feature = "canario")]
+#[must_use]
+pub fn sucesos_canario() -> u64 {
+    canario::total()
+}
+
+/// Empieza otro paso: solo reinicia la cuenta de [`sucesos_canario`]. El anillo no se vacía: un bloque de un paso anterior puede
+/// seguir vivo, y sin su reserva parecería de fuera del núcleo.
+#[cfg(feature = "canario")]
+pub fn paso_canario() {
+    canario::paso();
+}
+
+/// Si ha habido más sucesos de los que caben en el anillo: desde ahí, `None` en [`dueno_canario`] ya no dice que no sea del núcleo.
+#[cfg(feature = "canario")]
+#[must_use]
+pub fn desbordado_canario() -> bool {
+    canario::desbordado()
+}
+
+/// De quién es `direccion` según el anillo: `Some(true)`, un bloque vivo del núcleo; `Some(false)`, uno que ya soltó; `None`, no se
+/// sabe (no es del núcleo, o el anillo se ha desbordado). Solo sirve para atribuir: que no lo sepa no dice que no haya nada.
+#[cfg(feature = "canario")]
+#[must_use]
+pub fn dueno_canario(direccion: usize) -> Option<bool> {
+    canario::dueno(direccion)
+}
+
 #[cfg(feature = "canario")]
 mod canario {
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::{Mutex, MutexGuard, PoisonError};
 
-    const ENTRADAS: usize = 65_536;
+    /// Todo el recorrido, con sitio de sobra: son unos 15 000 sucesos por paso, casi todos del propio barrido.
+    const ENTRADAS: usize = 1 << 20;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Suceso {
+        // A cero, el registro vacío no ocupa sitio en la `.so`.
+        Suelta = 0,
+        Reserva = 1,
+    }
 
     struct Registro {
-        bloques: [(usize, usize); ENTRADAS],
-        siguiente: usize,
-        total: usize,
+        sucesos: [(usize, usize, Suceso); ENTRADAS],
+        /// Los que ha habido: no satura, y el sitio del siguiente es su resto.
+        total: u64,
+        /// Los que había al empezar este paso.
+        antes: u64,
+    }
+
+    impl Registro {
+        /// Del más nuevo al más viejo de los que quedan.
+        fn desde_el_ultimo(&self) -> impl Iterator<Item = (usize, usize, Suceso)> {
+            let quedan = usize::try_from(self.total).map_or(ENTRADAS, |n| n.min(ENTRADAS));
+            let fin = sitio(self.total);
+            (1..=quedan).map(move |i| self.sucesos[(fin + ENTRADAS - i) % ENTRADAS])
+        }
     }
 
     // `Mutex::new` es `const` y no reserva memoria: el registro no vuelve a
     // entrar en el asignador.
     static REGISTRO: Mutex<Registro> = Mutex::new(Registro {
-        bloques: [(0, 0); ENTRADAS],
-        siguiente: 0,
+        sucesos: [(0, 0, Suceso::Suelta); ENTRADAS],
         total: 0,
+        antes: 0,
     });
 
-    pub(super) fn apuntar(p: *mut u8, size: usize) {
+    fn registro() -> MutexGuard<'static, Registro> {
+        REGISTRO.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[allow(clippy::cast_possible_truncation)] // El resto es menor que ENTRADAS.
+    fn sitio(total: u64) -> usize {
+        (total % ENTRADAS as u64) as usize
+    }
+
+    /// La dirección como la dice `/proc/self/maps`. En arm64, Android etiqueta el byte alto de los punteros de `malloc` y el procesador
+    /// no lo mira: con él puesto, el anillo no reconocería ningún bloque. Ninguna dirección de una app de 64 bits llega a ese byte.
+    const fn sin_etiqueta(direccion: usize) -> usize {
+        if usize::BITS == 64 {
+            direccion & (usize::MAX >> 8)
+        } else {
+            direccion
+        }
+    }
+
+    pub(super) fn apuntar(p: *mut u8, size: usize, suceso: Suceso) {
         if p.is_null() {
             return;
         }
-        let mut r = REGISTRO.lock().unwrap_or_else(PoisonError::into_inner);
-        let i = r.siguiente;
-        r.bloques[i] = (p as usize, size);
-        r.siguiente = (i + 1) % ENTRADAS;
-        r.total = (r.total + 1).min(ENTRADAS);
+        let mut r = registro();
+        let i = sitio(r.total);
+        r.sucesos[i] = (sin_etiqueta(p as usize), size, suceso);
+        r.total = r.total.wrapping_add(1);
+    }
+
+    pub(super) fn total() -> u64 {
+        let r = registro();
+        r.total - r.antes
+    }
+
+    pub(super) fn paso() {
+        let mut r = registro();
+        r.antes = r.total;
+    }
+
+    pub(super) fn desbordado() -> bool {
+        registro().total > ENTRADAS as u64
+    }
+
+    pub(super) fn dueno(direccion: usize) -> Option<bool> {
+        let direccion = sin_etiqueta(direccion);
+        registro()
+            .desde_el_ultimo()
+            .find(|&(p, n, _)| direccion >= p && direccion - p < n)
+            .map(|(_, _, s)| s == Suceso::Reserva)
     }
 
     pub(super) fn bloques() -> impl Iterator<Item = (*const u8, usize)> {
         // Se reserva fuera del cerrojo: reservar dentro volvería a entrar en él.
         let mut copia: Vec<(usize, usize)> = Vec::with_capacity(ENTRADAS);
-        let r = REGISTRO.lock().unwrap_or_else(PoisonError::into_inner);
-        copia.extend_from_slice(&r.bloques[..r.total]);
+        let r = registro();
+        copia.extend(
+            r.desde_el_ultimo()
+                .filter(|&(_, _, s)| s == Suceso::Reserva)
+                .map(|(p, n, _)| (p, n)),
+        );
         drop(r);
         copia.into_iter().map(|(p, n)| (p as *const u8, n))
+    }
+
+    #[cfg(test)]
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn la_etiqueta_del_puntero_no_cuenta() {
+        let limpia = 0x007B_1234_5678_9ABC_usize;
+        for etiqueta in [0x00, 0x01, 0xB4, 0xFF] {
+            assert_eq!(sin_etiqueta(limpia | etiqueta << 56), limpia, "{etiqueta}");
+        }
+        // Y de punta a punta: apuntado con etiqueta, se reconoce sin ella y con otra.
+        apuntar((limpia | 0xB4 << 56) as *mut u8, 100, Suceso::Reserva);
+        assert_eq!(dueno(limpia + 99), Some(true));
+        assert_eq!(dueno(limpia | 0x12 << 56), Some(true));
+        assert_eq!(dueno(limpia + 100), None);
     }
 }
 

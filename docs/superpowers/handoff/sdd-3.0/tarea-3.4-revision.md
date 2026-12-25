@@ -112,3 +112,100 @@ Hay tres Medios. Ninguno invalida el rojo de hoy, pero los tres pueden dar un ve
 
 ## Textos para el Abogado Digital (revisión final)
 Ninguno más que los que ya apunta el autor.
+
+
+---
+
+# Repaso corto de la tarea 3.4, *commit* `a41ba404`
+
+**Veredicto: se une con arreglos.** No hay Críticos ni Altos. N-1 y N-2 son de pocas líneas. Pueden ir antes de unir o quedar escritos como condición de la puerta 1, antes de que `bloqueada` pase a `exige`. No hace falta otro repaso mío.
+
+**Alcance:** solo he leído, no he ejecutado nada (ni tests, ni compilación, ni emulador, ni comparación de las `.so`).
+- Registros en `/home/user/Seguridad/.superpowers/sdd/registros-canario/`: enteros, `ronda-android13-3.txt`, `-6.txt` y `ronda-previa-testigo-al-final.txt`. De las otras ocho pasadas, solo líneas filtradas (testigo, contraseña de la entrada 1, totales y veredictos).
+- No he visto el diff. En esta ronda tampoco he releído `WorkflowHardeningTest` ni el README.
+
+Rutas bajo `/home/user/clavero-parte-3a/`. `Recorrido.kt` y `Juicio.kt` están en `app/src/canario/java/app/seguridad/canario/`; los `.md`, en `docs/superpowers/handoff/sdd-3.0/`.
+
+## Hallazgos nuevos
+
+### N-1 (Medio para la puerta 1; hoy `bloqueada` es informativo): el testigo puede tapar una copia nuestra
+`Juicio.kt:156-166`, `Recorrido.kt:247` y `:257`.
+
+**Comprobado leyendo:**
+- `sobraBloqueada` compara totales y no mira la forma, aunque el informe ya la trae.
+- El testigo se pinta dos veces (búsqueda y ficha). La contraseña, la web, las notas, el campo oculto y el adjunto se pintan solo en la ficha.
+- El umbral depende de dónde se pinte. Al final, el testigo deja 1 copia nativa y saltan 14 (`ronda-previa…txt:181`, `:203`). En medio deja 2, 10 de 10. El autor lo cuenta (`tarea-3.4-informe.md:32`), pero la posición se eligió después de ver esas cifras.
+- La forma distinta ya ha salido. En la pasada 6, tras bloquear, la contraseña tiene una copia nativa en **UTF-8** (`ronda-android13-6.txt:190`), que el testigo nunca deja. `medidas-parte-3.md:54` dice «no sé de qué». Saltó solo porque además había 3 en UTF-16.
+
+**Precondición:** un campo mostrado con 1 copia en UTF-16 y 1 en UTF-8, en bloques `s` o `-`, frente a un testigo con 2 en UTF-16. Como 2 no es mayor que 2, no salta.
+
+**¿Sesga ponerlo en medio?** En medio recibe el mismo trato que los campos, y eso es razonable. Lo que da holgura es pintarlo dos veces y comparar totales.
+
+**Arreglo mínimo:**
+1. Comparar por forma: una forma que el testigo no deja es fallo.
+2. Usar un segundo testigo que solo salga en la ficha, para los campos que solo salen ahí.
+3. Un test con el caso «1 UTF-16 + 1 UTF-8 frente a 2 UTF-16».
+
+La copia en UTF-8 de la pasada 6 queda como pendiente con nombre hasta saber de dónde sale.
+
+### N-2 (Bajo): ningún veredicto de Java juzga la clave del adjunto en Base64
+`Juicio.kt:29` y `:172`, `Recorrido.kt:131-135`.
+
+- Es de clase `CLAVE`, así que no entra en `java`, y tampoco está en `CLAVES_EN_JAVA`. Solo suma en «lo demás», que es informativo.
+- Es justo la forma en que la app la tiene en Java (`AttachmentRef.key`).
+
+**Precondición:** que ese texto siga en el montón tras bloquear. `claves-java` y `java` no lo dirían. Es el único verde falso nuevo que veo posible hoy en un veredicto que se exige. El autor lo señala y mide 0 en 10 pasadas.
+
+**Arreglo mínimo:** añadir `CLAVE_DEL_ADJUNTO_64` a `CLAVES_EN_JAVA`, con su test. Amplía la letra de R68-3, así que lo decide el director.
+
+### N-3 (Bajo): la semilla se genera en otro hilo que en la app
+`Recorrido.kt:173`. La prueba llama a `newIdentityEntry` en el hilo desechable; la app, en el principal (`ui/screens/IdentityScreen.kt:133-134`).
+
+**Precondición (hipotética):** que esa llamada deje restos en la pila. Aquí se irían con el hilo.
+
+**Arreglo mínimo:** llamarla dentro de `enPrincipal`, o apuntarlo como límite. Lo mismo, como Info, con `totpCode` y `query`, que también corren en el desechable.
+
+### N-4 (Info): dos textos afirman más de lo medido
+- `tarea-3.4-informe.md:133`, «Es del dibujo de Android»: el testigo lo indica, pero no lo prueba. Poner «parece».
+- `medidas-parte-3.md:53` y `:68`, la pila del principal «sale limpia»: se mira al menos 3 s después y tras volver a dibujar (`Recorrido.kt:325-331`), no al acabar la llamada. Decirlo así.
+
+### N-5 (Info): «bloque que el núcleo ya soltó» puede salir en una pila
+En `ronda-previa…txt:8` y `:177`, dos copias de la clave de los datos en la pila de `DefaultDispatch` llevan esa etiqueta. Lo probable es que la pila ocupe direcciones de un bloque grande que el núcleo ya había soltado; no lo he comprobado.
+
+No da verde falso: en las pilas cuentan los tres dueños (`Juicio.kt:159-160`). **Arreglo mínimo:** no poner la etiqueta en la zona `p`, o explicarlo en `medidas-parte-3.md`.
+
+## Los siete puntos
+
+| Punto | Estado |
+|---|---|
+| 1. M-1 | Cerrado, salvo N-3. Las llamadas a `store` van por `enPrincipal` (`Recorrido.kt:348`) y el control exige la región `principal`. Lo de `Dispatchers.IO` es cierto: `VaultAttachments.kt:69-73`, `VaultBackup.kt:97-100`, `ImportScreen.kt:408` |
+| 2. M-2 | Cerrado. `cobertura` se exige en todos los pasos y controles. La lista de zonas conocidas es cerrada y por nombre exacto |
+| 3. H-1 | Cerrado en el código. La etiqueta se quita solo para comparar y se libera el puntero original. Falta medir en arm64 real |
+| 4. Anillo | Cerrado. Gana el suceso más nuevo y no hay un «vivo» falso. Un sitio soltado y reutilizado sale como `s`: está documentado y no da verde falso (N-5) |
+| 5. B-1 | Cerrado: test en `canario.rs:1131-1171` |
+| 5. B-2 | Cerrado |
+| 5. B-3 | Cerrado |
+| 5. B-4 | Cerrado |
+| 5. B-5 | Cerrado |
+| 5. M-3 | Cerrado según R68-3, salvo N-2 |
+| 5. H-2 | Cerrado; las esperas no tienen test propio (lo declara el autor) |
+| 5. I-1 | Cerrado, sin test propio (lo declara el autor) |
+| 5. I-2 | Cerrado, sin test propio (lo declara el autor) |
+| 5. I-4 | Cerrado |
+| 6. R68-6 | Bien la forma de cada copia, el 2FA «nunca mostrado» y el paso «abrir y bloquear sin más». El testigo, N-1 |
+| 7. Medidas | Las 33 agujas y los 65 patrones cuadran con el código. La frase del testigo cuadra con lo que he leído de los registros. Matices, N-4 |
+
+## Sigue abierto
+- `emulador-canario` en Android 16 y la comparación de las tres `.so` con la #213, antes de cerrar la tarea.
+- Las 30 pasadas de R68-5, después de unir y antes de la 3.13.
+
+## Revisión experto-seguridad-cripto
+Los registros que he leído solo llevan números, nombres de aguja y regiones, ningún valor. Pendiente: N-1 y N-2, para que el verde de la puerta 1 signifique lo que dice.
+
+## Revisión Ingeniero Móvil Senior
+Los hilos de la prueba son los de las pantallas en adjuntos y copias; la excepción es N-3.
+
+## Revisión Doctor Rust PhD
+Sin hallazgos nuevos en `nucleo/src/canario.rs` ni en `asignador.rs`: orden de apuntar y liberar, comparación sin etiqueta y `prctl` con `c_ulong`, correctos al leerlos. No he ejecutado `clippy`, los tests ni Miri.
+
+**Textos para el Abogado Digital:** ninguno nuevo por mi parte.

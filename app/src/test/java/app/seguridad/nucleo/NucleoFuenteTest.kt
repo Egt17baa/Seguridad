@@ -558,12 +558,12 @@ class NucleoFuenteTest {
             .findAll(a).map { it.groupValues[1] to it.groupValues[2] }.toList()
         val esperados = listOf(
             "debug" to "nucleoJniLibs", "release" to "nucleoJniLibs",
-            "pruebaAbort" to "nucleoJniLibsPruebaAbort", "pruebaCampo" to "nucleoJniLibsPruebaCampo",
+            "pruebaAbort" to "nucleoJniLibsPruebaAbort", "pruebaCampo" to "nucleoJniLibsPruebaCampo", "canario" to "nucleoJniLibsCanario",
         )
         if (destinos != esperados) problemas += "jniLibs: $destinos"
         if (Regex("sourceSets").findAll(a).count() != esperados.size) problemas += "another use of sourceSets"
         if (Regex("jniLibs").findAll(a).count() != esperados.size) problemas += "another use of jniLibs"
-        for (v in listOf("src/pruebaAbort", "src/pruebaCampo")) {
+        for (v in listOf("src/pruebaAbort", "src/pruebaCampo", "src/canario")) {
             if (a.lines().filter { v in it }.any { !it.trim().startsWith("inputs.dir(\"$v\")") }) problemas += "$v used outside its variant"
         }
         val tareas = Regex("""= registrarCargoAndroid\(\s*"(\w+)", "[^"]*",\s*(.+), (\w+), "([^"]+)",\s*\)""")
@@ -572,12 +572,13 @@ class NucleoFuenteTest {
                 listOf("cargoAndroid", "emptyList()", "nucleoJniLibs", "target/android"),
                 listOf("cargoAndroidPruebaAbort", "listOf(\"prueba-abort\")", "nucleoJniLibsPruebaAbort", "target/android-prueba-abort"),
                 listOf("cargoAndroidPruebaCampo", "listOf(\"prueba-campo\")", "nucleoJniLibsPruebaCampo", "target/android-prueba-campo"),
+                listOf("cargoAndroidCanario", "listOf(\"canario\")", "nucleoJniLibsCanario", "target/android-canario"),
             )
         ) problemas += "tasks: $tareas"
-        for (dir in listOf("nucleoJniLibs", "nucleoJniLibsPruebaAbort", "nucleoJniLibsPruebaCampo")) {
+        for (dir in listOf("nucleoJniLibs", "nucleoJniLibsPruebaAbort", "nucleoJniLibsPruebaCampo", "nucleoJniLibsCanario")) {
             if ("val $dir = layout.buildDirectory.dir(\"$dir\")\n" !in n) problemas += "$dir is another directory"
         }
-        for (rama in listOf("\"mergePruebaAbortJniLibFolders\" -> cargoAndroidPruebaAbort\n", "\"mergePruebaCampoJniLibFolders\" -> cargoAndroidPruebaCampo\n", "else -> cargoAndroid\n")) {
+        for (rama in listOf("\"mergePruebaAbortJniLibFolders\" -> cargoAndroidPruebaAbort\n", "\"mergePruebaCampoJniLibFolders\" -> cargoAndroidPruebaCampo\n", "\"mergeCanarioJniLibFolders\" -> cargoAndroidCanario\n", "else -> cargoAndroid\n")) {
             if (rama !in n) problemas += "without $rama"
         }
         return problemas
@@ -597,6 +598,62 @@ class NucleoFuenteTest {
         assertTrue(soDeCadaVariante(app, mal(nucleo, "nucleoJniLibsPruebaCampo, \"target", "nucleoJniLibs, \"target")).isNotEmpty())
         assertTrue(soDeCadaVariante(app, mal(nucleo, "buildDirectory.dir(\"nucleoJniLibsPruebaCampo\")", "buildDirectory.dir(\"nucleoJniLibs\")")).isNotEmpty())
         assertTrue(soDeCadaVariante(app, mal(nucleo, "else -> cargoAndroid\n", "else -> cargoAndroidPruebaCampo\n")).isNotEmpty())
+        // Task 3.4: without its branch, the canary would carry the published .so, and find nothing.
+        assertTrue(soDeCadaVariante(app, mal(nucleo, "            \"mergeCanarioJniLibFolders\" -> cargoAndroidCanario\n", "")).isNotEmpty())
+        assertTrue(soDeCadaVariante(mal(app, "$release\"", "${release}Canario\""), nucleo).isNotEmpty())
+    }
+
+    /**
+     * R66 of the director (part 3, task 3.4): the hooks of the canary. Without its feature `crate::canario` does not exist, so a
+     * hook without its cfg does not compile; what nothing else would see is one that changes what is published by saying
+     * `not(feature = "canario")`, `not(any(feature = "canario", …))` or `!cfg!(feature = "canario")`: so its feature is only named in
+     * a whole line `#[cfg(feature = "canario")]` (B-2 of the review of the task). The hooks are these three and nowhere else, and its native methods are the ones of its class.
+     */
+    private fun ganchosDelCanario(rust: Map<String, String>): List<String> {
+        val problemas = mutableListOf<String>()
+        for ((nombre, texto) in rust) {
+            val dichas = Regex("""feature\s*=\s*"canario"""").findAll(texto).count()
+            val enteras = texto.lines().count { it.trim() == "#[cfg(feature = \"canario\")]" }
+            if (dichas != enteras) problemas += "$nombre: the feature canario named in another way"
+        }
+        val usos = rust.mapValues { (_, texto) -> Regex("""\n\s*(#\[cfg\(feature = "canario"\)])?\s*(crate::canario::[^\n]+)""").findAll(texto).map { it.groupValues[1].isNotEmpty() to it.groupValues[2] }.toList() }
+            .filterValues { it.isNotEmpty() }
+        val esperados = mapOf(
+            "jni/mod.rs" to listOf(true to "crate::canario::registrar(env)?;"),
+            "formato/sobre.rs" to listOf(true to "crate::canario::apuntar_claves(&kek, &envuelta);", true to "crate::canario::apuntar_claves(&kek, dek);"),
+        )
+        if (usos != esperados) problemas += "hooks: $usos"
+        if ("#[cfg(feature = \"canario\")]\nmod canario;\n" !in rust["lib.rs"].orEmpty()) problemas += "the module without its feature"
+        return problemas
+    }
+
+    @Test
+    fun elCanarioSoloConSuFeature() {
+        val raiz = repoFile("nucleo/src")
+        val rust = raiz.walk().filter { it.isFile && it.extension == "rs" }.associate { it.relativeTo(raiz).path to it.readText() }
+        assertEquals(emptyList<String>(), ganchosDelCanario(rust))
+        fun con(archivo: String, de: String, a: String) = ganchosDelCanario(rust + (archivo to rust.getValue(archivo).also { assertTrue(de, de in it) }.replaceFirst(de, a)))
+        assertTrue(con("cierre.rs", "use ", "#[cfg(not(feature = \"canario\"))]\nuse ").isNotEmpty())
+        assertTrue(con("cierre.rs", "use ", "#[cfg(all(not( feature=\"canario\" )))]\nuse ").isNotEmpty())
+        for (otra in listOf("#[cfg(not(any(feature = \"canario\", test)))]\nuse ", "#[cfg_attr(feature = \"canario\", inline)]\nuse ", "const X: bool = !cfg!(feature = \"canario\");\nuse ")) {
+            assertTrue(otra, con("cierre.rs", "use ", otra).isNotEmpty())
+        }
+        assertTrue(con("formato/sobre.rs", "    #[cfg(feature = \"canario\")]\n", "").isNotEmpty())
+        assertTrue(con("formato/sobre.rs", "    crate::canario::apuntar_claves(&kek, dek);\n", "").isNotEmpty())
+        assertTrue(con("prim/kdf.rs", "\nuse ", "\ncrate::canario::otra();\nuse ").isNotEmpty())
+        assertTrue(con("lib.rs", "#[cfg(feature = \"canario\")]\nmod canario;\n", "mod canario;\n").isNotEmpty())
+        val fuente = rust.getValue("canario.rs")
+        val firmas = Regex("""from_raw_parts\(\s*jni_str!\("(\w+)"\),\s*jni_str!\("([^"]+)"\)""").findAll(fuente).associate { it.groupValues[1] to it.groupValues[2] }
+        val clase = repoFile("app/src/canario/java/app/seguridad/canario/NucleoCanario.kt").readText()
+        val tipos = mapOf("Int" to "I", "CharArray" to "[C", "ByteArray" to "[B", "IntArray" to "[I")
+        val declara = Regex("""@JvmStatic\s+external fun (\w+)\(([^)]*)\)(?:: (\w+))?""").findAll(clase).associate { m ->
+            val entra = m.groupValues[2].split(", ").filter { it.isNotEmpty() }.joinToString("") { tipos.getValue(it.substringAfter(": ")) }
+            m.groupValues[1] to "($entra)${if (m.groupValues[3].isEmpty()) "V" else tipos.getValue(m.groupValues[3])}"
+        }
+        assertEquals(declara, firmas)
+        assertEquals(8, firmas.size)
+        assertEquals(emptyList<String>(), punterosDistintos(fuente))
+        for (entrada in fuente.split("extern \"system\" fn ").drop(1)) assertTrue(entrada.substringBefore("<"), "entrada(&mut env" in entrada.substringBefore("\n}\n"))
     }
 
     @Test
@@ -652,7 +709,12 @@ class NucleoFuenteTest {
         assertTrue(cierreSinInforme(jni, mal(cierre, "    libc::SIGTRAP,\n", "    libc::SIGTRAP,\n    libc::SIGQUIT,\n")).isNotEmpty())
         for (f in repoFile("nucleo/src").walk().filter { it.isFile && it.extension == "rs" && it.name != "cierre.rs" }) {
             // Of libc, prueba_abort.rs only reads the property of its control (Z2-1).
-            val suyo = if (f.name == "prueba_abort.rs") Regex("""libc::(__system_property_get|PROP_VALUE_MAX)\b""") else Regex("$^")
+            // canario.rs (task 3.4) only lets its own process be read, in the variant that is never published.
+            val suyo = when (f.name) {
+                "prueba_abort.rs" -> Regex("""libc::(__system_property_get|PROP_VALUE_MAX)\b""")
+                "canario.rs" -> Regex("""libc::(prctl|PR_SET_DUMPABLE)\b""")
+                else -> Regex("$^")
+            }
             assertFalse("${f.name} touches signals", "libc::" in f.readText().replace(suyo, ""))
         }
         // CSI-7 of the review: nothing else in the .so imports these three, so comprobar-so.sh sees the guard in each ABI.
@@ -930,6 +992,7 @@ class NucleoFuenteTest {
         fun conRegistro(dir: String) = repoFile(dir).walkTopDown().filter { it.extension in setOf("kt", "java") && registro.containsMatchIn(it.readText()) }.map { it.name }.toList()
         assertEquals(emptyList<String>(), conRegistro("app/src/main/java"))
         assertEquals(emptyList<String>(), conRegistro("app/src/pruebaAbort/java"))
+        assertEquals(emptyList<String>(), conRegistro("app/src/canario/java"))
         assertTrue(registro.containsMatchIn("Log.i(ETIQUETA, it)"))
     }
 

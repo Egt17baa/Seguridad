@@ -151,6 +151,8 @@ pub(crate) fn abrir_clave(
     if envuelta.len() != CLAVE {
         return Err(Codigo::Autenticacion);
     }
+    #[cfg(feature = "canario")]
+    crate::canario::apuntar_claves(&kek, &envuelta);
     Ok(envuelta)
 }
 
@@ -169,6 +171,8 @@ pub(crate) fn envolver_clave(
     reservar(&mut buf, CLAVE + SITIO)?;
     buf.extend_from_slice(dek);
     sellar(&kek, nonce, &aad_clave(c, c.version)?, &mut buf)?;
+    #[cfg(feature = "canario")]
+    crate::canario::apuntar_claves(&kek, dek);
     // Ya es cifrado: sale del `Zeroizing` sin otra copia.
     Ok(core::mem::take(&mut *buf))
 }

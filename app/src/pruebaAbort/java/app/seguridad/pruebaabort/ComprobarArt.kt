@@ -130,10 +130,10 @@ private class Lleno {
 private const val SEGUIDAS = 5
 private val TAMANOS = intArrayOf(1 shl 20, 1 shl 14, 0)
 
-/** The three checks, [espaciosDistintos] and [plataformaDistinta], each with its name for the line. A process that closes has failed too: there is no line then. */
+/** The three checks, [espaciosDistintos], [plataformaDistinta] and [sustitucionDistinta], each with its name for the line. A process that closes has failed too: there is no line then. */
 internal fun comprobarArt(): String {
     val mal = listOf("nulo" to ::nuloDaExcepcion, "pila" to ::pilaDaExcepcion, "recolector" to ::recolectaConHilosLeyendo)
-        .filterNot { (_, comprueba) -> comprueba() }.map { it.first } + listOfNotNull(espaciosDistintos()?.let { "espacios ($it)" }, plataformaDistinta()?.let { "plataforma ($it)" })
+        .filterNot { (_, comprueba) -> comprueba() }.map { it.first } + listOfNotNull(espaciosDistintos()?.let { "espacios ($it)" }, plataformaDistinta()?.let { "plataforma ($it)" }, sustitucionDistinta()?.let { "UTF-8 que sustituye ($it)" })
     return if (mal.isEmpty()) ART_BIEN else ART_MAL + mal.joinToString() + "."
 }
 

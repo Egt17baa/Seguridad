@@ -109,8 +109,9 @@ class FirmarTest {
             val code = gradle.lines().filter { !it.trimStart().startsWith("//") }
             val bad = listOf("SEGURIDAD_", "keystore.properties", "getenv", "environmentVariable", "checkReleaseKey").filter { b -> code.any { b in it } }
             val signing = code.map { it.trim() }.filter { "signingConfig " in it || "storeFile" in it }
+            // One of these for each test variant: pruebaAbort, pruebaCampo and canario.
             val debug = "signingConfig = signingConfigs.getByName(\"debug\")"
-            val expected = listOf("storeFile = file(\"debug.keystore\")", "signingConfig = if (firmaDePrueba) signingConfigs.getByName(\"debug\") else null", debug, debug)
+            val expected = listOf("storeFile = file(\"debug.keystore\")", "signingConfig = if (firmaDePrueba) signingConfigs.getByName(\"debug\") else null", debug, debug, debug)
             return bad + if (signing == expected) emptyList() else signing
         }
         val gradle = File(repo, "app/build.gradle.kts").readText()
