@@ -113,3 +113,17 @@ path = "fuzz_targets/sobre.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "bloque"
+path = "fuzz_targets/bloque.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json_boveda"
+path = "fuzz_targets/json_boveda.rs"
+test = false
+doc = false
+bench = false
