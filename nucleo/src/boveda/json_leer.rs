@@ -1660,12 +1660,16 @@ mod tests {
         fn hay(t: Option<&Texto>) -> &Texto {
             t.expect("está")
         }
-        let d = leer_datos(boveda_completa().as_bytes(), 4).expect("se lee");
-        assert_eq!(d.orden, [0]);
-        let e = uno(&d.almacen).0.as_ref().expect("está");
-        let guardadas: Vec<i64> = e.historial.iter().map(|v| v.guardada).collect();
+        let datos = leer_datos(boveda_completa().as_bytes(), 4).expect("se lee");
+        assert_eq!(datos.orden, [0]);
+        let entrada = uno(&datos.almacen).0.as_ref().expect("está");
+        let guardadas: Vec<i64> = entrada.historial.iter().map(|v| v.guardada).collect();
         assert_eq!(guardadas, [11, 12]);
-        for f in [&e.ficha, &e.historial[0].ficha, &e.historial[1].ficha] {
+        for f in [
+            &entrada.ficha,
+            &entrada.historial[0].ficha,
+            &entrada.historial[1].ficha,
+        ] {
             son(&[
                 (&f.id, "i"),
                 (&f.titulo, "t"),
@@ -1706,7 +1710,7 @@ mod tests {
             son(&[(&c.id, "1"), (&c.nombre, "2"), (&c.valor, "3")]);
             assert_eq!((c.clase, c.caduca), (ClaseCampo::Oculto, true));
         }
-        let a = uno(&e.adjuntos);
+        let a = uno(&entrada.adjuntos);
         son(&[
             (&a.id, "d"),
             (&a.nombre, "f"),
@@ -1715,21 +1719,21 @@ mod tests {
         ]);
         assert_eq!(a.tamano, 4);
 
-        let o = &d.organizacion;
-        son(&[(&o.etiqueta, "0a"), (&o.nombre, "Casa")]);
-        assert_eq!((o.copia_comprobada, o.ultima_apertura), (13, 14));
-        assert_eq!((o.papelera_saltada, o.plantillas), (true, 2));
-        let (etiqueta, color) = uno(&o.colores);
+        let org = &datos.organizacion;
+        son(&[(&org.etiqueta, "0a"), (&org.nombre, "Casa")]);
+        assert_eq!((org.copia_comprobada, org.ultima_apertura), (13, 14));
+        assert_eq!((org.papelera_saltada, org.plantillas), (true, 2));
+        let (etiqueta, color) = uno(&org.colores);
         son(&[(etiqueta, "x")]);
         assert_eq!(*color, Color::Rojo);
-        let c = uno(&o.carpetas);
+        let c = uno(&org.carpetas);
         son(&[(&c.id, "c"), (&c.nombre, "C"), (hay(c.madre.as_ref()), "d")]);
         assert_eq!(c.orden, 3);
-        let v = uno(&o.vistas);
-        let f = &v.filtro;
+        let vista = uno(&org.vistas);
+        let f = &vista.filtro;
         son(&[
-            (&v.id, "v"),
-            (&v.nombre, "V"),
+            (&vista.id, "v"),
+            (&vista.nombre, "V"),
             (&f.texto, "q"),
             (uno(&f.etiquetas), "z"),
             (hay(f.carpeta.as_ref()), "c"),
@@ -2039,7 +2043,9 @@ mod tests {
         assert_eq!(
             todas(&|| {
                 let a = leer_archivo(archivo.as_bytes())?;
-                (a.sal()?, a.envuelta()?, a.datos()?);
+                a.sal()?;
+                a.envuelta()?;
+                a.datos()?;
                 Ok(())
             }),
             11
