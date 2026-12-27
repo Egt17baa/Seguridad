@@ -885,7 +885,7 @@ class WorkflowHardeningTest {
             // Part 3, task 3.4: the canary, with nothing of build's.
             emulatorJob(
                 y, "emulador-canario", "[canario]", listOf("Clavero-canario"),
-                listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "canario.sh Clavero-canario.apk", "pila.sh Clavero-canario.apk"),
+                listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "canario.sh Clavero-canario.apk", "pila.sh Clavero-canario.apk", "listas.sh Clavero-canario.apk"),
             ) + inputOfRow18(y)
 
     /**
@@ -1653,6 +1653,11 @@ class WorkflowHardeningTest {
             "pila.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\ntope=\"\${EMULADOR_ESPERA:-180}\"\nfor opcion in \"\" -Xcheck:jni; do", "ADB_TOPE=\$((tope + 30)) ", "timeout -s KILL \$tope ", "= \$'FIN\\nsalida 0' ] || falla ",
             "\n    mal=\"\$(mal_la_pila \"\$lineas\" GetByteArrayRegion SetByteArrayRegion NewByteArray)\"\n    [ -z \"\$mal\" ] || falla ",
         )
+        // Part 3, task 3.6, step 1: the lists of this Android are the kept ones, byte for byte, and only counts and a sum reach the log.
+        needs(
+            "listas.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "[ \"\$(tail -n 1 \"\$sale\")\" = FIN ] || falla ", "= \"# plainTitle|# titulo|# hosts|\" ] || falla ",
+            "    elif ! cmp -s \"\$una\" \"\$guardadas/\$nombre\"; then\n        falla ",
+        )
         needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
             "adb_ shell 'rm -f /data/tombstones/*'\ndropbox=\"\$(en_dropbox)\"\nadb_ shell kill -ABRT \"\$pid\"\nsin_informe ")
         // R34-3: the lowest Android of 3.0 too.
@@ -2067,7 +2072,7 @@ class WorkflowHardeningTest {
 
         val dir = File(repo, "scripts/emulador")
         val scripts = dir.listFiles { f -> f.isFile }!!.associate { it.name to it.readText() }
-        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "campo-contrato.sh", "campo-gboard.sh", "campo-memoria.sh", "campo-pantalla.sh", "campo.sh", "canario.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "pila.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
+        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "campo-contrato.sh", "campo-gboard.sh", "campo-memoria.sh", "campo-pantalla.sh", "campo.sh", "canario.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "listas.sh", "pila.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
         assertEquals(emptyList<String>(), emulatorScripts(scripts))
         fun without(name: String, from: String, to: String) =
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
@@ -2082,6 +2087,7 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$restos\" ] || falla", "[ -z \"\$restos\" ] || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("pila.sh", "[ -z \"\$mal\" ] || falla", "[ -z \"\$mal\" ] || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("pila.sh", " NewByteArray)", ")")).isNotEmpty())
+        assertTrue(emulatorScripts(without("listas.sh", "        falla \"«\$nombre»", "        di \"«\$nombre»")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "\$'\\nsalida 0' ] || falla \"\$que: \$(grep -x -E 'Sin sitio", "\$'\\nsalida 0' ] || di \"\$que: \$(grep -x -E 'Sin sitio")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "    pulsa \"\$1\" \"\$2\"\n", "    toca \"\$2\"\n")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "falla \"Control \$n: «no encontrado»", "di \"Control \$n: «no encontrado»")).isNotEmpty())

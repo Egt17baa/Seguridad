@@ -23,7 +23,7 @@ private val accents = Regex("\\p{M}+")
 private fun fold(s: String): String =
     accents.replace(Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD), "")
 
-private fun collator(): Collator = Collator.getInstance(Locale.forLanguageTag("es-ES")).apply { strength = Collator.PRIMARY }
+internal fun collator(): Collator = Collator.getInstance(Locale.forLanguageTag("es-ES")).apply { strength = Collator.PRIMARY }
 
 /**
  * Entries that match [f], favorites first and then by title (es-ES, ignoring case and accents).
@@ -62,7 +62,7 @@ fun searchText(text: String): String = takeCodePoints(text, SEARCH_TEXT_MAX)
 /** How many entries «Recientes» shows. */
 const val RECENT_MAX = 5
 
-private fun nameCollator(): Collator = collator()
+internal fun nameCollator(): Collator = collator()
 
 /**
  * What the search reads of each entry, normalized once ([FuzzySearch.normalize]) and split into words, and the key the
@@ -140,7 +140,7 @@ class SearchIndex private constructor(
     }
 }
 
-private fun plainTitle(title: String) = compareKey(title)
+internal fun plainTitle(title: String) = compareKey(title)
 
 /** What [listTags] gives: every tag of the entries, [sorted], and those of the filter no entry has any more. */
 internal class ListTags(val sorted: List<String>, val goneFromFilter: Set<String>)

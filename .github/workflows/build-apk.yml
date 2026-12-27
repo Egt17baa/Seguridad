@@ -1709,3 +1709,9 @@ jobs:
         if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
         timeout-minutes: 10
         run: bash scripts/emulador/pila.sh Clavero-canario.apk
+
+      # Task 3.6, step 1 (I-3): how this Android sorts the titles and reads the hosts, against the lists kept for the core.
+      - name: The order of the titles and the hosts
+        if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash scripts/emulador/listas.sh Clavero-canario.apk
