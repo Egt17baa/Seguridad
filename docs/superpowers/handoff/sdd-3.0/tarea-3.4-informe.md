@@ -29,7 +29,7 @@
 
 **Las `.so` publicadas** no se han vuelto a comparar. Aquí no cambia nada de `nucleo/`, y la unión trae el código de la 3.8, que cambia la de x86_64 (R73, punto 10).
 
-**Para la 3.13:** en 6 de las 30 pasadas, copiar la contraseña deja una o dos copias en UTF-8 en la memoria nativa, y en 2 sigue una tras bloquear. La excepción de R70 no está programada.
+**Para la 3.13:** en 6 de las 30 pasadas, copiar la contraseña deja una o dos copias en UTF-8 en la memoria nativa, y en 2 sigue una tras bloquear. La excepción de R70 no está programada. La de la pasada 18 estaba en un bloque que el núcleo ya había soltado, y eso cumple la condición de R70, B3, para volver al director.
 
 **Registros:** `sinreservas-android13-1.txt` a `-30.txt`, `sinreservas-cortada-20.txt` y `cierre-*.txt`, en la carpeta de siempre. El emulador está apagado.
 
