@@ -123,3 +123,114 @@ Sin `unsafe` ni dependencias nuevas. `wrapping_*` solo donde el oráculo da la v
 ## Textos para el Abogado Digital (revisión final)
 
 Ninguno.
+
+
+---
+
+# Revisión de la 3.8, etapa 2 (`7dd1fa41..10391340`)
+
+**Veredicto: se une.** No hay hallazgos Críticos, Altos ni Medios. Hay uno Bajo, solo de test, y tres informativos. La diferencia de las `.so` queda explicada, y no es un cambio de código.
+
+Los *commits* sin fusiones son los ocho de la lista. No falta ninguno.
+
+## Hallazgos
+
+**B-1 (Bajo, test). El control de «ningún campo se queda fuera» mira solo el nombre del campo, no su clase.** `JsonBovedaDiferencialTest.kt:445` y `:460`.
+- **Precondición:** falta en `DATOS` un campo opcional cuyo nombre existe también en otra clase. Hoy les pasa a `VaultData.name`, `ViewFilter.tags` y `ViewFilter.folderId`, y a cualquier campo futuro con nombre repetido.
+- **Comprobado con cambios a propósito:**
+  - sin `vaultTag` (nombre único), el test falla, como debe;
+  - sin el `name` de la bóveda, pasan los 20 tests;
+  - sin `tags` ni `folderId` del filtro, pasan los 20 tests.
+- **Consecuencia:** hoy ninguna. Recorrí `DATOS` por clase y campo, y están los 76. El riesgo es que un campo futuro quede sin mutar sin que nadie lo vea.
+- **Arreglo mínimo:** guardar en `vistos` y en `campos` la pareja `serialName.campo`. Puede ir en la 3.9.
+
+**I-1 (Info). El DEX publicado lleva los nombres de las entradas de prueba.** `NucleoNativo.kt:174`, `:181` y `:187`, por la regla `-keep` de `app/proguard-rules.pro:17`.
+- La implementación no está en la `.so` de *release*, así que llamarlas da `UnsatisfiedLinkError`.
+- Ya pasaba: un APK de *release* anterior lleva 20 `probar…`. Lo exacto es «fuera de la `.so`; en el APK solo queda la declaración».
+- No bloquea. Si se quiere limpiar, es otra tarea.
+
+**I-2 (Info). El informe del autor tiene dos puntos abiertos que ya se pueden cerrar** (líneas 168 y 169): por qué cambian las `.so`. La fusión `775763f4` no es la causa. Texto propuesto al final del punto 5.
+
+**I-3 (Info). La CI tardará más.** Miri con `boveda::` tardó 358 s aquí, con la máquina cargada, y el trabajo `nucleo` tiene un tope de 60 min. No sé cuánto margen queda: hay que mirarlo en la primera ejecución.
+
+## Los seis puntos
+
+### 1. Diferencial: bien, salvo B-1
+- **Tests del autor:** compilé la clase del *commit* final y la ejecuté contra una `.so` compilada por mí. Pasan los 20.
+- **Generador propio:** crea bóvedas y archivos enteros al azar desde los descriptores de la 2.1.2, no mutaciones de `DATOS`. **0 diferencias.**
+
+| | Casos | Se leen |
+|---|---|---|
+| Datos (versiones 2, 3 y 4) | 731 132 | 470 929 |
+| Archivos | 731 132 | 326 957 (157 386 con los tres Base64 bien) |
+
+- **Qué varía:** orden y claves repetidas, claves escritas con escapes, campos desconocidos, `null`, números raros, sustitutos, cortes, y cada Base64 por separado.
+- **Diferencias admitidas:** solo dos.
+  - La 11 de la §2.2: 268 casos, todos cortados dentro de un número entre comillas. El test vuelve a lanzar cualquier otra excepción.
+  - `ED A0..BF`, por R69-7 y R73. No está en la §2.2 porque es una diferencia entre la JVM y Android, no con la 2.1.2.
+- **Lo que pedí en la etapa 1:**
+  - B-2 está cubierto por `cada_campo_en_su_sitio` y `cada_booleano_en_su_sitio`.
+  - I-3 e I-4 están arreglados en `Bloque.kt`.
+  - Un Base64 malo da `Autenticacion` y no impide leer el archivo, como pide R73.
+
+### 2. `azar.rs`: bien
+- **Un fallo es siempre `Interno`,** también a medias (`azar.rs:27`). El búfer que recibe puede quedar escrito a medias, pero nunca sale con `Ok`. No lo borra `llenar`: es de quien llama. `probar_azar` lo tiene en `Zeroizing`; la 3.11 debe hacer lo mismo con las claves.
+- **`inyectado`** solo existe en los tests y con `test-rng`. Si faltan bytes, falla sin completarlos con los del sistema.
+- **Una sola fuente:** en las tres ABI, `cargo tree` da solo `getrandom` 0.4.4, sin *features*, y solo como dependencia directa del núcleo. No hay `rand`, `OsRng` ni otra lectura de azar en `src/`. En Android compila el camino de `getrandom(2)` con `/dev/urandom` como reserva.
+
+### 3. Licencias: bien, todo en `abe8504f`
+- **O-1:** `NOTICE:126`, `notice.txt` (idéntico byte a byte) y `LicensesScreen.kt:48`.
+- **O-2 y R-2:** en el README, con el texto pedido.
+- **O-3:** `avisos-revisados.txt`, `funciones-revisadas.txt` y `CrateLicensesTest`.
+- **R-1:** `nadieEligeElMotorDeGetrandom` prueba además que detecta ocho sitios.
+- **Ejecutado por mí:** `funciones-crates.sh`, `barrido-cabeceras.sh`, `check-cabeceras.sh`, `cargo deny` (licencias, *bans* y fuentes) y la lista de crates contra `NOTICE`. Todo bien.
+
+### 4. Entradas de prueba: bien (con I-1)
+Compilé las `.so` en *release* y pasé `comprobar-so.sh`:
+
+| `.so` | Resultado |
+|---|---|
+| Las tres publicadas | Pasan; sin `probarJson…`, `probarAzar`, `getrandom` ni `urandom` |
+| `test-rng` (x86_64) | Rechazada: el marcador y las dos entradas del JSON |
+| `prueba-abort` (arm64 y x86_64) | Rechazada: el marcador y `probarAzar` |
+
+### 5. Las `.so` de *release*: explicado
+Reproduje byte a byte las sumas del autor en las tres ABI.
+
+**Es el mismo código en otro orden:**
+- Guardé el objeto exacto del que sale cada `.so` y lo comparé sección a sección: bytes, reubicaciones y a qué apunta cada una, sin usar nombres.
+- Antes y después de `getrandom` hay las mismas piezas en las tres ABI (1 219, 1 206 y 1 251), con **0 distintas**. Solo cambian de sitio.
+- El método detecta cambios: vio 12 de 12 bytes alterados y 12 de 12 destinos cruzados.
+- Las publicadas no contienen ningún símbolo de `azar`, `getrandom`, `boveda` ni `bloque`.
+
+**Por qué cambian con `getrandom`:** basta con declarar la dependencia. Con el código de `cebf6e1c` y solo `Cargo.toml` y `Cargo.lock` de `abe8504f`, sin `azar.rs`, salen exactamente las tres sumas nuevas. `azar.rs` no aporta ni un byte. La dependencia cambia el identificador del crate, que va en los nombres internos y mueve el orden. Como control, cambiar solo el número de versión del crate también cambia las tres.
+
+**Por qué x86_64 pasó de `555b7090…` a `b9b8d1ef…`:**
+- El *commit* es **`6c73bf70`** (R73). Su padre, `7dd1fa41`, da `555b…`; él, `86926713`, la fusión `775763f4` y `901897c6` dan `b9b8…`.
+- También son las mismas piezas (1 251, 0 distintas).
+- R73 añade `impl Archivo` (`json_leer.rs:51`) delante de `impl Iterator for Unidades` (`:217`). Eso renumera el nombre interno de `Unidades::next` (`_RNvXs_` pasa a `_RNvXs0_`), que cambia de sitio en el objeto. El enlazador descarta esa función, pero la GOT queda en otro orden. En la `.so` solo cambian la GOT y 386 bytes de `.text`.
+
+**Texto para el informe:** «Las `.so` cambian solo de orden, comprobado pieza a pieza en las tres ABI. Con `getrandom`, por declarar la dependencia; la de x86_64, desde `6c73bf70`, por el `impl` nuevo de `json_leer.rs`».
+
+### 6. Miri y CI: bien
+- **Miri:** `azar` 3, `bloque::` 4 y 1 saltado (512 MiB), `boveda::` 30. Sin fallos.
+- **CI:** los pasos nuevos comprueban el motivo del rechazo, no solo que lo haya. `CrateLicensesTest`, `WorkflowHardeningTest`, `NucleoFuenteTest` y `BloqueTest` pasan (92).
+
+## Lo que no he comprobado
+- `probarAzar` en ART ni los pasos nuevos en la CI real.
+- El *fuzzing*: leí el objetivo nuevo, que ya compara el archivo campo a campo, pero no lo ejecuté.
+- Nada pasó por Gradle: usé el compilador de Kotlin suelto y JUnit, con las clases de la app ya compiladas en el árbol del autor.
+
+Quité mi copia y mis temporales. El árbol del autor sigue limpio en `10391340`. Sin *commits* ni subidas.
+
+## Revisión experto-seguridad-cripto
+El azar es solo el del sistema y falla cerrado, sin ceros ni bytes parciales dados por buenos (`azar.rs:15-28`). No hay generador propio ni segunda fuente. El error del Base64 no distingue la causa (R73). Pendiente para la 3.11: el búfer de cada clave, en `Zeroizing`.
+
+## Revisión Ingeniero Móvil Senior
+`Bloque.kt` limita cada parte a lo medido y borra el bloque si no cuadra. `azarBien` (`ComprobarArt.kt`) se ejecutará en ART dentro de `fa0-10.sh`. Queda I-1, la declaración en el DEX. La app publicada no cambia de comportamiento.
+
+## Revisión Doctor Rust PhD
+`getrandom` está fijado en `=0.4.4`, sin *features* y sin `getrandom_backend`. El `expect(dead_code)` de `azar.rs` avisará cuando la 3.11 lo use. Miri, limpio. Las entradas JNI nuevas llevan su `SAFETY` con la firma correcta. Las `.so` son reproducibles y su cambio, explicado.
+
+## Textos para el Abogado Digital (revisión final)
+Los de O-1, O-2 y R-2 están como los pidió. Ningún otro texto visible cambia. R-3 sigue siendo del dueño.
