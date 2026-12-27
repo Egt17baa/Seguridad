@@ -47,6 +47,29 @@ JUnit directo, por la cola, con las clases de la app de otro árbol cuyo `app/sr
 - **La regla del test** reconoce Java por los nombres de las órdenes y de los guiones que las usan. Un programa de Java con otro nombre habría que añadirlo.
 - Si GitHub no sirve el archivo, los 18 trabajos fallan. Es lo pedido.
 
+## Ronda de la revisión
+
+Sobre `2a62b187`. Cada test nuevo, en rojo antes de su arreglo.
+
+- **B-1, arreglado.** En `emulador` y `emulador-canario`, el paso del JDK lleva `id: jdk` y el de `arrancar.sh` exige `steps.jdk.outcome == 'success'`. Los siguientes ya exigen el éxito del anterior.
+  - La regla mira todos los trabajos: un paso que ejecuta Java con `cancelled()`, `always()` o `failure()` solo pasa con `!cancelled()` y el éxito del JDK, o el de un paso que tampoco corre sin él. En rojo señaló esos dos trabajos y ninguno más.
+  - El `id` va solo en esos dos: `everyStepThatIsNamedHasItsId` no admite uno que nadie use.
+- **B-2, arreglado.** Los dos documentos encadenan las órdenes con `&&`; el test pega el bloque en un `bash` con un `jdk.sh` que falla y comprueba que no se compila nada.
+  - `reproducir.sh` pregunta al mismo `java` que usará `gradlew` y exige el Temurin de `jdkVersion`, leído del archivo de fuentes. Aquí, con el OpenJDK de Ubuntu, se para antes de compilar.
+  - **Para la puerta de la etiqueta (R72):** la misma orden con `--otro-jdk` al final. Exige que el JDK **no** sea el fijado, para que la comparación no se haga sin querer con el mismo. En los dos casos dice en la salida y en el resumen qué JDK compiló.
+- **I-1, arreglado.** Caen los cuatro casos:
+  - `GITHUB_PATH` en cualquier paso, un nombre no previsto en `GITHUB_ENV` y un `PATH=` en un trabajo con Java;
+  - cualquier `org.gradle.java.*` que no sea lo previsto, leído como lo lee Gradle, con sus escapes;
+  - `gradle-daemon-jvm.properties`, en la raíz y en `jvm-check`;
+  - `d8`, `java` sin guion, `/usr/bin/java`, `javac`, `jar` o `gradle` en un trabajo sin el paso.
+- **I-2, puesto.** `auto-detect=false` y `auto-download=false` en el `gradle.properties` de la raíz. La app no pide ninguna *toolchain*, así que Gradle compila con el JDK que lo arranca, también en F-Droid.
+  - En `jvm-check`, solo `auto-download=false`: pide Java 21, y quien arranque Gradle con otro JDK necesita que encuentre el suyo. La CI ya se lo quita por la línea de órdenes.
+  - Comprobado aquí en la raíz, con esas dos líneas: `javaToolchains` solo ve el JDK que arranca Gradle, y `:app:compileDebugJavaWithJavac` (Kotlin y Java) termina bien. No se ha probado con las herramientas de F-Droid.
+
+**Pruebas:** rojo, 5 fallos en la primera pasada y, con el `id` puesto y las condiciones aún sin cambiar, la regla de B-1 por su motivo. Verde, 128 pruebas dirigidas, 0 fallos (`JdkFijadoTest` 8, `ReproducirTest` 2, `WorkflowHardeningTest` 40, `SdkFijadoTest` 11, `PublicarTest` 19, `RegenerarMetadatosTest` 3, `LicenciaGplTest` 30 y `PublishedTextsTest` 15). `check-cabeceras.sh`: salida 0.
+
+**Sin contrastar:** la CI de verdad, y una compilación entera de `reproducir.sh`, con el JDK fijado o con `--otro-jdk`.
+
 ## Revisión experto-seguridad-cripto
 
 - La suma se compara antes de desempaquetar (`scripts/jdk.sh`, la línea de `sha256sum`), y las descargas solo admiten HTTPS con TLS 1.2 o más.

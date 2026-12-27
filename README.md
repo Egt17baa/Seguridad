@@ -175,8 +175,8 @@ bash scripts/check-manifest.sh app/build/outputs/apk/debug/app-debug.apk
 
 ```bash
 export ANDROID_HOME=/ruta/al/android-sdk
-export "$(bash scripts/jdk.sh /ruta/a/otra/carpeta/nueva)"
-bash scripts/publicar/reproducir.sh Clavero-X.Y.Z-source.tar.gz Clavero-sin-firmar.apk /ruta/a/una/carpeta/nueva
+jdk="$(bash scripts/jdk.sh /ruta/a/otra/carpeta/nueva)" && export "$jdk" && \
+  bash scripts/publicar/reproducir.sh Clavero-X.Y.Z-source.tar.gz Clavero-sin-firmar.apk /ruta/a/una/carpeta/nueva
 ```
 
 `Clavero-sin-firmar.apk` es el artefacto de la ejecución de la etiqueta en *Actions*, y GitHub lo borra pasado un tiempo. Con el APK firmado que se publica no da los mismos bytes, porque lleva además la firma: `scripts/publicar/comprobar-firma.py` comprueba, con el `Clavero-recompilado.apk` que queda en esa carpeta, que el publicado es ese más la firma y nada más. Si el artefacto ya no está, pasa a `reproducir.sh` el APK publicado: dirá que no son iguales, por la firma, pero deja el recompilado en la carpeta.

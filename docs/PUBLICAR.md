@@ -213,8 +213,8 @@ Para repetirlo, en Linux x86_64, con lo que pide el README en [Compilar](../READ
 
 ```bash
 export ANDROID_HOME=/ruta/al/android-sdk
-export "$(bash scripts/jdk.sh /ruta/a/otra/carpeta/nueva)"
-bash scripts/publicar/reproducir.sh Clavero-X.Y.Z-source.tar.gz Clavero-sin-firmar.apk /ruta/a/una/carpeta/nueva
+jdk="$(bash scripts/jdk.sh /ruta/a/otra/carpeta/nueva)" && export "$jdk" && \
+  bash scripts/publicar/reproducir.sh Clavero-X.Y.Z-source.tar.gz Clavero-sin-firmar.apk /ruta/a/una/carpeta/nueva
 python3 -I scripts/publicar/comprobar-firma.py --sin-firmar /ruta/a/una/carpeta/nueva/Clavero-recompilado.apk \
   --firmado Clavero-vX.Y.Z.apk --huella 45621da96189d23d3e6b25d16a24854f562ec99bd1a001255f21187cd77989d8
 ```

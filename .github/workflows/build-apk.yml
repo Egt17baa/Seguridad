@@ -1229,6 +1229,7 @@ jobs:
           persist-credentials: false
 
       - name: Install the JDK, with its SHA-256
+        id: jdk
         run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -1243,9 +1244,10 @@ jobs:
         run: bash scripts/emulador/alineacion.sh Clavero.apk
 
       # The rest runs even if an earlier check fails, so one run answers everything; the job is red all the same.
+      # Not without the JDK: sdkmanager and avdmanager would take the one of the runner.
       - name: Probe (KVM and the emulator)
         id: arranque
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.jdk.outcome == 'success' }}
         env:
           IMAGEN: ${{ matrix.imagen }}
         run: bash scripts/emulador/arrancar.sh "$IMAGEN"
@@ -1661,6 +1663,7 @@ jobs:
           persist-credentials: false
 
       - name: Install the JDK, with its SHA-256
+        id: jdk
         run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -1668,9 +1671,10 @@ jobs:
           name: Clavero-canario
 
       # The rest runs even if an earlier check fails, so one run answers everything; the job is red all the same.
+      # Not without the JDK: sdkmanager and avdmanager would take the one of the runner.
       - name: Probe (KVM and the emulator)
         id: arranque
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.jdk.outcome == 'success' }}
         env:
           IMAGEN: ${{ matrix.imagen }}
         run: bash scripts/emulador/arrancar.sh "$IMAGEN"

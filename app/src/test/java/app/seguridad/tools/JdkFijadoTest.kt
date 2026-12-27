@@ -162,6 +162,22 @@ class JdkFijadoTest {
         }
     }
 
+    /** B-2 of the review: what the documents say to paste compiles nothing if the JDK could not be installed. */
+    @Test fun theCommandsOfTheDocumentsStopWithoutTheJdk() {
+        for (doc in listOf("README.md", "docs/PUBLICAR.md")) for ((exit, expected) in listOf(1 to false, 0 to true)) {
+            val block = File(repo, doc).readText().split("```bash\n").drop(1).map { it.substringBefore("\n```") }.single { "scripts/jdk.sh" in it }
+            val root = File(tmp.root, "doc").apply { deleteRecursively(); File(this, "scripts/publicar").mkdirs() }
+            File(root, "scripts/jdk.sh").writeText("[ $exit = 1 ] || echo JAVA_HOME=/fijado\nexit $exit\n")
+            File(root, "scripts/publicar/reproducir.sh").writeText("echo \"\$JAVA_HOME\" > compilado\n")
+            // As pasted in a terminal: the shell goes on after a line that fails.
+            val p = ProcessBuilder("bash", "-c", block).directory(root).redirectErrorStream(true).redirectOutput(File(tmp.root, "out.txt"))
+                .apply { environment()["JAVA_HOME"] = "/anterior" }.start()
+            assertTrue(p.waitFor(60, TimeUnit.SECONDS))
+            assertEquals("$doc, jdk.sh exits $exit", expected, File(root, "compilado").isFile)
+            if (expected) assertEquals("/fijado", File(root, "compilado").readText().trim())
+        }
+    }
+
     @Test fun itNeverWritesOverAFolderThatIsThere() {
         jdk.mkdirs()
         val (code, text) = install()
