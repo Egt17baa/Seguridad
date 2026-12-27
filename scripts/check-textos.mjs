@@ -62,6 +62,10 @@ export const INFORMES = [
   `${REPO}/blob/main/docs/auditorias/2026-11-27-auditoria-2.1.1-security-audit.md`,
 ];
 
+// El aviso de las copias con adjuntos de Android 13 (27-12-2026): su enlace lleva la versión en cuyas notas está.
+// Se quita, con el aviso, al poner la 3.0 en la web.
+export const AVISO = `${REPO}/releases/tag/v2.1.2`;
+
 function leer(ruta) {
   try {
     return readFileSync(ruta, "utf8");
@@ -172,8 +176,8 @@ function comprobarVersionWeb() {
   const fuera = [];
   const descarga = seccion(h, "descargar");
   if (descarga === null || !textoPlano(descarga).includes(`Clavero ${v}`)) fuera.push(`«Clavero ${v}» no sale en la sección de descarga`);
-  // Los enlaces a los informes llevan en su nombre la versión que revisaron: no cuentan.
-  const propios = (x) => enlaces(x).filter((e) => !INFORMES.includes(e)).join(" ");
+  // Los enlaces a los informes llevan en su nombre la versión que revisaron, y el del aviso, la suya: no cuentan.
+  const propios = (x) => enlaces(x).filter((e) => !INFORMES.includes(e) && e !== AVISO).join(" ");
   const todo = `${textoDeLaWeb(h)} ${propios(h)}`;
   for (const x of versionesEn(todo)) if (x !== v) fuera.push(`versión ${x} distinta de la de la app (${v})`);
   const resto = sinSecciones(h, ["descargar", "manual"]);
