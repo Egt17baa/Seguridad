@@ -2,21 +2,24 @@
 
 Rama `local/parte-3-k`, sobre `40c510ba` (la rama principal, con la 3.1, la 3.4 y la 3.5). Un *commit*, sin subir.
 
-## 0. Bloqueo: un test queda en rojo, a la espera del director
+## 0. La ronda de R78
 
-`CaracterizacionTest.boveda` (`nucleo/formatos/CaracterizacionTest.kt:445`) falla: «la huella en 1800000000000 con la marca 0: la 2.1.2 da `UPGRADE` y hoy `UNSUPPORTED`». **Es una contradicción del plan:** el paso 3 pide que `biometricRefusal` dé `UNSUPPORTED` a lo que no sea una v4, pero ese test compara la función con el oráculo, no está en la tabla de los que cambian y la línea 874 dice que se conserva. No lo he tocado.
+El director contestó a las cinco dudas de la primera entrega (`88608c28`). Aplicado encima:
 
-- **El caso:** el cuarto archivo de `:445`, `bovedaAMano(lista, 3, null)`, que no dice su versión. El test se para en el primer fallo; los otros ocho pares de hora y marca darán lo mismo con ese archivo.
-- **Propuesta (sin probar):** sacar ese archivo de la comparación con el oráculo y comprobar aparte, para los nueve pares, que la 2.1.2 da `UPGRADE` y la 3.0 `UNSUPPORTED`. Los otros tres archivos siguen comparándose igual.
+1. **`CaracterizacionTest.boveda`** fallaba con el archivo que no dice su versión (el plan lo conservaba y a la vez cambiaba su valor). Ese archivo sale de la comparación con el oráculo, y los dos valores se afirman en los nueve pares: la 2.1.2, `UPGRADE`; hoy, `UNSUPPORTED`.
+2. **`NOT_SAVED_STATE`** se borra y sale «No se pudo guardar». Cambian dos aserciones de `ContactsViewTest`.
+3. **`masterFailureMessage` y `NOT_OPENED`** se borran, con su test. La aserción de `VAULT_CLOSED` pasa a `guardarSinExitoDiceElMotivoYGuardarBienNoDiceNada`. Los tres nombres entraron antes en la lista cerrada: `noQuedaNingunNombreDeLaListaEnSuArchivo` se vio en rojo con ellos.
+4. **El anexo de textos**, conforme: sin cambios.
+5. **`VaultV3Test.cambiarLaVersionDeUnArchivoRompeLaApertura`**, conforme: solo cambia su comentario.
 
-Mientras no se decida, la rama no puede unirse con la CI en verde.
+Los puntos de abajo son los de la primera entrega, con lo que R78 resolvió.
 
 ## 1. Para el director, además
 
 1. **Un fallo mío que cazaron los tests, ya arreglado.** Al dejar `unlockWithKeyLocked` sin resultado escribí `return.also { key.fill(0) }`. En Kotlin eso vuelve **antes** de `also`, y la clave de datos no se borraba en cuatro salidas. Lo vieron `ActiveGateTest.aSwitchWhileTheKeyIsCheckedIsNeverAStaleFingerprint`, `ApartarTest.conLaClaveSinCabeceraNoSeAbreYSeBorra` y `VaultStoreTest.unlockWithKeyEarlyExitWipesKey`. **`BorradosTest` no lo vio**, porque compara texto y yo había cambiado sus filas igual. La función sigue devolviendo `Boolean` y las cuatro líneas son las de antes, así que tampoco cambia `CryptoInventarioTest.kt:781`, que fija ese literal y no está en la lista.
 2. **El anexo de textos cambia, y el plan no lo nombra:** `docs/superpowers/specs/2026-10-27-seguridad-1.3.0-textos.md`, ocho líneas. `ToolTextsTest` exige que coincida letra por letra con la app. Solo lleva los textos de la tabla del plan, marcados como provisionales para el Abogado.
-3. **`NOT_SAVED_STATE`** (`ContactsView.kt:74`), «No se pudo guardar: hace falta la contraseña maestra o ya existe una identidad», deja de ser cierto en su primera mitad. No está en la tabla de textos: no lo he tocado. ¿Se cambia, y a qué?
-4. **`masterFailureMessage`** (`ContactsView.kt:490`) solo lo usa ya `ContactsViewTest`, al irse `MasterPrompt`. No está en la lista de borrado: se queda. ¿Se borra?
+3. **`NOT_SAVED_STATE`** (`ContactsView.kt:74`), «No se pudo guardar: hace falta la contraseña maestra o ya existe una identidad», deja de ser cierto en su primera mitad. Resuelto: se borra (punto 0).
+4. **`masterFailureMessage`** (`ContactsView.kt:490`) solo lo usa ya `ContactsViewTest`, al irse `MasterPrompt`. Resuelto: se borra (punto 0).
 5. **`VaultV3Test.cambiarLaVersionDeUnArchivoRompeLaApertura`** no está en la lista, pero usa la ayuda `phone11()`, que ahora importa la copia real. Cambia su montaje, no su cuerpo ni su valor.
 6. **El borrado temprano de la maestra** en `unlock` desaparece: existía para no tenerla en memoria mientras corría la copia de antes. La borra quien llama, como en el resto. Es la fila que pierde `BorradosTest`.
 
@@ -37,7 +40,7 @@ Con el código de antes: 16 tests, 10 en rojo.
 |---|---|
 | `unaV2SueltaNoSeAbreNiSeToca`, `unaV3SueltaTampoco`, `sinVersionTampoco` | `UPGRADE` en lugar de `UNSUPPORTED` |
 | `laListaPropiaNoTieneCopiasDeAntesDeLa20NiDeLa30` | Al abrir aparece una copia `seguridad-antes-de-3-0-` |
-| `noQuedaNingunNombreDeLaListaEnSuArchivo` | Están los 106 pares de la lista |
+| `noQuedaNingunNombreDeLaListaEnSuArchivo` | Están los 106 pares de la lista de entonces (109 con R78) |
 | `losTresArchivosNoEstan`, `elNombreDeLaCopiaDeAntesDeLa30NoEstaEnLaApp` | Están |
 | Tres de `MatrizDeGuardadoTest` | **No cuentan como rojo:** eran errores míos al contar los archivos de adjuntos. «Borrar» manda a la papelera, con su adjunto; y si la bóveda se bloquea durante el guardado, el huérfano se recoge en la apertura siguiente. Corregidos los valores, la matriz pasa entera **con el código de antes**, como pide el paso 2 |
 
@@ -47,7 +50,7 @@ Ya pasaban, y no cuentan: `importarUnaV2OV3GuardaV4` (es la red), `loQueSeConser
 
 ## 4. Tests de hoy que cambian
 
-He cruzado con un guion los tests cambiados o borrados con la tabla del plan: todos están en ella, salvo el montaje del punto 1.5. `CaracterizacionTest.boveda` cambiaría de valor y no está (punto 0). Además:
+He cruzado con un guion los tests cambiados o borrados con la tabla del plan: todos están en ella, salvo el montaje del punto 1.5. `CaracterizacionTest.boveda` tampoco estaba y lo añade R78 (punto 0). Además:
 
 - Dos tests de `VaultStoreTest` cambian de nombre, porque el viejo decía lo contrario: ahora son «a 1_9_2 vault on disk, without its version, does not open and is left as it is» y «CRY-A02 with the master password due, a vault of unknown version is still not supported…». También `VaultFileWritesSourceTest.onlyTheTwoSavesWriteTheVaultFile`.
 - `OpeningTest` pierde tres casos de la subida y gana `theSevenLeftInTheSameOrder`.
@@ -55,7 +58,7 @@ He cruzado con un guion los tests cambiados o borrados con la tabla del plan: to
 
 ## 5. Qué se ha ejecutado
 
-Con el código de esta entrega, ya unida la rama principal:
+Con el código de la primera entrega (`88608c28`), ya unida la rama principal; las baterías de la ronda de R78, en la entrega a la sesión coordinadora:
 
 | Orden | Resultado |
 |---|---|
@@ -89,4 +92,4 @@ No aplica: no hay cambios en Rust ni en el puente.
 - Los de la tabla del plan: `ToolTexts.kt:501`, `AutoBackup.kt:180` y siguientes, `A6Text.kt:194` y siguientes, y `SettingsScreen.kt:405`; y sus líneas del anexo.
 - `docs/privacidad.html:45-46`: describe la copia de antes de la 2.0 y cita el botón antiguo. Sin tocar.
 - `README.md:124`: dice que la 2.0 pasa la bóveda a la versión 4 al abrirla. Conviene revisarlo para la 3.0. Sin tocar.
-- `NOT_SAVED_STATE` (punto 1.3).
+- Se retira «No se pudo guardar: hace falta la contraseña maestra o ya existe una identidad»; en su lugar sale «No se pudo guardar», que ya existía.

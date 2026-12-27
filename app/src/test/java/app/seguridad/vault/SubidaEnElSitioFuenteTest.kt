@@ -35,7 +35,7 @@ class SubidaEnElSitioFuenteTest {
             CORE_COPY_PREFIX CORE_TEMP_NAME CORE_COPY_NAME copyBeforeUpgrade copyBeforeCore exportBeforeUpgrade exportBeforeCore
             coreCopyBlocking upgradeCopying
         """,
-        "vault/ContactsView.kt" to "ContactsGate contactsGate NEEDS_MASTER_NOTICE",
+        "vault/ContactsView.kt" to "ContactsGate contactsGate NEEDS_MASTER_NOTICE NOT_SAVED_STATE NOT_OPENED masterFailureMessage",
         "AppContainer.kt" to "beforeUpgrade copyBeforeUpgrade coreCopyDone onCoreCopyDone beforeCore copyBeforeCore copiaAntesDe30",
         "settings/Settings.kt" to "copiaAntesDe30",
         "settings/Opening.kt" to "CORE_COPY CORE_COPY_DONE UPGRADE UPGRADE_DONE upgradePending upgradeDone coreCopyPending coreCopyDone",

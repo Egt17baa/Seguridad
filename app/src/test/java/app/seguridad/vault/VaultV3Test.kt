@@ -416,7 +416,7 @@ class VaultV3Test {
 
     @Test fun cambiarLaVersionDeUnArchivoRompeLaApertura() = runTest {
         val (dir, s) = phone11()
-        s.unlock(master.toCharArray()) // Ahora es la 4 (2.0).
+        s.unlock(master.toCharArray()) // Ya es la 4: importar la pasa.
         val v4 = diskFile(dir)
         assertEquals(4, v4.version)
         assertThrows(CryptoFailure::class.java) { VaultCrypto.unlock(v4.copy(version = 2), master.toCharArray()) }

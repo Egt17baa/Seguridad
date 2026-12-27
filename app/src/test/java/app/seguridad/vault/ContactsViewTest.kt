@@ -687,21 +687,12 @@ class ContactsViewTest {
 
     // ---- Mensajes de error ----
 
-    @Test fun laContrasenaMaestraMalaDiceLoMismoQueLaPantallaDeDesbloqueo() {
-        assertEquals("Contraseña incorrecta", masterFailureMessage(CryptoFailure("lo que sea")))
-        // 2.0, task 10, phase C, ronda 2 (n-5): what the store tells apart is said, as at the gate (masterUnlockErrorText).
-        assertEquals(app.seguridad.crypto.KDF_OUT_OF_MEMORY, masterFailureMessage(CryptoFailure(app.seguridad.crypto.KDF_OUT_OF_MEMORY)))
-        assertEquals(app.seguridad.crypto.KDF_PARAMS_INVALID, masterFailureMessage(CryptoFailure(app.seguridad.crypto.KDF_PARAMS_INVALID)))
-        assertEquals(NOT_A_VAULT, masterFailureMessage(CryptoFailure(NOT_A_VAULT)))
-        assertEquals("No se pudo abrir la bóveda", masterFailureMessage(java.io.IOException("x")))
-        assertEquals("La bóveda está cerrada", VAULT_CLOSED)
-    }
-
     @Test fun guardarSinExitoDiceElMotivoYGuardarBienNoDiceNada() {
         assertNull(saveFailureMessage(Result.success(true)))
         assertEquals(VAULT_CLOSED, saveFailureMessage(Result.success(false)))
         assertEquals("No se pudo guardar", saveFailureMessage(Result.failure(java.io.IOException("disco lleno"))))
-        assertTrue(saveFailureMessage(Result.failure(IllegalStateException("x")))!!.contains("contraseña maestra"))
+        assertEquals("No se pudo guardar", saveFailureMessage(Result.failure(IllegalStateException("x"))))
+        assertEquals("La bóveda está cerrada", VAULT_CLOSED)
     }
 
     @Test fun elMensajeDeUnaTarjetaIlegibleEsElDeLaTarjetaOUnoGenerico() {
@@ -715,7 +706,7 @@ class ContactsViewTest {
     @Test fun aContactSaveRefusedSaysTheStoreText() {
         assertEquals("Solo puede haber una identidad", saveFailureMessage(Result.failure(IllegalStateException("Solo puede haber una identidad"))))
         assertEquals(ENTRY_TOO_BIG, saveFailureMessage(Result.failure(VaultLimitExceeded(ENTRY_TOO_BIG))))
-        assertEquals(NOT_SAVED_STATE, saveFailureMessage(Result.failure(IllegalStateException("x"))))
+        assertEquals("No se pudo guardar", saveFailureMessage(Result.failure(IllegalStateException("x"))))
         assertEquals("No se pudo guardar", saveFailureMessage(Result.failure(java.io.IOException("disco lleno"))))
     }
 }

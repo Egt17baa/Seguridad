@@ -302,7 +302,7 @@ const val LIST_NO_MEMORY =
  *   ([KDF_COST_KEPT]). Branch review, row 38: [KDF_NO_MEMORY_NOW] when the cost that ran out of memory was the default
  *   or less.
  * Anything else is [WRONG_MASTER], word for word (AES-GCM cannot tell a wrong password from a damaged wrapped key). A
- * closed list: never the message of any other exception. «Contactos» checks the master password through it too.
+ * closed list: never the message of any other exception.
  */
 fun masterUnlockErrorText(e: CryptoFailure): String = when (val m = e.message) {
     NOT_A_VAULT, KDF_OUT_OF_MEMORY, KDF_NO_MEMORY_NOW, KDF_PARAMS_INVALID, VAULT_NO_MEMORY -> m
