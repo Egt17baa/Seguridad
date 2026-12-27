@@ -1041,16 +1041,18 @@ class NucleoFuenteTest {
     }
 
     /**
-     * R81: on Android 13, a Deflater already used writes broken data after its level changes, so nothing of the app changes one, a ZIP's or
-     * its own. The JVM does not do it: what proves the copies is `copiaIdaYVuelta`, on ART (fa0-10.sh).
+     * R81: on Android 13, a Deflater already used writes broken data after its level or its strategy changes, so nothing of the app names
+     * what changes them, in quotes neither. The JVM does not break it: what proves the copies is `copiaIdaYVuelta`, on ART (fa0-10.sh).
      */
     @Test
     fun nadieCambiaElNivelDelZip() {
-        val cambia = Regex("""\bsetLevel\s*\(|\.\s*level\s*=[^=]|\bdeflateParams\b|::\s*setLevel\b""")
+        fun cambia(codigo: String) = Regex("""\bset(Level|Strategy)\b""").containsMatchIn(CryptoInventarioTest.SinComentarios(codigo).leer())
         val fuentes = repoFile("app/src/main").walkTopDown().filter { it.extension in setOf("kt", "java") }.toList()
         assertTrue("${fuentes.size}", fuentes.size > 100)
-        assertEquals(emptyList<String>(), fuentes.filter { cambia.containsMatchIn(it.readText()) }.map { it.name })
-        for (mal in listOf("zip.setLevel(Deflater.NO_COMPRESSION)", "zip.setLevel (0)", "deflater.level = 0", "Deflater::setLevel")) assertTrue(mal, cambia.containsMatchIn(mal))
+        assertEquals(emptyList<String>(), fuentes.filter { cambia(it.readText()) }.map { it.name })
+        val malos = listOf("zip.setLevel(Deflater.NO_COMPRESSION)", "zip\n    .setLevel (0)", "zip.`setLevel`(0)", "Deflater::setLevel", "d.setStrategy(2)", "c.getMethod(\"setLevel\")")
+        for (mal in malos) assertTrue(mal, cambia(mal))
+        for (bien in listOf("// Never setLevel here", "/* setStrategy */ zip.finish()", "notice.level = 1", "offsetLevel(1)")) assertFalse(bien, cambia(bien))
     }
 
     /**
