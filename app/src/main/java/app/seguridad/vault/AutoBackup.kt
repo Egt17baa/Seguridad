@@ -114,7 +114,8 @@ private val IMPORT_COPY_NAME = Regex("seguridad-antes-de-importar-\\d{8}-\\d{6}\
 
 /**
  * The copies the 2.x made just before a vault passed to format v4. The 3.0 makes none (R46), but its folder may be the one
- * of the 2.x: they are only counted as unlisted, never listed nor deleted by name.
+ * of the 2.x: the whole ones are only counted as unlisted, never listed nor deleted by name; the cut ones
+ * ([UPGRADE_TEMP_NAME]) are deleted, as any other temporary copy left behind.
  */
 const val UPGRADE_COPY_PREFIX = "seguridad-antes-de-2-0-"
 

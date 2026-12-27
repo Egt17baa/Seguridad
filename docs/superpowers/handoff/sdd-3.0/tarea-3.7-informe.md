@@ -2,6 +2,24 @@
 
 Rama `local/parte-3-k`, sobre `40c510ba` (la rama principal, con la 3.1, la 3.4 y la 3.5). Un *commit*, sin subir.
 
+## 0 bis. La ronda de la revisión independiente
+
+`tarea-3.7-revision.md`: «se une con arreglos». Hecho, después de unir la rama principal:
+
+| Punto | Qué cambia | Cómo se ha visto |
+|---|---|---|
+| M-1 | `subida.sh:81`, el prefijo escrito en el guion. `ConstantesDeLosGuionesTest` busca en su archivo cada constante que los guiones piden con `texto_de` | En rojo antes, solo con `CORE_COPY_PREFIX` |
+| B-1 | `BorradosTest` marca `INALCANZABLE` un borrado detrás de `return.`, `break.` o `continue.` en su misma línea | Su caso, en rojo antes. Con el fallo del punto 1.1 repetido y las filas cambiadas igual, ahora cae |
+| B-2 | Dos tests en `ActiveGateTest`: la primera y la última comprobación de bóveda activa con la huella | Verdes con el código de hoy y rojos con `return.also` |
+| B-3 | El KDoc de `UPGRADE_COPY_PREFIX`: las completas no se borran por nombre; las cortadas, sí | El comportamiento no cambia |
+| B-4 | La lista para el Abogado, abajo | |
+| I-1 | La sobrecarga de `writeBackup` con bytes, privada | Compila |
+| `hugeInputIsBoundedAndFast` | Mide el tiempo de CPU del hilo, con el mismo tope de 200 ms: el reloj contaba también la espera con la máquina ocupada (214 ms una vez, sin cambios en el lector) | Con el lector hecho cuadrático cae: 1869 ms |
+
+**Límite:** los borrados de `unlockLocked` (el `!active()` tras derivar y sus dos `catch`) solo los defiende la comparación de texto de `BorradosTest`. Probarlos pediría un gancho nuevo que entregue la clave derivada, y esa función pasa a Rust en la 3.13.
+
+**Corrección a la primera entrega:** decía que `scripts/` quedaba sin tocar, y no avisaba de que `subida.sh` leía una constante borrada. El caso D habría fallado siempre al empezar. No se ha ejecutado `subida.sh` en un emulador: solo `bash -n` y los tests.
+
 ## 0. La ronda de R78
 
 El director contestó a las cinco dudas de la primera entrega (`88608c28`). Aplicado encima:
@@ -75,7 +93,7 @@ La CI no se ha ejecutado: la rama no está subida.
 - **Una bóveda suelta que no es v4** se rechaza antes de derivar, con el archivo byte a byte (`VaultStore.kt:715`). La clave de la huella se borra sin probarla y la huella no se desactiva (`:823`).
 - **Los datos antiguos se siguen leyendo** dentro de una copia: v2, v3 y sin versión (`importarUnaV2OV3GuardaV4`), con los archivos reales de la 1.1 y la 1.4.3. Ningún formato cambia.
 - **Borrados de claves:** los que quedan son los de antes; ver el punto 1.1.
-- **Las copias de otras versiones no se borran por nombre:** las `seguridad-antes-de-2-0-` solo se cuentan. Las `-3-0-` que hubiera en una carpeta ya no se cuentan; ninguna versión publicada las escribe.
+- **Las copias completas de otras versiones no se borran por nombre** (las cortadas, `.tmp`, sí, como antes)**:** las `seguridad-antes-de-2-0-` solo se cuentan. Las `-3-0-` que hubiera en una carpeta ya no se cuentan; ninguna versión publicada las escribe.
 
 ## Revisión Ingeniero Móvil Senior
 
@@ -90,6 +108,9 @@ No aplica: no hay cambios en Rust ni en el puente.
 ## Textos para el Abogado Digital (revisión final)
 
 - Los de la tabla del plan: `ToolTexts.kt:501`, `AutoBackup.kt:180` y siguientes, `A6Text.kt:194` y siguientes, y `SettingsScreen.kt:405`; y sus líneas del anexo.
-- `docs/privacidad.html:45-46`: describe la copia de antes de la 2.0 y cita el botón antiguo. Sin tocar.
+- `docs/privacidad.html:45-46`: describe la copia de antes de la 2.0 y cita el botón antiguo. La línea 46 dice además que las de antes de la 2.0 «que la app tiene apuntadas» se borran igual, y la 3.0 no apunta ninguna. Sin tocar.
 - `README.md:124`: dice que la 2.0 pasa la bóveda a la versión 4 al abrirla. Conviene revisarlo para la 3.0. Sin tocar.
+- `README.md:416` y `:497` (`:415` y `:496` en la revisión): citan el botón antiguo, «…y de antes de la 2.0». Sin tocar.
+- `README.md:532` (`:531` en la revisión): prueba el paso a la 2.0 instalando encima. Sin tocar.
+- `SettingsScreen.kt:405-409`, «nunca otros archivos de la carpeta»: no cuenta los temporales cortados (`.tmp`), que sí se borran por nombre, también los que dejó la 2.x (B-3).
 - Se retira «No se pudo guardar: hace falta la contraseña maestra o ya existe una identidad»; en su lugar sale «No se pudo guardar», que ya existía.

@@ -151,7 +151,7 @@ fun writeBackup(
 }
 
 /** [writeBackup] with the vault file [json] as its bytes, written as they are (CS-8), of a version-4 vault if [v4]. */
-internal fun writeBackup(out: OutputStream, json: ByteArray, attachments: Map<String, File>, expectedSha256: Map<String, String>, v4: Boolean) {
+private fun writeBackup(out: OutputStream, json: ByteArray, attachments: Map<String, File>, expectedSha256: Map<String, String>, v4: Boolean) {
     require(attachments.keys.all { ATTACHMENT_ID.matches(it) }) { "Id de adjunto no válido" }
     val marker = if (v4) BACKUP_VERSION_3 else BACKUP_VERSION
     val entryMax = if (v4) BACKUP_V3_MAX_ENTRY_BYTES else BACKUP_MAX_ENTRY_BYTES
