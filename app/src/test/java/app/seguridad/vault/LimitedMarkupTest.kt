@@ -5,6 +5,7 @@ package app.seguridad.vault
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.management.ManagementFactory
 
 /**
  * 2.0, task 5 (design «Notas con formato limitado»): the app's own reader of the notes' format. Only `#`, `##`, `###`,
@@ -75,13 +76,20 @@ class LimitedMarkupTest {
         assertEquals(listOf(plain("**a "), Span("b", bold = false, italic = true)), LimitedMarkup.parse("**a *b*").single().spans)
     }
 
+    /**
+     * The time is the CPU time of this thread, not the clock: with the machine busy, the clock also counts the wait for a
+     * turn, and it once gave 214 ms against the 200 of the limit with the reader unchanged (3.0, part 3). A reader that
+     * stops being linear spends CPU all the same.
+     */
     @Test fun hugeInputIsBoundedAndFast() {
+        val cpu = ManagementFactory.getThreadMXBean()
+        assertTrue(cpu.isCurrentThreadCpuTimeSupported && cpu.isThreadCpuTimeEnabled)
         val mib = 1024 * 1024
         LimitedMarkup.parse("*".repeat(1000)) // Warm up.
         for (hostile in listOf("*".repeat(mib), "**a** ".repeat(mib / 6), "*a ".repeat(mib / 3), "# x\n".repeat(mib / 4), "\n".repeat(mib))) {
-            val start = System.nanoTime()
+            val start = cpu.currentThreadCpuTime
             val blocks = LimitedMarkup.parse(hostile)
-            val ms = (System.nanoTime() - start) / 1_000_000
+            val ms = (cpu.currentThreadCpuTime - start) / 1_000_000
             assertTrue("$ms ms", ms < 200)
             // Nothing is lost: what is not read as format comes, as it is, as plain text in one last paragraph.
             val rest = blocks.last()
@@ -96,16 +104,16 @@ class LimitedMarkupTest {
         // short lines with format; all of it read as format, in the same time.
         val max = LimitedMarkup.MAX_CHARS
         for (line in listOf("*a".repeat(max / 2).take(max - 1), "**a*".repeat(max / 4).take(max - 1), "***".repeat(max / 3).take(max - 1), "* ".repeat(max / 2).take(max - 1))) {
-            val start = System.nanoTime()
+            val start = cpu.currentThreadCpuTime
             val blocks = LimitedMarkup.parse(line)
-            val ms = (System.nanoTime() - start) / 1_000_000
+            val ms = (cpu.currentThreadCpuTime - start) / 1_000_000
             assertTrue("$ms ms", ms < 200)
             assertEquals(1, blocks.size) // Read whole, as format: nothing left over.
         }
         val lines = List(LimitedMarkup.MAX_LINES) { if (it % 2 == 0) "**a**" else "*b*" }.joinToString("\n")
-        val start = System.nanoTime()
+        val start = cpu.currentThreadCpuTime
         val many = LimitedMarkup.parse(lines)
-        assertTrue(System.nanoTime() - start < 200_000_000)
+        assertTrue(cpu.currentThreadCpuTime - start < 200_000_000)
         assertEquals(LimitedMarkup.MAX_LINES, many.size)
         assertTrue(lines.length <= LimitedMarkup.MAX_CHARS)
         assertTrue(many.withIndex().all { (i, b) -> b.spans.single().let { s -> if (i % 2 == 0) s.bold && !s.italic else s.italic && !s.bold } })

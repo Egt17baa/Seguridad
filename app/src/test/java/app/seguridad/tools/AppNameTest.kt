@@ -11,7 +11,6 @@ import app.seguridad.crypto.pk.SIGNATURE_EXTENSION
 import app.seguridad.crypto.pk.SIGNATURE_PREFIX
 import app.seguridad.vault.AUTO_BACKUP_PREFIX
 import app.seguridad.vault.BACKUP_MARKER
-import app.seguridad.vault.CORE_COPY_PREFIX
 import app.seguridad.vault.IMPORT_COPY_PREFIX
 import app.seguridad.vault.UPGRADE_COPY_PREFIX
 import app.seguridad.vault.VaultFile
@@ -175,10 +174,8 @@ class AppNameTest {
         // 1.4.0 (branch review C, M-4): the copies before importing are recognised by this name in the folders where
         // they already are («copias sin apuntar»), and the manual copy keeps its name too.
         assertEquals("seguridad-antes-de-importar-", IMPORT_COPY_PREFIX)
-        // 2.0: the copy before the vault passes to format v4.
+        // 2.0: the copy before the vault passed to format v4; the 3.0 makes none, but still counts those in the folder (R46).
         assertEquals("seguridad-antes-de-2-0-", UPGRADE_COPY_PREFIX)
-        // 3.0, part 1 (task 1.7, I-6): the copy before the new core writes the vault.
-        assertEquals("seguridad-antes-de-3-0-", CORE_COPY_PREFIX)
         assertEquals("seguridad-boveda-20261026.sgbak", backupFileName(java.time.LocalDate.of(2026, 10, 26)))
         assertEquals("SG1:", TEXT_PREFIX)
         assertEquals(listOf(Dialect.SEGURIDAD), Dialect.entries) // CriptoPanel's is not read since 1.3.1.

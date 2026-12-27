@@ -9,24 +9,20 @@ import org.junit.Test
 
 /**
  * 2.0, tarea 10 (fase B): lo que se enseña al abrir, de uno en uno ([openingItem]), en todas las combinaciones. «Antes
- * de empezar» va antes que todo (O-7: saltar la guía nunca lo salta); la guía nunca retrasa el paso a v4 ni su copia,
+ * de empezar» va antes que todo (O-7: saltar la guía nunca lo salta); la guía
  * nunca tapa el bloqueo ni una entrega pendiente, y solo sale en una pestaña.
  */
 class OpeningTest {
     private fun all(): Sequence<OpeningState> = sequence {
         val b = listOf(false, true)
-        for (notice in b) for (phase in VaultPhase.entries) for (up in b) for (upDone in b) for (master in b) for (vaults in b)
+        for (notice in b) for (phase in VaultPhase.entries) for (master in b) for (vaults in b)
             for (a6 in b) for (rename in b) for (look in b) for (guide in listOf(null) + GuideKind.entries) for (tab in b) for (delivery in b)
-                for (core in b) for (coreDone in b) yield(OpeningState(notice, phase, up, upDone, master, vaults, a6, rename, look, guide, tab, delivery, core, coreDone))
+                yield(OpeningState(notice, phase, master, vaults, a6, rename, look, guide, tab, delivery))
     }
 
     /** What each item needs to be true to be shown at all. */
     private fun wanted(s: OpeningState, item: OpeningItem): Boolean = when (item) {
         OpeningItem.NOTICE -> !s.noticeAccepted
-        OpeningItem.CORE_COPY -> s.coreCopyPending && s.vault == VaultPhase.OPEN
-        OpeningItem.CORE_COPY_DONE -> s.coreCopyDone && s.vault == VaultPhase.OPEN
-        OpeningItem.UPGRADE -> s.upgradePending && s.vault == VaultPhase.OPEN
-        OpeningItem.UPGRADE_DONE -> s.upgradeDone && s.vault == VaultPhase.OPEN
         OpeningItem.MASTER_CHANGED -> s.masterChangedOpen
         OpeningItem.VAULTS_NOTICE -> s.vaultsNotice
         OpeningItem.A6_OUTCOME -> s.a6Outcome
@@ -45,44 +41,22 @@ class OpeningTest {
             // The first of the order that is wanted, and only that one.
             assertEquals(s.toString(), OpeningItem.entries.firstOrNull { wanted(s, it) }, shown)
         }
-        assertEquals(2 * 4 * 2048 * 3, n)
+        assertEquals(2 * 4 * 128 * 3, n)
+    }
+
+    /** 3.0, task 3.7 (R46): without the four of the upgrade; the seven left, in the order they had. */
+    @Test fun theSevenLeftInTheSameOrder() {
+        assertEquals(
+            listOf("NOTICE", "MASTER_CHANGED", "VAULTS_NOTICE", "A6_OUTCOME", "RENAME", "APPEARANCE", "GUIDE"),
+            OpeningItem.entries.map { it.name },
+        )
+        val main = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "app/src/main/java/app/seguridad/ui/AppNavHost.kt") }.first { it.isFile }.readText()
+        assertTrue("val appearanceReady = renameReady && !renameVisible\n" in main)
     }
 
     @Test fun theNoticeBeforeAnything() {
         for (s in all().filter { !it.noticeAccepted }) assertEquals(OpeningItem.NOTICE, openingItem(s))
-    }
-
-    @Test fun theGuideNeverDelaysTheUpgradeNorItsCopy() {
-        for (s in all().filter { it.noticeAccepted && it.vault == VaultPhase.OPEN && (it.upgradePending || it.upgradeDone) }) {
-            assertTrue(s.toString(), openingItem(s) in setOf(OpeningItem.CORE_COPY, OpeningItem.CORE_COPY_DONE, OpeningItem.UPGRADE, OpeningItem.UPGRADE_DONE))
-        }
-    }
-
-    /**
-     * 3.0, task 1.7, RP-10: the line of the copy made comes after the choice of 3.0 and before the upgrade's choice (no
-     * dialog changes under the finger), only with the vault open (never over the gate); and the line of the new look
-     * waits for it as it waits for the line of the upgrade.
-     */
-    @Test fun theCoreCopyLineBeforeTheUpgradeAndNeverOverTheGate() {
-        assertEquals(
-            listOf(OpeningItem.NOTICE, OpeningItem.CORE_COPY, OpeningItem.CORE_COPY_DONE, OpeningItem.UPGRADE, OpeningItem.UPGRADE_DONE),
-            OpeningItem.entries.take(5),
-        )
-        for (s in all().filter { it.noticeAccepted && it.coreCopyDone }) {
-            val shown = openingItem(s)
-            if (s.vault != VaultPhase.OPEN) assertTrue(s.toString(), shown != OpeningItem.CORE_COPY_DONE)
-            else assertEquals(s.toString(), if (s.coreCopyPending) OpeningItem.CORE_COPY else OpeningItem.CORE_COPY_DONE, shown)
-        }
-        val main = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
-            .map { java.io.File(it, "app/src/main/java/app/seguridad/ui/AppNavHost.kt") }.first { it.isFile }.readText()
-        assertTrue("val appearanceReady = renameReady && !renameVisible && upgradeDone == null && coreCopyNotice == null" in main)
-    }
-
-    /** 3.0, task 1.7: the choice before the new core saves anything comes before the 2.0 one, and only with the vault open. */
-    @Test fun theCoreCopyFirstAndOnlyWithTheVaultOpen() {
-        for (s in all().filter { it.noticeAccepted && it.coreCopyPending }) {
-            assertEquals(s.toString(), s.vault == VaultPhase.OPEN, openingItem(s) == OpeningItem.CORE_COPY)
-        }
     }
 
     @Test fun theGuideNeverCoversTheLockNorADelivery() {
@@ -91,7 +65,7 @@ class OpeningTest {
             assertTrue(s.vault == VaultPhase.OPEN || s.vault == VaultPhase.NONE)
             assertTrue(s.onTabRoot && !s.deliveryPending)
         }
-        val ready = OpeningState(true, VaultPhase.OPEN, false, false, false, false, false, false, false, GuideKind.WHATS_NEW, true, false)
+        val ready = OpeningState(true, VaultPhase.OPEN, false, false, false, false, false, GuideKind.WHATS_NEW, true, false)
         assertEquals(OpeningItem.GUIDE, openingItem(ready))
         assertNull(openingItem(ready.copy(vault = VaultPhase.LOCKED)))
         assertNull(openingItem(ready.copy(vault = VaultPhase.LOADING)))
@@ -108,7 +82,7 @@ class OpeningTest {
     @Test fun theScreenDrawsWhatItPicks() {
         val main = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
             .map { java.io.File(it, "app/src/main/java/app/seguridad/ui/AppNavHost.kt") }.first { it.isFile }.readText()
-        // Ronda 2 (n-1): every item but «Antes de empezar», the upgrade's two included (ronda 1, I-1).
+        // Ronda 2 (n-1): every item but «Antes de empezar»,
         for (item in OpeningItem.entries - OpeningItem.NOTICE) {
             assertTrue(item.name, "showing == OpeningItem.${item.name}" in main)
         }
@@ -119,17 +93,12 @@ class OpeningTest {
 
     /**
      * Ronda 1 (m-7, I-1): every dialog of the queue is drawn once in ui/, and that one call is behind its own
-     * `showing == OpeningItem.X` (on its line or the one before): none can be drawn on its own again. The upgrade's two
-     * are drawn by the navigation too, so they show over every screen with the vault open, never over the gate.
+     * `showing == OpeningItem.X` (on its line or the one before): none can be drawn on its own again.
      */
     @Test fun eachDialogIsDrawnOnceBehindItsCondition() {
         val ui = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
             .map { java.io.File(it, "app/src/main/java/app/seguridad/ui") }.first { it.isDirectory }
         val calls = mapOf(
-            "CoreCopyDialog(" to OpeningItem.CORE_COPY,
-            "CoreCopyDoneNotice(" to OpeningItem.CORE_COPY_DONE,
-            "VaultUpgradeDialog(" to OpeningItem.UPGRADE,
-            "VaultUpgradeDoneNotice(" to OpeningItem.UPGRADE_DONE,
             "MasterChangedDialog(" to OpeningItem.MASTER_CHANGED,
             "vaultsNotice?.let" to OpeningItem.VAULTS_NOTICE,
             "ReplaceOutcomeDialog(" to OpeningItem.A6_OUTCOME,

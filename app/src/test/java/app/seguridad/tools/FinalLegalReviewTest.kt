@@ -87,10 +87,9 @@ class FinalLegalReviewTest {
     fun o2AndR6TheA6TextsAreTheProposedOnes() {
         assertEquals(
             // R15 (1.4.0, Task 8): the import copies listed in the folder are replaced too.
-            // Branch review, B I-2: and those made before the upgrade to 2.0.
-            // 3.0, task 1.7: and the copy made before the new core (CORE_COPY_PREFIX).
-            "Se hizo una copia nueva y se borraron las copias automáticas, las de antes de importar y las de antes de la 2.0 " +
-                "y de la 3.0 hechas antes del cambio de contraseña: las que la app tenía apuntadas en esta carpeta. Las que se hayan " +
+            // 3.0, task 3.7 (R46): the app makes no copies before 2.0 or 3.0, so the text names none.
+            "Se hizo una copia nueva y se borraron las copias automáticas y las de antes de importar " +
+                "hechas antes del cambio de contraseña: las que la app tenía apuntadas en esta carpeta. Las que se hayan " +
                 "copiado a otro sitio (otra carpeta, la nube o su papelera) no se borran.",
             AUTO_BACKUP_REPLACED,
         )

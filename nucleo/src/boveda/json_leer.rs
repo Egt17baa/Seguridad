@@ -30,7 +30,16 @@ const MAL: Codigo = Codigo::Danado;
 const VERSION: i32 = 4;
 
 /// Cuántos `{` y `[` pueden estar abiertos a la vez en unos datos (`JSON_MAX_DEPTH`).
-const PROFUNDIDAD: usize = 16;
+pub(super) const PROFUNDIDAD: usize = 16;
+
+/// Lo menos que ocupa una entrada que se lee: `{"id":"""type":"NOTE""title":"""createdAt":1"updatedAt":1}`.
+pub(super) const MINIMO_ENTRADA: usize = 58;
+
+/// Y una versión: `{"savedAt":1"entry":…}`.
+pub(super) const MINIMO_VERSION: usize = MINIMO_ENTRADA + 21;
+
+/// Lo que se reserva mientras se lee, y no es de los datos: la pila de [`Marco`] al pasar de 4 a 8, y la de lo que se salta.
+pub(super) const MARCOS: usize = 12 * size_of::<Marco>() + 2 * PROFUNDIDAD;
 
 /// Un poco más de lo que mide el nombre más largo de un campo o de un valor de enumerado (19).
 const NOMBRE: usize = 24;
@@ -97,7 +106,7 @@ pub(crate) fn leer_datos(json: &[u8], version: i32) -> Result<Datos, Codigo> {
 }
 
 /// Si nunca hay más de `tope` `{` y `[` abiertos fuera de los textos (`jsonNestingWithin`). No mira nada más.
-fn anida_hasta(json: &[u8], tope: usize) -> bool {
+pub(super) fn anida_hasta(json: &[u8], tope: usize) -> bool {
     // Los cierres de más restan, como en Kotlin: eso no es JSON y lo dice el lector.
     let mut abiertos = 0isize;
     let mut bytes = json.iter();
@@ -123,6 +132,28 @@ fn anida_hasta(json: &[u8], tope: usize) -> bool {
         }
     }
     true
+}
+
+/// Cuántos elementos tiene la lista que empieza en `json`, para reservarla justa antes de leerla: los de las entradas y las
+/// versiones son grandes, y una que crece reserva el triple (R73). Se cuenta con [`Lector::salta`], que acepta todo lo que se lee;
+/// si algo no se salta, tampoco se lee, y no hacen falta más. Con elementos que ocupan menos de `minimo` bytes, que no se leen,
+/// nunca da más de los que caben.
+pub(super) fn cuantos(json: &[u8], minimo: usize) -> Result<usize, Codigo> {
+    let mut l = Lector::nuevo(json);
+    let mut n = 0;
+    let mut cuenta = || {
+        l.abre(b'[')?;
+        let mut primero = true;
+        while l.otro(&mut primero, b']')? {
+            l.salta()?;
+            n += 1;
+        }
+        Ok(())
+    };
+    match cuenta() {
+        Ok(()) | Err(MAL) => Ok(n.min(json.len() / minimo)),
+        Err(e) => Err(e),
+    }
 }
 
 /// `Base64.getDecoder().decode` de Java: el alfabeto normal, con las reglas de [`leer_como_el_jdk`].
@@ -382,8 +413,16 @@ impl<'a> Lector<'a> {
 
     /// Una lista, con `uno` para cada elemento.
     fn lista<T>(&mut self, uno: impl Fn(&mut Self) -> Result<T, Codigo>) -> Result<Vec<T>, Codigo> {
+        self.lista_en(Vec::new(), uno)
+    }
+
+    /// Una lista, en `v`.
+    fn lista_en<T>(
+        &mut self,
+        mut v: Vec<T>,
+        uno: impl Fn(&mut Self) -> Result<T, Codigo>,
+    ) -> Result<Vec<T>, Codigo> {
         self.abre(b'[')?;
-        let mut v = Vec::new();
         let mut primero = true;
         while self.otro(&mut primero, b']')? {
             poner(&mut v, uno(self)?)?;
@@ -716,7 +755,9 @@ impl<'a> Lector<'a> {
     }
 
     fn entradas(&mut self) -> Result<Vec<Hueco>, Codigo> {
-        self.lista(|l| l.entrada().map(|e| Hueco(Some(e))))
+        let mut v = Vec::new();
+        reservar(&mut v, cuantos(self.resto(), MINIMO_ENTRADA)?)?;
+        self.lista_en(v, |l| l.entrada().map(|e| Hueco(Some(e))))
     }
 
     fn carpeta(&mut self) -> Result<Carpeta, Codigo> {
@@ -1026,8 +1067,9 @@ impl Marco {
                 match clave.nombre(&mut sitio) {
                     "history" if l.nulo() => {}
                     "history" => {
-                        l.abre(b'[')?;
                         self.historial = Vec::new();
+                        reservar(&mut self.historial, cuantos(l.resto(), MINIMO_VERSION)?)?;
+                        l.abre(b'[')?;
                         self.donde = Donde::Historial { primero: true };
                     }
                     nombre => self.campo(l, nombre)?,
@@ -1123,7 +1165,7 @@ impl Marco {
 mod tests {
     use std::fmt::Write as _;
 
-    use super::{Lector, leer_archivo, leer_datos};
+    use super::{Lector, MINIMO_ENTRADA, MINIMO_VERSION, cuantos, leer_archivo, leer_datos};
     use crate::asignador::pruebas::borrados;
     use crate::boveda::json_escribir::escribir_datos;
     use crate::boveda::modelo::{ClaseCampo, Color, FormatoNotas, Orden, Tipo};
@@ -2039,7 +2081,7 @@ mod tests {
             }
             0
         };
-        assert_eq!(todas(&|| leer_datos(json.as_bytes(), 4).map(|_| ())), 99);
+        assert_eq!(todas(&|| leer_datos(json.as_bytes(), 4).map(|_| ())), 103);
         assert_eq!(
             todas(&|| {
                 let a = leer_archivo(archivo.as_bytes())?;
@@ -2077,5 +2119,36 @@ mod tests {
         let sale = vuelta(vista(etiquetas.trim_end_matches(',')).as_bytes());
         assert!(sale.is_some_and(|v| v == vista(distintas)));
         assert!(cfg!(miri) || desde.elapsed().as_secs() < 5);
+    }
+
+    /// Las dos listas de elementos grandes se reservan justas y de una vez, y con lo que no se lee, nunca más de lo que cabría.
+    #[test]
+    fn las_entradas_y_las_versiones_justas() {
+        const MINIMA: &str = r#"{"id":"""type":"NOTE""title":"""createdAt":1"updatedAt":1}"#;
+        assert_eq!(MINIMA.len(), MINIMO_ENTRADA);
+        let version = format!(r#"{{"savedAt":1"entry":{MINIMA}}}"#);
+        assert_eq!(version.len(), MINIMO_VERSION);
+        let sin_cerrar = &MINIMA[..MINIMA.len() - 1];
+        let con = |n: usize| {
+            format!(
+                r#"{sin_cerrar}"history":[{}]}}"#,
+                vec![&*version; n].join(",")
+            )
+        };
+        let lista = format!("[{}]", [con(0), con(1), con(5), con(9), con(3)].join(","));
+        let d = leer_datos(lista.as_bytes(), 3).expect("se lee");
+        assert_eq!((d.almacen.len(), d.almacen.capacity()), (5, 5));
+        for (hueco, n) in d.almacen.iter().zip([0, 1, 5, 9, 3]) {
+            let h = &hueco.0.as_ref().expect("está").historial;
+            assert_eq!((h.len(), h.capacity()), (n, n));
+        }
+        let caben = |json: &str| cuantos(json.as_bytes(), MINIMO_ENTRADA);
+        assert_eq!(caben(&lista), Ok(5));
+        assert_eq!(caben(&format!("[{MINIMA}]")), Ok(1));
+        assert_eq!(caben(&format!("[{}]", vec!["{}"; 580].join(","))), Ok(30));
+        // Hasta lo primero que no se salta.
+        let mal = format!("[{MINIMA},{MINIMA},{{]");
+        assert_eq!(caben(&mal), Ok(2));
+        assert_eq!(caben("{}"), Ok(0));
     }
 }

@@ -128,3 +128,10 @@ path = "fuzz_targets/json_boveda.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "forma_copia"
+path = "fuzz_targets/forma_copia.rs"
+test = false
+doc = false
+bench = false

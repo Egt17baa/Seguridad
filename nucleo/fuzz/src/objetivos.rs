@@ -16,6 +16,7 @@ use hpke::{Deserializable, Kem, OpModeS, Serializable, setup_sender_with_rng};
 use zeroize::Zeroizing;
 
 use crate::bloque::{self, Parte};
+use crate::boveda::forma::{comprobar_forma, contar};
 use crate::boveda::json_escribir::escribir_datos;
 use crate::boveda::json_leer::{leer_archivo, leer_datos};
 use crate::boveda::modelo::Archivo;
@@ -35,6 +36,7 @@ use crate::pk::texto_firmado;
 use crate::prim::aead::ETIQUETA;
 use crate::prim::contrasena::Uso;
 use crate::prim::kdf::Coste;
+use crate::reservas::pico;
 
 pub const CLAVE: [u8; 32] = [7; 32];
 const SEMILLA: [u8; 32] = [1; 32];
@@ -800,6 +802,25 @@ pub fn json_boveda(datos: &[u8]) -> bool {
     true
 }
 
+/// La forma de una copia: en el 0, los datos de la versión 4; en el 1, la lista de las de antes. Lo que se acepta se lee sin reservar
+/// más de lo contado.
+pub fn forma_copia(datos: &[u8]) -> bool {
+    let (m, json) = modo(datos, 2);
+    if let Err(e) = comprobar_forma(json) {
+        assert!(matches!(e, Codigo::CopiaConMalaForma | Codigo::Danado));
+        return false;
+    }
+    let contado = contar(json).expect("se acepta");
+    assert!(contado <= 262 << 20);
+    let (leido, pico) = pico(|| leer_datos(json, if m == 0 { 4 } else { 3 }).map(|_| ()));
+    assert!(
+        pico as u64 <= contado,
+        "{pico} bytes, y se contaron {contado}"
+    );
+    assert!(matches!(leido, Ok(()) | Err(Codigo::Danado)));
+    leido.is_ok()
+}
+
 /// El interior de un mensaje firmado de verdad: el *fuzzing* no puede acertar una firma, y sin él nunca comprobaría quién firma en el
 /// modo «a mano». Vale allí porque la encapsulación es la misma: sale del mismo aleatorio.
 fn interior_firmado() -> Vec<u8> {
@@ -835,6 +856,9 @@ const DATOS: &[u8] = br#"{"entries":[{"id":"i","type":"LOGIN","title":"t\u00e9",
 
 /// Lo que se admite y no se escribe nunca así.
 const TOLERANCIAS: &[u8] = br#" {"nueva":[1 {"a"},nada], "lastUnlockAt":"40e-1" "name":null,"trashPurgeSkipped":"TRUE","name":"\ud800","templatesVersion":18446744073709551621,"tagColors":{"a":"RED","a":"BLUE"},"views":[{"id":"","name":"","filter":{"types":["NOTE","NOTE"],"sort":"nada"}}]} "#;
+
+/// Claves repetidas, versiones dentro de versiones y listas que crecen.
+const REPETIDOS: &[u8] = br#"{"entries":[{"id":"i","type":"NOTE","title":"t","title":"u","createdAt":1,"updatedAt":2,"tags":["a","b","c","d","e"],"tags":["a"],"history":[{"savedAt":1,"entry":{"id":"i","type":"NOTE","title":"","createdAt":1,"updatedAt":2,"attachments":[{"id":"","name":"","size":1,"sha256":"","key":""}],"history":[{"savedAt":2,"entry":{"id":"i","type":"NOTE","title":"","createdAt":1,"updatedAt":2,"history":[{"savedAt":3,"entry":{"id":"i","type":"NOTE","title":"","createdAt":1,"updatedAt":2,"history":[]}}]}}]}}],"history":[]}],"entries":[],"folders":[{"id":"","name":""}],"views":[{"id":"","name":"","filter":{"tags":["a","b","a","c","d"]}}],"tagColors":{"a":"RED","b":"RED","a":"BLUE"}}"#;
 
 const LISTA: &[u8] = br#"[{"id":"i","type":"NOTE","title":"t","createdAt":1,"updatedAt":2}]"#;
 
@@ -1039,6 +1063,15 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             ),
         ),
         ("json_boveda", "vale-lista", con(2, LISTA)),
+        ("forma_copia", "vale-datos", con(0, DATOS)),
+        ("forma_copia", "vale-tolerancias", con(0, TOLERANCIAS)),
+        ("forma_copia", "vale-lista", con(1, LISTA)),
+        (
+            "forma_copia",
+            "mal-nombre-con-escape",
+            con(0, br#"{"tag\u0043olors":{"a":"RED"}}"#),
+        ),
+        ("forma_copia", "vale-repetidos", con(0, REPETIDOS)),
     ]
 }
 
@@ -1046,7 +1079,7 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
 pub type Objetivo = fn(&[u8]) -> bool;
 
 /// Los objetivos por su nombre.
-pub const TODOS: [(&str, Objetivo); 10] = [
+pub const TODOS: [(&str, Objetivo); 11] = [
     ("cabecera", cabecera),
     ("texto_sg1", texto_sg1),
     ("flujo_abrir", flujo_abrir),
@@ -1057,4 +1090,5 @@ pub const TODOS: [(&str, Objetivo); 10] = [
     ("archivo_contacto", archivo_contacto),
     ("bloque", bloque),
     ("json_boveda", json_boveda),
+    ("forma_copia", forma_copia),
 ];

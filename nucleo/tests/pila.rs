@@ -18,7 +18,7 @@
 //!   marco suyo acabe en ese.
 //! - **El control de la 3.12** (R69-3) es por operación: cada una que tenga algún secreto de [`FILAS`] tiene que dejar hoy una señal
 //!   suya, en *release* y donde se ha visto ([`se_exige`]). Una señal son [`SENAL`] trozos de 8 bytes, del derecho o del revés: no hace
-//!   falta que esté entera. Además, cada fila tiene que verse en alguna operación. Sin eso, no encontrar nada después de borrar no
+//!   falta que esté entera. Además, cada fila exigida tiene que verse en alguna operación. Sin eso, no encontrar nada después de borrar no
 //!   probaría nada, y por eso los pares de operación y secreto sin señal se imprimen como «sin control».
 //! - No se fija cuántas copias hay ni dónde: el mismo código deja otras en cuanto el compilador pone otra función en línea, y basta
 //!   añadir un caso a este archivo para verlo. Los casos «el crate» son el mismo cifrado sin el resto del núcleo, para comparar: no son
@@ -285,9 +285,14 @@ const FILAS: [&str; 13] = [
 /// Los trozos de 8 bytes, del derecho o del revés, que hacen señal. Uno solo ya no saldría por azar.
 const SENAL: usize = 2;
 
-/// Si la fila tiene que verse en esa operación de este binario: lo demás no se ha visto nunca ahí.
+/// Si la fila tiene que verse en esa operación de este binario. La regla (R77): una señal natural se exige solo donde sale con las dos
+/// glibc, la 2.39 y la 2.43, y el mismo binario. Si cae por la máquina, se deja de exigir solo en esa arquitectura, con la causa
+/// escrita y con su copia puesta adrede en la 3.12. Vuelve al director si cae en arm64, si ninguna de las cuatro formas la exige o si la
+/// causa es otra.
 fn se_exige(operacion: &str, fila: &str) -> bool {
     match fila {
+        // En x86_64 depende de la glibc: el mismo binario deja 2 trozos de 5 con la 2.39 y ninguno con la 2.43 (CI #216).
+        HIBP => !cfg!(target_arch = "x86_64"),
         // Por software, al envolver solo se ha visto un trozo de los cuatro: no llega a señal.
         BOVEDA if operacion == ENVOLVER => !cfg!(aes_backend = "soft"),
         // Con las instrucciones de AES del procesador, la clave pasa por la pila; por software, no.
@@ -336,8 +341,13 @@ struct Hallazgo {
 }
 
 impl Hallazgo {
+    /// Los trozos que cuentan para la señal.
+    fn vistos(&self) -> usize {
+        self.trozos.0.max(self.al_reves)
+    }
+
     fn es_senal(&self) -> bool {
-        self.trozos.0.max(self.al_reves) >= SENAL
+        self.vistos() >= SENAL
     }
 }
 
@@ -1589,6 +1599,18 @@ fn control() {
 /// Las veces que se mide cada caso.
 const VECES: usize = 5;
 
+/// La glibc con la que corre, que cambia lo que queda en la pila (R77). Con `qemu`, la de su raíz.
+fn glibc() -> String {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        // SAFETY: no pide nada, y da un texto fijo de la glibc acabado en cero.
+        let version = unsafe { std::ffi::CStr::from_ptr(libc::gnu_get_libc_version()) };
+        format!("glibc {}", version.to_string_lossy())
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    "sin glibc".to_owned()
+}
+
 fn main() {
     if !SE_PUEDE {
         println!("pila: aquí no se mide, solo en Linux");
@@ -1614,11 +1636,12 @@ fn main() {
     .into_iter()
     .flatten()
     .collect();
+    println!("pila: {}, {}", std::env::consts::ARCH, glibc());
     println!(
         "| Operación | Profundidad (bytes) | Secreto | Enteras | A trozos | Al revés | En el marco de la prueba | La copia más honda (bytes) |"
     );
     println!("|---|---|---|---|---|---|---|---|");
-    let (mut vistas, mut sin_senal) = (Vec::new(), Vec::new());
+    let (mut vistas, mut sin_senal, mut justas) = (Vec::new(), Vec::new(), Vec::new());
     let (mut sin_control, mut sin_ninguna) = (Vec::new(), Vec::new());
     let mut mas_honda = (0, "");
     for caso in &casos {
@@ -1640,19 +1663,21 @@ fn main() {
                 caso.nombre
             );
         }
-        // Las filas que esta operación tiene que dejar ver, y si deja alguna.
-        let mut exigidas = caso
-            .agujas
-            .iter()
-            .filter_map(|a| a.fila)
-            .filter(|f| se_exige(&caso.nombre, f))
-            .peekable();
-        let mut tiene_senal = exigidas.peek().is_none();
+        // Lo que esta operación tiene que dejar ver, con lo que se ha visto la vez que menos: basta con que una cosa sea señal.
+        let mut exigidas = Vec::new();
         let antes = sin_control.len();
         for aguja in &caso.agujas {
             let h: Vec<Hallazgo> = restos.iter().map(|r| buscar(r, &aguja.bytes)).collect();
             let de = |f: fn(&Hallazgo) -> usize| entre(&h.iter().map(f).collect::<Vec<_>>());
             let hay = h[0].trozos.1;
+            let vistos = h.iter().map(Hallazgo::vistos).min().expect("hay");
+            if aguja.fila.is_some_and(|f| se_exige(&caso.nombre, f)) {
+                let honda = h.iter().map(|h| h.honda).max().expect("hay");
+                exigidas.push((
+                    vistos,
+                    format!("{}: {vistos} de {hay} a {honda} bytes", aguja.nombre),
+                ));
+            }
             println!(
                 "| {} | {profundidad} | {} | {} | {} de {hay} | {} de {hay} | {} de {hay} | {} |",
                 caso.nombre,
@@ -1665,16 +1690,25 @@ fn main() {
             );
             if h.iter().all(Hallazgo::es_senal) {
                 vistas.extend(aguja.fila);
-                tiene_senal |= aguja.fila.is_some();
             } else {
                 sin_control.push(format!("{}: {}", caso.nombre, aguja.nombre));
             }
         }
-        if !caso.agujas.is_empty() && sin_control.len() - antes == caso.agujas.len() {
+        // La de HIBP cuenta donde no se exige, aunque esta glibc la deje ver.
+        let segun_la_glibc = |a: &Aguja| a.fila == Some(HIBP) && !se_exige(&caso.nombre, HIBP);
+        if !caso.agujas.is_empty() && sin_control.len() - antes == caso.agujas.len()
+            || caso.agujas.iter().any(segun_la_glibc)
+        {
             sin_ninguna.push(caso.nombre.as_str());
         }
-        if !tiene_senal {
-            sin_senal.push(caso.nombre.as_str());
+        if let Some(mejor) = exigidas.iter().map(|(vistos, _)| *vistos).max() {
+            let vistas: Vec<String> = exigidas.into_iter().map(|(_, texto)| texto).collect();
+            let linea = format!("«{}» ({})", caso.nombre, vistas.join("; "));
+            match mejor {
+                ..SENAL => sin_senal.push(linea),
+                SENAL => justas.push(linea),
+                _ => {}
+            }
         }
     }
     println!("pila: {} casos, {VECES} veces cada uno", casos.len());
@@ -1694,17 +1728,24 @@ fn main() {
         println!("pila: sin control: {par}");
     }
     println!(
-        "pila: {} operaciones sin ninguna señal: en la 3.12 necesitan una copia puesta adrede: {sin_ninguna:?}",
+        "pila: {} operaciones sin ninguna señal, o solo con alguna glibc: en la 3.12 necesitan una copia puesta adrede: {sin_ninguna:?}",
         sin_ninguna.len()
     );
     // Solo en *release*: es como se compila la `.so`, y otro perfil deja otras copias.
     let faltan: Vec<&str> = FILAS.into_iter().filter(|f| !vistas.contains(f)).collect();
+    println!(
+        "pila: {} operaciones exigidas que se ven con lo justo, {SENAL} trozos:",
+        justas.len()
+    );
+    for linea in &justas {
+        println!("pila: con lo justo: {linea}");
+    }
     let mal: Vec<&str> = faltan.iter().copied().filter(|f| se_exige("", f)).collect();
     println!("pila: filas que no se ven aquí: {faltan:?}");
     println!("pila: operaciones a las que les falta su señal: {sin_senal:?}");
     assert!(
         cfg!(debug_assertions) || (mal.is_empty() && sin_senal.is_empty()),
-        "el control de la 3.12 ya no vale: filas {mal:?}, operaciones {sin_senal:?}"
+        "el control de la 3.12 ya no vale, se piden {SENAL} trozos: operaciones {sin_senal:?}, filas que no se ven en ninguna {mal:?}"
     );
     assert!(
         cfg!(debug_assertions) || bytes * 3 <= ZONA * 2,

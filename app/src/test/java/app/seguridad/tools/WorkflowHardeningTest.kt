@@ -1676,7 +1676,7 @@ class WorkflowHardeningTest {
         // Part 3, task 3.4: the canary. Without its needles, its controls and an end, nothing it says counts; the leaks are only told until the
         // gate of each stretch moves them to `exige`. Nothing but the lines of its result reaches the log, and no dump is left.
         needs(
-            "canario.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\nexige=\"agujas controles contaminacion cobertura claves-java\"\ninforma=\"bloqueada java\"\n",
+            "canario.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\nexige=\"agujas controles portapapeles contaminacion cobertura claves-java\"\ninforma=\"bloqueada java\"\n",
             "[ \"\$(tail -n 1 \"\$resultado\")\" = FIN ] || falla", "        *) falla \"El resultado tiene una línea que no se espera.\" ;;\n",
             "    \"VEREDICTO \$que: MAL. \"*) falla ", "        *) falla \"No hay veredicto de «\$que».\" ;;\n",
             // B-4 of its review: a list that could not be read does not say that nothing is left; I-4: a green nobody expected is said.
@@ -2095,6 +2095,7 @@ class WorkflowHardeningTest {
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
         assertTrue(emulatorScripts(without("fa0-10.sh", "for n in 1 2 3; do", "for n in 1; do")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", " cobertura claves-java\"", "\"")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "controles portapapeles ", "controles ")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "<<< \"\$listado\" || falla", "<<< \"\$listado\" || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "echo \"::warning::El canario", "true \"El canario")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "[ \"\$reservas\" = \"\${CANARIO_SIN_RESERVAS:-0}\" ] || falla", "true || falla")).isNotEmpty())

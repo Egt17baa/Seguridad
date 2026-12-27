@@ -93,16 +93,45 @@ class ActiveGateTest {
     // ---- 3.0, part 1, R8-1 (P-1): the fingerprint's key is checked on compute, not on the caller's thread ----
 
     /**
-     * A «compute» that runs its work at once, on this thread, and does [antes] just before its first job once armed: for
-     * the fingerprint's unlock, that is [VaultCrypto.authenticated], so whatever [antes] does happens during that hop.
+     * A «compute» that runs its work at once, on this thread, and does [antes] just before its job number [trabajo] once
+     * armed (the first unless said otherwise): for the fingerprint's unlock, the first is [VaultCrypto.authenticated], so
+     * whatever [antes] does happens during that hop.
      */
-    private class ComputeConGancho : CoroutineDispatcher() {
+    private class ComputeConGancho(private var trabajo: Int = 1) : CoroutineDispatcher() {
         var antes: (() -> Unit)? = null
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
-            antes?.also { antes = null }?.invoke()
+            if (antes != null && --trabajo <= 0) antes?.also { antes = null }?.invoke()
             block.run()
         }
+    }
+
+    /** B-2 of the review of task 3.7: the first gate, before the vault is even read: the key is wiped all the same. */
+    @Test fun aFingerprintForAVaultNoLongerShownWipesItsKey() = runTest {
+        val key = made()
+        val before = file().readBytes()
+        val s = VaultStore(file(), Dispatchers.Unconfined, Dispatchers.Unconfined, kdf = { kdfParams }, active = { false })
+        s.load()
+        s.unlockWithKey(key)
+        assertEquals(VaultState.Locked, s.state.value)
+        assertTrue("The key is wiped", key.all { it == 0.toByte() })
+        assertArrayEquals("The file, byte for byte", before, file().readBytes())
+    }
+
+    /** B-2: the last gate: the switch comes as the vault is encrypted again (check, read and write: the third job). */
+    @Test fun aSwitchWhileTheVaultIsEncryptedAgainWipesTheKey() = runTest {
+        val key = made()
+        val before = file().readBytes()
+        var switched = false
+        val compute = ComputeConGancho(trabajo = 3)
+        val s = VaultStore(file(), Dispatchers.Unconfined, compute, kdf = { kdfParams }, active = { !switched })
+        s.load()
+        compute.antes = { switched = true }
+        s.unlockWithKey(key)
+        assertTrue("The switch came", switched)
+        assertEquals(VaultState.Locked, s.state.value)
+        assertTrue("The key is wiped", key.all { it == 0.toByte() })
+        assertArrayEquals("The file, byte for byte", before, file().readBytes())
     }
 
     /** A key that does not authenticate the vault: another vault's. */

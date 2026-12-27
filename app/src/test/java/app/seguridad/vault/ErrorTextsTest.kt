@@ -50,17 +50,6 @@ class ErrorTextsTest {
         for (t in listOf(COPY_NO_MEMORY, VAULT_NO_MEMORY)) assertEquals(t, emptyList<String>(), ForbiddenWords.problems(t))
     }
 
-    /** Review fixes, CR-2: while the copy before the upgrade runs, a save says so (the dialog is not shown yet). */
-    @Test fun theTextOfASaveWhileTheUpgradeCopyRuns() {
-        assertEquals(
-            "Clavero está preparando el paso de la bóveda al formato nuevo, con su copia automática si la hay. Espera a que " +
-                "termine e inténtalo otra vez.",
-            UPGRADE_COPYING,
-        )
-        assertEquals(UPGRADE_COPYING, storeSaveErrorText(IllegalStateException(UPGRADE_COPYING)))
-        assertEquals(emptyList<String>(), ForbiddenWords.problems(UPGRADE_COPYING))
-    }
-
     /** Round 3 of the fixes of the attack, RT-27: the text of an import out of memory, word for word. */
     @Test fun theTextOfAnImportOutOfMemory() {
         assertEquals(
@@ -116,7 +105,7 @@ class ErrorTextsTest {
     @Test fun theSaveErrorTextTakesAFallback() {
         assertEquals("Otro", storeSaveErrorText(java.io.IOException("disco"), fallback = "Otro"))
         assertEquals(TRASH_SAVE_FAILED, storeSaveErrorText(java.io.IOException("disco")))
-        for (t in listOf(UPGRADE_PENDING, UPGRADE_COPYING)) assertEquals(t, storeSaveErrorText(IllegalStateException(t), fallback = "Otro"))
+        assertEquals("Solo puede haber una identidad", storeSaveErrorText(IllegalStateException("Solo puede haber una identidad"), fallback = "Otro"))
         assertEquals(VAULT_TOO_BIG, storeSaveErrorText(VaultLimitExceeded(VAULT_TOO_BIG), fallback = "Otro"))
         assertEquals(FOLDER_DELETE_NAME_TAKEN, storeSaveErrorText(OrganizeRefused(FOLDER_DELETE_NAME_TAKEN), fallback = "Otro"))
         // Anything else is never what the exception said.
@@ -124,7 +113,7 @@ class ErrorTextsTest {
     }
 
     /**
-     * Review fixes, CR-6: on screen, a save of the vault that fails says the store's own text (an upgrade waiting, a
+     * Review fixes, CR-6: on screen, a save of the vault that fails says the store's own text (a
      * limit, a refused change of the folders) instead of hiding it behind a fixed one. Every `catch (e: Exception)` of
      * `ui/` whose `try` calls a save of the store goes through [storeSaveErrorText]; and the two that do it elsewhere.
      */

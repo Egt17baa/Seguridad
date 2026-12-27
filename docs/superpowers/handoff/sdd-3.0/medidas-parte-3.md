@@ -123,6 +123,39 @@ Los seis veredictos que tenían que salir bien, `java` incluido, dan BIEN en las
 - Ese APK es de antes de unir la rama (27-12-2026) y de partir `SinReservas.kt` en funciones para probarlo. Con el APK de después se ha hecho una pasada con la opción y otra sin ella.
 - No se ha guardado ningún volcado: ninguna pasada lo pedía.
 
+### R76: la copia del portapapeles (27-12-2026)
+
+Tres pasadas en Android 13, con reservas y con la marca nueva. De 289 a 360 s, con otras tareas compilando. Se paró en la tercera, donde salió una copia real; el tope era 15.
+
+**El control pasa, 3 de 3.** El texto testigo, escrito en un `Parcel` de `ClipData` y vivo, sale con lo que lo rodea. **En las tres cae en un bloque que el núcleo ya soltó,** aunque lo acaba de escribir Android: confirma que esa marca no señala al núcleo.
+
+**La copia real, en la pasada 3.** Es la contraseña de la entrada 1 en UTF-8, en `scudo:primary`:
+
+| Tras | Copias en UTF-8 | Con la cabecera y el final de un `Parcel` |
+|---|---|---|
+| cerrar la ficha | 0 | |
+| copiar | 2 | 2 |
+| bloquear otra vez | 1 | 1 |
+
+Se cuentan aparte, y `bloqueada` no las da como fallo. Sigue en rojo por lo de siempre.
+
+Que esta copia venga del portapapeles queda visto. **De las de antes no se sabe,** porque entonces no se miraba lo que las rodea.
+
+### R79: el primer canario en la CI, en Android 13 y 16 (CI #217, `a378aea5`, 27-12-2026)
+
+Una pasada por API, con el APK de hoy y sin la propiedad de las reservas. Los seis veredictos que tenían que salir bien, `portapapeles` incluido, dan BIEN en las dos API. Sin zonas sin leer nuevas.
+
+| | Android 13 | Android 16 |
+|---|---|---|
+| `java`, en el volcado final | 1 (la semilla, en Base64) | 18 (la clave del adjunto y la semilla en Base64, un 2FA y las entradas 2 y 3 enteras) |
+| Copias en Java tras «abrir y bloquear sin más» | 21 | 21 |
+| `bloqueada`, tras solo abrir | 10 | 25 |
+
+- **Son dos causas (R79).** La copia nativa, en UTF-16, es la del texto que se lee al abrir (R68-1): la quita la 3.13. La de Java es, muy probablemente, un búfer de `kotlinx.serialization` de cuando la app escribe la bóveda: le falta el principio, pisado por otro JSON. La quita la propiedad de las reservas, no la sesión en Rust.
+- **No es cosa de Android 16:** en Android 13 la copia de Java está en el mismo paso y desaparece después, antes del volcado final.
+- **El contenedor no vale por la CI:** en él, ese paso da 1 copia en Java, no 21. Las 30 pasadas sin reservas, de más arriba, se hicieron en el contenedor y no demuestran que en la CI no salga.
+- **La copia de «1 de cada 10»** pasa de «sin explicar» a «explicación probable, sin probar»: también le faltaba el principio.
+
 ## Tarea 3.6: el formato de la 2.x (R28-5, punto 1)
 
 `git diff --stat v2.0.0 v2.1.2 -- app/src/main/java/app/seguridad/vault` (27-12-2026) da 12 archivos. Los cuatro que escriben la bóveda y la copia, `VaultData.kt`, `Backup.kt`, `Vault.kt` y `Attachments.kt`, no están entre ellos: son idénticos, byte a byte. Entre versiones cambia qué datos puede haber, no cómo se escriben.

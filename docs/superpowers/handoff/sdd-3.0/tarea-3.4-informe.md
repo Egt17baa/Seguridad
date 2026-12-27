@@ -4,9 +4,39 @@
 
 **Sobre la app de hoy, lo más importante:** abrir la bóveda deja una copia entera de ella, en UTF-16, en la memoria nativa. Tras abrir y bloquear sin más, sigue ahí en 5 de 10 pasadas (§4).
 
+## 0 quater. La copia del portapapeles (R76, punto 2)
+
+**Resultado:** en Android 13 el control pasa 3 de 3, y la copia real ha salido en la tercera pasada con su marca, también tras bloquear. Las cifras, en `medidas-parte-3.md`. **Falta Android 16,** que lo da la CI.
+
+| Qué | Dónde |
+|---|---|
+| La marca de cada copia: ninguna, de control o de un `Parcel` de `ClipData`. Se lee por `/proc/self/mem`, sin `unsafe` nuevo | `nucleo/src/canario.rs`, `Marca` y `en_un_parcel` |
+| Las cuatro condiciones | `Juicio.kt`, `delPortapapeles` y `sobraBloqueada` |
+| El control, veredicto `portapapeles`, exigido | `Recorrido.kt`, `conUnParcel`; `Juicio.kt`, `controlDelParcel`; `scripts/emulador/canario.sh` |
+
+- **La marca no añade una columna al informe:** la de control pasa de 0 o 1 a 0, 1 o 2. No puede ser las dos cosas, porque las dos van justo delante de la copia.
+- **«Ninguna en el paso anterior»** se mira en la memoria nativa y en las pilas, con marca o sin ella. En el montón de Java la contraseña está siempre en UTF-8.
+- **El control es lo último que se mide,** cuando todo lo demás ya está medido, y antes de escribir los veredictos: así `cobertura` cuenta también ese barrido.
+
+**En rojo.** Los tests y el código se escribieron a la vez; se vieron caer estropeando el código:
+
+- Rust, `la_marca_de_un_parcel`: 6 de 6 cambios (cada una de las cuatro partes, el relleno y sin mirar la marca).
+- `JuicioTest`: 7 de 7 cambios. Uno, perdonar la copia de otro campo cuando hay una buena de la contraseña, no lo detectaba al principio: se añadió el caso.
+- `WorkflowHardeningTest`: sin exigir `portapapeles`, y **la línea de I-1 del repaso**: con `env: CANARIO_SIN_RESERVAS: 1` en el paso del canario cae ella sola. Era lo que faltaba en la §0 ter.
+
+| Orden | Resultado |
+|---|---|
+| `cargo fmt --check` y `cargo clippy --all-targets -- -D warnings`, con y sin `--all-features` | Sin avisos |
+| `cargo test --locked`, sin y con `canario` | 203 y 222 tests, 0 fallos |
+| `:app:testCanarioUnitTest` | 16 tests, 0 fallos |
+| `:app:testDebugUnitTest`, dirigidos | 1 007 tests, 0 fallos |
+| `scripts/check-cabeceras.sh` | Bien |
+
+**Registros:** `r76-android13-1.txt` a `-3.txt`. El emulador está borrado.
+
 ## 0 ter. Las 30 pasadas de R68-5 (27-12-2026)
 
-**Resultado: `java` da BIEN en las 30.** Sin las reservas de `kotlinx.serialization` no queda la semilla ni ninguna entrada en el volcado de Java. La causa de la semilla queda probada. La de la pasada con dos entradas se da por la misma, según la regla de R68-5; no está probado. **La 3.13 puede poner la propiedad.** Las cifras, en `medidas-parte-3.md`.
+**Resultado: `java` da BIEN en las 30.** Sin las reservas de `kotlinx.serialization` no queda la semilla ni ninguna entrada en el volcado de Java. La causa de la semilla queda probada. La de la pasada con dos entradas queda sin explicar (R76, que retira la regla de R68-5). **La 3.13 puede poner la propiedad.** Las cifras, en `medidas-parte-3.md`.
 
 | Qué | Dónde |
 |---|---|
@@ -14,7 +44,7 @@
 | `CANARIO_SIN_RESERVAS=1`, solo a mano. El guion falla si el resultado es de la prueba que no se ha pedido | `scripts/emulador/canario.sh:32` y `:64` |
 | Tests | `SinReservasTest` (3), `WorkflowHardeningTest` (el guion, que la CI no la pide y que el proveedor no se exporta) |
 
-**En rojo:** los tests se escribieron después que el código, que ya se había guardado sin cerrar. Se vieron caer estropeándolo: los 3 de `SinReservasTest`, y el de `WorkflowHardeningTest` tres veces, por el guion, por el manifiesto y por un workflow que la pide. En esta última cae antes, en una comprobación que ya existía: la línea nueva, por sí sola, no se ha visto caer.
+**En rojo:** los tests se escribieron después que el código, que ya se había guardado sin cerrar. Se vieron caer estropeándolo: los 3 de `SinReservasTest`, y el de `WorkflowHardeningTest` tres veces, por el guion, por el manifiesto y por un workflow que la pide. En esta última cae antes, en una comprobación que ya existía: la línea nueva, por sí sola, no se ha visto caer hasta R76 (§0 quater).
 
 **Ejecutado, con `ccr-ad702c64-hbv0n0` unida:**
 
@@ -29,7 +59,7 @@
 
 **Las `.so` publicadas** no se han vuelto a comparar. Aquí no cambia nada de `nucleo/`, y la unión trae el código de la 3.8, que cambia la de x86_64 (R73, punto 10).
 
-**Para la 3.13:** en 6 de las 30 pasadas, copiar la contraseña deja una o dos copias en UTF-8 en la memoria nativa, y en 2 sigue una tras bloquear. La excepción de R70 no está programada. La de la pasada 18 estaba en un bloque que el núcleo ya había soltado, y eso cumple la condición de R70, B3, para volver al director.
+**Para la 3.13:** en 6 de las 30 pasadas, copiar la contraseña deja una o dos copias en UTF-8 en la memoria nativa, y en 2 sigue una tras bloquear. La excepción de R70 no está programada. La de la pasada 18 estaba en un bloque que el núcleo ya había soltado; volvió al director, y R76 retira esa condición y pide la marca del `Parcel` (§0 quater).
 
 **Registros:** `sinreservas-android13-1.txt` a `-30.txt`, `sinreservas-cortada-20.txt` y `cierre-*.txt`, en la carpeta de siempre. El emulador está apagado.
 
@@ -197,6 +227,7 @@ Todos los hallazgos de `tarea-3.4-revision.md` se sostienen en el código. Ningu
 
 ## Revisión experto-seguridad-cripto
 
+- **R76:** la excepción pide las cuatro cosas a la vez y no toca claves, pilas ni bloques vivos (`Juicio.kt`, `delPortapapeles`). El control usa el texto testigo y no llega al portapapeles.
 - Las agujas se guardan tapadas, byte a byte y sin copia intermedia (`canario.rs:71`, `:247`). Una lista llena no pisa nada y deja el recorrido sin informe.
 - **Ronda:** los cambios endurecen la medida. Lo que no se mira, un anillo que no atribuye o una aguja desconocida ya no pueden dar verde. El testigo y la maestra se guardan tapados entre pasos (`Recorrido.kt`).
 - Las agujas vacías o de menos de 8 bytes se rechazan. Un volcado de Java cortado también (`canario.rs:672`).
@@ -205,6 +236,7 @@ Todos los hallazgos de `tarea-3.4-revision.md` se sostienen en el código. Ningu
 
 ## Revisión Ingeniero Móvil Senior
 
+- **R76:** solo llamadas públicas (`Parcel.obtain`, `ClipData.writeToParcel`), y el `Parcel` se recicla en `finally`.
 - **Ronda:** el recorrido usa la bóveda como las pantallas, con `Dispatchers.Main`, y ningún `runBlocking` corre en el principal. Los barridos no lo paran, salvo su control: de 1,5 a 2,5 s, sin ningún aviso de Android sobre esta app.
 - La variante no tiene `MainActivity`, no es depurable y lleva otro identificador y la clave de prueba pública. `FLAG_SECURE` puesto.
 - Cada paso corre en un hilo que acaba con él (`Recorrido.kt`), para que lo suyo no quede en una pila viva.
@@ -212,6 +244,7 @@ Todos los hallazgos de `tarea-3.4-revision.md` se sostienen en el código. Ningu
 
 ## Revisión Doctor Rust PhD
 
+- **R76:** `en_un_parcel` lee por archivo, sin `unsafe`, y da «no» si no hay sitio o no se puede leer.
 - **Ronda:** ningún `unsafe` nuevo. Quitar la etiqueta solo sirve para comparar direcciones; se libera el puntero original (`asignador.rs:201`).
 - `unsafe`: `prctl` (`canario.rs:837`) y el registro JNI (`:1025`), cada uno con su `SAFETY`. La memoria se lee por archivo, sin punteros.
 - Todas las entradas pasan por `entrada`, así que ningún *panic* cruza. `NucleoFuenteTest` compara sus firmas con las de Kotlin.

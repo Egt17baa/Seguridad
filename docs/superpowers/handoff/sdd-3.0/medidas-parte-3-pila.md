@@ -46,6 +46,17 @@ Solo en el marco de la prueba se han visto el secreto acordado de X25519, el pun
 
 Es por operación (R69-3): cada una que tenga un secreto de las trece filas de `FILAS` tiene que dejar una señal suya, que son 2 trozos de 8 bytes o más, del derecho o del revés. Además, cada fila tiene que verse en alguna. Se exige en *release*, con tres excepciones: AES donde va por software (y en armv7), H0 fuera de x86_64, y la clave de la maestra al envolver por software, donde solo se ha visto un trozo de cuatro.
 
+**Desde el 27-12-2026 (R77), la fila de HIBP no se exige en x86_64.** Lo que queda de la contraseña depende de la glibc de la máquina, no solo del binario: el mismo ejecutable deja 2 trozos de 5 con la 2.39 (este contenedor) y ninguno con la 2.43 (la CI #216, que por eso falló). No se ha mirado qué función de la glibc lo deja o lo pisa. Se sigue midiendo y escribiendo, y en la 3.12 necesita una copia puesta adrede: en x86_64 las operaciones así pasan de 18 a 19, y por software, de 26 a 27. En arm64 y armv7 queda entera con las dos, y se sigue exigiendo.
+
+Lo exigido sale con las dos glibc y el mismo binario en las cuatro formas (27-12-2026; la 2.43, la de Ubuntu 26.04, sin instalarla; ARM con `qemu`). Además de HIBP, entre las dos glibc solo cambian dos señales, y ninguna se exige: la contraseña en UTF-8 de «Argon2id» en x86_64 y por software, que se pierde con la 2.43, y la `d` de ML-KEM de «ml-kem, la clave de su semilla» en arm64, que aparece con ella. El test escribe la glibc encima de la tabla, y también lo exigido que se ve con lo justo, 2 trozos:
+
+| Exigido con lo justo | x86_64 | x86_64, por software | arm64 | armv7 |
+|---|---|---|---|---|
+| Camellia-256-GCM, sellar, abrir y preparar | sí | sí | sí | sí |
+| ChaCha20-Poly1305, sellar y abrir | sí | no | no | no |
+| Serpent-256-GCM, sellar | no | no | sí | no |
+| bóveda, envolver su clave | no | no se exige | no | sí |
+
 Los pares de operación y secreto sin señal los imprime el test, uno por línea («sin control»): 109 en x86_64, 116 por software, 119 en arm64 y 131 en armv7. **Un 0 tras borrar no dice nada de ellos.** Las operaciones en las que no la tiene ningún secreto necesitan en la 3.12 una copia puesta adrede (R69-5):
 
 | Operación sin ninguna señal | x86_64 | x86_64, por software | arm64 | armv7 |
@@ -62,6 +73,7 @@ Los pares de operación y secreto sin señal los imprime el test, uno por línea
 | Argon2id | la tiene | la tiene | sin señal | sin señal |
 | argon2, el crate | la tiene | la tiene | sin señal | sin señal |
 | SHA3-256 | la tiene | la tiene | la tiene | sin señal |
+| SHA-1 de HIBP | según la glibc | según la glibc | la tiene | la tiene |
 | HMAC-SHA256 | sin señal | sin señal | sin señal | sin señal |
 | ml-kem, la clave de su semilla | sin señal | sin señal | sin señal | sin señal |
 | ed25519-dalek, la clave de su semilla | sin señal | sin señal | sin señal | sin señal |
