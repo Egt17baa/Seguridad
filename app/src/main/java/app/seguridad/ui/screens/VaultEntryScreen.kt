@@ -402,7 +402,7 @@ fun VaultEntryDetailScreen(
                             // 3: to the trash, with «Deshacer» on the list for 5 s ([UndoTrash]).
                             undo.moveToTrash(setOf(entry.id), since)
                         } catch (e: Exception) {
-                            // Review fixes, CR-6: an upgrade waiting or a limit says so.
+                            // Review fixes, CR-6: a limit says so.
                             failed = storeSaveErrorText(e, fallback = "No se pudo mover a la papelera (¿almacenamiento lleno?)")
                         }
                     }
@@ -515,7 +515,7 @@ private class EntryEditViewModel(private val store: VaultStore, wordLists: WordL
             } catch (x: CancellationException) {
                 throw x
             } catch (x: Exception) {
-                // Review fixes, CR-6: an upgrade waiting or a limit says so.
+                // Review fixes, CR-6: a limit says so.
                 if (form.loaded) form.error.value = storeSaveErrorText(x, fallback = "No se pudo importar")
             } finally {
                 form.migration.value = null

@@ -188,22 +188,6 @@ class VaultStoreSinceLockTest {
         assertEquals("clave-a", s.data().live.single { it.id == "a" }.password)
     }
 
-    @Test fun completeUpgradeAfterALockSavesNothing() = runTest {
-        file.writeText(javaClass.getResourceAsStream("/seguridad/vault-1.4.3.json")!!.use { it.readBytes() }.decodeToString())
-        val s = store().apply { load() }
-        s.unlock("maestra-de-prueba-143".toCharArray())
-        assertTrue(s.pendingUpgrade.value)
-        val shown = s.lockEpoch // The dialog was shown.
-        s.lock()
-        s.unlock("maestra-de-prueba-143".toCharArray()) // Opened again: the dialog is shown again, with its own epoch.
-        assertTrue(s.pendingUpgrade.value)
-        assertFalse(s.completeUpgrade(shown))
-        assertTrue(s.pendingUpgrade.value)
-        assertFalse(file.readText().contains("\"version\":4"))
-        assertTrue(s.completeUpgrade(s.lockEpoch))
-        assertTrue(file.readText().contains("\"version\":4"))
-    }
-
     @Test fun openAttachmentAfterALockDuringDecryptReturnsNull() = runTest {
         val io = OneShotGate()
         val s = open(io)

@@ -12,7 +12,8 @@ import java.io.File
  * in what they use. A wipe that goes missing changes no result, so no other test sees it: that happened twice in the vault. Here the
  * list is closed, in the order of each file: which function wipes, inside which block (nothing if it is the function's own), and what.
  * A new wipe needs its row, and a row only goes when what it wiped is gone too. What is in a comment does not count, and a wipe right
- * after a `throw`, a `return`, a `break`, a `continue` or an `if` with no braces says so in its row, because it may never run.
+ * after a `throw`, a `return`, a `break`, a `continue` or an `if` with no braces says so in its row, because it may never run; and
+ * one after `return.`, `break.` or `continue.` in its own line, because it never does.
  *
  * Named limit (I-2 of the last review of zone 1): it reads line by line, so it does not see an `if` whose condition takes several
  * lines, nor a `throw` of several lines, right before the wipe.
@@ -23,6 +24,7 @@ class BorradosTest {
     private val borrado = Regex("""\.fill\((0|'\\u0000')\)|\bconSecreto\(|\.wipe\(\)""")
     private val funcion = Regex("""\bfun (?:<[^>]+> )?(?:\w+\.)?(\w+)\(""")
     private val salto = Regex("""^(throw|return|break|continue)\b""")
+    private val inalcanzable = Regex("""\b(return|break|continue)(@\w+)?\s*\.""")
     private val conCondicion = Regex("""^(\} )?(else )?(if|while|for) \(""")
 
     private fun String.margen() = length - trimStart().length
@@ -76,7 +78,8 @@ class BorradosTest {
                 else -> abre.removePrefix("} ").removeSuffix(" {")
             }
             val antes = (i - 1 downTo 0).map { lineas[it] }.firstOrNull { it.isNotBlank() }.orEmpty()
-            val sospecha = if (sinLlaves(antes.trim()) || (antes.margen() == lineas[i].margen() && salto.containsMatchIn(antes.trim()))) "TRAS «${antes.trim()}»: " else ""
+            val nunca = if (inalcanzable.containsMatchIn(lineas[i])) "INALCANZABLE: " else ""
+            val sospecha = nunca + if (sinLlaves(antes.trim()) || (antes.margen() == lineas[i].margen() && salto.containsMatchIn(antes.trim()))) "TRAS «${antes.trim()}»: " else ""
             val que = lineas[i].trim()
             // Of a function with its body in the same line, only the body.
             "$donde | $bloque | $sospecha${if ("fun " in que) que.substringAfter(" = ") else que}"
@@ -122,6 +125,12 @@ class BorradosTest {
             "    /*\n    k.fill(0)\n    */",
             "    /* a /* b */\n    k.fill(0) */",
         )) assertNotEquals(cuerpo, bien, de(cuerpo))
+        // B-1 of the review of task 3.7: the wipe is in the line of the jump, after it. The row says so, so it cannot pass by
+        // copying the line into the table; with a value to return, it runs before the return.
+        for (salto in listOf("return", "return@f", "break", "continue@a", "val v = x ?: return")) {
+            assertEquals(listOf("f |  | INALCANZABLE: $salto.also { k.fill(0) }"), de("    $salto.also { k.fill(0) }"))
+        }
+        for (vale in listOf("return false.also { k.fill(0) }", "return Nucleo.conSecreto(k) { it }")) assertEquals(listOf("f |  | $vale"), de("    $vale"))
     }
 }
 
@@ -207,14 +216,13 @@ private val BORRADOS = """
     opened | if (data == null || epoch != since || !active()) | key.fill(0)
     opened | synchronized(opening) | if (dek !== key) dek?.fill(0)
     creationFailed | synchronized(opening) | key.fill(0)
-    unlock | withContext(NonCancellable) | master.fill('\u0000')
     unlockLocked | catch (e: OutOfMemoryError) | key.fill(0)
     unlockLocked | catch (e: Throwable) | key.fill(0)
     unlockLocked | if (!active()) | key.fill(0)
     unlockWithKey | catch (e: Throwable) | synchronized(opening) { if (dek !== key) key.fill(0) }
     unlockWithKeyLocked |  | val v = synchronized(opening) { vault } ?: return false.also { key.fill(0) }
     unlockWithKeyLocked |  | if (!active()) return false.also { key.fill(0) }
-    unlockWithKeyLocked | if (!VaultCrypto.opens(v)) | key.fill(0)
+    unlockWithKeyLocked | if (!VaultCrypto.isCurrent(v)) | key.fill(0)
     unlockWithKeyLocked | VaultCrypto.biometricRefusal(v, now(), clockHighWater())?.let { refusal -> | key.fill(0)
     unlockWithKeyLocked | catch (e: OutOfMemoryError) | key.fill(0)
     unlockWithKeyLocked |  | if (!active()) return false.also { key.fill(0) }

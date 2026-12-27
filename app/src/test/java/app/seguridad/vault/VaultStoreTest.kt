@@ -87,12 +87,12 @@ class VaultStoreTest {
         val other = store("otra.bin").apply { load() }
         other.importReplace(java.io.ByteArrayInputStream(copy), "maestra".toCharArray())
         assertEquals("importar", sorted, other.titles())
-        // The vault of 1.4.3 (version 3), opened before its upgrade.
-        val old = File(tmp.newFolder("p143"), "vault.bin").apply {
-            writeText(this@VaultStoreTest.javaClass.getResourceAsStream("/seguridad/vault-1.4.3.json")!!.use { it.readBytes() }.decodeToString())
-        }
+        // The vault of 1.4.3 (version 3), imported, locked and opened (3.0, R46: on disk it does not open).
+        val old = File(tmp.newFolder("p143"), "vault.bin")
         val v3 = VaultStore(old, Dispatchers.Unconfined, Dispatchers.Unconfined, now = { 1_800_000_000_000L + 3_600_000L }, kdf = { KdfParams(1024, 1, 1) })
         v3.load()
+        v3.importReplace(this@VaultStoreTest.javaClass.getResourceAsStream("/seguridad/vault-1.4.3.json")!!.use { it.readBytes() }.decodeToString(), "maestra-de-prueba-143".toCharArray())
+        v3.lock()
         v3.unlock("maestra-de-prueba-143".toCharArray())
         val t = v3.titles()
         assertEquals("paso a v4", t.sortedBy { it.lowercase() }, t)
@@ -439,16 +439,21 @@ class VaultStoreTest {
         assertEquals("{esto no es una bóveda", kept.single().readText())
     }
 
-    @Test fun `a 1_9_2 vault opens with the master password and is rewritten with its version`() = runTest {
-        // 2.0: a 3 (the real vault-1.4.3.json) made to look like a file from before the version key was always written;
-        // a 4 always says it. It opens, and the upgrade to 4 writes the version.
+    @Test fun `a 1_9_2 vault on disk, without its version, does not open and is left as it is`() = runTest {
+        // A 3 (the real vault-1.4.3.json) made to look like a file from before the version key was always written; a 4
+        // always says it. 3.0 (R46): only read inside a copy.
         val f = File(tmp.root, "vault.bin")
-        f.writeText(javaClass.getResourceAsStream("/seguridad/vault-1.4.3.json")!!.use { it.readBytes() }.decodeToString().replace("\"version\":3,", ""))
+        val text = javaClass.getResourceAsStream("/seguridad/vault-1.4.3.json")!!.use { it.readBytes() }.decodeToString().replace("\"version\":3,", "")
+        f.writeText(text)
         val again = store().apply { load() }
-        again.unlock("maestra-de-prueba-143".toCharArray())
-        assertEquals(4, (again.state.value as VaultState.Unlocked).entries.size)
-        assertTrue(again.completeUpgrade(again.lockEpoch))
-        assertTrue(f.readText().contains("\"version\":4"))
+        try {
+            again.unlock("maestra-de-prueba-143".toCharArray())
+            fail()
+        } catch (e: CryptoFailure) {
+            assertEquals(NOT_A_VAULT, e.message)
+        }
+        assertEquals(VaultState.Locked, again.state.value)
+        assertEquals(text, f.readText())
     }
 
     /** A directory where the temporary file goes makes every save fail (even for root, unlike permissions). */
@@ -1095,22 +1100,22 @@ class VaultStoreTest {
     }
 
     @Test fun `CRY-A02 on a vault of unknown version (VERSION_UNKNOWN) no key is tried, another vault's or its own`() = runTest {
-        // 2.0: until 1.4.3 the key was how the version of such a file was found. Now the file passes to v4 with the
-        // master password first (BiometricRefusal.UPGRADE), before the clock and the 7 days: the key is never tried, so a
-        // stale one is not found here either, and the fingerprint stays on.
+        // 2.0: until 1.4.3 the key was how the version of such a file was found. 3.0 (R46): it is only read inside a copy, so
+        // UNSUPPORTED, before the clock and the 7 days: the key is never tried, a stale one is not found here either, and
+        // the fingerprint stays on.
         val (s, dek) = unknownVersionVault()
         for (key in listOf(foreignKey(), dek.copyOf())) {
             var off = 0
             val errors = mutableListOf<String>()
             launchUnlockWithKey(s, key, onWrongKey = { off++ }) { errors += it }.join()
             assertEquals(0, off)
-            assertEquals(listOf(UPGRADE_NEEDS_MASTER), errors)
+            assertEquals(listOf(NOT_A_VAULT), errors)
             assertTrue(key.all { it == 0.toByte() })
         }
         assertEquals(VaultState.Locked, s.state.value)
     }
 
-    @Test fun `CRY-A02 with the master password due, a vault of unknown version still asks to upgrade first, without the key`() = runTest {
+    @Test fun `CRY-A02 with the master password due, a vault of unknown version is still not supported, without the key`() = runTest {
         val (s, dek) = unknownVersionVault()
         clock += MASTER_RECHECK_MS
         val key = dek.copyOf()
@@ -1118,7 +1123,7 @@ class VaultStoreTest {
         val errors = mutableListOf<String>()
         launchUnlockWithKey(s, key, onWrongKey = { off++ }) { errors += it }.join()
         assertEquals(0, off)
-        assertEquals(listOf(UPGRADE_NEEDS_MASTER), errors)
+        assertEquals(listOf(NOT_A_VAULT), errors)
         assertTrue(key.all { it == 0.toByte() })
     }
 
@@ -1262,9 +1267,9 @@ class VaultStoreTest {
             launchUnlockWithKey(s, key, onWrongKey = { off++ }) { errors += it }.join()
             assertEquals("version $version", 0, off)
             // 2.0, R-7 of the Abogado Digital (owner, 21-11-2026): no password was typed, so not «Contraseña incorrecta o
-            // datos dañados»; and not FINGERPRINT_STALE either (the fingerprint stays). 2.0: a file without a version is
-            // asked to upgrade first, without trying the key.
-            val expected = if (version == VaultFile.VERSION) FINGERPRINT_DATA_UNREADABLE else UPGRADE_NEEDS_MASTER
+            // datos dañados»; and not FINGERPRINT_STALE either (the fingerprint stays). 3.0 (R46): a file without a version
+            // is not supported, and the key is not tried.
+            val expected = if (version == VaultFile.VERSION) FINGERPRINT_DATA_UNREADABLE else NOT_A_VAULT
             assertEquals("version $version", listOf(expected), errors)
             assertEquals(VaultState.Locked, s.state.value)
             assertTrue(key.all { it == 0.toByte() })

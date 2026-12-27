@@ -189,7 +189,7 @@ data class VaultFile(
          * The version this app writes (2.0). 1.2 to 1.4.3 read only 2 and 3: a 4 gets «No es una bóveda compatible»
          * with the master password and no fingerprint ([BiometricRefusal.UNSUPPORTED]), and nothing changes. That only
          * happens if an earlier version is installed over 2.0, which Android does not allow for a published app without
-         * uninstalling it first; the unlock screen says so before the upgrade (Abogado Digital, O-3).
+         * uninstalling it first.
          */
         const val VERSION = 4
 
@@ -302,7 +302,7 @@ const val LIST_NO_MEMORY =
  *   ([KDF_COST_KEPT]). Branch review, row 38: [KDF_NO_MEMORY_NOW] when the cost that ran out of memory was the default
  *   or less.
  * Anything else is [WRONG_MASTER], word for word (AES-GCM cannot tell a wrong password from a damaged wrapped key). A
- * closed list: never the message of any other exception. «Contactos» checks the master password through it too.
+ * closed list: never the message of any other exception.
  */
 fun masterUnlockErrorText(e: CryptoFailure): String = when (val m = e.message) {
     NOT_A_VAULT, KDF_OUT_OF_MEMORY, KDF_NO_MEMORY_NOW, KDF_PARAMS_INVALID, VAULT_NO_MEMORY -> m
@@ -329,9 +329,6 @@ private fun wrapKey(master: CharArray, use: PasswordUse, salt: ByteArray, cost: 
     }
 }
 
-/** 2.0: the unlock screen's line for [BiometricRefusal.UPGRADE] (design «Formato v4»). */
-const val UPGRADE_NEEDS_MASTER = "Clavero 2.0 necesita la maestra una vez para pasar la bóveda al formato nuevo."
-
 /**
  * [bytes] as lower-case hex, by hand: never through the default locale (round 3, row 63, the owner's decision), so the
  * app's own tags always pass [isVaultTag], whatever the phone's language. The same output as `"%02x"` in a Latin locale.
@@ -348,7 +345,7 @@ private fun hex(bytes: ByteArray): String {
 }
 
 /**
- * 2.0, the upgrade to v4: each LOGIN's [VaultEntry.passwordHistory] also becomes [VaultEntry.history], one
+ * 2.0, passing the data of a copy to v4: each LOGIN's [VaultEntry.passwordHistory] also becomes [VaultEntry.history], one
  * [EntryVersion] per old password, with its date (the entry as it is, with that password; without history or
  * attachments). [VaultEntry.passwordHistory] is kept as a read-only legacy list (task 3, M-4): [oldPasswords] reads both,
  * so an old password whose version [fitted] trims still shows. A missing [VaultData.vaultTag] is made (16 random bytes in hex).
@@ -498,8 +495,12 @@ object VaultCrypto {
         }
     }
 
-    /** True if this version can open [file] at all (its format and version); nothing is decrypted. */
-    fun opens(file: VaultFile): Boolean = supported(file)
+    /**
+     * 3.0, task 3.7 (R46): true if [file] may be a vault on disk: a version-4 file, which always says its version. One of
+     * version 2 or 3, or without a version, is only read inside a copy ([readAsImported], [afterMasterUnlockWithData]).
+     * Nothing is decrypted.
+     */
+    fun isCurrent(file: VaultFile): Boolean = file.format == VaultFile.FORMAT && file.version == VaultFile.VERSION
 
     /**
      * [file] with its real version if [dek] authenticates its entries under one of the candidate versions (AES-256-GCM
@@ -550,8 +551,8 @@ object VaultCrypto {
      * anyway), the vault in memory already has the new cost and any later save writes it; only if no save ever succeeds
      * does the next start do it again, never silently lowering anything. [VaultStore.confirmMaster] (a check inside an
      * open session) does not do it: it only checks, so a save the user is waiting for is not delayed by a second
-     * Argon2id; the next unlock does it. [VaultStore.unlock] keeps a 4 made from a 3 in memory until the copy before it is
-     * made or declined ([VaultStore.pendingUpgrade]).
+     * Argon2id; the next unlock does it.
+     * 3.0 (R46): a file of version 2 or 3 only gets here from a copy ([VaultStore] `replace`).
      *
      * 2.0, task 3: [prepare] gets the data about to be written (upgraded and fitted, for an old file) and gives what is
      * written instead: [VaultStore.unlock] records the unlock and empties the trash there ([purgedTrash]); an import
@@ -667,11 +668,9 @@ object VaultCrypto {
 
     /**
      * Whether a biometric unlock may proceed: only for a version-4 file, within 7 days of the last master check and never
-     * with a date in the future. A file [unlock] would open but of version 2 or 3, or without a version, is
-     * [BiometricRefusal.UPGRADE], before the clock and the 7 days: passing it to 4 wraps the key again, which needs the
-     * master password (2.0, design «Formato v4»). Any other format or version (1, 5…) is
-     * [BiometricRefusal.UNSUPPORTED]: the unlock screen offers no fingerprint and shows no notice for it, the key is
-     * never tried on it, and the master password then gets «No es una bóveda compatible» ([NOT_A_VAULT]) instead of
+     * with a date in the future. Any other file (another format, or a version 1, 2, 3, 5… or none; 3.0, R46) is
+     * [BiometricRefusal.UNSUPPORTED], before the clock and the 7 days: the unlock screen offers no fingerprint and shows no
+     * notice for it, the key is never tried on it, and the master password then gets «No es una bóveda compatible» ([NOT_A_VAULT]) instead of
      * «Contraseña incorrecta». [highWater] is the highest time the app ever saw (a mark that only rises): a clock set
      * back more than [CLOCK_SLACK_MS] behind it asks for the master password, so setting the clock back no longer
      * stretches the 7 days.
@@ -680,8 +679,7 @@ object VaultCrypto {
 
     /** Why [biometricAllowed] says no, or null when it says yes; the screen words the reasons differently. */
     fun biometricRefusal(file: VaultFile, now: Long, highWater: Long = 0): BiometricRefusal? = when {
-        !supported(file) -> BiometricRefusal.UNSUPPORTED
-        file.version != VaultFile.VERSION -> BiometricRefusal.UPGRADE
+        !isCurrent(file) -> BiometricRefusal.UNSUPPORTED
         now < file.masterCheckedAt || now < highWater - CLOCK_SLACK_MS -> BiometricRefusal.CLOCK
         now - file.masterCheckedAt >= MASTER_RECHECK_MS -> BiometricRefusal.MASTER_DUE
         else -> null
@@ -689,11 +687,10 @@ object VaultCrypto {
 }
 
 /**
- * Why the fingerprint is refused: the master password is due (7 days), the clock went backwards, this version cannot
- * open the file (its format or version; the screen shows no notice for it), or the file is of an earlier version and
- * passes to v4 with the master password once ([UPGRADE_NEEDS_MASTER]).
+ * Why the fingerprint is refused: the master password is due (7 days), the clock went backwards, or this version cannot
+ * open the file (its format or version; the screen shows no notice for it).
  */
-enum class BiometricRefusal { MASTER_DUE, CLOCK, UNSUPPORTED, UPGRADE }
+enum class BiometricRefusal { MASTER_DUE, CLOCK, UNSUPPORTED }
 
 /** How far behind the highest time seen the clock may be before the fingerprint asks for the master password. */
 const val CLOCK_SLACK_MS = 5 * 60_000L

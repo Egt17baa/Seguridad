@@ -169,7 +169,8 @@ internal object NucleoNativo {
 
     /**
      * 3.0, part 3, task 3.8: reads the data of a vault of that [version] and writes what it has read, for the differential test
-     * with the oracle. Only in the .so of the JVM tests (test-rng).
+     * with the oracle. With the [version] negated they are a copy's, and its shape is checked first (task 3.9). Only in the .so of
+     * the JVM tests (test-rng).
      */
     @JvmStatic external fun probarJsonLeer(json: ByteArray, version: Int): ByteArray
 

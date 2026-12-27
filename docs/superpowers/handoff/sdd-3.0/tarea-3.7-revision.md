@@ -134,3 +134,42 @@ No aplica: no cambian `nucleo/` ni el puente. Los tests usaron el `.so` que ya e
 - `README.md:124`, `:415`, `:496` y `:531`.
 - `SettingsScreen.kt:405-409`, «nunca otros archivos de la carpeta»: no cuenta los temporales cortados (B-3).
 - Se retira «No se pudo guardar: hace falta la contraseña maestra o ya existe una identidad»; sale «No se pudo guardar», que ya existía.
+
+
+---
+
+# Repaso de los arreglos de la 3.7 (`14ff9742`)
+
+**Veredicto: se une.** No falta nada que bloquee. Queda pendiente lanzar `emulador-subida` en la CI: ni el autor ni yo hemos ejecutado el guion en un emulador.
+
+Lo he probado con JUnit directo, en una copia mía ya borrada. Sin tocar nada: 20 tests de las cuatro clases cambiadas, 0 fallos.
+
+## M-1: cerrado
+- `subida.sh:81` lleva el prefijo escrito, así que la preparación ya no pide la constante borrada.
+- **`ConstantesDeLosGuionesTest` ve todas las llamadas.**
+  - Con la línea antigua cae y nombra `CORE_COPY_PREFIX`.
+  - Rompí uno a uno 39 nombres en los guiones y cayó las 39 veces. Ahí están todas las llamadas con el nombre escrito, los tres `PROVOCAR_*` que pasan por `read -r nombre` (`fa0-10.sh:180-182`) y tres de los seis `PASO_*` del `for` (`fa0-10.sh:218`).
+- Una llamada que no entiende es un fallo, no un salto. La expresión que busca la constante es la misma que la de `emulador.py:1078`.
+- Un cambio solo en `scripts/` vuelve a lanzar los tests: esa carpeta es entrada en `app/build.gradle.kts:339` y `jvm-check/build.gradle.kts:86`.
+
+## B-1: cerrado
+Repetí el fallo del autor: función sin resultado y `return.also { key.fill(0) }` en las cuatro salidas. `BorradosTest` cae sin tocar la tabla y también con las filas copiadas, que antes lo dejaba en verde.
+
+**Info, no bloquea:** partido en dos líneas (`return.also {` y debajo `k.fill(0)`), la fila no dice `INALCANZABLE`, aunque sí enseña `if (a) return.also` como bloque. `BorradosTest.kt:81` mira solo la línea del borrado; bastaría con mirar también `abre`.
+
+## B-2: cerrado para la huella
+- Con el fallo del autor caen tres tests de `ActiveGateTest`, los dos nuevos entre ellos.
+- Quitando solo el primer borrado por `!active()` cae `aFingerprintForAVaultNoLongerShownWipesItsKey`. Quitando solo el último, `aSwitchWhileTheVaultIsEncryptedAgainWipesTheKey`.
+- Las tres salidas de `unlockLocked` siguen defendidas solo por la comparación de texto. El informe del autor lo dice como límite, hasta la 3.13. Me parece aceptable: el código de hoy las borra.
+
+## `LimitedMarkupTest`: no se ha relajado
+- Mantiene el tope de 200 ms, las mismas entradas y las mismas aserciones. El lector trabaja en un solo hilo, así que el tiempo de CPU mide todo su trabajo.
+- Con el lector hecho cuadrático cae: 6840 ms de CPU. El test antiguo, con reloj, también caía (1855 ms).
+- Lo único que deja de contar es la espera y el trabajo de otros hilos, como el recolector de memoria.
+
+## Lo demás
+- El KDoc de `AutoBackup.kt:115-118` ya es cierto (B-3).
+- `writeBackup` privada compila (I-1).
+- Los textos de B-4 están en la lista para el Abogado.
+
+**No comprobado:** `subida.sh` en un emulador, y `:app`, `jvm-check` y `lintDebug` enteros. El árbol del autor tiene ahora cambios sin *commit* en `AppContainer.kt` y `AppContainerVaultsTest.kt`; no son míos ni entran en este repaso.

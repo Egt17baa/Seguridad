@@ -441,8 +441,12 @@ class CaracterizacionTest {
 
         // La huella: a los 7 días pide la maestra, y con el reloj más de 5 minutos por detrás.
         val dia = 86_400_000L
+        val sinVersion = bovedaAMano(lista, 3, null)
         for ((cuando, marca) in listOf(ahora to 0L, ahora + 7 * dia to 0L, ahora + 7 * dia + 1 to 0L, ahora - 1 to 0L, ahora - 300_000 to 0L, ahora - 300_001 to 0L, ahora to ahora + 300_000, ahora to ahora + 300_001, ahora + 8 * dia to ahora + 9 * dia)) {
-            for (f in listOf(b, con(b, "version", "9"), con(b, "masterCheckedAt", "0"), bovedaAMano(lista, 3, null))) foto.igual("la huella en $cuando con la marca $marca") { it.bovedaHuella(f, cuando, marca) }
+            for (f in listOf(b, con(b, "version", "9"), con(b, "masterCheckedAt", "0"))) foto.igual("la huella en $cuando con la marca $marca") { it.bovedaHuella(f, cuando, marca) }
+            // Tarea 3.7 (R46, R78): la única diferencia adrede con la 2.1.2, que pedía la maestra para pasarla a la 4. Suelta ya no se abre; dentro de una copia, sí.
+            assertEquals("la 2.1.2, sin versión, en $cuando con la marca $marca", "UPGRADE", DeLa212.bovedaHuella(sinVersion, cuando, marca))
+            assertEquals("hoy, sin versión, en $cuando con la marca $marca", "UNSUPPORTED", Hoy.bovedaHuella(sinVersion, cuando, marca))
         }
         foto.vistos(noEsBoveda, coste, GENERICO)
     }

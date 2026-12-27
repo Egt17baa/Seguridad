@@ -165,8 +165,7 @@ Lo de arriba describe la etapa 1, `7dd1fa41`. Encima:
 
 - Miden lo mismo, importan y exportan los mismos símbolos, y ninguna lleva «getrandom» ni «/dev/urandom»: el código del crate no entra hasta que lo use la 3.11.
 - En arm64 y x86_64 hay el mismo número de cada instrucción; en arm64 solo cambian 15 bytes de código. En armv7, compilada con símbolos, las 1 885 entradas de la tabla tienen los mismos nombres y tamaños.
-- Lo que cambia es el orden. Creo que es porque una dependencia más cambia el identificador del crate, pero no lo he demostrado.
-- La de x86_64 ya había cambiado en `cebf6e1c` respecto a la de la etapa 1 (`555b7090…`). No he mirado por qué; en medio está la fusión `775763f4`.
+- Las `.so` cambian solo de orden, comprobado pieza a pieza en las tres ABI. Con `getrandom`, por declarar la dependencia; la de x86_64, desde `6c73bf70`, por el `impl` nuevo de `json_leer.rs`. Lo ha comprobado el revisor.
 
 ### Lo que falta y no se puede hacer aquí
 
@@ -181,7 +180,7 @@ Lo de arriba describe la etapa 1, `7dd1fa41`. Encima:
 - **Borrado:** los textos y el JSON van en `Zeroizing`. Con un error al final, se borra lo mismo que en una lectura buena (`sin_memoria_en_cada_reserva`). Los números, los booleanos y las clases de una entrada no van en `Zeroizing`: los borra el asignador al soltar el almacén.
 - **Sin fugas:** ni `Texto` ni los tipos de la bóveda tienen `Debug`. Los errores son códigos.
 - **Formatos y criptografía:** no cambia ninguno.
-- **Azar (etapa 2):** solo el del sistema (`azar.rs`), sin motor elegido con `--cfg` (`nadieEligeElMotorDeGetrandom`). Un fallo es un error, nunca ceros. El generador inyectado y las entradas de prueba no están en la `.so` de *release*: `comprobar-so.sh` lo mira por su marcador y por su nombre.
+- **Azar (etapa 2):** solo el del sistema (`azar.rs`), sin motor elegido con `--cfg` (`nadieEligeElMotorDeGetrandom`). Un fallo es un error, nunca ceros. El generador inyectado y las entradas de prueba no están en la `.so` de *release*: `comprobar-so.sh` lo mira por su marcador y por su nombre. En el DEX del APK queda la declaración de las tres entradas, sin código detrás: llamarlas da un `UnsatisfiedLinkError`.
 - **Límite:** esta es mi propia revisión. Falta la independiente, «completa y sola», que pide el plan.
 
 ## Revisión Ingeniero Móvil Senior
@@ -189,7 +188,7 @@ Lo de arriba describe la etapa 1, `7dd1fa41`. Encima:
 - `Bloque.kt` no usa Android, no copia de más y nunca pasa un texto por un `Charset`. `Bloque.letras` da un `CharArray` para poder borrar un secreto; `Bloque.texto` da un `String`, que no se puede borrar, y es solo para lo que no lo sea.
 - Las partes leídas son vistas del bloque: dejan de valer cuando se borra. Lo dice su KDoc.
 - Un número de partes enorme no reserva nada por él.
-- En la etapa 1 no hay llamadas nativas nuevas. Las tres de la etapa 2 son de prueba: la app no las llama y su `.so` no las tiene.
+- En la etapa 1 no hay llamadas nativas nuevas. Las tres de la etapa 2 son de prueba: la app no las llama y su `.so` no las tiene. En el DEX sí queda su declaración, en `NucleoNativo`.
 
 ## Revisión Doctor Rust PhD
 

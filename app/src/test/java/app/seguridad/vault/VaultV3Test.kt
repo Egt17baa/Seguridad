@@ -28,8 +28,8 @@ import java.util.zip.ZipOutputStream
  * Bóveda versión 3 y copia versión 2 (identidad y contactos), con los archivos reales de la 1.1: `vault-1.1.json`
  * (bóveda versión 2) y `backup-1.1.sgbak` (copia versión 1). Contraseña maestra `maestra-de-prueba`,
  * `masterCheckedAt` = 1790000000000, KDF (1024, 1, 1); entradas «Banco» (con el adjunto hola.txt) y «Correo».
- * 2.0, tarea 1: lo que era «pasar a la 3» es ahora pasar a la 4 (`VaultV4Test`), y la huella no abre una 2 ni una 3.
- * La tienda de estos tests hace la copia de antes del paso (`beforeUpgrade` da `CopyResult.Saved`), así que la maestra lo guarda ya.
+ * 2.0, tarea 1: lo que era «pasar a la 3» es ahora pasar a la 4 (`VaultV4Test`). 3.0, tarea 3.7 (R46): solo dentro de una
+ * copia; suelta en el disco, una 2 o una 3 no se abre (`SinSubidaEnElSitioTest`), y estos tests importan la copia real.
  */
 class VaultV3Test {
     @get:Rule val tmp = TemporaryFolder()
@@ -42,25 +42,24 @@ class VaultV3Test {
 
     private fun phone(name: String) = File(tmp.root, name).apply { mkdirs() }
 
-    private fun store(dir: File, beforeUpgrade: suspend () -> CopyResult? = { CopyResult.Saved("seguridad-antes-de-2-0-20261112-100000.sgbak") }) =
-        VaultStore(
-            File(dir, "vault.bin"), Dispatchers.Unconfined, Dispatchers.Unconfined, now = { clock }, kdf = { KdfParams(1024, 1, 1) },
-            beforeUpgrade = beforeUpgrade,
-        )
+    private fun store(dir: File) =
+        VaultStore(File(dir, "vault.bin"), Dispatchers.Unconfined, Dispatchers.Unconfined, now = { clock }, kdf = { KdfParams(1024, 1, 1) })
 
     private fun fixtureBytes(name: String) = javaClass.getResourceAsStream("/seguridad/$name")!!.use { it.readBytes() }
 
-    /** Un teléfono con la bóveda real de la 1.1 en su sitio, todavía cerrada. */
+    /** Un teléfono con la copia real de la 1.1 importada (lleva ese mismo vault.json, byte a byte, y su adjunto), cerrado. */
     private suspend fun phone11(name: String = "p11"): Pair<File, VaultStore> {
         val dir = phone(name)
+        val s = store(dir).apply { load() }
+        s.importReplace(ByteArrayInputStream(fixtureBytes("backup-1.1.sgbak")), master.toCharArray())
+        s.lock()
+        return dir to s
+    }
+
+    /** Un teléfono con la bóveda real de la 1.1 suelta en su sitio: la 3.0 no la abre (R46). */
+    private suspend fun suelta11(): Pair<File, VaultStore> {
+        val dir = phone("suelta11")
         File(dir, "vault.bin").writeBytes(fixtureBytes("vault-1.1.json"))
-        // El adjunto cifrado de «Banco» (att/<id>.bin) es el de la copia real: el vault.bin no lo lleva.
-        ZipInputStream(ByteArrayInputStream(fixtureBytes("backup-1.1.sgbak"))).use { zip ->
-            while (true) {
-                val e = zip.nextEntry ?: break
-                if (e.name.startsWith("att/")) File(dir, e.name).apply { parentFile!!.mkdirs() }.writeBytes(zip.readBytes())
-            }
-        }
         return dir to store(dir).apply { load() }
     }
 
@@ -100,7 +99,6 @@ class VaultV3Test {
         assertEquals(4, onDisk.version)
         assertEquals(VaultFile.VERSION, onDisk.version)
         assertEquals(clock, onDisk.masterCheckedAt)
-        assertFalse(s.needsMasterForContacts.value)
         assertEquals(before, s.entries()) // Banco (con su adjunto) y Correo, idénticos.
         // La misma clave de datos: una huella dactilar configurada antes sigue valiendo.
         assertArrayEquals(fixtureDek(), s.dataKeyCopy())
@@ -145,45 +143,22 @@ class VaultV3Test {
         assertFalse(withIdentity.contains("\"verified\""))
     }
 
-    // ---- La huella no abre la versión 2: el paso a la 4 pide la maestra (2.0) ----
+    // ---- La huella no abre una versión 2 suelta (3.0, R46: tampoco la maestra) ----
 
     @Test fun conLaHuellaNoSeAbreLa2YNoSeTocaElArchivo() = runTest {
-        val (dir, s) = phone11()
+        val (dir, s) = suelta11()
         val diskBefore = File(dir, "vault.bin").readText()
-        assertEquals(BiometricRefusal.UPGRADE, s.biometricRefusal)
+        assertEquals(BiometricRefusal.UNSUPPORTED, s.biometricRefusal)
         val key = fixtureDek()
-        assertEquals(BiometricRefusal.UPGRADE, failsWith<MasterRequired> { s.unlockWithKey(key) }.reason)
+        assertEquals(BiometricRefusal.UNSUPPORTED, failsWith<MasterRequired> { s.unlockWithKey(key) }.reason)
         assertTrue(key.all { it == 0.toByte() })
         assertFalse(s.state.value is VaultState.Unlocked)
         assertEquals(diskBefore, File(dir, "vault.bin").readText()) // Nada se escribió.
-        assertTrue(s.needsMasterForContacts.value)
-    }
-
-    @Test fun enLa2QueEsperaElPasoNoSeGuardaNiUnContacto() = runTest {
-        val (dir, _) = phone11()
-        val waiting = store(dir, beforeUpgrade = { null }).apply { load() }
-        waiting.unlock(master.toCharArray())
-        assertTrue(waiting.pendingUpgrade.value)
-        assertTrue(waiting.needsMasterForContacts.value)
-        val contact = contactEntry("Ana")
-        assertEquals(UPGRADE_PENDING, failsWith<IllegalStateException> { waiting.upsert(contact) }.message)
-        assertEquals(UPGRADE_PENDING, failsWith<IllegalStateException> { waiting.addAll(listOf(contact), sinceLock = waiting.lockEpoch) }.message)
-        assertEquals(UPGRADE_PENDING, failsWith<IllegalStateException> { waiting.upsert(identityEntry()) }.message)
-        assertEquals(2, diskFile(dir).version)
-        assertEquals(2, waiting.entries().size)
-        // Hecho el paso, la identidad y los contactos se guardan.
-        assertTrue(waiting.completeUpgrade(waiting.lockEpoch))
-        assertFalse(waiting.needsMasterForContacts.value)
-        waiting.upsert(contact)
-        waiting.upsert(identityEntry())
-        assertEquals(4, diskFile(dir).version)
-        assertEquals(4, waiting.entries().size)
     }
 
     @Test fun trasLaMaestraSeGuardaLaIdentidadYLaHuellaSigueValiendo() = runTest {
         val (dir, s) = phone11()
         s.unlock(master.toCharArray())
-        assertFalse(s.needsMasterForContacts.value)
         val migrated = diskFile(dir)
         assertEquals(4, migrated.version)
         assertEquals(clock, migrated.masterCheckedAt)
@@ -228,15 +203,6 @@ class VaultV3Test {
         assertEquals(before, File(dir, "vault.bin").readText())
         failsWith<CryptoFailure> { s.confirmMaster("mala".toCharArray()) }
         assertEquals(before, File(dir, "vault.bin").readText())
-        assertFalse(s.needsMasterForContacts.value)
-        // Con el paso pendiente, tampoco lo hace: solo comprueba.
-        val (dirW, _) = phone11("espera")
-        val waiting = store(dirW, beforeUpgrade = { null }).apply { load() }
-        waiting.unlock(master.toCharArray())
-        val waitingBefore = File(dirW, "vault.bin").readText()
-        assertTrue(waiting.confirmMaster(master.toCharArray()))
-        assertEquals(waitingBefore, File(dirW, "vault.bin").readText())
-        assertTrue(waiting.pendingUpgrade.value)
     }
 
     @Test fun confirmMaestraDiceSiHizoAlgo() = runTest {
@@ -251,44 +217,10 @@ class VaultV3Test {
         assertFalse(empty.confirmMaster(master.toCharArray())) // Sin bóveda.
     }
 
-    @Test fun needsMasterForContactsSigueLasTransiciones() = runTest {
-        // Sin bóveda: no hace falta nada.
-        val none = store(phone("ninguna")).apply { load() }
-        assertFalse(none.needsMasterForContacts.value)
-        // La real de la 1.1: pendiente desde que se carga hasta que se guarda en la 4.
-        val (dir, _) = phone11()
-        val s = store(dir, beforeUpgrade = { null }).apply { load() }
-        assertTrue(s.needsMasterForContacts.value)
-        s.unlock(master.toCharArray())
-        assertTrue(s.needsMasterForContacts.value) // Abierta, el paso espera.
-        s.lock()
-        assertTrue(s.needsMasterForContacts.value) // Bloquear no migra.
-        s.unlock(master.toCharArray())
-        assertTrue(s.completeUpgrade(s.lockEpoch))
-        assertFalse(s.needsMasterForContacts.value)
-        s.lock()
-        assertFalse(s.needsMasterForContacts.value)
-        // unlock con la maestra y la copia hecha lo guarda ya.
-        val (_, viaUnlock) = phone11("p11b")
-        assertTrue(viaUnlock.needsMasterForContacts.value)
-        viaUnlock.unlock(master.toCharArray())
-        assertFalse(viaUnlock.needsMasterForContacts.value)
-        // Importar (siempre con la maestra) en un teléfono sin bóveda la deja en la 4.
-        val viaImport = store(phone("p11c")).apply { load() }
-        viaImport.importReplace(ByteArrayInputStream(fixtureBytes("backup-1.1.sgbak")), master.toCharArray())
-        assertFalse(viaImport.needsMasterForContacts.value)
-        assertEquals(4, diskFile(phone("p11c")).version)
-        // Borrar la bóveda.
-        viaImport.destroy()
-        assertFalse(viaImport.needsMasterForContacts.value)
-        assertEquals(4, diskFile(dir).version)
-    }
-
     @Test fun unaBovedaNuevaEsLaVersion4YNoPideLaMaestraParaLosContactos() = runTest {
         val dir = phone("nueva")
         val s = store(dir).apply { load(); create("otra".toCharArray()) }
         assertEquals(4, diskFile(dir).version)
-        assertFalse(s.needsMasterForContacts.value)
         s.upsert(identityEntry())
         s.upsert(contactEntry("Ana"))
         assertEquals(setOf(EntryType.IDENTITY, EntryType.CONTACT), s.entries().map { it.type }.toSet())
@@ -302,7 +234,6 @@ class VaultV3Test {
         val again = store(dir).apply { load() }
         again.unlock("nueva-maestra".toCharArray())
         assertEquals(listOf("Banco", "Correo"), again.entries().map { it.title })
-        assertFalse(again.needsMasterForContacts.value)
     }
 
     // ---- Solo una identidad ----
@@ -444,7 +375,6 @@ class VaultV3Test {
         b.unlock(master.toCharArray())
         b.importReplace(ByteArrayInputStream(zip), "maestra-a".toCharArray())
         assertEquals(4, diskFile(dirB).version)
-        assertFalse(b.needsMasterForContacts.value)
         assertEquals(identity.id, b.entries().identity()!!.id)
         assertTrue(b.entries().any { it.id == contact.id })
         assertEquals(contact.contactCard(), b.entries().first { it.id == contact.id }.contactCard())
@@ -486,7 +416,7 @@ class VaultV3Test {
 
     @Test fun cambiarLaVersionDeUnArchivoRompeLaApertura() = runTest {
         val (dir, s) = phone11()
-        s.unlock(master.toCharArray()) // Ahora es la 4 (2.0).
+        s.unlock(master.toCharArray()) // Ya es la 4: importar la pasa.
         val v4 = diskFile(dir)
         assertEquals(4, v4.version)
         assertThrows(CryptoFailure::class.java) { VaultCrypto.unlock(v4.copy(version = 2), master.toCharArray()) }
@@ -517,14 +447,13 @@ class VaultV3Test {
         assertEquals(fixtureEntries().map { it.title }.toSet(), VaultCrypto.read(stripped, dek).entries.map { it.title }.toSet())
         // Con la maestra se migra a la 4 (2.0).
         assertEquals(4, VaultCrypto.afterMasterUnlock(stripped, dek, master.toCharArray(), clock, KdfParams(1024, 1, 1)).version)
-        // Y la huella (en la tienda) no la abre: pide la maestra una vez, sin probar la clave ni reescribir el archivo.
+        // Suelta (en la tienda), la huella no la abre: ni prueba la clave ni reescribe el archivo.
         val dir = phone("sinversion")
         File(dir, "vault.bin").writeText(VaultCrypto.encodeFile(stripped))
         val before = File(dir, "vault.bin").readText()
         val s = store(dir).apply { load() }
-        assertEquals(BiometricRefusal.UPGRADE, failsWith<MasterRequired> { s.unlockWithKey(fixtureDek()) }.reason)
+        assertEquals(BiometricRefusal.UNSUPPORTED, failsWith<MasterRequired> { s.unlockWithKey(fixtureDek()) }.reason)
         assertFalse(s.state.value is VaultState.Unlocked)
-        assertTrue(s.needsMasterForContacts.value)
         assertEquals(before, File(dir, "vault.bin").readText())
         assertFalse(File(dir, "vault.bin").readText().contains("\"version\""))
     }
@@ -538,12 +467,12 @@ class VaultV3Test {
         failsWith<CryptoFailure> { VaultCrypto.read(v4.copy(version = 3), dek).entries }
         failsWith<CryptoFailure> { VaultCrypto.read(v4.copy(version = 2), dek).entries }
         // Por el camino de la tienda: el archivo en disco con la versión cambiada no se abre y no se toca. Con la huella,
-        // una 2 o una 3 pide antes la maestra (2.0), sin probar la clave; con la maestra, la clave envuelta no abre.
+        // sin probar la clave; con la maestra, sin derivar nada (3.0, R46).
         val dir = phone("degradada")
         File(dir, "vault.bin").writeText(VaultCrypto.encodeFile(v4.copy(version = 2)))
         val before = File(dir, "vault.bin").readText()
         val s = store(dir).apply { load() }
-        assertEquals(BiometricRefusal.UPGRADE, failsWith<MasterRequired> { s.unlockWithKey(dek) }.reason)
+        assertEquals(BiometricRefusal.UNSUPPORTED, failsWith<MasterRequired> { s.unlockWithKey(dek) }.reason)
         failsWith<CryptoFailure> { s.unlock(master.toCharArray()) }
         assertFalse(s.state.value is VaultState.Unlocked)
         assertEquals(before, File(dir, "vault.bin").readText())
@@ -586,11 +515,11 @@ class VaultV3Test {
             File(dir, "vault.bin").writeText(VaultCrypto.encodeFile(h))
             val before = File(dir, "vault.bin").readText()
             val s = store(dir).apply { load() }
-            // Does not authenticate: F1. 2.0: a file that says 2, 3 or nothing is asked to upgrade first, key untried.
+            // Does not authenticate: F1. 3.0 (R46): one that says 2, 3 or nothing is UNSUPPORTED, key untried.
             if (h.version == VaultFile.VERSION) {
                 failsWith<StaleBiometricKey> { s.unlockWithKey(dek.copyOf()) }
             } else {
-                assertEquals(BiometricRefusal.UPGRADE, failsWith<MasterRequired> { s.unlockWithKey(dek.copyOf()) }.reason)
+                assertEquals(BiometricRefusal.UNSUPPORTED, failsWith<MasterRequired> { s.unlockWithKey(dek.copyOf()) }.reason)
             }
             assertFalse(s.state.value is VaultState.Unlocked)
             assertEquals(before, File(dir, "vault.bin").readText())
@@ -714,10 +643,10 @@ class VaultV3Test {
         assertNull(refusal(file, now + 1_000))
         assertEquals(BiometricRefusal.MASTER_DUE, refusal(file, now + MASTER_RECHECK_MS))
         assertEquals(BiometricRefusal.CLOCK, refusal(file, now - 1))
-        // 2.0: versions 0, 2 and 3 open, but pass to 4 with the master password first, whatever their dates say.
+        // 3.0 (R46): versions 0, 2 and 3 are only read inside a copy: unsupported on disk, whatever their dates say.
         for (v in listOf(VaultFile.VERSION_UNKNOWN, VaultFile.VERSION_2, VaultFile.VERSION_3)) {
             for (at in listOf(now + 1_000, now + MASTER_RECHECK_MS, now - 1)) {
-                assertEquals("version $v", BiometricRefusal.UPGRADE, refusal(file.copy(version = v), at))
+                assertEquals("version $v", BiometricRefusal.UNSUPPORTED, refusal(file.copy(version = v), at))
             }
         }
         // The texts: MASTER_DUE keeps its own; UNSUPPORTED carries the existing «No es una bóveda compatible».
