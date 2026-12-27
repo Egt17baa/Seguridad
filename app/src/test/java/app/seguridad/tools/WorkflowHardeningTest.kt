@@ -679,7 +679,7 @@ class WorkflowHardeningTest {
         assertTrue(releaseSoftAndQemu(altered("--cfg keccak_backend=\"soft\"", "")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered(" --cfg curve25519_dalek_backend=\"serial\"", "")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("cargo test --locked --release --target armv7-unknown-linux-gnueabihf", "true")).isNotEmpty())
-        assertTrue(releaseSoftAndQemu(altered("bash ../scripts/nucleo/todos-con-tests.sh ", "")).isNotEmpty())
+        assertTrue(releaseSoftAndQemu(altered("bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --release", "cargo test --locked --release")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("qemu-aarch64 -cpu max", "qemu-aarch64")).isNotEmpty())
         // M-5 of its review: the step still fails when a test does.
         val nombre = "- name: Tests in release, with software backends and on aarch64 and armv7 (R-C)\n"
@@ -703,8 +703,8 @@ class WorkflowHardeningTest {
         assertTrue(releaseSoftAndQemu(altered("CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=\"qemu-arm", "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=\"true")).isNotEmpty())
     }
 
-    /** Part 3, task 3.5, step 3 (R40-3): what todos-con-tests.sh, which runs the armv7 tests, says of a run made up here. */
-    @Test fun aBinaryWithNoTestFailsTheArmv7Run() {
+    /** Part 3, task 3.5, step 3 (R40-3): what todos-con-tests.sh, which runs the armv7 tests and those with canario, says of a run made up here. */
+    @Test fun aBinaryWithNoTestFailsTheRunOfTheCore() {
         val nucleo = File(repo, "nucleo")
         val tests = File(nucleo, "tests").listFiles()!!.filter { it.extension == "rs" }.map { "tests/${it.name}" }.sorted()
         val sinArnes = mapOf(
@@ -714,24 +714,59 @@ class WorkflowHardeningTest {
         // A new one without the harness needs its line in the script, and here.
         assertEquals(sinArnes.keys, Regex("""\[\[test]]\nname = "(\w+)"\nharness = false""").findAll(File(nucleo, "Cargo.toml").readText()).map { "tests/${it.groupValues[1]}.rs" }.toSet())
         fun resultado(n: Int) = "test result: ok. $n passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
-        val bueno = (listOf("unittests src/lib.rs") + tests).flatMap { listOf("     Running $it (target/x)", sinArnes[it] ?: resultado(if (it == "tests/canario.rs") 0 else 3)) } +
-            listOf("   Doc-tests clavero_nucleo", resultado(0))
-        fun corre(lineas: List<String>, codigo: Int = 0): Pair<Int, String> {
-            val p = ProcessBuilder("bash", "../scripts/nucleo/todos-con-tests.sh", "sh", "-c", "cat; exit $codigo").directory(nucleo).redirectErrorStream(true).start()
-            p.outputStream.use { it.write((lineas.joinToString("\n") + "\n").toByteArray()) }
-            val dice = p.inputStream.readBytes().decodeToString()
-            return p.waitFor() to dice
-        }
-        corre(bueno).let { (sale, dice) -> assertEquals(dice, 0, sale) }
-        assertEquals("the failure of cargo is its own", 101, corre(bueno, 101).first)
-        for (cual in listOf("src/lib.rs") + tests - "tests/canario.rs") {
-            val en = bueno.indexOfFirst { " $cual " in it }
-            for (vacio in listOf(resultado(0), "")) corre(bueno.toMutableList().also { it[en + 1] = vacio }).let { (sale, dice) ->
-                assertTrue("$cual: $dice", sale == 1 && "::error::$cual: ningún test" in dice)
+        // What each of the two runs of the CI may leave with no test, and what it says then.
+        for ((orden, vacio, dice0) in listOf(
+            Triple(listOf("--target", "armv7-unknown-linux-gnueabihf"), "tests/canario.rs", resultado(0)),
+            Triple(listOf("--features", "canario"), "tests/direcciones.rs", "direcciones: solo se mide en 32 bits"),
+        )) {
+            val bueno = (listOf("unittests src/lib.rs") + tests).flatMap { listOf("     Running $it (target/x)", if (it == vacio) dice0 else sinArnes[it] ?: resultado(3)) } +
+                listOf("   Doc-tests clavero_nucleo", resultado(0))
+            fun corre(lineas: List<String>, codigo: Int = 0): Pair<Int, String> {
+                val p = ProcessBuilder(listOf("bash", "../scripts/nucleo/todos-con-tests.sh", "sh", "-c", "cat; exit $codigo") + orden).directory(nucleo).redirectErrorStream(true).start()
+                p.outputStream.use { it.write((lineas.joinToString("\n") + "\n").toByteArray()) }
+                val dice = p.inputStream.readBytes().decodeToString()
+                return p.waitFor() to dice
             }
-            corre(bueno.filterIndexed { i, _ -> i != en && i != en + 1 }).let { (sale, dice) -> assertTrue("$cual: $dice", sale == 1 && "::error::$cual: no se ha ejecutado" in dice) }
+            corre(bueno).let { (sale, dice) -> assertEquals(dice, 0, sale) }
+            assertEquals("the failure of cargo is its own", 101, corre(bueno, 101).first)
+            for (cual in listOf("src/lib.rs") + tests - vacio) {
+                val en = bueno.indexOfFirst { " $cual " in it }
+                for (nada in listOf(resultado(0), "", "direcciones: solo se mide en 32 bits")) corre(bueno.toMutableList().also { it[en + 1] = nada }).let { (sale, dice) ->
+                    assertTrue("$cual: $dice", sale == 1 && "::error::$cual: ningún test" in dice)
+                }
+                corre(bueno.filterIndexed { i, _ -> i != en && i != en + 1 }).let { (sale, dice) -> assertTrue("$cual: $dice", sale == 1 && "::error::$cual: no se ha ejecutado" in dice) }
+            }
+            corre(bueno.map { if (it.startsWith("semillas")) "semillas: 0, sin fallos" else it }).let { (sale, dice) -> assertTrue(dice, sale == 1 && "tests/semillas.rs: ningún test" in dice) }
         }
-        corre(bueno.map { if (it.startsWith("semillas")) "semillas: 0, sin fallos" else it }).let { (sale, dice) -> assertTrue(dice, sale == 1 && "tests/semillas.rs: ningún test" in dice) }
+    }
+
+    /**
+     * Part 3, task 3.5 (P-3): what pila-entradas.sh, which both measures of the stack use, says of a list made up here: the names must be the
+     * ones it has, no more and no fewer, and both controls must go down what they go down on purpose.
+     */
+    @Test fun theMeasureOfTheStackIsBelievedOnlyWhole() {
+        fun corre(orden: String, entra: String = ""): String {
+            val p = ProcessBuilder("bash", "-c", "set -euo pipefail; source scripts/nucleo/pila-entradas.sh; $orden").directory(repo).redirectErrorStream(true).start()
+            p.outputStream.use { it.write(entra.toByteArray()) }
+            return p.inputStream.readBytes().decodeToString().trim().also { assertEquals(it, 0, p.waitFor()) }
+        }
+        val nombres = corre("nombres_de_la_pila").lines()
+        assertEquals(nombres.size, nombres.toSet().size)
+        val lineas = nombres.associateWith { "$it: 9000 a 9000; sin filtro, 9000" } +
+            mapOf("Control de 64 KiB" to "Control de 64 KiB: 65560 a 65560; sin filtro, 65560", "Control disperso" to "Control disperso: 4096 a 4096; sin filtro, 65528")
+        fun mal(de: Collection<String>) = corre("mal_la_pila \"$(cat)\" NewByteArray", de.joinToString("\n"))
+        val otra = "NewByteArray: 9000 a 9000; sin filtro, 9000"
+        assertEquals("", mal(lineas.values + otra))
+        assertTrue("falta NewByteArray" in mal(lineas.values))
+        for (n in nombres) assertTrue(n, "falta $n" in mal((lineas - n).values + otra))
+        assertTrue("sobra Otra" in mal(lineas.values + otra + "Otra: 9000 a 9000; sin filtro, 9000"))
+        assertTrue("sobra Huella" in mal(lineas.values + otra + lineas.getValue("Huella")))
+        assertTrue("no se espera" in mal(lineas.values + otra + "un dato"))
+        // The scattered one, as only the filter sees it (P-1): it is the red of the measure without it.
+        for ((que, sale) in listOf(
+            "Control disperso" to "4096 a 4096; sin filtro, 4096", "Control de 64 KiB" to "4096 a 4096; sin filtro, 65560",
+            "Control de 64 KiB" to "65560 a 65560; sin filtro, 81928", "Control de 64 KiB" to "65560 a 65560; sin filtro, 4096",
+        )) assertTrue("$que: $sale", mal((lineas + (que to "$que: $sale")).values + otra).startsWith(que))
     }
 
     /**
@@ -746,7 +781,7 @@ class WorkflowHardeningTest {
             working-directory: nucleo
             run: |
             cargo test --locked
-            cargo test --locked --features canario
+            bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --features canario
             cargo test --locked --features prueba-abort
             cargo test --locked --features prueba-campo
         """,
@@ -801,6 +836,7 @@ class WorkflowHardeningTest {
             " \"--features prueba-campo --lib campo\" " to " ",
             " \"--features prueba-campo --lib secreto\"; do" to "; do",
             "          cargo test --locked --features prueba-campo\n" to "",
+            "bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --features canario" to "cargo test --locked --features canario",
             "          set -o pipefail\n          export MIRIFLAGS" to "          export MIRIFLAGS",
             "[1-9][0-9]* passed" to "[0-9]* passed",
             "miri test --locked \$tests | tee" to "miri test --locked \$tests || true | tee",
@@ -1610,13 +1646,12 @@ class WorkflowHardeningTest {
             "sin_informe \"\$que\" \"\$paquete\" \"\$pid\" \"\$senal\" \"\$dropbox\"", "compile -m speed -f", "falla \"ART: no sale el resultado bueno", "[ \"\$paso\" = \"\$lleno\" ] || falla", "[ \"\$mas\" -ge 20 ] || falla", "[ \"\$pid_y_checkjni\" = \"\$pid \$checkjni\" ] || falla", "!= \"pila=0 monton=0 registro=0 app=1\" ] || falla",
             "[ \"\$app\" = \"\$cuenta\" ] || falla",
             // Part 3, task 3.5 (CS-1). The powers of ten (R73, 7) are asked for and told, never judged.
-            "[ -n \"\$potencias\" ] && [ \"\$salida\" = \"\$bien\"\$'\\n'\"\$potencias\"\$'\\nsalida 0' ] || falla ", "\ndi \"Informativo. \$potencias\"\n",
+            "[ -n \"\$potencias\" ] && [ \"\$salida\" = \"\$bien\"\$'\\n'\"\$potencias\"\$'\\nsalida 0' ] || falla ", "\ndi \"Informativo. \${potencias:-Potencias de diez: sin resultado.}\"\n[ -n \"\$potencias\" ] && ",
         )
         // Task 3.5, step 2: it judges no figure, only whether the measure can be trusted, and nothing but names and numbers reaches the log.
         needs(
-            "pila.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "for opcion in \"\" -Xcheck:jni; do", "= \$'FIN\\nsalida 0' ] || falla ",
-            "[ \"\${BASH_REMATCH[1]}\" -ge 65536 ] && [ \"\${BASH_REMATCH[2]}\" -lt 69632 ]; } || falla ", "-ge 30 ] || falla ",
-            "if grep -q -v -x -E '[[:alnum:] ,áéíóúñ]+: [0-9]+ a [0-9]+' <<< \"\$lineas\"; then falla ",
+            "pila.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\ntope=\"\${EMULADOR_ESPERA:-180}\"\nfor opcion in \"\" -Xcheck:jni; do", "ADB_TOPE=\$((tope + 30)) ", "timeout -s KILL \$tope ", "= \$'FIN\\nsalida 0' ] || falla ",
+            "\n    mal=\"\$(mal_la_pila \"\$lineas\" GetByteArrayRegion SetByteArrayRegion NewByteArray)\"\n    [ -z \"\$mal\" ] || falla ",
         )
         needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
             "adb_ shell 'rm -f /data/tombstones/*'\ndropbox=\"\$(en_dropbox)\"\nadb_ shell kill -ABRT \"\$pid\"\nsin_informe ")
@@ -2045,8 +2080,8 @@ class WorkflowHardeningTest {
         val proveedor = Regex("""<provider[^>]*SinReservas[^>]*/>""").find(File(repo, "app/src/canario/AndroidManifest.xml").readText())
         assertTrue("its provider is not for others", "android:exported=\"false\"" in proveedor?.value.orEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$restos\" ] || falla", "[ -z \"\$restos\" ] || di")).isNotEmpty())
-        assertTrue(emulatorScripts(without("pila.sh", "-lt 69632 ]; } || falla", "-lt 69632 ]; } || di")).isNotEmpty())
-        assertTrue(emulatorScripts(without("pila.sh", "<<< \"\$lineas\"; then falla", "<<< \"\$lineas\"; then di")).isNotEmpty())
+        assertTrue(emulatorScripts(without("pila.sh", "[ -z \"\$mal\" ] || falla", "[ -z \"\$mal\" ] || di")).isNotEmpty())
+        assertTrue(emulatorScripts(without("pila.sh", " NewByteArray)", ")")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "\$'\\nsalida 0' ] || falla \"\$que: \$(grep -x -E 'Sin sitio", "\$'\\nsalida 0' ] || di \"\$que: \$(grep -x -E 'Sin sitio")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "    pulsa \"\$1\" \"\$2\"\n", "    toca \"\$2\"\n")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "falla \"Control \$n: «no encontrado»", "di \"Control \$n: «no encontrado»")).isNotEmpty())

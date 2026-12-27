@@ -8,6 +8,7 @@ import app.seguridad.crypto.NONCE_BYTES
 import app.seguridad.crypto.STREAM_PREFIX_BYTES
 import app.seguridad.crypto.aead
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -746,6 +747,87 @@ class CryptoInventarioTest {
             assertEquals(nueva, listOf("nueva"), fueraDeLaLista("$codigo\n$nueva\n"))
         }
         assertTrue("the ones left out are still there", NO_COMPRUEBAN.all { Regex("""(?m)^private fun $it\(\)""").containsMatchIn(codigo) })
+    }
+
+    /**
+     * Of [codigo], without comments, only the functions that [primera] reaches (Q-1): a measure in one that nobody calls never runs.
+     * [cabecera] is the first line of a function, and its group the name.
+     */
+    private fun loQueSeLlama(codigo: String, cabecera: Regex, primera: String): String {
+        val inicios = cabecera.findAll(codigo).toList()
+        val funciones = inicios.withIndex().associate { (i, m) -> m.groupValues[1] to codigo.substring(m.range.first, inicios.getOrNull(i + 1)?.range?.first ?: codigo.length) }
+        assertEquals("no name twice", inicios.size, funciones.size)
+        val vistas = mutableSetOf(primera)
+        val faltan = ArrayDeque(vistas)
+        while (faltan.isNotEmpty()) {
+            val dentro = funciones.getValue(faltan.removeFirst()).lines().drop(1).joinToString("\n")
+            for (f in funciones.keys) if (Regex("""\b$f\(""").containsMatchIn(dentro) && vistas.add(f)) faltan += f
+        }
+        return vistas.joinToString("\n") { funciones.getValue(it) }
+    }
+    private fun lineasQueMiden(codigo: String): List<String> = loQueSeLlama(SinComentarios(codigo).leer(), Regex("""(?m)^    (?:private )?fun (\w+)\("""), "todo").lines()
+        .map { it.trim() }.filter { Regex("""^(for \(.*\) )?mide\(""").containsMatchIn(it) }
+    private fun lineasQueMidenEnC(codigo: String): List<String> = loQueSeLlama(sinComentariosEnC(codigo), Regex("""(?m)^static [\w *]*?\b(\w+)\(.*\{"""), "medir").lines()
+        .map { it.trim() }.filter { Regex("""^MIDE(_EN)?\(.*;$""").containsMatchIn(it) }
+
+    /** The native methods that a measure of the stack calls: each `mide(` of PilaDelPuente.kt is one line whose last block has one call to the core. */
+    private fun medidas(codigo: String): List<String> = lineasQueMiden(codigo).flatMap { l ->
+        val llama = Regex("""\{ ([^{}]*) \}$""").find(l)?.groupValues?.get(1).orEmpty()
+        val entradas = Regex("""\b(Nucleo\w+\.\w+)\(""").findAll(llama).map { it.groupValues[1] }.toList()
+        assertEquals("one call to measure: $l", 1, entradas.size)
+        entradas
+    }
+
+    /** C without its comments nor what `#if 0` leaves out; any other condition would need to be read here. */
+    private fun sinComentariosEnC(codigo: String): String =
+        codigo.replace(Regex("""(?s)/\*.*?\*/|//[^\n]*"""), "").replace(Regex("""(?ms)^\s*#\s*if\s+0\b.*?^\s*#\s*endif\b"""), "")
+            .also { assertFalse("no other condition", Regex("""(?m)^\s*#\s*(if|else|elif)""").containsMatchIn(it)) }
+
+    /** The same of pila-puente.c, where each `MIDE(` has one `LA(type, "method")`. */
+    private fun medidasEnC(codigo: String): List<String> = lineasQueMidenEnC(codigo).map { l ->
+        val entradas = Regex("""\bLA\(\w+, "(\w+)"\)""").findAll(l).map { it.groupValues[1] }.toList()
+        assertEquals("one call to measure: $l", 1, entradas.size)
+        entradas.single()
+    }
+
+    /**
+     * Part 3, task 3.5 (P-2): the stack is measured in every entry of the published .so, on ART (PilaDelPuente.kt) and without it
+     * (pila-puente.c). None is left out; one that has to be goes here by its name and with its reason.
+     */
+    @Test
+    fun laPilaSeMideEnCadaEntrada() {
+        val enArt = File(repo, "app/src/canario/java/app/seguridad/canario/PilaDelPuente.kt").readText()
+        val enC = File(repo, "scripts/nucleo/pila-puente.c").readText()
+        fun faltan(codigo: String, de: Map<String, String> = fuentes) = entradas(de) - medidas(codigo).toSet()
+        fun faltanEnC(codigo: String) = entradas().map { it.substringAfter('.') } - medidasEnC(codigo).toSet()
+        assertEquals(emptyList<String>(), faltan(enArt))
+        assertEquals(emptyList<String>(), faltanEnC(enC))
+        // It would see one that is missing: its line taken away or commented out, called but not measured, and a new entry of the bridge.
+        val linea = "        mide(\"Huella\") { NucleoPk.huella(yo.ed, yo.kem) }\n"
+        assertTrue("the line is there", linea in enArt)
+        for (otra in listOf("", "// $linea", "        NucleoPk.huella(yo.ed, yo.kem)\n")) assertEquals(listOf("NucleoPk.huella"), faltan(enArt.replace(linea, otra)))
+        val conOtra = fuentes + ("nucleo/NucleoPk.kt" to fuentes.getValue("nucleo/NucleoPk.kt").replace("@JvmStatic external fun huella(", "@JvmStatic external fun otra(a: Int)\n    @JvmStatic external fun huella("))
+        assertEquals(listOf("NucleoPk.otra"), faltan(enArt, conOtra))
+        val lineaEnC = enC.lines().single { "\"huella\"" in it }
+        for (otra in listOf("", "// $lineaEnC", "/*\n$lineaEnC\n*/", "#if 0\n$lineaEnC\n#endif")) assertEquals(otra, listOf("huella"), faltanEnC(enC.replace(lineaEnC, otra)))
+        // Q-1: and one that is written in a function nobody calls.
+        assertTrue("the calls are there", "        firmas(yo)\n" in enArt && "    firmas(yo);\n" in enC)
+        assertTrue("NucleoPk.huella" in faltan(enArt.replace("        firmas(yo)\n", "")))
+        assertTrue("huella" in faltanEnC(enC.replace("    firmas(yo);\n", "")))
+        // The names that the scripts ask for (pila-entradas.sh) are those of these measures: 123, and three more on ART.
+        val p = ProcessBuilder("bash", "-c", "source scripts/nucleo/pila-entradas.sh; nombres_de_la_pila").directory(repo).redirectErrorStream(true).start()
+        val nombres = p.inputStream.readBytes().decodeToString().trim().lines()
+        val soloEnArt = File(repo, "scripts/emulador/pila.sh").readText().substringAfter("(mal_la_pila \"\$lineas\" ").substringBefore(")").split(" ")
+        assertEquals("$nombres", listOf(0, 123, 126), listOf(p.waitFor(), nombres.toSet().size, (nombres + soloEnArt).toSet().size))
+        fun sinNombre(codigo: String): Pair<List<String>, List<String>> {
+            val medidas = lineasQueMiden(codigo).map { Regex("""\bmide\("([^"]*)"""").find(it)!!.groupValues[1] }
+            val formas = medidas.associateWith { n -> Regex(n.split(Regex("""\$\w+""")).joinToString(".+") { Regex.escape(it) }) }
+            val todos = nombres + soloEnArt
+            return formas.filterValues { f -> todos.none(f::matches) }.keys.toList() to todos.filter { n -> formas.values.none { it.matches(n) } }
+        }
+        val nada = emptyList<String>()
+        assertEquals(nada to nada, sinNombre(enArt))
+        assertEquals(listOf("Otra") to listOf("Huella"), sinNombre(enArt.replace("mide(\"Huella\")", "mide(\"Otra\")")))
     }
 
     // --- R8-1 to R8-3: no native call on the main thread (design, §7.2) ---
