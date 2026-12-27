@@ -97,7 +97,7 @@ De 183 a 189 s. Los cinco veredictos exigidos, BIEN en las tres. `bloqueada` y `
 Los seis veredictos que tenían que salir bien, `java` incluido, dan BIEN en las 30. `bloqueada` sigue en rojo: la opción no toca la memoria nativa.
 
 - **La causa de la semilla queda probada:** son esas reservas. Con el APK del cierre y sin la opción vuelve a salir, 1 copia; con ella, 0.
-- **La de las dos entradas se da por la misma,** con la regla de R68-5. No está probado. Si sale 1 de cada 10 veces, no verla en 30 tiene un 4 % de probabilidad. Contando las 23 pasadas con reservas, donde salió una vez, sería un 26 %. La única vez fue con el código anterior a la ronda; con el de después y con reservas, 0 de 14. Por eso el 0 de 30 no demuestra que la opción quite esa copia (revisión de la 3.4, B-2).
+- **La de las dos entradas queda sin explicar y sin repetir** (R76, que retira la regla de R68-5). Si sale 1 de cada 10 veces, no verla en 30 tiene un 4 % de probabilidad. Contando las 23 pasadas con reservas, donde salió una vez, sería un 26 %. La única vez fue con el código anterior a la ronda; con el de después y con reservas, 0 de 14. Por eso el 0 de 30 no demuestra que la opción quite esa copia (revisión de la 3.4, B-2).
 - **Lo que queda en ese volcado** son 8 copias que no se juzgan: 7 del adjunto pintado y 1 de la contraseña copiada.
 - La propiedad no borra nada: deja los búferes al recolector.
 
@@ -114,7 +114,7 @@ Los seis veredictos que tenían que salir bien, `java` incluido, dan BIEN en las
 | 18 | 2, una en un bloque que el núcleo ya soltó | 0 |
 | 26 y 28 | 2 | **1** |
 
-**La 18 cumple la condición de R70, B3, para volver al director:** una copia en UTF-8 en un bloque del núcleo, vivo o soltado, puede ser nuestra. No sigue tras bloquear, y su origen está sin averiguar (revisión de la 3.4, B-1).
+**La 18 volvió al director (R76).** Un bloque que el núcleo ya soltó no señala al núcleo, que lo pone a cero antes de soltarlo; lo que haya ahí lo escribió otro después. Un bloque vivo, sí. De esa pasada no se podrá saber el origen, porque no se guardó la memoria. Desde ahora se mira si la copia lleva la cabecera y el final de un `Parcel` de `ClipData`.
 
 **Cómo se hicieron:**
 
