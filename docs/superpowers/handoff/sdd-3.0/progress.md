@@ -1024,3 +1024,10 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **3.10, revisión independiente** (`tarea-3.10-revision.md`): «se une con arreglos». Sin fallos en el código (306 635 casos del revisor, 0 diferencias; cada llamada al asignador, fallada). B-1 y B-2, de tests, con su autor. Lo que deja para la 3.11 (I-2) y la 3.12, en el plan.
 - **R81, entero** (`026c6e60`, `134dd0e4`) y R79 (`cc210b93`), unidos en `local/bloque-3` (`01d2f2e2`) para la CI #219; `jvm-check` entero, en marcha.
 - **CI #218** (`5ed03616`): todo en verde salvo `emulador-canario (4k33)`, y cuatro emuladores que faltan. El rojo es del recorrido, que no llega a medir: `pintar` espera 60 s a que el texto se dibuje («bloquear», `CanarioActivity.kt:109`). `emulador-subida`, en verde con la 3.7. La causa, con su autor; no se repite hasta saberla.
+- **Owner (27-12-2026): «Para».** Pausa hasta que el dueño diga que se siga. No se borra ni se sube nada. Los agentes, Gradle y los emuladores de aquí, parados. Dónde queda cada cosa:
+  - **Para la CI #219:** R79 y R81 unidos en `local/bloque-3` (`01d2f2e2`), sin las últimas entradas de este registro. Falta el `jvm-check` entero y los tests de `canario` y `pruebaAbort` (no llegaron a empezar), y la causa del rojo del canario.
+  - **3.2** (`local/parte-3-k`, `1e12bdd4`, y un archivo sin *commit*): su `jvm-check` entero se cortó a medias; hay que repetirlo. Después, el informe y la revisión; luego 3.3 y 3.3 bis.
+  - **3.6** (`local/parte-3-b`, `9bb8794f`, y cuatro archivos sin *commit*): la copia de la 2.0.0 en Android 16 se cortó a medias. Faltan las cuatro copias, la rota de tres adjuntos, el paso 2 bis, la medida y el paso 3.
+  - **3.10** (`local/parte-3-r`, `63556bec`, y cinco archivos sin *commit*): los arreglos B-1 y B-2 de la revisión, a medias. La 3.11, sin empezar.
+  - **El rojo del canario en Android 13 (CI #218):** hipótesis de su autor, sin comprobar: si Android rehace la actividad, el hilo del recorrido sigue pintando en la antigua.
+  - **CI #218:** faltaban `emulador-campo` en Android 13 y 16; termina sola en GitHub.
