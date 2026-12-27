@@ -32,6 +32,7 @@ compile_error!(
 );
 
 pub mod asignador;
+mod azar;
 mod bloque;
 mod boveda;
 #[cfg(feature = "prueba-campo")]

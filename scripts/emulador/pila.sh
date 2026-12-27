@@ -6,11 +6,14 @@
 #
 #   bash scripts/emulador/pila.sh Clavero-canario.apk
 #
-# It only measures: no figure of an entry fails it. What fails it is a measure that cannot be trusted: the control, which goes down
-# 64 KiB on purpose, seen as anything else, or a list that is not whole. The app writes names and numbers, never a datum.
+# It only measures: no figure of an entry fails it. What fails it is a measure that cannot be trusted (pila-entradas.sh): a control that
+# does not go down what it goes down on purpose, or a list that is not, name by name, the one that must come. The app writes names and
+# numbers, never a datum.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
+# shellcheck source=scripts/nucleo/pila-entradas.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../nucleo/pila-entradas.sh"
 apk="${1:?uso: pila.sh <apk de la variante canario>}"
 paquete="io.github.egt17baa.clavero.canario"
 
@@ -19,15 +22,17 @@ comprobar_apk "$apk" "$paquete"
 instala "$apk" "$paquete"
 instalado="$(adb_ shell pm path "$paquete" | tr -d '\r' | sed -n 's/^package://p')"
 [[ "$instalado" =~ ^/data/app/[^\ \']+/base\.apk$ ]] || falla "No se sabe dónde está el APK de prueba."
+# Each run measures 126 things eight times: more than ESPERA gives. Two at the most are 7 minutes, and the step has 10.
+tope="${EMULADOR_ESPERA:-180}"
 for opcion in "" -Xcheck:jni; do
     que="La pila, $([ -z "$opcion" ] && echo "sin CheckJNI" || echo "con CheckJNI")"
-    salida="$(ADB_TOPE=$((ESPERA + 30)) adb_ shell "CLASSPATH=$instalado timeout -s KILL $ESPERA app_process64 $opcion / app.seguridad.canario.PilaDelPuente '$instalado!/lib/x86_64/libclavero_nucleo.so' 2> /dev/null; echo \"salida \$?\"" | tr -d '\r')" || true
+    desde="$SECONDS"
+    salida="$(ADB_TOPE=$((tope + 30)) adb_ shell "CLASSPATH=$instalado timeout -s KILL $tope app_process64 $opcion / app.seguridad.canario.PilaDelPuente '$instalado!/lib/x86_64/libclavero_nucleo.so' 2> /dev/null; echo \"salida \$?\"" | tr -d '\r')" || true
+    di "$que: $((SECONDS - desde)) s, con $tope de tope."
     [ "$(tail -n 2 <<< "$salida")" = $'FIN\nsalida 0' ] || falla "$que: no acaba bien ($(grep -x -E 'FALLO [A-Za-z]+' <<< "$salida" || echo "sin motivo"); $(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida"))."
     lineas="$(sed '$d' <<< "$salida" | sed '$d')"
-    if grep -q -v -x -E '[[:alnum:] ,áéíóúñ]+: [0-9]+ a [0-9]+' <<< "$lineas"; then falla "$que: hay una línea que no se espera."; fi
-    [[ "$(sed -n 1p <<< "$lineas")" =~ ^"Control de 64 KiB: "([0-9]+)" a "([0-9]+)$ ]] || falla "$que: no sale el control."
-    { [ "${BASH_REMATCH[1]}" -ge 65536 ] && [ "${BASH_REMATCH[2]}" -lt 69632 ]; } || falla "$que: el control baja 64 KiB y se ha medido de ${BASH_REMATCH[1]} a ${BASH_REMATCH[2]} bytes."
-    [ "$(wc -l <<< "$lineas")" -ge 30 ] || falla "$que: faltan entradas."
+    mal="$(mal_la_pila "$lineas" GetByteArrayRegion SetByteArrayRegion NewByteArray)"
+    [ -z "$mal" ] || falla "$que: $mal."
     di "$que, en bytes, de menos a más en cinco veces:"
     while IFS= read -r linea; do di "  $linea"; done <<< "$lineas"
 done

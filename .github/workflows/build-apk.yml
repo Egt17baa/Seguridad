@@ -61,10 +61,10 @@ jobs:
       - name: Check the Gradle wrapper
         run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21.0.13.1+2'
+      # R72 and R74 of the director: the JDK of sdk-versions.properties, in every job that runs Java (apksigner, keytool and
+      # sdkmanager are Java too). Never the one of the runner, nor setup-java, which believes the sum of the API it downloads from.
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       # 3.0, task P.4 (DP-4): whoever repeats this APK needs the exact version, not only «21».
       - name: The exact JDK
@@ -199,10 +199,8 @@ jobs:
       - name: Check the Gradle wrapper (see the build job)
         run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21.0.13.1+2'
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       # Whoever repeats this APK needs the exact version (task P.4).
       - name: The exact JDK
@@ -280,6 +278,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
+
       # Of the SDK, only apksigner and zipalign (scripts/android-sdk.sh, sdk-versions.properties).
       - name: Install the build-tools, with their SHA-256
         run: |
@@ -314,6 +315,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       - name: Rehearse the publishing against a local server
         run: python3 -I scripts/publicar/ensayo-publicar.py
@@ -392,6 +396,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: exec bash scripts/publicar/puerta.sh
 
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
+
       # Of the SDK, only apksigner and zipalign (scripts/android-sdk.sh, sdk-versions.properties).
       - name: Install the build-tools, with their SHA-256
         run: |
@@ -458,6 +465,9 @@ jobs:
           version="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)"
           bash scripts/publicar/fuentes.sh "$GITHUB_SHA" "$version" "$RUNNER_TEMP/fuentes"
           echo "$FUENTES  $RUNNER_TEMP/fuentes/Clavero-$version-source.tar.gz" | sha256sum --check --strict
+
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       # Of the SDK, only apksigner, zipalign and aapt2 (scripts/android-sdk.sh, sdk-versions.properties).
       - name: Install the build-tools, with their SHA-256
@@ -586,6 +596,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
+
       # Of the SDK, only apksigner and zipalign (scripts/android-sdk.sh, sdk-versions.properties).
       - name: Install the build-tools, with their SHA-256
         run: |
@@ -680,18 +693,16 @@ jobs:
       - name: Check the Gradle wrapper (see the build job)
         run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       # 3.0, part 0: the JVM tests load the core's linux .so (cargoHost, feature test-rng), built with the pinned toolchain.
       - name: Install the Rust core's toolchain
         run: (cd nucleo && rustup toolchain install)
 
-      # The wrapper (Gradle 9.9.3) runs the separate jvm-check build; the JDK 21 toolchain is the one setup-java installed.
+      # The wrapper (Gradle 9.9.3) runs the separate jvm-check build; the JDK 21 toolchain is the one of jdk.sh, and Gradle looks for no other.
       - name: JVM tests
-        run: ./gradlew -p jvm-check test --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 -Porg.gradle.java.installations.auto-download=false
+        run: ./gradlew -p jvm-check test --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false
 
       # 3.0, part 1 (task 1.7 bis, L-2, RB-9): every own file of code or configuration starts with the GPL-3.0-only
       # header, the same as EgtKorin's; the exceptions are named in the script. Then a file without it must make the
@@ -861,11 +872,12 @@ jobs:
           fi
           grep -F 'must be built with panic = "unwind"' "$RUNNER_TEMP/abort.txt"
 
+      # Part 3, task 3.5: with canario, also that every binary ran some test, tests/canario.rs included (todos-con-tests.sh).
       - name: Tests
         working-directory: nucleo
         run: |
           cargo test --locked
-          cargo test --locked --features canario
+          bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --features canario
           cargo test --locked --features prueba-abort
           cargo test --locked --features prueba-campo
 
@@ -916,12 +928,13 @@ jobs:
       # Part 0 bis: also the buffer of the test field, which only exists with its feature.
       # Part 2: the table of handles, with its threads, the encrypted files, the envelope of the vault (what derives is
       # skipped) and the identity's keys, wiped when it is dropped.
+      # Part 3 (task 3.8, M-8): the text, the reader and the writer of the JSON of the vault, and the block of the bridge.
       - name: Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)
         working-directory: nucleo
         run: |
           set -o pipefail
           export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib flujo" "--lib formato::sobre" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
+          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib flujo" "--lib formato::sobre" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--lib boveda::" "--lib bloque::" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
             cargo +nightly-2026-11-15 miri test --locked $tests | tee "$RUNNER_TEMP/miri.txt"
             if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "$RUNNER_TEMP/miri.txt"; then
               echo "::error::Miri ran no test with «$tests»"
@@ -1020,6 +1033,17 @@ jobs:
               echo "::error::comprobar-so.sh ha rechazado la .so con $nombre, pero no por su marcador: $salida"
               exit 1
             fi
+            case "$nombre" in
+              test-rng) entradas="probarJsonLeer probarJsonArchivo" ;;
+              prueba-abort) entradas="probarAzar" ;;
+              *) entradas="" ;;
+            esac
+            for entrada in $entradas; do
+              if ! grep -q "has the test entry $entrada:" <<< "$salida"; then
+                echo "::error::comprobar-so.sh no ha visto $entrada en la .so con $nombre: $salida"
+                exit 1
+              fi
+            done
             echo "comprobar-so.sh rechaza la .so con $nombre por su marcador, como debe."
           done
 
@@ -1071,10 +1095,8 @@ jobs:
       - name: Check the Gradle wrapper (see the build job)
         run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       # If this image has no rustup, Ubuntu's own package.
       - name: Install the Rust core's toolchain
@@ -1098,7 +1120,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           lscpu | grep -E "Model name|^CPU\(s\)|Flags" | tee -a "$GITHUB_STEP_SUMMARY"
           (cd nucleo && cargo bench --locked --bench medidas) | tee -a "$GITHUB_STEP_SUMMARY"
-          ./gradlew -p jvm-check medidas -q --no-daemon -Porg.gradle.java.installations.auto-download=false | tee -a "$GITHUB_STEP_SUMMARY"
+          ./gradlew -p jvm-check medidas -q --no-daemon -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
   # 3.0, part 1, task 1.6 (the FA0-10 gate): the test app pruebaAbort, only in a manual run off main (Actions → Build
@@ -1120,10 +1142,8 @@ jobs:
       - name: Check the Gradle wrapper (see the build job)
         run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       - name: Install the Rust core's toolchain and cargo-ndk
         run: |
@@ -1222,6 +1242,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install the JDK, with its SHA-256
+        id: jdk
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-apk-prueba
@@ -1234,9 +1258,10 @@ jobs:
         run: bash scripts/emulador/alineacion.sh Clavero.apk
 
       # The rest runs even if an earlier check fails, so one run answers everything; the job is red all the same.
+      # Not without the JDK: sdkmanager and avdmanager would take the one of the runner.
       - name: Probe (KVM and the emulator)
         id: arranque
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.jdk.outcome == 'success' }}
         env:
           IMAGEN: ${{ matrix.imagen }}
         run: bash scripts/emulador/arrancar.sh "$IMAGEN"
@@ -1271,6 +1296,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-apk-prueba
@@ -1300,6 +1328,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -1343,6 +1374,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -1406,6 +1440,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-prueba-campo
@@ -1440,10 +1477,8 @@ jobs:
       - name: Check the Gradle wrapper (see the build job)
         run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       - name: Install the Rust core's toolchain and cargo-ndk
         run: |
@@ -1539,10 +1574,8 @@ jobs:
       - name: Check the Gradle wrapper (see the build job)
         run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       - name: Install the Rust core's toolchain and cargo-ndk
         run: |
@@ -1643,14 +1676,19 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install the JDK, with its SHA-256
+        id: jdk
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Clavero-canario
 
       # The rest runs even if an earlier check fails, so one run answers everything; the job is red all the same.
+      # Not without the JDK: sdkmanager and avdmanager would take the one of the runner.
       - name: Probe (KVM and the emulator)
         id: arranque
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.jdk.outcome == 'success' }}
         env:
           IMAGEN: ${{ matrix.imagen }}
         run: bash scripts/emulador/arrancar.sh "$IMAGEN"

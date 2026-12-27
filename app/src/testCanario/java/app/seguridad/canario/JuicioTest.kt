@@ -34,7 +34,7 @@ class JuicioTest {
         for (malo in listOf(
             "", "3 1 n x v 0 2\n", "leido 0 0 0 0 0\n", "leido 9 0 0\n", "leido 9 0 0 0 2\n", "3 1 q x v 0 2\n$FIN", "3 1 n x v 0\n$FIN", "3 4 n x v 0 2\n$FIN",
             // B-3: una aguja que nadie ha puesto en la lista.
-            "18 1 n x v 0 2\n$FIN", "0 1 n x v 0 2\n$FIN",
+            "18 1 n x v 0 2\n$FIN", "0 1 n x v 0 2\n$FIN", "3 1 n x v 3 2\n$FIN",
         )) {
             assertThrows(malo, IllegalArgumentException::class.java) { leerInforme(malo.toByteArray()) }
         }
@@ -117,6 +117,48 @@ class JuicioTest {
         // Ni los controles, ni Java, que se juzga en su volcado.
         assertEquals(emptyList<String>(), sobra("1 0 n x v 1 1", "1 0 j x - 0 1"))
         assertEquals(3, enBloquesSoltados(informe("12 2 n x s 0 3", "12 2 n x - 0 4", "9 2 n x s 0 5", "1 0 n x s 0 6")))
+    }
+
+    /** R76: las del portapapeles se cuentan aparte solo si lo cumplen todo. 12 es la contraseña copiada. */
+    @Test
+    fun loQueDejaElPortapapeles() {
+        val sinCopiar = informe("12 1 j x - 0 1", "12 2 n x - 0 1")
+        fun aparte(antes: Informe?, vararg lineas: String) = informe(*lineas).let { i -> delPortapapeles(i, antes) to sobraBloqueada("tras copiar", i, antes) }
+        val nada = emptyList<String>()
+        assertEquals(1 to nada, aparte(sinCopiar, "12 1 n x - 2 1"))
+        assertEquals("y en un bloque que el núcleo ya soltó, que lo ha escrito otro", 3 to nada, aparte(sinCopiar, "12 1 n x - 2 1", "12 1 n x s 2 2"))
+        fun esFallo(que: String, antes: Informe?, linea: String) {
+            val (cuantas, sobra) = aparte(antes, linea)
+            assertEquals(que, 0, cuantas)
+            assertEquals("$que: $sobra", 1, sobra.size)
+        }
+        // 1: otro campo mostrado, una entrada nunca mostrada, una clave, u otra forma.
+        for (otra in listOf("10", "13", "15", "4", "22", "3")) esFallo("la aguja $otra", sinCopiar, "$otra 1 n x - 2 1")
+        for (forma in listOf(0, 2, 3)) esFallo("la forma $forma", sinCopiar, "12 $forma n x - 2 1")
+        // 2: ya había alguna, en cualquier sitio que no sea Java, o no se ha copiado nada.
+        for (ya in listOf("n x - 0", "n x - 2", "n x v 0", "p x - 0")) esFallo("antes, $ya", informe("12 1 $ya 1"), "12 1 n x - 2 1")
+        esFallo("sin copiar", null, "12 1 n x - 2 1")
+        // 3: en una pila o en un bloque vivo.
+        esFallo("en una pila", sinCopiar, "12 1 p x - 2 1")
+        esFallo("en un bloque vivo", sinCopiar, "12 1 n x v 2 1")
+        // 4: sin lo que la rodea.
+        esFallo("sin marca", sinCopiar, "12 1 n x - 0 1")
+        // Una buena no tapa a una mala, y se dice cuántas son las malas.
+        val conUnaMala = 1 to listOf("tras copiar, mostrado y con más copias que su testigo: contraseña de la entrada 1 2 en UTF-8, y su testigo 0")
+        assertEquals(conUnaMala, aparte(sinCopiar, "12 1 n x - 2 1", "12 1 n x - 0 2"))
+        // Ni perdona la de otro campo.
+        for (otra in listOf("10", "13", "4")) assertEquals(otra, 1, aparte(sinCopiar, "12 1 n x - 2 1", "$otra 1 n x - 0 1").second.size)
+        assertTrue("  contraseña de la entrada 1: nativas 1 (x, UTF-8, con lo que rodea a un Parcel de ClipData); nativas 2 (x, UTF-8)" in lineas("Paso", informe("12 1 n x - 2 1", "12 1 n x - 0 2")))
+    }
+
+    /** El control: el testigo, en UTF-8, en la memoria nativa, fuera de los bloques vivos y con la marca. */
+    @Test
+    fun elControlDelParcel() {
+        assertEquals(emptyList<String>(), controlDelParcel(informe("9 1 n x - 2 1")))
+        assertEquals(emptyList<String>(), controlDelParcel(informe("9 1 n x s 2 1", "9 1 n x - 0 1")))
+        for (mala in listOf("9 1 n x - 0 1", "9 1 n x - 1 1", "9 2 n x - 2 1", "9 1 p x - 2 1", "9 1 n x v 2 1", "12 1 n x - 2 1", "40 1 n x - 2 1")) {
+            assertEquals(mala, 1, controlDelParcel(informe(mala)).size)
+        }
     }
 
     /** R68-3: las cuatro, y no más, no pueden quedar en el montón de Java. La del adjunto en Base64 es del otro veredicto (R70, B2), con lo nunca mostrado. */

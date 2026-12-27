@@ -337,3 +337,64 @@ Variantes separadas, con `applicationId` propio, no depurables y firmadas con la
 - No he pasado `clippy` ni Miri.
 
 **Textos para el Abogado Digital (revisión final):** ninguno.
+
+
+---
+
+# Repaso de los cuatro Bajos (`be088f8b`, `2c2105d3`, `ec446405`)
+
+**Veredicto: se une.** P-1, P-3, P-4 y las potencias de diez están cerrados. P-2 también, con un hueco Bajo (Q-1) que puede ir a la 3.12. Conviene subir ya el tope de `pila.sh` a 180 s.
+
+Solo he leído el árbol, sin ejecutar nada ni ver los *diffs*. Las cifras y los rojos son del autor. Rutas bajo `/home/user/clavero-parte-3b/`.
+
+## 1. P-1: cerrado
+- **La medida sin filtro da lo más hondo escrito.** `leer(true)` recorre desde el fondo de la ventana y se para en la primera palabra distinta de la pintura (`nucleo/src/canario/medida_pila.rs:66-80`). Vale en ART y en qemu.
+- **Límites que quedan:**
+  - No ve nada por encima de 4 096 bytes (escrito en el documento, `:185`).
+  - No ve lo reservado sin escribir (también escrito).
+  - No ve una palabra que valga justo lo mismo que la pintura.
+- **El control disperso cae con el filtro puesto.** `disperso` escribe una sola palabra al fondo (`:148-153`). Con filtro sale 4 096, y `mal_la_pila` exige de 65 472 a 69 631 (`scripts/nucleo/pila-entradas.sh:36-39`). `WorkflowHardeningTest.kt:762` prueba ese caso.
+- **El margen de la `ZONA` sigue bien contado:** 70 640 × 1,5 = 105 960, por debajo de 106 496. Faltan 358 bytes para 70 998.
+
+## 2. P-2: cerrado, con un hueco
+
+`laPilaSeMideEnCadaEntrada` (`CryptoInventarioTest.kt:771-786`) exige cada `external fun` que no empiece por `probar`, en Kotlin y en C. Cada línea de medida tiene que llevar una sola llamada al núcleo. Una línea quitada, comentada (`//`) o llamada sin medir da rojo.
+
+**Q-1 (Baja). Una medida que no se ejecuta puede pasar sin que se note.**
+- **Dónde:** `CryptoInventarioTest.kt:752-764` mira el texto, no si la función se llama. En C tampoco quita `/* … */` ni `#if 0`.
+- **Precondición:** una entrada nueva con su `mide(…)` o `MIDE(…)` en una función que nadie llama, y sin añadir su nombre a `nombres_de_la_pila`. El test pasa, y `pila.sh` no echa en falta un nombre que no conoce.
+- **Hoy no ocurre:** he cotejado los nombres de Kotlin y de C con la lista, y coinciden (126 en ART y 123 sin él). Una entrada actual que dejara de ejecutarse sí daría «falta».
+- **Arreglo mínimo, antes de que la 3.12 la use como puerta:** que el test exija también el número de líneas o los nombres de `pila-entradas.sh`. Así, una medida nueva sin su nombre daría rojo.
+
+## 3. P-3: cerrado
+`mal_la_pila` compara con `diff` las dos listas ordenadas, sin quitar repetidos (`pila-entradas.sh:34-35`):
+- si falta una, dice «falta»;
+- si sobra o se repite, dice «sobra».
+
+`WorkflowHardeningTest.kt:755-758` prueba los tres casos, y el primero con cada nombre. La llamada de `pila.sh:30-31` también está fijada (`:1635-1638`).
+
+## 4. P-4 y potencias de diez: cerrados
+- **`todos-con-tests.sh` con `canario`:** `build-apk.yml:869` lo usa y ahí `tests/canario.rs` ya no está exceptuado (`todos-con-tests.sh:19`).
+- **`tests/direcciones.rs`:** solo puede salir vacío fuera de armv7 (`:20`), y es cierto que solo mide en 32 bits.
+- **Contrapruebas:** cubren las dos órdenes (`WorkflowHardeningTest.kt:713-735`), y volver a `cargo test` a secas da rojo (`:833`).
+- **Potencias:** se escriben antes de que CS-1 pueda fallar (`fa0-10.sh:271-274`). Si no salen, dice «sin resultado» y la línea siguiente falla igual. No se ha aflojado nada.
+- **CI:** no veo nada debilitado en estos pasos.
+
+## 5. Tope de `pila.sh`: súbelo ya a 180 s
+- **Lo que calculo:** son 126 medidas × 8 vueltas, unas 1 000 por pasada. Pintar y leer 512 KiB cuesta décimas de milisegundo, y las derivaciones usan 1 MiB o menos. Deberían ser segundos, así que 90 s probablemente bastan.
+- **Lo que no sé:** nadie lo ha ejecutado en ART. Las variantes de prueba no se compilan antes, y el emulador de la CI puede ir lento.
+- **Por qué subirlo:** si se corta, no queda ninguna línea, porque el programa escribe todo al final (`PilaDelPuente.kt:65`). Se perdería la ejecución entera.
+- **Cómo, solo en `scripts/emulador/pila.sh:27`:** `tope="${EMULADOR_ESPERA:-180}"`, usado en `timeout -s KILL` y en `ADB_TOPE=$((tope + 30))`. No toques `ESPERA` en `comun.sh`, que la usan los demás guiones.
+- **Cabe en el paso:** dos pasadas al máximo son 7 minutos, y el paso tiene 10 (`build-apk.yml:1673`). No hace falta cambiar el flujo.
+- **Recomendable:** escribir en el resumen los segundos de cada pasada, para ajustar el tope con un dato.
+
+## Informativo, sin comprobar
+En ART, la propia llamada JNI puede escribir algo por debajo de los 4 096 bytes. Entonces las entradas poco hondas («Versión», las de soltar) saldrían con unos miles de bytes en lugar de 4 096. No afecta a las hondas ni a la `ZONA`.
+
+**Revisión experto-seguridad-cripto:** las 43 entradas publicadas se miden en los dos sitios. La salida solo lleva nombres y cifras, con datos inventados.
+
+**Revisión Ingeniero Móvil Senior:** todo lo nuevo está en la variante `canario` y en los guiones. Falta verlo en verde en ART, en Android 13 y 16.
+
+**Revisión Doctor Rust PhD:** las ocho firmas registradas (`medida_pila.rs:158-203`) coinciden con Kotlin, incluida `(Z)I`. El `unsafe` de `disperso` escribe dentro de su propio búfer. No he pasado `clippy`.
+
+**Textos para el Abogado Digital (revisión final):** ninguno.

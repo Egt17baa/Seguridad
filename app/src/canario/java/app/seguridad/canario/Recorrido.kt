@@ -3,8 +3,10 @@
 package app.seguridad.canario
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Debug
+import android.os.Parcel
 import android.os.SystemClock
 import app.seguridad.SeguridadApp
 import app.seguridad.android.CLIP_LABEL
@@ -83,10 +85,11 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         paso("abrir") { runBlocking { abrir() } }
         paso("buscar") { runBlocking { buscar() } }
         paso("abrir la ficha") { runBlocking { ficha() } }
-        paso("cerrar la ficha") { pinta("") }
-        paso("copiar") { runBlocking { copiar() } }
+        val sinCopiar = paso("cerrar la ficha") { pinta("") }
+        val copiado = paso("copiar") { runBlocking { copiar() } }
         val ultimo = paso("bloquear otra vez") { runBlocking { bloquear() } }
-        bloqueada += sobraBloqueada("tras copiar", ultimo)
+        bloqueada += sobraBloqueada("tras copiar", ultimo, sinCopiar)
+        salida += "Del portapapeles, contadas aparte: tras copiar, ${delPortapapeles(copiado, sinCopiar)} copias; tras bloquear otra vez, ${delPortapapeles(ultimo, sinCopiar)}."
         salida += "Mostrado, en bloques que el núcleo ya soltó: ${enBloquesSoltados(ultimo)} copias."
         bloqueada += testigosSinRastro(ultimo)
         val java = volcado()
@@ -125,14 +128,31 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
                 Reference.reachabilityFence(copias)
             }
         }
+        // Lo último que se mide, porque deja en la memoria nativa una copia más del testigo.
+        lateinit var enParcel: Informe
+        enHilo { enParcel = conUnParcel() }
+        sinCubrir += sinCubrir("control en un Parcel", enParcel)
+        salida += lineas("Control en un Parcel de ClipData", enParcel).filter { !it.startsWith(" ") || it.startsWith("  ${TESTIGO.nombre}:") }
         salida += veredicto("agujas", if (faltan.isEmpty()) emptyList() else listOf("faltan ${faltan.joinToString(", ")}"))
         salida += veredicto("controles", sinVer)
+        salida += veredicto("portapapeles", controlDelParcel(enParcel))
         salida += veredicto("cobertura", sinCubrir)
         salida += veredicto("claves-java", listOfNotNull(contadas("en el volcado", java, "h") { it in CLAVES_EN_JAVA }))
         salida += veredicto("bloqueada", bloqueada)
         salida += veredicto("java", listOfNotNull(contadas("en el volcado", java, "h", cuales = ::esDelVeredictoJava)))
         // Lo que no se juzga (tarea 3.4, mira 3), dicho aparte.
         salida += "En el volcado de Java, de lo demás: ${java.fugas("h") { it !in CLAVES_EN_JAVA && !esDelVeredictoJava(it) }} copias."
+    }
+
+    /** Un barrido con el testigo escrito en un `Parcel` como lo escribe el portapapeles, y vivo. No llega al portapapeles. */
+    private fun conUnParcel(): Informe {
+        val parcel = Parcel.obtain()
+        try {
+            ClipData.newPlainText(CLIP_LABEL, testigoTapado.texto()).writeToParcel(parcel, 0)
+            return barre()
+        } finally {
+            parcel.recycle()
+        }
     }
 
     private suspend fun crear() {
@@ -254,7 +274,7 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         val adjunto = checkNotNull(enPrincipal { store.openAttachment(e.id, e.attachments.single().id) }) { "no se abre el adjunto" }
         try {
             val codigo = checkNotNull(enPrincipal { totpCode(checkNotNull(e.totp), System.currentTimeMillis()) }) { "no hay código" }.first
-            // Los testigos no se copian nunca y van en medio, como dos campos más: Android reutiliza por párrafos los búferes en los que mide el texto, y en el
+            // Los testigos no van nunca al portapapeles, y van en medio, como dos campos más: Android reutiliza por párrafos los búferes en los que mide el texto, y en el
             // último se queda otra cosa que en los demás.
             pinta(listOf(e.title, e.username, testigoTapado.texto(), e.password, testigoDeLaFichaTapado.texto(), e.url, e.notes, e.fields.single().value, codigo, String(adjunto, Charsets.US_ASCII)).joinToString("\n"))
         } finally {

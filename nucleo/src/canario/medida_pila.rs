@@ -4,17 +4,21 @@
 //!
 //! `tests/pila.rs` mide el núcleo sin el puente. Aquí se mide la `.so`, con sus entradas y con lo que baja Android dentro de cada
 //! llamada de JNI. Kotlin (`PilaDelPuente.kt`) llama, desde la misma función y seguidas, a [`pintar`], a la entrada y a [`leer`]: las
-//! tres empiezan a la misma altura, y [`leer`] da los bytes que hay desde ahí hasta lo más hondo que la entrada ha escrito.
+//! tres empiezan a la misma altura, y [`leer`] da los bytes que hay desde ahí hasta el marco más hondo que la entrada ha escrito, o,
+//! si se le pide, hasta la palabra más honda.
+//!
+//! La altura se toma dentro del marco de [`pintar`], unas pocas palabras por debajo de quien llama: eso es lo que se mide de menos.
 //!
 //! No busca secretos ni cambia ninguna entrada. El hilo tiene que tener una pila de más de 1 MiB (`PilaDelPuente.kt` pide 4).
 
 use core::ffi::c_void;
 use core::hint::black_box;
+use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use jni::objects::{JByteArray, JClass};
-use jni::sys::jint;
+use jni::sys::{jboolean, jint};
 use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 
 use crate::error::Codigo;
@@ -27,7 +31,8 @@ const MARGEN: usize = 4096;
 const PALABRA: usize = size_of::<usize>();
 const PINTURA: usize = usize::from_ne_bytes([0xC7; PALABRA]);
 /// Cuántas palabras distintas hacen falta, en las [`JUNTAS`] siguientes, para que sean marcos. `HotSpot` escribe una en cada página de
-/// las que hay debajo de cada método, para ver si queda pila, y caen varias cerca. ART solo las lee.
+/// las que hay debajo de cada método, para ver si queda pila, y caen varias cerca. ART solo las lee, y ahí vale también la medida sin
+/// este filtro: un marco hondo que escriba pocas palabras no lo pasa, y se mediría de menos.
 const DISTINTAS: usize = 16;
 const JUNTAS: usize = 128;
 
@@ -49,8 +54,9 @@ extern "system" fn pintar<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
     }
 }
 
-/// `NucleoPila.leer()`: los bytes desde donde se pintó hasta lo más hondo que se ha escrito después, o [`MARGEN`] si no llega.
-extern "system" fn leer<'local>(_: EnvUnowned<'local>, _: JClass<'local>) -> jint {
+/// `NucleoPila.leer(todo)`: los bytes desde donde se pintó hasta el marco más hondo que se ha escrito después, o, con `todo`, hasta la
+/// palabra más honda, sin filtro; [`MARGEN`] si no llega.
+extern "system" fn leer<'local>(_: EnvUnowned<'local>, _: JClass<'local>, todo: jboolean) -> jint {
     let altura = ALTURA.load(Ordering::Relaxed);
     let fin = altura - MARGEN;
     let distinta = |en: usize| {
@@ -66,7 +72,7 @@ extern "system" fn leer<'local>(_: EnvUnowned<'local>, _: JClass<'local>) -> jin
                 n += usize::from(distinta(en + i * PALABRA));
                 i += 1;
             }
-            if n >= DISTINTAS {
+            if todo || n >= DISTINTAS {
                 break;
             }
         }
@@ -138,6 +144,14 @@ extern "system" fn fondo<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
     black_box(&mut [0x5Au8; FONDO]);
 }
 
+/// `NucleoPila.disperso()`: el otro control. Baja [`FONDO`] bytes y solo escribe en el fondo una palabra: [`leer`] solo la ve sin filtro.
+extern "system" fn disperso<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
+    let mut hueco = MaybeUninit::<[usize; FONDO / PALABRA]>::uninit();
+    let fondo = black_box(&mut hueco).as_mut_ptr().cast::<usize>();
+    // SAFETY: la primera palabra de `hueco`, alineada y dentro de él.
+    unsafe { fondo.write_volatile(1) };
+}
+
 /// Registra los métodos de `app.seguridad.canario.NucleoPila`, que solo está en la variante.
 pub(super) fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     let clase = env.find_class(jni_str!("app/seguridad/canario/NucleoPila"))?;
@@ -146,9 +160,9 @@ pub(super) fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
         unsafe {
             NativeMethod::from_raw_parts(jni_str!("pintar"), jni_str!("()V"), pintar as *mut c_void)
         },
-        // SAFETY: (EnvUnowned, JClass) -> jint, estático `()I`.
+        // SAFETY: (EnvUnowned, JClass, jboolean) -> jint, estático `(Z)I`.
         unsafe {
-            NativeMethod::from_raw_parts(jni_str!("leer"), jni_str!("()I"), leer as *mut c_void)
+            NativeMethod::from_raw_parts(jni_str!("leer"), jni_str!("(Z)I"), leer as *mut c_void)
         },
         // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
         unsafe {
@@ -177,6 +191,14 @@ pub(super) fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
         // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
         unsafe {
             NativeMethod::from_raw_parts(jni_str!("fondo"), jni_str!("()V"), fondo as *mut c_void)
+        },
+        // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("disperso"),
+                jni_str!("()V"),
+                disperso as *mut c_void,
+            )
         },
     ];
     // SAFETY: cada método apunta a una función con la firma que declara (comprobado en su línea), y la clase es la que los declara.

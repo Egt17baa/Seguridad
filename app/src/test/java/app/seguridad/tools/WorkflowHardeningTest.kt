@@ -104,6 +104,7 @@ class WorkflowHardeningTest {
         |        env:
         |          GITHUB_TOKEN: ¤{{ github.token }}
         |        run: exec bash scripts/publicar/puerta.sh
+        |JDK
         |BUILD_TOOLS
         |UNSIGNED
         |      - name: Sign
@@ -145,6 +146,7 @@ class WorkflowHardeningTest {
         |          version="¤(sed -n 's/^ *versionName = "\(.*\)"¤/\1/p' app/build.gradle.kts)"
         |          bash scripts/publicar/fuentes.sh "¤GITHUB_SHA" "¤version" "¤RUNNER_TEMP/fuentes"
         |          echo "¤FUENTES  ¤RUNNER_TEMP/fuentes/Clavero-¤version-source.tar.gz" | sha256sum --check --strict
+        |JDK
         |BUILD_TOOLS
         |UNSIGNED
         |      - uses: DOWNLOAD
@@ -182,6 +184,7 @@ class WorkflowHardeningTest {
         |      - uses: CHECKOUT
         |        with:
         |          persist-credentials: false
+        |JDK
         |BUILD_TOOLS
         |UNSIGNED
         |      - name: Rehearse the signing with a throwaway key
@@ -208,10 +211,7 @@ class WorkflowHardeningTest {
         |          persist-credentials: false
         |      - name: Check the Gradle wrapper (see the build job)
         |        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
-        |      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
-        |        with:
-        |          distribution: temurin
-        |          java-version: '21.0.13.1+2'
+        |JDK
         |      - name: The exact JDK
         |        run: |
         |          java -version
@@ -288,6 +288,7 @@ class WorkflowHardeningTest {
         |      - uses: CHECKOUT
         |        with:
         |          persist-credentials: false
+        |JDK
         |      - name: Rehearse the publishing against a local server
         |        run: python3 -I scripts/publicar/ensayo-publicar.py
         |BUILD_TOOLS
@@ -375,6 +376,7 @@ class WorkflowHardeningTest {
         |      - uses: CHECKOUT
         |        with:
         |          persist-credentials: false
+        |JDK
         |BUILD_TOOLS
         |UNSIGNED
         |      - name: What anyone downloads is what was checked
@@ -390,6 +392,9 @@ class WorkflowHardeningTest {
         "puerta" to puertaJob, "ensayo-publicar" to ensayoPublicarJob, "publicar" to publicarJob, "comprobar-publicada" to comprobarPublicadaJob,
     ).mapValues { (_, job) ->
         job.replace(
+            "|JDK\n",
+            "|      - name: Install the JDK, with its SHA-256\n              |        run: bash scripts/jdk.sh \"¤RUNNER_TEMP/jdk\"\n",
+        ).replace(
             "BUILD_TOOLS",
             """      - name: Install the build-tools, with their SHA-256
               |        run: |
@@ -674,7 +679,7 @@ class WorkflowHardeningTest {
         assertTrue(releaseSoftAndQemu(altered("--cfg keccak_backend=\"soft\"", "")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered(" --cfg curve25519_dalek_backend=\"serial\"", "")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("cargo test --locked --release --target armv7-unknown-linux-gnueabihf", "true")).isNotEmpty())
-        assertTrue(releaseSoftAndQemu(altered("bash ../scripts/nucleo/todos-con-tests.sh ", "")).isNotEmpty())
+        assertTrue(releaseSoftAndQemu(altered("bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --release", "cargo test --locked --release")).isNotEmpty())
         assertTrue(releaseSoftAndQemu(altered("qemu-aarch64 -cpu max", "qemu-aarch64")).isNotEmpty())
         // M-5 of its review: the step still fails when a test does.
         val nombre = "- name: Tests in release, with software backends and on aarch64 and armv7 (R-C)\n"
@@ -698,8 +703,8 @@ class WorkflowHardeningTest {
         assertTrue(releaseSoftAndQemu(altered("CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=\"qemu-arm", "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=\"true")).isNotEmpty())
     }
 
-    /** Part 3, task 3.5, step 3 (R40-3): what todos-con-tests.sh, which runs the armv7 tests, says of a run made up here. */
-    @Test fun aBinaryWithNoTestFailsTheArmv7Run() {
+    /** Part 3, task 3.5, step 3 (R40-3): what todos-con-tests.sh, which runs the armv7 tests and those with canario, says of a run made up here. */
+    @Test fun aBinaryWithNoTestFailsTheRunOfTheCore() {
         val nucleo = File(repo, "nucleo")
         val tests = File(nucleo, "tests").listFiles()!!.filter { it.extension == "rs" }.map { "tests/${it.name}" }.sorted()
         val sinArnes = mapOf(
@@ -709,24 +714,59 @@ class WorkflowHardeningTest {
         // A new one without the harness needs its line in the script, and here.
         assertEquals(sinArnes.keys, Regex("""\[\[test]]\nname = "(\w+)"\nharness = false""").findAll(File(nucleo, "Cargo.toml").readText()).map { "tests/${it.groupValues[1]}.rs" }.toSet())
         fun resultado(n: Int) = "test result: ok. $n passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
-        val bueno = (listOf("unittests src/lib.rs") + tests).flatMap { listOf("     Running $it (target/x)", sinArnes[it] ?: resultado(if (it == "tests/canario.rs") 0 else 3)) } +
-            listOf("   Doc-tests clavero_nucleo", resultado(0))
-        fun corre(lineas: List<String>, codigo: Int = 0): Pair<Int, String> {
-            val p = ProcessBuilder("bash", "../scripts/nucleo/todos-con-tests.sh", "sh", "-c", "cat; exit $codigo").directory(nucleo).redirectErrorStream(true).start()
-            p.outputStream.use { it.write((lineas.joinToString("\n") + "\n").toByteArray()) }
-            val dice = p.inputStream.readBytes().decodeToString()
-            return p.waitFor() to dice
-        }
-        corre(bueno).let { (sale, dice) -> assertEquals(dice, 0, sale) }
-        assertEquals("the failure of cargo is its own", 101, corre(bueno, 101).first)
-        for (cual in listOf("src/lib.rs") + tests - "tests/canario.rs") {
-            val en = bueno.indexOfFirst { " $cual " in it }
-            for (vacio in listOf(resultado(0), "")) corre(bueno.toMutableList().also { it[en + 1] = vacio }).let { (sale, dice) ->
-                assertTrue("$cual: $dice", sale == 1 && "::error::$cual: ningún test" in dice)
+        // What each of the two runs of the CI may leave with no test, and what it says then.
+        for ((orden, vacio, dice0) in listOf(
+            Triple(listOf("--target", "armv7-unknown-linux-gnueabihf"), "tests/canario.rs", resultado(0)),
+            Triple(listOf("--features", "canario"), "tests/direcciones.rs", "direcciones: solo se mide en 32 bits"),
+        )) {
+            val bueno = (listOf("unittests src/lib.rs") + tests).flatMap { listOf("     Running $it (target/x)", if (it == vacio) dice0 else sinArnes[it] ?: resultado(3)) } +
+                listOf("   Doc-tests clavero_nucleo", resultado(0))
+            fun corre(lineas: List<String>, codigo: Int = 0): Pair<Int, String> {
+                val p = ProcessBuilder(listOf("bash", "../scripts/nucleo/todos-con-tests.sh", "sh", "-c", "cat; exit $codigo") + orden).directory(nucleo).redirectErrorStream(true).start()
+                p.outputStream.use { it.write((lineas.joinToString("\n") + "\n").toByteArray()) }
+                val dice = p.inputStream.readBytes().decodeToString()
+                return p.waitFor() to dice
             }
-            corre(bueno.filterIndexed { i, _ -> i != en && i != en + 1 }).let { (sale, dice) -> assertTrue("$cual: $dice", sale == 1 && "::error::$cual: no se ha ejecutado" in dice) }
+            corre(bueno).let { (sale, dice) -> assertEquals(dice, 0, sale) }
+            assertEquals("the failure of cargo is its own", 101, corre(bueno, 101).first)
+            for (cual in listOf("src/lib.rs") + tests - vacio) {
+                val en = bueno.indexOfFirst { " $cual " in it }
+                for (nada in listOf(resultado(0), "", "direcciones: solo se mide en 32 bits")) corre(bueno.toMutableList().also { it[en + 1] = nada }).let { (sale, dice) ->
+                    assertTrue("$cual: $dice", sale == 1 && "::error::$cual: ningún test" in dice)
+                }
+                corre(bueno.filterIndexed { i, _ -> i != en && i != en + 1 }).let { (sale, dice) -> assertTrue("$cual: $dice", sale == 1 && "::error::$cual: no se ha ejecutado" in dice) }
+            }
+            corre(bueno.map { if (it.startsWith("semillas")) "semillas: 0, sin fallos" else it }).let { (sale, dice) -> assertTrue(dice, sale == 1 && "tests/semillas.rs: ningún test" in dice) }
         }
-        corre(bueno.map { if (it.startsWith("semillas")) "semillas: 0, sin fallos" else it }).let { (sale, dice) -> assertTrue(dice, sale == 1 && "tests/semillas.rs: ningún test" in dice) }
+    }
+
+    /**
+     * Part 3, task 3.5 (P-3): what pila-entradas.sh, which both measures of the stack use, says of a list made up here: the names must be the
+     * ones it has, no more and no fewer, and both controls must go down what they go down on purpose.
+     */
+    @Test fun theMeasureOfTheStackIsBelievedOnlyWhole() {
+        fun corre(orden: String, entra: String = ""): String {
+            val p = ProcessBuilder("bash", "-c", "set -euo pipefail; source scripts/nucleo/pila-entradas.sh; $orden").directory(repo).redirectErrorStream(true).start()
+            p.outputStream.use { it.write(entra.toByteArray()) }
+            return p.inputStream.readBytes().decodeToString().trim().also { assertEquals(it, 0, p.waitFor()) }
+        }
+        val nombres = corre("nombres_de_la_pila").lines()
+        assertEquals(nombres.size, nombres.toSet().size)
+        val lineas = nombres.associateWith { "$it: 9000 a 9000; sin filtro, 9000" } +
+            mapOf("Control de 64 KiB" to "Control de 64 KiB: 65560 a 65560; sin filtro, 65560", "Control disperso" to "Control disperso: 4096 a 4096; sin filtro, 65528")
+        fun mal(de: Collection<String>) = corre("mal_la_pila \"$(cat)\" NewByteArray", de.joinToString("\n"))
+        val otra = "NewByteArray: 9000 a 9000; sin filtro, 9000"
+        assertEquals("", mal(lineas.values + otra))
+        assertTrue("falta NewByteArray" in mal(lineas.values))
+        for (n in nombres) assertTrue(n, "falta $n" in mal((lineas - n).values + otra))
+        assertTrue("sobra Otra" in mal(lineas.values + otra + "Otra: 9000 a 9000; sin filtro, 9000"))
+        assertTrue("sobra Huella" in mal(lineas.values + otra + lineas.getValue("Huella")))
+        assertTrue("no se espera" in mal(lineas.values + otra + "un dato"))
+        // The scattered one, as only the filter sees it (P-1): it is the red of the measure without it.
+        for ((que, sale) in listOf(
+            "Control disperso" to "4096 a 4096; sin filtro, 4096", "Control de 64 KiB" to "4096 a 4096; sin filtro, 65560",
+            "Control de 64 KiB" to "65560 a 65560; sin filtro, 81928", "Control de 64 KiB" to "65560 a 65560; sin filtro, 4096",
+        )) assertTrue("$que: $sale", mal((lineas + (que to "$que: $sale")).values + otra).startsWith(que))
     }
 
     /**
@@ -741,7 +781,7 @@ class WorkflowHardeningTest {
             working-directory: nucleo
             run: |
             cargo test --locked
-            cargo test --locked --features canario
+            bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --features canario
             cargo test --locked --features prueba-abort
             cargo test --locked --features prueba-campo
         """,
@@ -756,12 +796,13 @@ class WorkflowHardeningTest {
         """,
         // The audit of part 1: the passwords and the digests too, with few cases of proptest and Miri's isolation in place.
         // Part 2: the table of handles and the envelope of the vault.
+        // Part 3: the JSON of the vault and the block of the bridge.
         "Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)" to """
             working-directory: nucleo
             run: |
             set -o pipefail
             export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib flujo" "--lib formato::sobre" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
+            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib flujo" "--lib formato::sobre" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--lib boveda::" "--lib bloque::" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
             cargo +nightly-2026-11-15 miri test --locked @tests | tee "@RUNNER_TEMP/miri.txt"
             if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "@RUNNER_TEMP/miri.txt"; then
             echo "::error::Miri ran no test with «@tests»"
@@ -795,6 +836,7 @@ class WorkflowHardeningTest {
             " \"--features prueba-campo --lib campo\" " to " ",
             " \"--features prueba-campo --lib secreto\"; do" to "; do",
             "          cargo test --locked --features prueba-campo\n" to "",
+            "bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --features canario" to "cargo test --locked --features canario",
             "          set -o pipefail\n          export MIRIFLAGS" to "          export MIRIFLAGS",
             "[1-9][0-9]* passed" to "[0-9]* passed",
             "miri test --locked \$tests | tee" to "miri test --locked \$tests || true | tee",
@@ -999,7 +1041,7 @@ class WorkflowHardeningTest {
         val names = code.filter { it.startsWith("          name: ") }.map { it.trim().removePrefix("name: ") }
         if (names != downloads) problems += "downloads: $names"
         val runs = code.map { it.trim() }.filter { it.startsWith("run:") }
-        if (runs != expected.map { "run: bash scripts/emulador/$it" }) problems += "runs: $runs"
+        if (runs != listOf(jdkStep.last()) + expected.map { "run: bash scripts/emulador/$it" }) problems += "runs: $runs"
         return problems
     }
 
@@ -1025,6 +1067,17 @@ class WorkflowHardeningTest {
                 echo "::error::comprobar-so.sh ha rechazado la .so con @nombre, pero no por su marcador: @salida"
                 exit 1
                 fi
+                case "@nombre" in
+                test-rng) entradas="probarJsonLeer probarJsonArchivo" ;;
+                prueba-abort) entradas="probarAzar" ;;
+                *) entradas="" ;;
+                esac
+                for entrada in @entradas; do
+                if ! grep -q "has the test entry @entrada:" <<< "@salida"; then
+                echo "::error::comprobar-so.sh no ha visto @entrada en la .so con @nombre: @salida"
+                exit 1
+                fi
+                done
                 echo "comprobar-so.sh rechaza la .so con @nombre por su marcador, como debe."
                 done
             """,
@@ -1256,14 +1309,14 @@ class WorkflowHardeningTest {
         if (code.any { it.startsWith("     ") && Regex("""^(- )?if:""").containsMatchIn(it.trim()) }) problems += "a step with if:"
         val steps = code.filter { it.startsWith("      - ") }.map { it.trim().removePrefix("- ").substringBefore("@") }
         val expectedSteps = listOf(
-            "uses: actions/checkout", "name: Check the Gradle wrapper (see the build job)", "uses: actions/setup-java",
+            "uses: actions/checkout", "name: Check the Gradle wrapper (see the build job)", "name: Install the JDK, with its SHA-256",
             "name: Install the Rust core's toolchain and cargo-ndk", "name: Install the Android SDK and NDK, each with its SHA-256",
             "name: Get the Gradle plugins (only a failed download is tried again)",
             "name: $test", "name: Build the test app", "name: Check the test app", "uses: actions/upload-artifact",
         )
         if (steps != expectedSteps) problems += "steps: $steps"
         val uses = code.mapNotNull { Regex("""uses:\s*([^@\s]+)@""").find(it)?.groupValues?.get(1) }
-        if (uses != listOf("actions/checkout", "actions/setup-java", "actions/upload-artifact")) problems += "uses: $uses"
+        if (uses != listOf("actions/checkout", "actions/upload-artifact")) problems += "uses: $uses"
         val text = code.joinToString("\n") { it.trim() }
         for (needed in listOf(
             "run: ./gradlew :app:test${task}UnitTest --tests 'app.seguridad.${type.lowercase()}.*' --no-daemon",
@@ -1593,13 +1646,12 @@ class WorkflowHardeningTest {
             "sin_informe \"\$que\" \"\$paquete\" \"\$pid\" \"\$senal\" \"\$dropbox\"", "compile -m speed -f", "falla \"ART: no sale el resultado bueno", "[ \"\$paso\" = \"\$lleno\" ] || falla", "[ \"\$mas\" -ge 20 ] || falla", "[ \"\$pid_y_checkjni\" = \"\$pid \$checkjni\" ] || falla", "!= \"pila=0 monton=0 registro=0 app=1\" ] || falla",
             "[ \"\$app\" = \"\$cuenta\" ] || falla",
             // Part 3, task 3.5 (CS-1). The powers of ten (R73, 7) are asked for and told, never judged.
-            "[ -n \"\$potencias\" ] && [ \"\$salida\" = \"\$bien\"\$'\\n'\"\$potencias\"\$'\\nsalida 0' ] || falla ", "\ndi \"Informativo. \$potencias\"\n",
+            "[ -n \"\$potencias\" ] && [ \"\$salida\" = \"\$bien\"\$'\\n'\"\$potencias\"\$'\\nsalida 0' ] || falla ", "\ndi \"Informativo. \${potencias:-Potencias de diez: sin resultado.}\"\n[ -n \"\$potencias\" ] && ",
         )
         // Task 3.5, step 2: it judges no figure, only whether the measure can be trusted, and nothing but names and numbers reaches the log.
         needs(
-            "pila.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "for opcion in \"\" -Xcheck:jni; do", "= \$'FIN\\nsalida 0' ] || falla ",
-            "[ \"\${BASH_REMATCH[1]}\" -ge 65536 ] && [ \"\${BASH_REMATCH[2]}\" -lt 69632 ]; } || falla ", "-ge 30 ] || falla ",
-            "if grep -q -v -x -E '[[:alnum:] ,áéíóúñ]+: [0-9]+ a [0-9]+' <<< \"\$lineas\"; then falla ",
+            "pila.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\ntope=\"\${EMULADOR_ESPERA:-180}\"\nfor opcion in \"\" -Xcheck:jni; do", "ADB_TOPE=\$((tope + 30)) ", "timeout -s KILL \$tope ", "= \$'FIN\\nsalida 0' ] || falla ",
+            "\n    mal=\"\$(mal_la_pila \"\$lineas\" GetByteArrayRegion SetByteArrayRegion NewByteArray)\"\n    [ -z \"\$mal\" ] || falla ",
         )
         needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
             "adb_ shell 'rm -f /data/tombstones/*'\ndropbox=\"\$(en_dropbox)\"\nadb_ shell kill -ABRT \"\$pid\"\nsin_informe ")
@@ -1609,7 +1661,7 @@ class WorkflowHardeningTest {
         // Part 3, task 3.4: the canary. Without its needles, its controls and an end, nothing it says counts; the leaks are only told until the
         // gate of each stretch moves them to `exige`. Nothing but the lines of its result reaches the log, and no dump is left.
         needs(
-            "canario.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\nexige=\"agujas controles contaminacion cobertura claves-java\"\ninforma=\"bloqueada java\"\n",
+            "canario.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\nexige=\"agujas controles portapapeles contaminacion cobertura claves-java\"\ninforma=\"bloqueada java\"\n",
             "[ \"\$(tail -n 1 \"\$resultado\")\" = FIN ] || falla", "        *) falla \"El resultado tiene una línea que no se espera.\" ;;\n",
             "    \"VEREDICTO \$que: MAL. \"*) falla ", "        *) falla \"No hay veredicto de «\$que».\" ;;\n",
             // B-4 of its review: a list that could not be read does not say that nothing is left; I-4: a green nobody expected is said.
@@ -2021,6 +2073,7 @@ class WorkflowHardeningTest {
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
         assertTrue(emulatorScripts(without("fa0-10.sh", "for n in 1 2 3; do", "for n in 1; do")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", " cobertura claves-java\"", "\"")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "controles portapapeles ", "controles ")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "<<< \"\$listado\" || falla", "<<< \"\$listado\" || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "echo \"::warning::El canario", "true \"El canario")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "[ \"\$reservas\" = \"\${CANARIO_SIN_RESERVAS:-0}\" ] || falla", "true || falla")).isNotEmpty())
@@ -2028,8 +2081,8 @@ class WorkflowHardeningTest {
         val proveedor = Regex("""<provider[^>]*SinReservas[^>]*/>""").find(File(repo, "app/src/canario/AndroidManifest.xml").readText())
         assertTrue("its provider is not for others", "android:exported=\"false\"" in proveedor?.value.orEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$restos\" ] || falla", "[ -z \"\$restos\" ] || di")).isNotEmpty())
-        assertTrue(emulatorScripts(without("pila.sh", "-lt 69632 ]; } || falla", "-lt 69632 ]; } || di")).isNotEmpty())
-        assertTrue(emulatorScripts(without("pila.sh", "<<< \"\$lineas\"; then falla", "<<< \"\$lineas\"; then di")).isNotEmpty())
+        assertTrue(emulatorScripts(without("pila.sh", "[ -z \"\$mal\" ] || falla", "[ -z \"\$mal\" ] || di")).isNotEmpty())
+        assertTrue(emulatorScripts(without("pila.sh", " NewByteArray)", ")")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "\$'\\nsalida 0' ] || falla \"\$que: \$(grep -x -E 'Sin sitio", "\$'\\nsalida 0' ] || di \"\$que: \$(grep -x -E 'Sin sitio")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "    pulsa \"\$1\" \"\$2\"\n", "    toca \"\$2\"\n")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "falla \"Control \$n: «no encontrado»", "di \"Control \$n: «no encontrado»")).isNotEmpty())
@@ -2548,48 +2601,186 @@ class WorkflowHardeningTest {
         return steps
     }
 
-    private val jdkStep = listOf("- uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880", "with:", "distribution: temurin", "java-version: 21")
+    private val jdkStep = listOf("- name: Install the JDK, with its SHA-256", "run: bash scripts/jdk.sh \"\$RUNNER_TEMP/jdk\"")
 
-    /** P6-3 of the review of P.6: the two jobs that compile the published APK use one exact JDK, whatever image each one gets. */
+    /** P6-3 of the review of P.6: the published APK is compiled with one exact JDK, whatever image each job gets. */
     private val exactJdk = "21.0.13.1+2"
 
+    /** By name: the tools that are Java, and java itself as a word or as bin/java, not the folder or the package of the sources. */
+    private val runsJava = Regex(
+        """\./gradlew\b|\b(?:keytool|jarsigner|apksigner|sdkmanager|avdmanager|apkanalyzer|bundletool|d8|javac|jshell|jlink|jpackage)\b""" +
+            """|(?:(?<![\w./$-])|\bbin/)(?:java|jar|gradle)(?![\w./-])""",
+    )
+
+    /** Its lines and no other; its id, only where a condition uses it ([stepsWithoutId]). */
+    private fun isJdk(step: List<String>) = step - "id: jdk" == jdkStep
+
+    private val statusFunction = Regex("""\b(?:always|failure|cancelled|success)\s*\(""", RegexOption.IGNORE_CASE)
+    private val goesOnAfter = Regex("""^(?:- )?if: \$\{\{ !cancelled\(\) && steps\.([\w-]+)\.outcome == 'success' }}$""")
+
+    /** N-3: reproducir.sh with another JDK is for the gate of the tag (R72), by hand. */
+    private fun otherJdk(y: String): List<String> = lines(y).map { it.second }.filter { "otro-jdk" in it }
+
     /**
-     * 3.0, task P.4 (DP-4): one JDK, Temurin 21, wherever Gradle runs, and build says the exact one: whoever repeats the APK
-     * needs it. The step is these lines and no other, before any Gradle (m-1 of its review: another distribution, or `if: false`).
+     * B-1 of the review of the JDK: a step with cancelled(), always() or failure(), or with success() and an «or», runs although
+     * the one of the JDK failed, and then Java is the runner's. Only `!cancelled()` and the success of the step of the JDK, or of a later one that did not run without it.
+     */
+    private fun goesOnWithoutTheJdk(steps: List<List<String>>, runs: (List<String>) -> Boolean): List<String> {
+        val at = steps.indexOfFirst(::isJdk)
+        val after = mutableSetOf<String>()
+        if ("id: jdk" in steps.getOrNull(at).orEmpty()) after += "jdk"
+        return steps.drop(at + 1).mapNotNull { s ->
+            val status = s.filter { statusFunction.containsMatchIn(it) }
+            val good = status.isEmpty() || status.size == 1 && goesOnAfter.find(status.single())?.groupValues?.get(1) in after
+            if (good) s.firstNotNullOfOrNull { Regex("""^(?:- )?id: ([\w-]+)$""").find(it) }?.let { after += it.groupValues[1] }
+            if (good || !runs(s)) null else "${s.first()} goes on without the JDK: $status"
+        }
+    }
+
+    /** I-1: what the steps leave to the next ones. No PATH, and in the environment only these two names and the SDK of [sdkStep]. */
+    private fun leavesAnotherJava(job: String, s: List<String>): List<String> = s.filter { l ->
+        "GITHUB_PATH" in l ||
+            "GITHUB_ENV" in l && !(job in sdkJobs && s.first() == "- name: $sdkStepName") &&
+            !Regex("""^echo "(?:ANDROID_HOME|NUCLEO_RUSTFLAGS)=[^"]*" >> "\${'$'}GITHUB_ENV"$""").matches(l)
+    }
+
+    private val gradleFolders = listOf("", "gradle/", "app/", "jvm-check/", "jvm-check/gradle/")
+
+    /** I-1 and I-2: no file tells Gradle to run with another JDK, nor to look for one or download it. Read as Gradle does, escapes included. */
+    private fun jdkOfGradle(files: Map<String, String>): List<String> {
+        val expected = mapOf(
+            "gradle.properties" to mapOf("org.gradle.java.installations.auto-detect" to "false", "org.gradle.java.installations.auto-download" to "false"),
+            "jvm-check/gradle.properties" to mapOf("org.gradle.java.installations.auto-download" to "false"),
+        )
+        return files.keys.filter { it.endsWith("gradle-daemon-jvm.properties") } + (files.keys.filter { it.endsWith("gradle.properties") } + expected.keys).toSet().mapNotNull { f ->
+            val found = java.util.Properties().apply { load(files[f].orEmpty().reader()) }.entries.associate { "${it.key}" to "${it.value}" }.filterKeys { it.startsWith("org.gradle.java.") }
+            if (found == expected[f].orEmpty()) null else "$f: $found"
+        }
+    }
+
+    @Test fun noFileGivesGradleAnotherJdk() {
+        val files = gradleFolders.flatMap { d -> listOf("gradle.properties", "gradle-daemon-jvm.properties").map { d + it } }.filter { File(repo, it).isFile }.associateWith { File(repo, it).readText() }
+        assertEquals(emptyList<String>(), jdkOfGradle(files))
+        for (f in listOf("gradle.properties", "jvm-check/gradle.properties")) for (bad in listOf(
+            "org.gradle.java.home=/usr/lib/jvm/x", "org.gradle.java.home : /x", "org.gradle.java.\\u0068ome=/x", "org.gradle.java.installations.paths=/x",
+            "org.gradle.java.installations.auto-download=true", "org.gradle.java.installations.fromEnv=JAVA_HOME_17_X64",
+        )) assertTrue("$f $bad", jdkOfGradle(files + (f to files.getValue(f) + "\n$bad\n")).isNotEmpty())
+        for (f in listOf("gradle", "jvm-check/gradle")) assertTrue(f, jdkOfGradle(files + ("$f/gradle-daemon-jvm.properties" to "toolchainVersion=21\n")).isNotEmpty())
+        for ((f, text) in files) for (l in text.lines().filter { it.startsWith("org.gradle.java.") }) assertTrue("$f $l", jdkOfGradle(files + (f to text.replace(l, ""))).isNotEmpty())
+    }
+
+    /** The scripts that run Java, by themselves or through another one. apksigner, sdkmanager and avdmanager are Java too. */
+    private val javaScripts: Set<String> by lazy {
+        val code = File(repo, "scripts").walkTopDown().filter { it.extension in setOf("sh", "py") && it.name != "jdk.sh" }
+            .associate { f -> f.name to f.readLines().filter { !it.trimStart().startsWith("#") }.joinToString("\n") }
+        val found = code.filterValues { runsJava.containsMatchIn(it) }.keys.toMutableSet()
+        while (found.addAll(code.filterValues { text -> found.any { it in text } }.keys)) Unit
+        found
+    }
+
+    private val withoutJava = setOf("puerta", "publicar", "dependency-metadata", "nucleo")
+
+    /**
+     * R72 and R74 of the director: one JDK, the one of sdk-versions.properties, checked with its SHA-256 by scripts/jdk.sh, in every
+     * job that runs Java, before it does, also where apksigner signs with the key: never the one of the runner, which nobody
+     * checks, nor setup-java, which believes the sum of Adoptium's own API. The step is these lines and no other, once. jvm-check
+     * asks for a toolchain: Gradle does not look for others in the machine. build and reproducible say the exact one.
      */
     private fun jdk(y: String): List<String> {
         val problems = mutableListOf<String>()
         val code = lines(y).map { it.first to it.second.trim() }
-        for (job in code.mapNotNull { it.first }.toSet()) {
-            val steps = steps(y, job!!)
-            val gradle = steps.indexOfFirst { s -> s.any { Regex("""\bgradlew?\b(?![/.-])""").containsMatchIn(it) } }
-            val java = steps.withIndex().filter { (_, s) -> s.any { "setup-java" in it || "java-version" in it } }
-            val expected = if (job in listOf("build", "reproducible")) jdkStep.dropLast(1) + "java-version: '$exactJdk'" else jdkStep
-            if (java.any { it.value != expected } || java.size > 1) problems += "$job: ${java.map { it.value }}"
-            if (gradle >= 0 && (java.isEmpty() || java.first().index > gradle)) problems += "$job runs Gradle with the runner's JDK"
+        for ((job, l) in code) {
+            if (Regex("setup-java|java-version|/usr/lib/jvm|JAVA_HOME|org\\.gradle\\.java\\.home|installations\\.paths").containsMatchIn(l.replace("-Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64", ""))) problems += "$job: $l"
+            // N-2: in a step, in the `env:` of the job or in the one of the workflow.
+            if (job !in withoutJava && Regex("""\bPATH["']?\s*[=:]|\b(?:GRADLE|_?JAVA|JAVA_TOOL|JDK_JAVA)_OPT(?:S|IONS)\b""").containsMatchIn(l)) problems += "$job, another Java: $l"
+            if ("gradlew -p jvm-check" in l && "-Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false" !in l) problems += "$job looks for a JDK in the machine"
         }
+        for (job in code.mapNotNull { it.first }.toSet()) {
+            val steps = steps(y, job)
+            val runs = { s: List<String> -> !isJdk(s) && s.any { l -> runsJava.containsMatchIn(l) || javaScripts.any { it in l } } }
+            val java = steps.indexOfFirst(runs)
+            for (s in steps) leavesAnotherJava(job, s).forEach { problems += "$job leaves another Java: $it" }
+            val ours = steps.withIndex().filter { (_, s) -> s.any { "jdk.sh" in it } }
+            if (java < 0) {
+                if (ours.isNotEmpty()) problems += "$job installs a JDK and does not use it"
+                if (y == yaml && job !in withoutJava) problems += "$job does not run Java any more"
+            } else if (ours.size != 1 || !isJdk(ours.single().value) || ours.single().index > java) {
+                problems += "$job runs Java with the runner's: ${ours.map { it.value }}"
+            } else {
+                goesOnWithoutTheJdk(steps, runs).forEach { problems += "$job, $it" }
+            }
+        }
+        otherJdk(y).forEach { problems += "another JDK: $it" }
         for (job in listOf("build", "reproducible")) {
             if (step(y, job, "The exact JDK")?.map { it.trim() } != listOf("- name: The exact JDK", "run: |", "java -version", "java -version 2>> \"\$GITHUB_STEP_SUMMARY\"")) problems += "$job does not say its JDK"
         }
         return problems
     }
 
-    @Test fun everyGradleRunsOnJdk21() {
-        for ((name, y) in workflows) if (y != yaml) assertTrue(name, lines(y).none { "java-version" in it.second || "gradlew" in it.second })
+    @Test fun everyJavaIsTheOneWithTheSha256() {
+        for ((name, y) in workflows) if (y != yaml) assertTrue(name, lines(y).none { (_, l) -> "java-version" in l || "setup-java" in l || runsJava.containsMatchIn(l) || javaScripts.any { it in l } })
+        assertTrue("$javaScripts", javaScripts.containsAll(listOf("firmar.sh", "ensayo-firma.sh", "comprobar-firma.py", "comprobar-publicada.sh", "ensayo-publicar.py", "reproducir.sh", "arrancar.sh", "fa0-08.sh")))
         assertEquals(emptyList<String>(), jdk(yaml))
-        for (job in listOf("build", "reproducible", "jvm-check", "prueba-abort", "prueba-campo", "canario")) {
+        val jobs = lines(yaml).mapNotNull { it.first }.toSet() - withoutJava
+        assertTrue("$jobs", jobs.containsAll(listOf("firma", "ensayo-firma", "comprobar-firma", "comprobar-publicada", "medidas-arm64", "emulador", "emulador-16k", "emulador-subida", "emulador-campo")))
+        val setupJava = "      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880\n        with:\n          distribution: temurin\n          java-version: 21\n"
+        val run = "        run: bash scripts/jdk.sh \"\$RUNNER_TEMP/jdk\"\n"
+        for (job in jobs) {
             val at = yaml.indexOf("\n  $job:\n")
-            fun altered(from: String, to: String) = yaml.substring(0, at) + yaml.substring(at).also { assertTrue(from, from in it) }.replaceFirst(from, to)
-            val version = if (job in listOf("build", "reproducible")) "java-version: '$exactJdk'" else "java-version: 21"
-            assertTrue(job, jdk(altered("$version\n", "java-version: 17\n")).isNotEmpty())
-            if (job in listOf("build", "reproducible")) assertTrue(job, jdk(altered("$version\n", "java-version: 21\n")).isNotEmpty())
-            assertTrue(job, jdk(altered("$version\n", "java-version: |\n            21\n            17\n")).isNotEmpty())
-            assertTrue(job, jdk(altered("          $version\n", "")).isNotEmpty())
-            assertTrue(job, jdk(altered("distribution: temurin\n", "distribution: zulu\n")).isNotEmpty())
-            assertTrue(job, jdk(altered("          $version\n", "          $version\n        if: false\n")).isNotEmpty())
-            assertTrue(job, jdk(altered("      - uses: actions/setup-java@", "      - run: ./gradlew help\n\n      - uses: actions/setup-java@")).isNotEmpty())
+            val name = "      - name: Install the JDK, with its SHA-256\n" + if (job == "emulador" || job == "emulador-canario") "        id: jdk\n" else ""
+            fun refused(from: String, to: String) {
+                val rest = yaml.substring(at).also { assertTrue("$job: $from", from in it.drop(1).split(Regex("""\n  [a-z0-9-]+:\n""")).first()) }
+                assertTrue("$job: $to", jdk(yaml.substring(0, at) + rest.replaceFirst(from, to)).isNotEmpty())
+            }
+            refused(name + run, "")
+            refused(name + run, setupJava)
+            refused(name + run, name + run + "\n" + setupJava)
+            refused(name + run, "$name        if: false\n$run")
+            refused(name + run, "$name        continue-on-error: true\n$run")
+            refused(name + run, name + run.replace("\n", " || true\n"))
+            refused(name + run, "      - run: bash scripts/publicar/firmar.sh a b\n\n" + name + run)
+            refused(name + run, name + run + "\n      - run: echo \"JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64\" >> \"\$GITHUB_ENV\"\n")
+            for (bad in listOf(
+                "echo /opt/otro/bin >> \"\$GITHUB_PATH\"", "echo \"PATH=/opt/otro/bin:/usr/bin\" >> \"\$GITHUB_ENV\"", "printf 'ANDROID_HOME=x\\nX=y\\n' >> \"\$GITHUB_ENV\"",
+                "PATH=/opt/otro/bin:/usr/bin ./gradlew help", "./gradlew help -Dorg.gradle.java.home=/opt/otro",
+            )) refused(name + run, name + run + "\n      - run: $bad\n")
+            // B-1: Java although the step of the JDK failed.
+            for (bad in listOf(
+                "!cancelled()", "always()", "failure()", "Always ()", "!cancelled() || steps.jdk.outcome == 'success'", "!cancelled() && steps.jdk.outcome != 'success'",
+                "!cancelled() && steps.jdk.conclusion == 'success'", "!cancelled() && steps.otro.outcome == 'success'",
+            )) refused(name + run, name + run + "\n      - if: ${'$'}{{ $bad }}\n        run: bash scripts/publicar/firmar.sh a b\n")
+            refused(name + run, name + run + "\n      - name: Otro\n        id: otro\n        if: always()\n        run: true\n\n      - if: ${'$'}{{ !cancelled() && steps.otro.outcome == 'success' }}\n        run: java -jar x.jar\n")
+        }
+        // N-1 to N-3 of its second review: the environment of the job and of the whole workflow too, and another JDK only by hand.
+        val asked = mutableListOf<String>()
+        fun caught(what: String, y: String) { if (jdk(y).isEmpty()) asked += what }
+        for (bad in listOf("PATH: /opt/otro/bin:/usr/bin", "\"PATH\": /opt/otro/bin:/usr/bin", "JAVA_HOME: /opt/otro", "GRADLE_OPTS: -Dorg.gradle.java.home=/opt/otro", "GRADLE_OPTS: -javaagent:/opt/otro.jar", "JAVA_OPTS: -javaagent:/opt/otro.jar", "_JAVA_OPTIONS: -javaagent:/opt/otro.jar")) {
+            for (job in jobs) caught("$job $bad", yaml.replaceFirst("\n  $job:\n", "\n  $job:\n    env:\n      $bad\n"))
+            caught("the workflow $bad", yaml.replaceFirst("\nenv:\n", "\nenv:\n  $bad\n"))
+        }
+        for (job in jobs) {
+            val at = yaml.indexOf("\n  $job:\n")
+            val step = "        run: bash scripts/jdk.sh \"\$RUNNER_TEMP/jdk\"\n"
+            caught("$job success()", yaml.substring(0, at) + yaml.substring(at).replaceFirst(step, "$step\n      - if: ${'$'}{{ success() || true }}\n        run: java -jar x.jar\n"))
+        }
+        for ((name, y) in workflows) assertTrue(name, otherJdk(y).isEmpty())
+        caught("--otro-jdk", yaml.replaceFirst("\"\$RUNNER_TEMP/otra-carpeta-para-compilar\"", "\"\$RUNNER_TEMP/otra-carpeta-para-compilar\" --otro-jdk"))
+        assertEquals(emptyList<String>(), asked)
+        for (job in listOf("emulador", "emulador-canario")) {
+            val at = yaml.indexOf("\n  $job:\n")
+            val rest = yaml.substring(at).also { assertTrue(job, "&& steps.jdk.outcome == 'success' }}" in it) }
+            assertTrue(job, jdk(yaml.substring(0, at) + rest.replaceFirst(" && steps.jdk.outcome == 'success' }}", " }}")).isNotEmpty())
+        }
+        // I-1: a job without the step that begins to run Java, by any of its names.
+        for (job in withoutJava) for (bad in listOf("java Prueba", "java", "/usr/bin/java -version", "\"\$ANDROID_HOME/build-tools/37.0.0/d8\" x.jar", "d8 x.jar", "javac X.java", "jar xf x.jar", "gradle help", "x=\"\$(java Prueba)\"", "a | java Prueba")) {
+            val at = yaml.indexOf("    steps:\n", yaml.indexOf("\n  $job:\n")) + "    steps:\n".length
+            assertTrue("$job: $bad", jdk(yaml.substring(0, at) + "      - run: $bad\n\n" + yaml.substring(at)).isNotEmpty())
         }
         assertTrue(jdk(yaml.replace("          java -version\n", "")).isNotEmpty())
+        assertTrue(jdk(yaml.replace(" -Porg.gradle.java.installations.auto-detect=false", "")).isNotEmpty())
+        // The scripts do not choose one either.
+        val choosers = File(repo, "scripts").walkTopDown().filter { f -> f.isFile && f.readLines().any { !it.trimStart().startsWith("#") && Regex("/usr/lib/jvm|JAVA_HOME_|JAVA_HOME=|GITHUB_ENV|GITHUB_PATH|org[.]gradle[.]java[.]home").containsMatchIn(it) } }
+        assertEquals(listOf("jdk.sh"), choosers.map { it.name }.toList())
     }
 
     /** P6-2 of the review of P.6: whoever repeats the APK finds in the README the same versions as the CI. */
@@ -2597,6 +2788,7 @@ class WorkflowHardeningTest {
         val readme = File(repo, "README.md").readText()
         for (needed in listOf(exactJdk, "cargo install cargo-ndk --version 4.1.2 --locked", "(cd nucleo && rustup toolchain install)", "scripts/publicar/reproducir.sh")) assertTrue(needed, needed in readme)
         assertTrue("cargo install cargo-ndk --version 4.1.2 --locked" in yaml)
+        assertTrue("jdkVersion=$exactJdk" in File(repo, "sdk-versions.properties").readLines())
     }
 
     /** m-1 of the review of P.4: the bytecode stays in 17 (DP-4), whatever JDK compiles it. */

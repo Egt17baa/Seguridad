@@ -146,9 +146,12 @@ class CrateLicensesTest {
         for (name in apache) assertEquals("$name is used under Apache-2.0", "Apache-2.0", list[name])
         for (name in BSD) assertEquals("$name is under BSD-3-Clause", "BSD-3-Clause", list[name])
         assertEquals("(MIT OR Apache-2.0) AND Unicode-3.0", list["unicode-normalization"])
-        // What must not be in the .so (this list is the one of cargo tree, checkCrateLicenses): the random generator of the
-        // system, and fiat-crypto and the macros, which are in Cargo.lock and are not linked.
-        for (name in listOf("getrandom", "rand", "fiat-crypto", "curve25519-dalek-derive", "zeroize_derive")) assertTrue("$name is not in the .so", name !in list)
+        // Part 3 (O-3 of the Abogado): the random generator of the system, only as a direct dependency of the core and with no features.
+        assertTrue("getrandom is fixed", """getrandom = { version = "=0.4.4", default-features = false }""" in cargo)
+        assertEquals("getrandom is used under Apache-2.0", "Apache-2.0", list["getrandom"])
+        // What must not be in the .so (this list is the one of cargo tree, checkCrateLicenses): fiat-crypto and the macros, which are
+        // in Cargo.lock and are not linked, and the generators in user space.
+        for (name in listOf("rand", "fiat-crypto", "curve25519-dalek-derive", "zeroize_derive")) assertTrue("$name is not in the .so", name !in list)
         val bans = read("nucleo/deny.toml").substringAfter("\n[bans]\n").substringBefore("\n[")
         for (name in listOf("curve25519-dalek", "ml-kem", "poly1305", "subtle", "x-wing")) {
             assertTrue("only one version of $name", "    { crate = \"$name\", deny-multiple-versions = true }," in bans.lines())
@@ -191,6 +194,37 @@ class CrateLicensesTest {
             "unicode-normalization is used under Apache-2.0, and its data tables under Unicode-3.0 (unicode-3.0-normalization.txt). " +
                 "subtle, curve25519-dalek, ed25519-dalek and x25519-dalek are under BSD-3-Clause, each with its own notice (bsd-3-clause-*.txt); " +
                 "the one of curve25519-dalek includes the notice of The Go Authors." in notice)
+    }
+
+    /** The files under [raiz] that name the cfg that chooses the source of getrandom, by their path. */
+    private fun eligenElMotor(raiz: File): List<String> {
+        val compilado = setOf("nucleo/target", "nucleo/fuzz/target").map { File(raiz, it) }
+        val sueltos = listOf("app/build.gradle.kts", "gradle.properties").map { File(raiz, it) }
+        val dentro = listOf(".github", "gradle", "scripts", "nucleo").flatMap { dir -> File(raiz, dir).walk().onEnter { it !in compilado }.filter { it.isFile } }
+        return (dentro + sueltos).filter { it.isFile && "getrandom_backend" in it.readText(Charsets.ISO_8859_1) }.filterNot { f ->
+            // Only the comment of the review of the Abogado.
+            f == File(raiz, "scripts/nucleo/avisos-revisados.txt") && f.readLines().filter { "getrandom_backend" in it }.all { it.startsWith("#") }
+        }.map { it.relativeTo(raiz).invariantSeparatorsPath }
+    }
+
+    /**
+     * 3.0, part 3 (task 3.8; R-1 of the Abogado): nobody chooses the source of getrandom, `--cfg getrandom_backend`. The one of
+     * `rdrand` says that it is adapted from the Linux kernel, and the app takes its random bytes from the system.
+     */
+    @Test
+    fun nadieEligeElMotorDeGetrandom() {
+        assertEquals(emptyList<String>(), eligenElMotor(repo))
+        val copia = java.nio.file.Files.createTempDirectory("motor").toFile()
+        try {
+            val motor = "--cfg getrandom_backend=\"rdrand\""
+            val mal = listOf(".github/workflows/x.yml", "app/build.gradle.kts", "gradle.properties", "gradle/x.kts", "nucleo/.cargo/config.toml", "nucleo/fuzz/Cargo.toml", "scripts/nucleo/avisos-revisados.txt", "scripts/x.sh")
+            for (f in mal + "nucleo/target/x" + "nucleo/fuzz/target/x") File(copia, f).apply { parentFile.mkdirs() }.writeText(motor)
+            assertEquals(mal, eligenElMotor(copia).sorted())
+            File(copia, "scripts/nucleo/avisos-revisados.txt").writeText("# $motor")
+            assertEquals(mal - "scripts/nucleo/avisos-revisados.txt", eligenElMotor(copia).sorted())
+        } finally {
+            copia.deleteRecursively()
+        }
     }
 
     /**

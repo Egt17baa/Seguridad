@@ -16,6 +16,7 @@ import org.bouncycastle.crypto.Digest
 import org.bouncycastle.crypto.digests.Blake2bDigest
 import org.bouncycastle.crypto.digests.Blake3Digest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -48,6 +49,18 @@ class EntradasDelPuenteTest {
         assertEquals("El puente falla: una, otra más, la que falta.", linea)
         for ((nombre, _) in ENTRADAS) assertTrue(nombre, Regex("""[\p{L} ]+""").matches(nombre))
         assertEquals(ENTRADAS.size, ENTRADAS.map { it.first }.toSet().size)
+    }
+
+    /** What [comprobarPuente] asks of the core's random bytes, on ART: the .so of these tests does not have that entry. */
+    @Test
+    fun elAzarQueNoVale() {
+        var n = 0
+        assertTrue("two different", azarBien { l -> ByteArray(l) { n++.toByte() } })
+        assertFalse("zeros", azarBien { ByteArray(it) })
+        assertFalse("the same twice", azarBien { l -> ByteArray(l) { 1 } })
+        n = 0
+        assertFalse("zeros the second time", azarBien { l -> ByteArray(l) { if (n++ < 32) 1 else 0 } })
+        assertFalse("too short", azarBien { ByteArray(it - 1) { n++.toByte() } })
     }
 
     /** The ciphers, by the oracle of v2.1.2 (Bouncy Castle and javax). */

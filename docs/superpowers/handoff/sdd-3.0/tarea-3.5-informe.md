@@ -2,7 +2,7 @@
 
 24-12-2026. Rama `local/parte-3-b`, desde `e09ed02f`, con la ronda de `tarea-3.5-revision.md` y `director-parte-3-r69.md` sobre `9a1f0f3d`. El 27-12-2026 se añaden los pasos 5, 2 y 3 y lo de R73-7, con la 3.8 (etapa 1) unida: están los seis pasos.
 
-**En una línea:** la pila está medida (lo más hondo, abrir algo cifrado con X-Wing, baja unos 68 KB; con el puente, 70 624 bytes; la `ZONA` provisional sigue en 104 KiB, y se fija en la 3.12) y `PuenteSolo` llama ya a cada entrada del puente. **En ART no lo he ejecutado:** queda para la CI.
+**En una línea:** la pila está medida (lo más hondo, abrir algo cifrado con X-Wing, baja unos 68 KB; con el puente, 70 640 bytes; la `ZONA` provisional sigue en 104 KiB, y se fija en la 3.12) y `PuenteSolo` llama ya a cada entrada del puente. **En ART no lo he ejecutado:** queda para la CI.
 
 ## Qué cambia
 
@@ -169,9 +169,39 @@ Las dos de x86_64 cambian frente a `5fb8163c` por la 3.8, no por esta tarea.
 
 - `ResultadoSinSitioTest`, con el núcleo cambiado adrede para dar `INTERNO`: «el núcleo dice otra cosa: INTERNO». Antes había fallado también sin el cambio, porque el programa cargaba clases con el montón ya lleno; está corregido, y el rojo que cuenta es el de después.
 - `direcciones`, en su primera versión: `SinMemoria` en lugar de `KdfNoCabe`, porque llamaba a la autoprueba y no a la derivación.
-- `todos-con-tests.sh`, a mano y en `aBinaryWithNoTestFailsTheArmv7Run`: un binario con 0, uno que falta y uno sin su línea dan 1, y un fallo de `cargo` conserva su código.
+- `todos-con-tests.sh`, a mano y en `aBinaryWithNoTestFailsTheRunOfTheCore`: un binario con 0, uno que falta y uno sin su línea dan 1, y un fallo de `cargo` conserva su código.
 - `WorkflowHardeningTest`, porque `pila.sh` no estaba en la lista cerrada de guiones.
 - `NucleoFuenteTest` y las fijaciones nuevas de `WorkflowHardeningTest` no los he visto en rojo antes: llevan contrapruebas.
+
+## Los cuatro Bajos de la revisión de los pasos 2, 3 y 5
+
+| Hallazgo | Qué se ha hecho | Visto en rojo |
+|---|---|---|
+| P-1 | `leer(todo)` da también la palabra más honda, sin filtro, y hay un segundo control, `disperso`. Los guiones exigen los dos | El control disperso, con filtro: 4 096 bytes de los 65 536 |
+| P-2 | `PilaDelPuente.kt` y `pila-puente.c` miden las 43 entradas, también `version` y las de soltar: no hay ninguna excluida. `laPilaSeMideEnCadaEntrada`, en `CryptoInventarioTest`, lo exige en los dos | Las contrapruebas del test: la línea quitada, comentada o sin medir, y una entrada nueva |
+| P-3 | `scripts/nucleo/pila-entradas.sh`: la lista exacta de nombres y los controles, para ART y para qemu | Sin «Mensaje, abrir», «falta Mensaje, abrir»; y en `theMeasureOfTheStackIsBelievedOnlyWhole`, sin cada una |
+| P-4 | `todos-con-tests.sh` también en la ejecución con `canario`, que exige `tests/canario.rs` | Las contrapruebas de `aBinaryWithNoTestFailsTheRunOfTheCore`, con las dos órdenes |
+| Informativo | `fa0-10.sh` escribe las potencias de diez antes de que CS-1 pueda fallar | No |
+
+- **Ninguna cifra de las más hondas ha subido por quitar el filtro,** así que la `ZONA` no cambia. Las medidas nuevas no pasan de 35 KB.
+- **`#[inline(never)]`** no se toca (R75), y `pila-puente.sh` sigue a mano.
+
+**Qué he ejecutado,** con `40c510ba` unido:
+
+| Orden | Resultado |
+|---|---|
+| `cargo fmt --check`; clippy pedantic con `--all-features`, sin él, con `canario`, y en armv7 con `canario` | Sin cambios ni avisos |
+| `cargo test --locked` | 203 tests, 0 fallos; con `canario`, 221; con `prueba-abort`, 206; con `prueba-campo`, 231; en *release*, 203 |
+| `todos-con-tests.sh`, con `canario` y en armv7 con qemu | Salida 0 las dos; `tests/canario.rs` ejecuta 1 |
+| `pila-puente.sh`, en las tres ABI | Salida 0: 123 líneas en cada una |
+| `PilaDelPuente` en la JVM, con CheckJNI y sin él | Acaba bien, con las 126 líneas |
+| `:app:testDebugUnitTest`, las siete clases de siempre | 145 tests, 0 fallos |
+| `:app:testPruebaAbortUnitTest` y `:app:testCanarioUnitTest`, dirigidos | 26 y 14 tests, 0 fallos |
+| `scripts/check-cabeceras.sh` | 741 archivos con la cabecera, sin errores |
+
+- **Las cuatro `.so` dan las mismas sumas de arriba,** antes y después, y lo unido después no toca `nucleo/`.
+- **`jvm-check` entero no se ha repetido.**
+- **Fallos que salieron al probar, ya corregidos:** `mal_la_pila` salía sin decir el motivo con `set -e` y `pipefail` cuando la lista no cuadraba, y `laPilaSeMideEnCadaEntrada` no leía bien las medidas dentro de un `for` ni la macro de C.
 
 ## Sin medir
 
@@ -182,9 +212,9 @@ Las dos de x86_64 cambian frente a `5fb8163c` por la 3.8, no por esta tarea.
 
 ## Dudas para el director
 
-**Abierta: R74 dice que `#[inline(never)]` se mantiene en `anadir_tramo` y `escribir_tramo`, pero no está puesto** en ninguna parte de `nucleo/src`, y `git log -S` no lo encuentra en su historia. Que `anadir_tramo` vaya aparte lo decide hoy el compilador, y `escribir_tramo` está en línea en `flujo_lote` en x86_64 y arm64. No lo he puesto: cambiaría la `.so` publicada. ¿Se añade en la 3.12, o basta con la medida?
+Ninguna abierta. La última, el `#[inline(never)]` que R74 daba por puesto en `anadir_tramo` y `escribir_tramo` y no lo estaba, está respondida en R75: se pone en la 3.12, con `borrar_pila`.
 
-Las anteriores ya tienen respuesta. Las tres primeras están respondidas en R69-2, R69-3 y R69-4, y la cuarta, en R71 (se exige, y es trabajo de la 3.12):
+Las tres primeras están respondidas en R69-2, R69-3 y R69-4, y la cuarta, en R71 (se exige, y es trabajo de la 3.12):
 
 - **Lo que está en el marco de la entrada.** Una privada recién abierta sale del núcleo por valor y pasa por el marco de quien llama. Un `borrar_pila` llamado desde esa misma función no lo alcanza. ¿Se exige que el trabajo vaya en una función que no se ponga en línea con la que borra?
 

@@ -93,3 +93,63 @@ He quitado el árbol de trabajo y borrado todo lo descargado y compilado. No he 
 - `README.md:174`: «Ese JDK lo descarga `scripts/jdk.sh` de la *release* de Adoptium en GitHub y comprueba su SHA-256, el de `sdk-versions.properties`, antes de desempaquetarlo.» Es exacto.
 - `docs/PUBLICAR.md:212`: «…y el JDK exacto, Temurin 21.0.13.1+2, que descarga y comprueba `scripts/jdk.sh`:» Es exacto.
 - El JDK no se distribuye con Clavero.
+
+
+---
+
+# Repaso de la ronda (`6d68f0ca`)
+
+**Repaso de `6d68f0ca`: se une.** B-1, B-2, I-1 e I-2 quedan cerrados. Hay tres Informativos nuevos: son huecos del test que hoy no se dan en ningún flujo y no bloquean.
+
+## Comprobado
+
+**1. B-1, cerrado**
+- El arranque de `emulador` (`build-apk.yml:1250`) y el de `emulador-canario` (`:1677`) exigen que el JDK se instalara. En los demás trabajos, ningún paso con Java sigue si falla el JDK.
+- La regla cae con mis cambios:
+  - volver a `!cancelled()`;
+  - un arranque que depende de una descarga que corre siempre;
+  - una cadena de dos saltos en `emulador-16k`;
+  - un `if` plegado con `always()`.
+
+**2. B-2, cerrado**
+- He ejecutado `reproducir.sh` con JDK de verdad y un Gradle simulado:
+
+| JDK | Sin opción | Con `--otro-jdk` |
+|---|---|---|
+| OpenJDK de Ubuntu | Se para antes de Gradle | Sigue, y lo dice en la salida y en el resumen |
+| Temurin fijado | Sigue | Se para |
+
+- También se para con un `JAVA_HOME` roto, con la opción delante o con la opción en lugar de la carpeta.
+- El bloque del README (`:178`) y de `docs/PUBLICAR.md` (`:216`) no compila nada si `jdk.sh` falla; lo prueba `JdkFijadoTest`.
+- Ningún trabajo de la CI lleva `--otro-jdk`. Añadirlo a `reproducible` hace caer el test.
+
+**3. I-1, cerrado.** Caen los cuatro casos: `GITHUB_PATH`, `org.gradle.java.home`, `gradle-daemon-jvm.properties` y `d8` en `nucleo`. También cae `java @args` antes del JDK.
+
+**4. I-2, cerrado**
+- **Raíz:** Gradle solo ve el JDK que lo arranca, y `:app:compileDebugJavaWithJavac` (Kotlin y Java) termina bien con el OpenJDK 21 de Ubuntu.
+- **`jvm-check`:** está bien solo con `auto-download=false`. Con el Temurin arrancando Gradle, encuentra también el JDK 21 instalado y no descarga nada. La CI sigue quitando la detección por la línea de órdenes.
+
+**Tests:** 80 con JUnit directo, 0 fallos (`WorkflowHardeningTest` 40, `JdkFijadoTest` 8, `SdkFijadoTest` 11, `PublicarTest` 19 y `ReproducirTest` 2).
+
+## Informativos
+
+- **N-1. `success()` no cuenta como función de estado** (`WorkflowHardeningTest.kt:2519`). Un paso con Java y `if: ${{ success() || true }}` en `prueba-abort` deja la clase en verde. Según las reglas de Actions, ese paso correría aunque fallara el JDK. Se arregla añadiendo `success` a la expresión.
+- **N-2. `PATH` en el `env:` de un trabajo no se ve** (`:2539`). La regla solo mira los pasos; en `prueba-abort` queda en verde. En el `env:` del flujo sí cae. No he comprobado si en Actions llegaría a ganar al `PATH` de `jdk.sh`.
+- **N-3. `--otro-jdk` en otro trabajo no se ve.** En `prueba-abort` queda en verde. No afecta a la publicación, que depende de `reproducible`, y ese está fijado línea a línea. Bastaría con exigir que la opción no aparezca en ningún flujo.
+
+## Sin comprobar
+- La CI real.
+- Una compilación entera de `reproducir.sh`, con el JDK fijado o con otro.
+- `jvm-check` arrancado con un JDK que no sea el 21: aquí no hay ninguno. Que encuentre el 21 lo deduzco de la detección de arriba.
+- Las herramientas de F-Droid.
+
+He quitado mi copia y borrado lo descargado. No he hecho *commits*, *push* ni lanzado la CI.
+
+## Revisión experto-seguridad-cripto
+Ningún paso con Java corre sin el JDK comprobado. La puerta de R72 no puede compararse por error con el mismo JDK. `firma` y `publicar` no cambian en esta ronda.
+
+## Revisión Ingeniero Móvil Senior
+La raíz compila con el JDK de quien la arranca, sin buscar ni descargar otro. No cambian el código de la app, las dependencias ni el manifiesto.
+
+## Textos para el Abogado Digital (revisión final)
+Ninguno nuevo. En el README y en `docs/PUBLICAR.md` solo cambia el bloque de órdenes.
