@@ -761,12 +761,13 @@ class WorkflowHardeningTest {
         """,
         // The audit of part 1: the passwords and the digests too, with few cases of proptest and Miri's isolation in place.
         // Part 2: the table of handles and the envelope of the vault.
+        // Part 3: the JSON of the vault and the block of the bridge.
         "Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)" to """
             working-directory: nucleo
             run: |
             set -o pipefail
             export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib flujo" "--lib formato::sobre" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
+            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib flujo" "--lib formato::sobre" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--lib boveda::" "--lib bloque::" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
             cargo +nightly-2026-11-15 miri test --locked @tests | tee "@RUNNER_TEMP/miri.txt"
             if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "@RUNNER_TEMP/miri.txt"; then
             echo "::error::Miri ran no test with «@tests»"
@@ -1030,6 +1031,17 @@ class WorkflowHardeningTest {
                 echo "::error::comprobar-so.sh ha rechazado la .so con @nombre, pero no por su marcador: @salida"
                 exit 1
                 fi
+                case "@nombre" in
+                test-rng) entradas="probarJsonLeer probarJsonArchivo" ;;
+                prueba-abort) entradas="probarAzar" ;;
+                *) entradas="" ;;
+                esac
+                for entrada in @entradas; do
+                if ! grep -q "has the test entry @entrada:" <<< "@salida"; then
+                echo "::error::comprobar-so.sh no ha visto @entrada en la .so con @nombre: @salida"
+                exit 1
+                fi
+                done
                 echo "comprobar-so.sh rechaza la .so con @nombre por su marcador, como debe."
                 done
             """,

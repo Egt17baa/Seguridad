@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.nucleo
 
+import java.nio.BufferOverflowException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -35,7 +36,19 @@ internal object Bloque {
         b.putInt(partes.size)
         for (p in partes) {
             b.putInt(p.largo.toInt())
-            p.poner(b)
+            // Each part only has the room it was measured with: a text can have changed since then, to more or to less.
+            b.limit(b.position() + p.largo.toInt())
+            val cabe = try {
+                p.poner(b)
+                !b.hasRemaining()
+            } catch (_: BufferOverflowException) {
+                false
+            }
+            if (!cabe) {
+                bloque.fill(0)
+                malo()
+            }
+            b.limit(bloque.size)
         }
         return bloque
     }
@@ -46,7 +59,7 @@ internal object Bloque {
      */
     fun leer(bloque: ByteArray, cuantas: Int): List<ByteBuffer> {
         val b = ByteBuffer.wrap(bloque).order(ByteOrder.LITTLE_ENDIAN)
-        if (b.remaining() < Int.SIZE_BYTES || b.getInt() != cuantas) malo()
+        if (cuantas < 0 || b.remaining() < Int.SIZE_BYTES || b.getInt() != cuantas) malo()
         val partes = ArrayList<ByteBuffer>()
         repeat(cuantas) {
             val largo = if (b.remaining() < Int.SIZE_BYTES) -1 else b.getInt()

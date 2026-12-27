@@ -64,8 +64,15 @@ internal fun comprobarPuente(paso: (String) -> Unit): String {
     paso(PASO_EXCEPCIONES)
     if (codigo(5) != Codigo.SIN_MEMORIA) mal += "OutOfMemoryError pendiente"
     if (codigo(6) != Codigo.INTERNO) mal += "otra excepción pendiente"
+    if (!azarBien(NucleoNativo::probarAzar)) mal += "azar"
     paso(PASO_FIN)
     return if (mal.isEmpty()) PUENTE_BIEN else PUENTE_MAL + mal.joinToString() + "."
+}
+
+/** Part 3, task 3.8: whether the core gets its random bytes from Android: two calls, different and neither of them zeros. */
+internal fun azarBien(pide: (Int) -> ByteArray): Boolean {
+    val dos = List(2) { pide(32) }
+    return dos.all { b -> b.size == 32 && b.any { it != 0.toByte() } } && !dos[0].contentEquals(dos[1])
 }
 
 /** Whether [f] ends in the core's SIN_MEMORIA or in the error of ART. */

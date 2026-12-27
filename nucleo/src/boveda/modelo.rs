@@ -5,13 +5,13 @@
 //!
 //! Ningún tipo tiene `Debug` ni `Clone`. Los textos se ponen a cero al soltarse; los números y las listas los borra el asignador.
 
-use zeroize::Zeroizing;
-
+use super::json_leer::Cadena;
 use super::texto::Texto;
 use crate::formato::sobre::Campos;
 
-/// El archivo de la bóveda, sin abrir (`VaultFile`).
-pub(crate) struct Archivo {
+/// El archivo de la bóveda, sin abrir (`VaultFile`). Su Base64 no está mirado: cada uno se decodifica al pedirlo, en su sitio del
+/// orden de abrir, con `sal`, `envuelta` y `datos` (R73).
+pub(crate) struct Archivo<'a> {
     /// `format`, en UTF-8.
     pub(crate) formato: Vec<u8>,
     /// 0 si el archivo no la dice.
@@ -20,17 +20,16 @@ pub(crate) struct Archivo {
     pub(crate) kdf: (i32, i32, i32),
     /// El texto Base64 de la sal tal como viene: va así en los datos asociados, y dos textos pueden dar la misma sal.
     pub(crate) sal_texto: Vec<u8>,
-    pub(crate) sal: Vec<u8>,
-    /// La clave de los datos, envuelta (`wrappedKey`). Se abre en su sitio, y por eso va en el tipo que se borra.
-    pub(crate) envuelta: Zeroizing<Vec<u8>>,
-    /// Los datos sellados (`data`). También se abren en su sitio.
-    pub(crate) datos: Zeroizing<Vec<u8>>,
+    /// El de la clave de los datos, envuelta (`wrappedKey`): se vuelve a escribir tal como viene.
+    pub(crate) envuelta_texto: Vec<u8>,
+    /// El de los datos sellados (`data`), prestado del archivo.
+    pub(super) datos_texto: Cadena<'a>,
     /// `masterCheckedAt`.
     pub(crate) revisada: i64,
     pub(crate) revision: i64,
 }
 
-impl Archivo {
+impl Archivo<'_> {
     /// Los campos a la vista, para abrirlo ([`crate::formato::sobre`]).
     pub(crate) fn campos(&self) -> Campos<'_> {
         Campos {
@@ -378,3 +377,57 @@ enumerado!(
         Gris = "GRAY",
     }
 );
+
+#[cfg(test)]
+mod tests {
+    use super::{ClaseCampo, Color, FormatoNotas, Orden, Tipo};
+
+    /// Los nombres del JSON, todos: una errata en uno, y una bóveda con una sola entrada de ese tipo no abriría.
+    /// `losEnumeradosDeLaApp`, en Kotlin, los compara con los de la 2.1.2.
+    #[test]
+    fn los_nombres_de_los_enumerados() {
+        fn son<T: Copy + PartialEq + core::fmt::Debug>(
+            todos: &[T],
+            nombre: fn(T) -> &'static str,
+            de: fn(&str) -> Option<T>,
+            nombres: &str,
+        ) {
+            let hay: Vec<_> = todos.iter().map(|&t| nombre(t)).collect();
+            assert_eq!(hay.join(" "), nombres);
+            for &t in todos {
+                assert_eq!(de(nombre(t)), Some(t));
+            }
+            assert_eq!(de(""), None);
+        }
+        son(
+            Tipo::TODOS,
+            Tipo::nombre,
+            Tipo::de,
+            "LOGIN SEED NOTE TOTP IDENTITY CONTACT CARD WIFI LICENSE PASSPORT",
+        );
+        son(
+            ClaseCampo::TODOS,
+            ClaseCampo::nombre,
+            ClaseCampo::de,
+            "TEXT HIDDEN NUMBER DATE",
+        );
+        son(
+            FormatoNotas::TODOS,
+            FormatoNotas::nombre,
+            FormatoNotas::de,
+            "PLAIN LIMITED",
+        );
+        son(
+            Orden::TODOS,
+            Orden::nombre,
+            Orden::de,
+            "NAME UPDATED CREATED USED",
+        );
+        son(
+            Color::TODOS,
+            Color::nombre,
+            Color::de,
+            "RED ORANGE YELLOW GREEN TEAL BLUE PURPLE GRAY",
+        );
+    }
+}
