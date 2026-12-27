@@ -18,7 +18,8 @@
 # 4. The bridge on ART (Z2-1 and Z2-2 of the audit of part 2), without and with CheckJNI: the heap full, and an exception
 #    pending when the core throws its own. Then its control, without what fixes Z2-1.
 # 5. CS-1: with no room in the heap for a result of the core, Kotlin gets SIN_MEMORIA and no other code.
-# 6. For information only: whether the report comes back with debug.ignoreappsignalhandler, for who debugs.
+# 6. R81: copies with files, written and read by the app's own code, come back the same; on Android 13 its Deflater broke them.
+# 7. For information only: whether the report comes back with debug.ignoreappsignalhandler, for who debugs.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
@@ -26,6 +27,7 @@ apk="${1:?uso: fa0-10.sh <apk de prueba-abort>}"
 paquete="io.github.egt17baa.clavero.pruebaabort"
 fuente="app/src/pruebaAbort/java/app/seguridad/pruebaabort/InformeDeCierre.kt"
 sin_sitio="app/src/pruebaAbort/java/app/seguridad/pruebaabort/ResultadoSinSitio.kt"
+las_copias="app/src/pruebaAbort/java/app/seguridad/pruebaabort/CopiaIdaYVuelta.kt"
 leer="$(texto_de LEER "$fuente")"
 control="$(texto_de PROVOCAR_CONTROL "$fuente")"
 sin_pulsar="$(texto_de SIN_PULSAR "$fuente")"
@@ -272,6 +274,13 @@ potencias="$(grep -x -E 'Potencias de diez: [[:alnum:] ,-]+\.' <<< "$salida" || 
 # R73, 7: `10.0.pow(n)` against its literal. A difference fails nothing; it goes to §2.2 of the plan of part 3. Before CS-1 can fail.
 di "Informativo. ${potencias:-Potencias de diez: sin resultado.}"
 [ -n "$potencias" ] && [ "$salida" = "$bien"$'\n'"$potencias"$'\nsalida 0' ] || falla "$que: $(grep -x -E 'Sin sitio para el resultado, el núcleo dice otra cosa: [[:alpha:]_ ]+\.' <<< "$salida" || echo "sin resultado"). $(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida")."
+di "$bien"
+
+# R81: another process (CopiaIdaYVuelta, pruebaAbort), without the core.
+que="Las copias con adjuntos"
+bien="$(texto_de COPIAS_BIEN "$las_copias")"
+salida="$(ADB_TOPE=$((ESPERA + 30)) adb_ shell "rm -rf /data/local/tmp/copias && mkdir /data/local/tmp/copias && CLASSPATH=$instalado timeout -s KILL $ESPERA app_process64 -Xmx$memoria / app.seguridad.pruebaabort.CopiaIdaYVuelta /data/local/tmp/copias 2> /dev/null; echo \"salida \$?\"; rm -rf /data/local/tmp/copias" | tr -d '\r')" || true
+[ "$salida" = "$bien"$'\nsalida 0' ] || falla "$que: $(grep -x -E 'Las copias con adjuntos no vuelven iguales: [[:alnum:]áéíóúñ ,.]+\.' <<< "$salida" || echo "sin resultado"). $(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida")."
 di "$bien"
 
 # For information only, in a subshell: nothing here fails the run.
