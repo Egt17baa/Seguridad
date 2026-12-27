@@ -1,0 +1,115 @@
+# Informe: tarea 3.10 (los límites, el historial y la papelera)
+
+Árbol `/home/user/clavero-parte-3r`, rama `local/parte-3-r`, encima de `47bd7557` (trae la 3.7, la 3.9 y la entrada de Gradle). Sin subir.
+
+- `42a6e5a0`: el código y sus tests. El siguiente solo marca los tests que Miri salta por lentos, y el último es este informe.
+
+**Resultado:** hecha. En 5 000 secuencias de cambios al azar, el núcleo deja el mismo JSON que la 2.1.2 o dice el mismo límite. Las `.so` publicadas no cambian. Hay **una elección para confirmar**, abajo; ninguna contradicción entre el plan y el oráculo.
+
+## Qué cambia
+
+Nada de esto lo llama todavía la app. Lo llamará la sesión (3.11).
+
+| Archivo | Qué |
+|---|---|
+| `nucleo/src/boveda/limites.rs:107` | `ajustar` (`fittedForSave`): recorta el historial y mira los límites |
+| … `:48` | `Limite`, con un número fijo por texto de la 2.1.2 |
+| … `:217`, `:254` | las 20 versiones y los 64 KiB de cada entrada; después, las más viejas de toda la bóveda hasta que quepa |
+| … `:280` | lo recortado va a huecos nuevos. Las entradas que había no se tocan, y si algo falla los huecos quedan libres |
+| … `:339` | qué entradas no se miran: las del mismo hueco y las que solo cambian de sitio |
+| … `:410` | carpetas, vistas, colores y nombre (`checkStructure`) |
+| … `:478` | `vaciar_caducadas` (`purgedTrash`) |
+| `nucleo/src/boveda/historial.rs:18` | `con_version` (`withVersion`) |
+| … `:63`, `:71` | la fecha de la contraseña (`frozenPasswordMark`, `lastPasswordChange`) |
+| `nucleo/src/boveda/modelo.rs:72`, `:244`, `:273`, `:354` | `Estado`; copiar una entrada y compararla, campo a campo |
+| `nucleo/src/boveda/json_escribir.rs:39` | medir sin escribir |
+| `nucleo/src/boveda/texto.rs:50`, `:56` | copiar un texto y saber si dos son iguales |
+| `nucleo/src/jni/mod.rs:821`, `NucleoNativo.kt` | `probarReglas`, solo con `test-rng` |
+| `comprobar-so.sh`, `build-apk.yml`, `NucleoFuenteTest`, `WorkflowHardeningTest` | `probarReglas`, en la lista de entradas que no pueden estar en la `.so` publicada |
+| `LimitesDiferencialTest.kt` | 3 tests contra la 2.1.2 |
+
+No hay `unsafe` nuevo fuera de registrar `probarReglas`, ni dependencias ni avisos apagados.
+
+## Cómo va
+
+- **Se decide todo antes de copiar nada.** Se mide, se eligen las versiones que se van, se miran los límites y solo entonces se copian las entradas recortadas.
+- **Cada versión se mide una vez** (RT-29), y las que sobran de 20, ninguna. El tamaño de la bóveda sale de sumar lo medido, sin volver a escribirla.
+- **Los números de `Limite`** van del 1 al 13 en el orden de los textos de `VaultLimits.kt`, y el test de Kotlin los fija. El 0 queda para «sin detalle». El 6, `HISTORY_TOO_BIG`, no existe en Rust: el historial se recorta antes de mirarlo. El diferencial comprueba que tampoco sale en Kotlin.
+
+## Qué he ejecutado
+
+| Orden | Resultado |
+|---|---|
+| `cargo fmt --check` (núcleo y *fuzzing*) | bien |
+| `cargo clippy --locked --all-targets … -D warnings -W clippy::pedantic`, con todas las *features*, sin ellas y con cada una | sin avisos |
+| `cargo test --locked` | 240 de la biblioteca; con `--all-features`, 289; con `test-rng`, 240; en *release*, 240; semillas, 53. 0 fallos |
+| `qemu`, `boveda::` y semillas | aarch64, 69; armv7, 69; 0 fallos |
+| Miri, `--lib boveda::` | 54 bien y 15 saltados por lentos, en dos tandas. Los de los límites que salta no los prueba Miri, tampoco `ajustar_sin_memoria_en_cada_reserva`, que sí corre entero en los demás; y los extremos del reloj van con 3 horas en vez de 8 |
+| `:app`, tests dirigidos | BUILD SUCCESSFUL; `LimitesDiferencialTest` 3, 0 fallos |
+| `./gradlew -p jvm-check test`, entero | BUILD SUCCESSFUL, 3 277 tests, 0 fallos |
+| `scripts/check-cabeceras.sh` | bien (747) |
+| `comprobar-so.sh` con las tres `.so` de *release* | OK las tres; ninguna lleva `probarReglas`. Con una de `test-rng` la rechaza y la nombra |
+
+**Las `.so` de *release*,** idénticas a las de `10391340` en las tres ABI:
+
+| ABI | SHA-256 |
+|---|---|
+| arm64-v8a | `085ac6dd985158edbc1d67df6bb1647fc6533fff7d546560538e4ad457445fd4` |
+| armeabi-v7a | `750e3c591ffba61751269c578c1fca87ed1eeae708107d6b86d896df805e0d26` |
+| x86_64 | `38c16854741409c601eacb2ce6c7bf52b043c4b83d608732b9bd19ae9837dee6` |
+
+No ejecutado: nada en ART ni en un móvil. No hay *fuzzing* nuevo, porque el plan no lo pide aquí. No he medido lo que tarda ni la memoria con 24 MiB.
+
+## El diferencial
+
+- **5 000 secuencias** de tres cambios, siempre las mismas, desde bóvedas al borde de cada límite: 64 KiB por entrada, 20 versiones, 64 KiB de historial, campos, carpetas, vistas, colores y nombre. Los cambios incluyen ids repetidos, entradas releídas enteras (como con `reemplazarDatosTemporal`) y bóvedas que ya pasaban de un límite.
+- El test falla si alguno de los doce límites, o alguno de los demás resultados, sale menos de 20 veces.
+- **El tope de la bóveda** se prueba en las secuencias con uno pequeño, que se pasa por la entrada de prueba, contra `fitted(limit)`. Con los 24 MiB de verdad van ocho casos aparte: uno menos, justos, uno más y 30 000 más, con historial y sin él.
+- **La papelera,** además, con todas las combinaciones de once horas, extremos de `i64` incluidos.
+- Uno de cada diez casos va también contra el Kotlin de la app, que importar usa hasta la parte 5. Los de la papelera en los extremos, todos.
+
+## Lo que he visto en rojo
+
+Esta vez los tests fueron antes que el código.
+
+- **Rust:** con las funciones vacías fallaron los 26 tests que había. 25, por su razón. `ajustar_sin_memoria_en_cada_reserva` fallaba por un error del propio test, que arreglé; sin el código que libera los huecos, cae por lo suyo.
+- **Kotlin:** los 3, con una `.so` compilada con las funciones vacías. La ejecuté después de escribir el código, porque la primera vez el test no compilaba.
+- **45 cambios en el código, uno a uno:** caen todos. En la primera pasada vivían 11. Para tres faltaban tests, y están puestos (el desempate de dos versiones con la misma fecha, el mismo hueco con el id repetido y las carpetas en orden inverso). Uno de los cambios no cambiaba nada y lo sustituí. Los otros siete eran un fallo de la pasada, que compartía directorio con otra compilación: repetida entera y sola, caen.
+- `que_es_lo_mismo`, `iguales` y `se_copia` se escribieron después de su código. Los dos primeros caen con los cambios anteriores; a `se_copia` no lo he visto caer.
+
+## Para el director
+
+- **`Texto::igual`, para confirmar.** Comparar dos entradas compara sus contraseñas. El plan no dice cómo, y la 2.1.2 usa `==`. La decisión (b) de la 1.4.0 pide tiempo constante, así que un texto se recorre entero aunque la primera letra ya no sea igual. Sí se nota el largo y qué campo es el primero que cambia. Los dos lados son siempre de la misma bóveda abierta.
+
+## Para la 3.11
+
+- **`Estado` lleva solo `orden` y `organizacion`.** `sobre` y `revision` los añade la sesión, que es donde se define `Sobre`.
+- **`NoAjusta` tiene un caso más que el plan, `Interno`:** un índice que no lleva a ninguna entrada. No debe pasar.
+- **Los huecos:** `ajustar` y `vaciar_caducadas` ocupan primero los libres. Los que dejan de usar los dos estados los libera la sesión al confirmar o descartar.
+- **La memoria:** solo se copian las entradas que se recortan. En el peor caso, una bóveda en la que se recortan todas, están las dos versiones a la vez hasta confirmar. Conviene que la medida de los 24 MiB lo incluya.
+- `vaciar_caducadas` da cuántas ha quitado y si se la ha saltado: lo que piden `sucesos[1]` y `sucesos[2]`.
+
+## Revisión experto-seguridad-cripto
+
+- Nada se pierde sin querer: solo se quita historial, y si falta memoria el estado queda como estaba (`limites.rs:280`), comprobado en cada reserva y no en una muestra.
+- La papelera recibe su marca, nunca la de la huella (`limites.rs:478`), y no se salta dos veces seguidas.
+- Las copias van en los mismos tipos que se borran al soltarse, también en los caminos de error (`lo_que_no_se_guarda_se_borra`).
+- No cambia ningún formato, primitiva ni texto.
+
+## Revisión Ingeniero Móvil Senior
+
+- Una firma nativa nueva, `probarReglas`, que no está en la `.so` de *release*.
+- Los límites, las fechas y el orden son los de hoy, así que una bóveda vieja que pasa de un límite se sigue guardando.
+- `LimitesDiferencialTest` tarda alrededor de minuto y medio, casi todo en las secuencias.
+
+## Revisión Doctor Rust PhD
+
+- Sin recursión ni `Box`. Toda reserva que depende de los datos pasa por `reservar`.
+- Se ordena sin reservar: el orden estable de la biblioteca reserva y, sin memoria, cierra el proceso. El desempate va en la clave (`limites.rs:233`).
+- Las restas de horas dan la vuelta (`limites.rs:484`, `:505`). Con `overflow-checks`, una normal sería un *panic*.
+- Copiar y comparar una ficha nombra todos sus campos: uno nuevo no compila hasta que se decide qué hacer con él.
+- Las carpetas se recorren por índices, 500 por 500 pasos como mucho.
+
+## Textos para el Abogado Digital (revisión final)
+
+Ninguno. No hay textos visibles nuevos.
