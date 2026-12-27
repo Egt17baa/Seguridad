@@ -966,3 +966,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **N-1 a N-3 del JDK, cerrados y unidos** (`9298c7d1`).
 - **Rust sobre la unión de la 3.8:** `fmt` y los dos `clippy`, limpios; 211, 229, 214, 239 y 211 tests (normal, `canario`, `prueba-abort`, `prueba-campo` y `test-rng`), sin fallos.
 - **La 3.5, cerrada y unida** (`620c253b`): el tope de `pila.sh`, a 180 s, y Q-1. Su autor empieza la **3.6** (las listas de orden, las copias de cada 2.x y las medidas de partida). `jvm-check` entero de estas uniones, en cola.
+- **R76, punto 2, hecho en Android 13** (`0afd7a88`, en `local/parte-3-a`, sin unir): el control del `Parcel`, 3 de 3; la copia real de la contraseña en UTF-8 salió en la 3.ª pasada, y todas llevan la cabecera y el final de un `Parcel` de `ClipData`. Veredicto nuevo, `portapapeles`, exigido. I-1 del repaso de la 3.4, cerrada. En revisión; falta Android 16, en la CI, antes de la 3.13.
