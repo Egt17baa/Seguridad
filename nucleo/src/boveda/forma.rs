@@ -126,7 +126,8 @@ impl Nivel {
 
 /// Lo contado hasta ahora.
 struct Cuenta {
-    /// Lo reservado. Solo crece: lo que una clave repetida sustituye también cuenta.
+    /// Lo reservado. Solo crece: lo que una clave repetida sustituye también cuenta. Es un límite con nombre (R80): con muchísimas
+    /// claves repetidas, que ninguna versión escribe, puede rechazar una copia que la 2.1.2 acepta.
     bytes: u64,
     /// Lo más que se ha tenido además, y solo un momento: la lista vieja mientras se copia a la nueva. Los índices con los que se
     /// quitan las etiquetas repetidas ocupan siempre menos que esa lista o, si no ha crecido, que [`MARCOS`].
@@ -252,8 +253,9 @@ pub(crate) fn contar(json: &[u8]) -> Result<u64, Codigo> {
         niveles: [Nivel::nuevo(false, Que::Otro); PROFUNDIDAD],
         abiertos: 0,
     };
-    // El último texto, que ante unos dos puntos es el nombre.
+    // El último texto, que ante unos dos puntos es el nombre, y si lleva un `\`. Se mira una vez: puede haber muchos dos puntos.
     let mut ultimo: &[u8] = b"";
+    let mut con_barra = false;
     let mut i = 0;
     while let Some(&b) = json.get(i) {
         let desde = i;
@@ -262,6 +264,7 @@ pub(crate) fn contar(json: &[u8]) -> Result<u64, Codigo> {
             b'"' => {
                 i = fin_del_texto(json, i);
                 ultimo = &json[desde + 1..i.min(json.len())];
+                con_barra = ultimo.contains(&b'\\');
                 i += 1;
                 c.valor();
                 let sigue = json.get(i..).unwrap_or_default().trim_ascii_start();
@@ -281,7 +284,7 @@ pub(crate) fn contar(json: &[u8]) -> Result<u64, Codigo> {
             b'}' | b']' => c.cierra(),
             b':' => {
                 if let Some(n) = c.dentro().filter(|n| n.objeto) {
-                    if n.que != Que::Colores && ultimo.contains(&b'\\') {
+                    if n.que != Que::Colores && con_barra {
                         return Err(Codigo::CopiaConMalaForma);
                     }
                     n.campo = n.que.campo(ultimo);
@@ -404,6 +407,36 @@ mod tests {
         let muchas = iguales(10_001, &entrada(0, ""));
         assert_eq!(da(&boveda(&muchas)), Ok(()));
         assert_eq!(da(&format!("[{muchas}]")), Ok(()));
+    }
+
+    /// El tope, con su número: los demás tests lo usan por su nombre y lo seguirían si cambiara.
+    #[test]
+    fn el_tope_del_arbol() {
+        assert_eq!(ARBOL, 274_726_912);
+    }
+
+    /// M-1 de la revisión de la 3.9: cada byte se mira un número fijo de veces. Un texto de 500 kB y, detrás, otro tanto de cada
+    /// signo, en objetos y listas que no llegan a 10 000 miembros.
+    #[test]
+    #[cfg_attr(miri, ignore = "1 MB")]
+    fn un_texto_largo_no_cuesta_el_cuadrado() {
+        let largo = "x".repeat(500_000);
+        for mas in [":", "\":\":", ",", " ", "1 ", "\"\" ", "[]", "{}"] {
+            for (abre, cierra) in [("{", "},"), ("[", "],")] {
+                let uno = format!("{abre}{}{cierra}", mas.repeat(9_000));
+                let muchos = uno.repeat(500_000 / uno.len() + 1);
+                let json = format!(r#"{{"zz":["{largo}",{muchos}1]}}"#);
+                let desde = std::time::Instant::now();
+                assert_eq!(da(&json), Ok(()), "{abre}{mas}");
+                // El lector, que va después, tampoco. La mayoría no son JSON.
+                let _ = leer_datos(json.as_bytes(), 4);
+                assert!(
+                    desde.elapsed().as_secs() < 2,
+                    "{abre}{mas}: {:?}",
+                    desde.elapsed()
+                );
+            }
+        }
     }
 
     /// Lo contado, exacto: cada entrada, su sitio en el orden, sus versiones y dos bytes por letra.

@@ -5,7 +5,7 @@
 - `8a92a6a7`: el *commit* corto de la 3.8 (B-1, I-1 e I-2 de su revisión).
 - `0e7729bd`: la forma de una copia. El siguiente, un test que en ARM de 32 bits esperaba lo que no era, y este informe.
 
-**Resultado:** hecha. Ninguna de las formas medidas a 24 MiB pasa del tope: la que más reserva se queda en 229,6 MB de 274,7, así que no hace falta encoger la `Entrada`. La `.so` publicada no cambia. Hay **tres puntos para el director**, abajo.
+**Resultado:** hecha. Ninguna de las formas medidas a 24 MiB pasa del tope: la que más reserva se queda en 229,6 MB de 274,7, así que no hace falta encoger la `Entrada`. La `.so` publicada no cambia. Había **tres puntos para el director**, abajo; los contesta R80, conforme con los tres. Los arreglos de la revisión, al final.
 
 ## Qué cambia
 
@@ -31,7 +31,7 @@ No hay `unsafe` nuevo en el núcleo, dependencias ni avisos apagados. En `nucleo
 
 ## La memoria, medida
 
-24 MiB y 4 KiB de datos (lo más que puede tener una copia), con ids distintos de tres letras. «Reservado» lo mide el asignador al leer; «contado» es lo que dice `forma.rs`. Tope: 274 726 912 bytes.
+24 MiB y 4 KiB de datos, lo más que la app acepta al importar. Antes de mirar eso, en crudo caben más: 24,75 MiB en un `.sgbak` y unos 30 en un JSON suelto (I-3 de la revisión). Con ids distintos de tres letras. «Reservado» lo mide el asignador al leer; «contado» es lo que dice `forma.rs`. Tope: 274 726 912 bytes.
 
 | Forma | Entradas | Reservado | Contado |
 |---|---|---|---|
@@ -79,7 +79,7 @@ El código se escribió antes que sus tests, así que cada rojo es quitando desp
 
 - Con `comprobar_forma` vacía caen los cinco tests de Rust que había entonces y cinco de los seis de Kotlin. El sexto, `ningunaCopiaBuenaSeRechaza`, cae si la lista de entradas tiene tope.
 - Sin contar antes las entradas, o las versiones, cae `las_entradas_y_las_versiones_justas` y la medida de 24 MiB pasa de lo contado o del tope.
-- 24 cambios más en `forma.rs`, uno a uno (cada tope con uno de más o de menos, la lista vieja, el primer hueco de 4, cada clave repetida, la versión 3, los escapes, lo que ocupa cada cosa): caen todos.
+- 24 cambios más en `forma.rs`, uno a uno (cada tope con uno de más o de menos, la lista vieja, el primer hueco de 4, cada clave repetida, la versión 3, los escapes, lo que ocupa cada cosa): caen todos. Falta uno que aquí no se probó: ningún test fijaba el número de los 262 MiB (B-1, abajo).
 - De la 3.8 (B-1): sin el `name` de la bóveda cae `jsonComoElOraculo` con `VaultData.name`; sin `tags` y sin `folderId` del filtro, con `EntryFilter.tags` y `EntryFilter.folderId`.
 
 **Un fallo mío, arreglado:** mis primeros tests reservaban tanto que el registro del asignador se llenaba y el test del canario `no_se_encuentra_a_si_mismo_y_ve_una_copia`, que corre a la vez, fallaba 6 de 40 veces. Ahora, 0 de 60.
@@ -94,7 +94,7 @@ El código se escribió antes que sus tests, así que cada rojo es quitando desp
 ## Para el director
 
 1. **El tope no cuenta lo que Android redondea en cada bloque.** El plan pide lo que se reserva, y eso se mide. Pero un texto de una letra pide 2 bytes y, por lo que sé de su asignador, ocupa unos 32. Calculado, no medido: las entradas con 10 etiquetas pasarían de 220 MB a unos 290. Contarlo rechazaría copias que hoy se aceptan, así que no lo cuento. Propongo medirlo en la puerta 1, con la bóveda de 24 MiB.
-2. **Queda un caso, solo a mano, en que el núcleo rechazaría lo que hoy se acepta.** Haría falta una exportación JSON como las de la 1.0 (hasta 40 MiB, no una `.sgbak`) con unas 381 000 entradas mínimas y, además, entre unas 440 000 y 530 000 claves `tags` repetidas. Es porque cuento también lo que una clave repetida sustituye. Calculado, no probado. Ninguna versión lo escribe. Propongo dejarlo como límite con nombre.
+2. **Queda un caso, solo a mano, en que el núcleo rechazaría lo que hoy se acepta.** Haría falta una exportación JSON como las de la 1.0 (hasta 40 MiB, no una `.sgbak`) con unas 381 000 entradas mínimas y, además, entre unas 440 000 y 530 000 claves repetidas. La revisión lo ha probado, y es más amplio: no solo `tags`, también una lista `entries` repetida de 80 000 en la versión 4 (I-1). Es porque cuento también lo que una clave repetida sustituye. Ninguna versión lo escribe. Queda como límite con nombre (R80, punto 2).
 3. **RT-25 en una versión 3 o anterior:** no cuento las etiquetas de su historial, porque importarla lo recorta después a 20 versiones y contarlas antes rechazaría copias que hoy pasan. **Quien importe tiene que volver a sumarlas después de ajustar**, como `checkCopyEntries`. Lo mismo el resto de esa función (identidades, ids, campos y adjuntos), que no es de esta tarea.
 
 ## Para la 3.10 y las siguientes
@@ -103,12 +103,22 @@ El código se escribió antes que sus tests, así que cada rojo es quitando desp
 - Al importar: `comprobar_forma` antes de `leer_datos`, y solo con copias.
 - **Aviso, de antes de esta tarea:** `:app:testDebugUnitTest` se da por hecho aunque cambie la `.so` de los tests, porque no es una entrada suya. Si solo se toca Rust, hay que forzarlo (`--rerun`) o fiarse de `jvm-check`. No lo he tocado.
 
+- **Para la 3.11 (I-2 de la revisión):** en unos datos que rechazan los dos, el código no siempre es el mismo: el núcleo da a veces `Danado` donde la 2.1.2 dice mala forma. Quien escriba los textos de importar tiene que contar con ello.
+
+## Arreglos de la revisión
+
+- **M-1, `forma.rs`:** ante cada `:` se buscaba un `\` en el último texto, entero. Con un texto largo y muchos objetos llenos de `:`, 2 MB que la 2.1.2 lee en 0,08 s tardaban 58,9 s (medido por la revisión). Ahora se mira una vez, al leer el texto. `un_texto_largo_no_cuesta_el_cuadrado`, con 1 MB y ocho signos en objetos y en listas, y también con `leer_datos`: en rojo, 13,3 s en la primera forma; con el arreglo, menos de 2 s cada una.
+- **Otros recorridos así:** he repasado `forma.rs`, `json_leer.rs` y `bloque.rs` y no he visto ninguno. Lo que se mira por adelantado (los espacios tras un texto, `cuantos`, los nombres de los campos) se mira una vez, o una por nivel.
+- **El *fuzzing* con una semilla grande:** no la he puesto. Con el tope de 25 s que ya tiene por entrada, haría falta una de más de 1 MB en git, y `libFuzzer` pasaría a probar entradas de ese tamaño, muchas menos por segundo. El test hace lo mismo en cada `cargo test`.
+- **B-1:** `el_tope_del_arbol` fija 274 726 912.
+- **I-1 e I-3:** corregidos arriba, y el límite, también en el comentario de `Cuenta.bytes`.
+
 ## Revisión experto-seguridad-cripto
 
 - La forma se mira antes de reservar nada que dependa de los datos (`forma.rs:244`). Los topes son los de la v2.1.2.
 - Lo contado nunca es menos que lo reservado: lo comprueba el asignador en las semillas, en las once formas y en el *fuzzing*.
 - Reservar por lo contado no abre otra puerta: con `[{},{},…]` la reserva se limita por los bytes (`json_leer.rs:141`), también en la bóveda propia.
-- Sin coste cuadrático: contar pasa por cada byte una vez por nivel de historial, y los niveles son 16 como mucho.
+- **Corregido tras la revisión:** aquí decía que no había coste cuadrático, y lo había (M-1, abajo). Ahora cada byte se mira un número fijo de veces, y contar pasa por él una vez más por nivel de historial, 16 como mucho.
 - El 28 no lleva ningún dato de la copia. No cambia ningún formato, primitiva ni borrado.
 
 ## Revisión Ingeniero Móvil Senior
