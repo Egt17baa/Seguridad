@@ -58,6 +58,7 @@ x25519-dalek = { version = "3.0.0", default-features = false, features = ["stati
 curve25519-dalek = { version = "5.1.0", default-features = false, features = ["zeroize"] } # RUSTSEC-2026-0620: nunca la 5.0.0. Sin «lizard» (Abogado)
 unicode-normalization = { version = "0.1.26", default-features = false }
 rand_core = { version = "0.10.1", default-features = false } # R17-2: sin el aleatorio del sistema; solo para el generador que entrega ikmE, en pk/hpke.rs
+getrandom = { version = "=0.4.4", default-features = false } # D3-3: el aleatorio del sistema, solo en azar.rs; nunca como feature de otro crate
 
 # 3.0, parte 1 (tarea 1.6, R6-1 del director): `sigaction` y `_exit` del cierre sin informe (src/cierre.rs), que solo se
 # compila en Android y en linux. Ya estaba en Cargo.lock, con esta misma versión, y en la `.so` de arm64 (por

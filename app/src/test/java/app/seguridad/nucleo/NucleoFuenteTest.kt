@@ -539,8 +539,8 @@ class NucleoFuenteTest {
         for ((f, m) in features.zip(marcas)) assertTrue(m, Regex("cfg\\(feature = \"$f\"\\)]\n#\\[used]\npub static \\w+: \\[u8; ${m.length}] = \\*b\"$m\";").containsMatchIn(marcadores))
         val so = repoFile("scripts/nucleo/comprobar-so.sh").readText()
         assertTrue("the markers comprobar-so.sh looks for", "\nfor marca in ${marcas.joinToString(" ")}; do\n" in so)
-        // Task 3.8: and the names of the entries that carry what a vault has inside, which the CI proves it sees too.
-        val entradas = mapOf("test-rng" to "probarJsonLeer probarJsonArchivo")
+        // Task 3.8: and the names of the test entries of part 3, which the CI proves it sees too.
+        val entradas = mapOf("test-rng" to "probarJsonLeer probarJsonArchivo", "prueba-abort" to "probarAzar")
         assertTrue("the entries comprobar-so.sh looks for", "\nfor entrada in ${entradas.values.joinToString(" ")}; do\n" in so)
         assertTrue("the features it looks for in cargo tree", "'feature \"(${features.joinToString("|")})\"'" in so)
         val ci = repoFile(".github/workflows/build-apk.yml").readText()

@@ -238,7 +238,7 @@ class JsonBovedaDiferencialTest {
 
     /** Lo de una clave que no se conoce: dentro de una lista o de un objeto, casi cualquier cosa. */
     @Test fun loQueSeSalta() {
-        for (bien in listOf("nada", "1.5e400", "tré", "\"x\" ", "null", "[1 2 3]", "[,,:]", "{\"a\"}", "[a\\b]", "[\u0001]", "[[],{}]", "[a\"b\"]", "[\"]\"]", "{\"\\\"}\":1}")) {
+        for (bien in listOf("nada", "\u007F", "1.5e400", "tré", "\"x\" ", "null", "[1 2 3]", "[,,:]", "{\"a\"}", "[a\\b]", "[\u0001]", "[[],{}]", "[a\"b\"]", "[\"]\"]", "{\"\\\"}\":1}")) {
             for (sigue in listOf(",", " ")) """{"z":$bien$sigue"name":"q"}""".let { assertEquals(it, """{"name":"q"}""", vuelta(it)) }
         }
         for (mal in listOf("", "\u0001", "\\", "nada nada", "a\"b\"", "[}", "{]", "[", "[\"", "\"a\\x\"", "\"a\\ud8\"", "{\"a\":\"\\q\"}", "[]]")) {

@@ -179,4 +179,10 @@ internal object NucleoNativo {
      * data, the code of their Base64 (0 if it is right) and their bytes. Only with test-rng.
      */
     @JvmStatic external fun probarJsonArchivo(archivo: ByteArray): ByteArray
+
+    /**
+     * [largo] random bytes (0 to 4096) from the core's own source, the system's (`nucleo/src/azar.rs`). If the system gives none it
+     * is INTERNO, never zeros. Only in the .so of the test variant pruebaAbort, which checks it on ART.
+     */
+    @JvmStatic external fun probarAzar(largo: Int): ByteArray
 }

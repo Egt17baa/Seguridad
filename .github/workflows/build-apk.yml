@@ -915,12 +915,13 @@ jobs:
       # Part 0 bis: also the buffer of the test field, which only exists with its feature.
       # Part 2: the table of handles, with its threads, the encrypted files, the envelope of the vault (what derives is
       # skipped) and the identity's keys, wiped when it is dropped.
+      # Part 3 (task 3.8, M-8): the text, the reader and the writer of the JSON of the vault, and the block of the bridge.
       - name: Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)
         working-directory: nucleo
         run: |
           set -o pipefail
           export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib flujo" "--lib formato::sobre" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
+          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib flujo" "--lib formato::sobre" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--lib boveda::" "--lib bloque::" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
             cargo +nightly-2026-11-15 miri test --locked $tests | tee "$RUNNER_TEMP/miri.txt"
             if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "$RUNNER_TEMP/miri.txt"; then
               echo "::error::Miri ran no test with «$tests»"
@@ -1021,6 +1022,7 @@ jobs:
             fi
             case "$nombre" in
               test-rng) entradas="probarJsonLeer probarJsonArchivo" ;;
+              prueba-abort) entradas="probarAzar" ;;
               *) entradas="" ;;
             esac
             for entrada in $entradas; do

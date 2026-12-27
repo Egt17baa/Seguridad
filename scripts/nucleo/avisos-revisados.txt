@@ -23,6 +23,7 @@
 #    pippenger.rs (Oleg Andreev) refer to the LICENSE of the crate. The others are the crate's own notice or describe an algorithm.
 #  - curve25519-dalek src/constants.rs («Table adapted from cr.yp.to/ecdh.html»): the seven low order points of X25519,
 #    mathematical values; no attribution.
+#  - getrandom-0.4.4 (part 3): none of these files is compiled for Android, so no code is left in the .so; no attribution. src/backends/rdrand.rs says «Adapted from Linux's test in arch/x86/kernel/cpu/rdrand.c» (Linux kernel): it only enters with --cfg getrandom_backend="rdrand", which must never be set for the .so without a new review of the Abogado.
 aes-0.9.4 src/backends/fixslice/mix_columns.rs
 aes-0.9.4 src/backends/fixslice/mod.rs
 aes-0.9.4 src/backends/fixslice/sbox.rs
@@ -103,6 +104,12 @@ ed25519-dalek-3.0.0 src/lib.rs
 ed25519-dalek-3.0.0 src/signature.rs
 ed25519-dalek-3.0.0 src/signing.rs
 ed25519-dalek-3.0.0 src/verifying.rs
+getrandom-0.4.4 src/backends/esp_idf.rs
+getrandom-0.4.4 src/backends/linux_raw.rs
+getrandom-0.4.4 src/backends/netbsd.rs
+getrandom-0.4.4 src/backends/rdrand.rs
+getrandom-0.4.4 src/backends/wasi_p1.rs
+getrandom-0.4.4 src/backends/wasm_js.rs
 hpke-0.15.3 src/aead.rs
 hpke-0.15.3 src/kdf/two_stage_kdf.rs
 hpke-0.15.3 src/kem/dhkem.rs

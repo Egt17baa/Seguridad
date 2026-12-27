@@ -512,6 +512,25 @@ extern "system" fn probar_error<'local>(
     });
 }
 
+/// Tarea 3.8 de la parte 3: `largo` bytes de [`crate::azar::llenar`], 4 096 como mucho. Solo en la `.so` de la variante
+/// pruebaAbort, que mira en ART que el sistema los da.
+#[cfg(feature = "prueba-abort")]
+extern "system" fn probar_azar<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    largo: jint,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        let mut b = Zeroizing::new([0u8; 4096]);
+        let b = usize::try_from(largo)
+            .ok()
+            .and_then(|n| b.get_mut(..n))
+            .ok_or(Codigo::ArgumentoInvalido)?;
+        crate::azar::llenar(b)?;
+        Ok(env.byte_array_from_slice(b)?)
+    })
+}
+
 #[cfg(feature = "test-rng")]
 mod prueba {
     //! Entradas que solo existen con `test-rng`: las usan los tests de Kotlin
@@ -959,6 +978,18 @@ fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
                 jni_str!("probarError"),
                 jni_str!("(I)V"),
                 probar_error as *mut c_void,
+            )
+        },
+    );
+    // Tarea 3.8 de la parte 3: igual.
+    #[cfg(feature = "prueba-abort")]
+    metodos.push(
+        // SAFETY: `probar_azar` es (EnvUnowned, JClass, jint) -> JByteArray, estático `(I)[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("probarAzar"),
+                jni_str!("(I)[B"),
+                probar_azar as *mut c_void,
             )
         },
     );
