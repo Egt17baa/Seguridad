@@ -24,7 +24,7 @@ import java.util.zip.ZipOutputStream
  *    differs; a number above [BACKUP_NEWEST] is a copy from a newer version, [BACKUP_NEWER], and 1.1 says the same
  *    about a 2). 2.0 writes "3\n" for the copy of a version-4 vault, the same layout with a larger limit per entry
  *    ([BACKUP_V3_MAX_ENTRY_BYTES]): 1.2 to 1.4.3 refuse it with their [BACKUP_NEWER] and touch nothing. The copy of a
- *    vault still of version 2 or 3 (2.0 before the upgrade) keeps "2\n";
+ *    vault of version 2 or 3 (written by the 2.x and earlier) has "2\n";
  *  - `vault.json`: the vault file exactly as on disk (`VaultFile`, still encrypted);
  *  - `att/<id>.bin`: each attachment file exactly as stored (still encrypted), ids in ascending order.
  * Reading ignores any other name; the valid ones are checked with exact patterns (no zip-slip). Limits on the bytes

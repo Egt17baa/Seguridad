@@ -514,6 +514,24 @@ class ApartarTest {
         assertEquals("now it is known", VaultState.NoVault, s.state.value)
     }
 
+    /** I-2 of the review of the 3.1: a name not known to be free is not free: the pair takes the next one, together. */
+    @Test fun unSelloQueNoSeSabeSiEstaLibreNoSeUsa() = runTest {
+        boveda.writeText("dañado")
+        assertTrue(att.mkdir())
+        File(att, "uno").writeText("adjunto")
+        val enlace = apartado(att, "5000").toPath()
+        enlaceASiMismo(enlace.toFile())
+        val s = store()
+        s.load()
+        s.create(maestra)
+        assertTrue(s.state.value is VaultState.Unlocked)
+        assertEquals(listOf("att.bad-5000", "att.bad-5000-2", "vault.bin.bad-5000-2"), apartados())
+        assertEquals("adjunto", File(apartado(att, "5000-2"), "uno").readText())
+        assertEquals("dañado", apartado(boveda, "5000-2").readText())
+        assertTrue("the link, as it was", Files.isSymbolicLink(enlace))
+        assertEquals(enlace, Files.readSymbolicLink(enlace))
+    }
+
     /** R70, A5: out of memory at the first hop to io, the one that deletes what an import cut short left. */
     @Test fun sinMemoriaAlBorrarRestosArrancaIgual() = runTest {
         conBoveda()

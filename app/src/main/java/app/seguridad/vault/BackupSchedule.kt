@@ -24,7 +24,7 @@ enum class BackupSchedule { ON_CHANGE, DAILY, WEEKLY, MONTHLY }
  * first (the only ones its rotation deletes), and the A6 request to replace its old copies after a change of master
  * password ([replacePending], [replaceTargets], [replaceTold]), as in 1.4.3.
  *
- * [importCopies]: the ids of the copies made before «Importar de otra app» and before the 2.0 upgrade in this folder,
+ * [importCopies]: the ids of the copies made before «Importar de otra app» in this folder,
  * oldest first; never rotated, only deleted by A6 (rule R15), by id. Not in the plan's list of fields: A6 «por destino»
  * needs it, as 1.4.3 kept it for its folder.
  */

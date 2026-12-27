@@ -8,9 +8,8 @@ import org.junit.Test
 import java.io.File
 
 /**
- * R14-31 of the director (CS-2): the vault file is written only by `save` and `saveBookkeeping` of [VaultStore], and each
- * forgets `onDiskStill` right after the write. With an old one left there, a lock would put an old file back in memory and the
- * next save would write it over newer data. It reads the text of the code: a write through a new helper that gets the
+ * R14-31 of the director (CS-2): the vault file is written only by `save` and `saveBookkeeping` of [VaultStore]
+ * (3.0, task 3.7: there is no file of before to forget any more). It reads the text of the code: a write through a new helper that gets the
  * file under another name is only seen if it uses one of [otherWrites] on `file`.
  */
 class VaultFileWritesSourceTest {
@@ -36,29 +35,21 @@ class VaultFileWritesSourceTest {
             if (!Regex("""\bwriteFile\b""").containsMatchIn(line) || line.startsWith("private val writeFile:")) continue
             writers += lines.subList(0, i).last { Regex("""\bfun\b""").containsMatchIn(it) }.substringAfter("fun ").substringBefore("(")
             if (line != "writeFile(file, VaultCrypto.encodeFile(v))") out += "not the known write: $line"
-            if (lines.getOrNull(i + 1) != "onDiskStill = null") out += "it does not forget onDiskStill: ${writers.last()}"
         }
         if (writers != listOf("save", "saveBookkeeping")) out += "writers: $writers"
         return out
     }
 
-    @Test fun onlyTheTwoSavesWriteTheVaultFileAndBothForgetTheOldOne() {
+    @Test fun onlyTheTwoSavesWriteTheVaultFile() {
         assertEquals(emptyList<String>(), problems(source))
     }
 
     /** The rule sees each way of breaking it, on the real code changed in one place. */
     @Test fun theRuleSeesEachWayOfBreakingIt() {
         val write = "        writeFile(file, VaultCrypto.encodeFile(v))\n"
-        val forget = "        onDiskStill = null\n"
-        assertEquals("both saves have the pair", 3, source.split(write + forget).size)
-        val first = source.indexOf(write + forget)
-        val second = source.lastIndexOf(write + forget)
-        fun without(at: Int) = source.removeRange(at + write.length, at + write.length + forget.length)
+        assertEquals("both saves have it", 3, source.split(write).size)
         fun plus(line: String) = source.replace("    private fun keepAside() {\n", "    private fun keepAside() {\n        $line\n")
         val bad = listOf(
-            without(first), without(second),
-            source.replace(write + forget, "$write        written()\n$forget"),
-        ) + listOf(
             "writeFile(file, \"\")", "val w = writeFile", "file.writeText(\"\")", "file.writeTextAtomically(\"\")", "file.outputStream().use { }",
             "FileOutputStream(file).use { }", "other.renameTo(file)", "other.copyTo(file, true)", "this.file.writeBytes(b)",
             "mover(otro, file)", "mover(apartado(file, \"1\"), file)",

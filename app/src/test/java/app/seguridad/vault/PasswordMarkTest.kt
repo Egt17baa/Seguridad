@@ -109,16 +109,14 @@ class PasswordMarkTest {
         assertEquals(old, copy.passwordChangedAt)
     }
 
-    /** Real data of before: vault-1.4.3.json opened, brought to v4, and its login marked «Favorita»: the same date. */
+    /** Real data of before: vault-1.4.3.json imported, brought to v4, locked and opened, and its login marked «Favorita»: the same date. */
     @Test fun aRealVaultOf143KeepsItsDate() = runBlocking {
         val dir = tmp.newFolder()
-        File(dir, "vault.bin").writeText(javaClass.getResourceAsStream("/seguridad/vault-1.4.3.json")!!.use { it.readBytes() }.decodeToString())
         clock = 1_800_000_000_000L + 3_600_000L
-        val s = VaultStore(
-            File(dir, "vault.bin"), Dispatchers.Unconfined, Dispatchers.Unconfined, now = { clock }, kdf = { KdfParams(1024, 1, 1) },
-            beforeUpgrade = { app.seguridad.vault.CopyResult.Saved("seguridad-antes-de-2-0-20261120-100000.sgbak") },
-        )
+        val s = VaultStore(File(dir, "vault.bin"), Dispatchers.Unconfined, Dispatchers.Unconfined, now = { clock }, kdf = { KdfParams(1024, 1, 1) })
         s.load()
+        s.importReplace(javaClass.getResourceAsStream("/seguridad/vault-1.4.3.json")!!.use { it.readBytes() }.decodeToString(), "maestra-de-prueba-143".toCharArray())
+        s.lock()
         s.unlock("maestra-de-prueba-143".toCharArray())
         assertEquals(4, VaultCrypto.decodeFile(File(dir, "vault.bin").readText()).version)
         val e1 = s.entry("e1")

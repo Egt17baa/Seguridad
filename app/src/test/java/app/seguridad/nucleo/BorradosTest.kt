@@ -207,14 +207,13 @@ private val BORRADOS = """
     opened | if (data == null || epoch != since || !active()) | key.fill(0)
     opened | synchronized(opening) | if (dek !== key) dek?.fill(0)
     creationFailed | synchronized(opening) | key.fill(0)
-    unlock | withContext(NonCancellable) | master.fill('\u0000')
     unlockLocked | catch (e: OutOfMemoryError) | key.fill(0)
     unlockLocked | catch (e: Throwable) | key.fill(0)
     unlockLocked | if (!active()) | key.fill(0)
     unlockWithKey | catch (e: Throwable) | synchronized(opening) { if (dek !== key) key.fill(0) }
     unlockWithKeyLocked |  | val v = synchronized(opening) { vault } ?: return false.also { key.fill(0) }
     unlockWithKeyLocked |  | if (!active()) return false.also { key.fill(0) }
-    unlockWithKeyLocked | if (!VaultCrypto.opens(v)) | key.fill(0)
+    unlockWithKeyLocked | if (!VaultCrypto.isCurrent(v)) | key.fill(0)
     unlockWithKeyLocked | VaultCrypto.biometricRefusal(v, now(), clockHighWater())?.let { refusal -> | key.fill(0)
     unlockWithKeyLocked | catch (e: OutOfMemoryError) | key.fill(0)
     unlockWithKeyLocked |  | if (!active()) return false.also { key.fill(0) }

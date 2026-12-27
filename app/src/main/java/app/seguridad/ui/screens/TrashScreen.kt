@@ -88,7 +88,7 @@ fun TrashScreen(store: VaultStore, onBack: () -> Unit) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message = storeSaveErrorText(e) // Review fixes, CR-6: an upgrade waiting or a limit says so.
+                message = storeSaveErrorText(e) // Review fixes, CR-6: a limit says so.
             }
         }
     }

@@ -3,7 +3,6 @@
 package app.seguridad.vault
 
 import app.seguridad.crypto.CryptoFailure
-import app.seguridad.core.writeTextAtomically
 import app.seguridad.crypto.KdfParams
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -17,14 +16,10 @@ import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.IOException
-import java.util.zip.ZipInputStream
 
 /**
- * 2.0, tarea 1: el formato v4 (`VaultData` dentro del blob cifrado) y el paso de v3 a v4 con los archivos reales:
+ * 2.0, tarea 1: el formato v4 (`VaultData` dentro del blob cifrado) y el paso de v3 a v4 (3.0: solo de una copia) con los archivos reales:
  * `vault-1.1.json` (v2, maestra `maestra-de-prueba`) y `vault-1.4.3.json` (v3 de la 1.4.3, maestra `maestra-de-prueba-143`;
  * sus entradas, en `seguridad/README.txt`).
  */
@@ -42,14 +37,8 @@ class VaultV4Test {
     private fun file(name: String) = VaultCrypto.decodeFile(text(name))
     private fun dek(name: String, master: String) = VaultCrypto.unlock(file(name), master.toCharArray())
 
-    private fun store(
-        dir: File,
-        beforeUpgrade: suspend () -> CopyResult? = { null },
-        writeFile: (File, String) -> Unit = { f, t -> f.writeTextAtomically(t) },
-    ) = VaultStore(
-        File(dir, "vault.bin"), Dispatchers.Unconfined, Dispatchers.Unconfined, now = { clock }, kdf = { kdf },
-        beforeUpgrade = beforeUpgrade, writeFile = writeFile,
-    )
+    private fun store(dir: File) =
+        VaultStore(File(dir, "vault.bin"), Dispatchers.Unconfined, Dispatchers.Unconfined, now = { clock }, kdf = { kdf })
 
     /** Un teléfono con vault-1.4.3.json en su sitio, todavía cerrado. */
     private fun phone143(name: String = "p143"): File = File(tmp.root, name).apply {
@@ -59,16 +48,6 @@ class VaultV4Test {
 
     private fun disk(dir: File) = VaultCrypto.decodeFile(File(dir, "vault.bin").readText())
     private fun VaultStore.entries() = (state.value as VaultState.Unlocked).entries
-    private val copied = CopyResult.Saved("seguridad-antes-de-2-0-20261112-100000.sgbak")
-
-    /** The marker and the vault file of a `seguridad-backup` copy. */
-    private fun markerAndVault(copy: ByteArray): Pair<String, String> = ZipInputStream(ByteArrayInputStream(copy)).use { z ->
-        assertEquals(BACKUP_MARKER, z.nextEntry!!.name)
-        val marker = z.readBytes().decodeToString()
-        assertEquals(BACKUP_VAULT, z.nextEntry!!.name)
-        marker to z.readBytes().decodeToString()
-    }
-
     private fun note(id: String) = VaultEntry(id, EntryType.NOTE, "Nota $id", notes = "n $id", createdAt = 0, updatedAt = 0)
 
     private fun assertNewFieldsAreDefaults(e: VaultEntry) {
@@ -184,234 +163,40 @@ class VaultV4Test {
     @Test fun fingerprintRefusedBeforeUpgrade() = runTest {
         val checked = 1_800_000_000_000L
         for (old in listOf(file("vault-1.4.3.json"), file("vault-1.1.json"), file("vault-1.4.3.json").copy(version = VaultFile.VERSION_UNKNOWN))) {
-            assertEquals(BiometricRefusal.UPGRADE, VaultCrypto.biometricRefusal(old, checked + 1_000))
+            assertEquals(BiometricRefusal.UNSUPPORTED, VaultCrypto.biometricRefusal(old, checked + 1_000))
             // Before the clock and the 7 days.
-            assertEquals(BiometricRefusal.UPGRADE, VaultCrypto.biometricRefusal(old, checked - 1_000, highWater = checked))
-            assertEquals(BiometricRefusal.UPGRADE, VaultCrypto.biometricRefusal(old, checked + MASTER_RECHECK_MS * 2))
+            assertEquals(BiometricRefusal.UNSUPPORTED, VaultCrypto.biometricRefusal(old, checked - 1_000, highWater = checked))
+            assertEquals(BiometricRefusal.UNSUPPORTED, VaultCrypto.biometricRefusal(old, checked + MASTER_RECHECK_MS * 2))
         }
         val (v4, _) = VaultCrypto.create("otra-maestra".toCharArray(), checked, kdf)
         assertNull(VaultCrypto.biometricRefusal(v4, checked + 1_000))
         assertEquals(BiometricRefusal.MASTER_DUE, VaultCrypto.biometricRefusal(v4, checked + MASTER_RECHECK_MS))
-        assertEquals(UPGRADE_NEEDS_MASTER, MasterRequired(BiometricRefusal.UPGRADE).message)
-        assertEquals("Clavero 2.0 necesita la maestra una vez para pasar la bóveda al formato nuevo.", UPGRADE_NEEDS_MASTER)
 
         // The store refuses the fingerprint key without using it, and the file does not change.
         val dir = phone143()
         val s = store(dir).apply { load() }
-        assertEquals(BiometricRefusal.UPGRADE, s.biometricRefusal)
+        assertEquals(BiometricRefusal.UNSUPPORTED, s.biometricRefusal)
         assertFalse(s.biometricAllowed)
         val key = dek("vault-1.4.3.json", master143)
         try {
             s.unlockWithKey(key)
             fail("expected MasterRequired")
         } catch (e: MasterRequired) {
-            assertEquals(BiometricRefusal.UPGRADE, e.reason)
+            assertEquals(BiometricRefusal.UNSUPPORTED, e.reason)
         }
         assertTrue("the key is wiped", key.all { it == 0.toByte() })
         assertFalse(s.state.value is VaultState.Unlocked)
         assertEquals(text("vault-1.4.3.json"), File(dir, "vault.bin").readText())
     }
 
-    @Test fun upgradeInterruptedKeepsV3() = runTest {
-        val dir = phone143()
-        var fail = true
-        val killed: (File, String) -> Unit = { f, t ->
-            if (fail) {
-                // The process dies half way through the temporary file: the vault file itself is never touched.
-                File(f.path + ".tmp").writeText(t.take(t.length / 2))
-                throw IOException("killed")
-            }
-            f.writeTextAtomically(t)
-        }
-        val s = store(dir, beforeUpgrade = { copied }, writeFile = killed).apply { load() }
-        s.unlock(master143.toCharArray())
-        assertEquals(text("vault-1.4.3.json"), File(dir, "vault.bin").readText())
-        assertTrue("still to do", s.pendingUpgrade.value)
-        assertNull("not saved: nothing to tell", s.upgradeDone.value)
-        assertFalse("the copy was made: only the save failed", s.upgradeAutoCopyFailed)
-        assertEquals(listOf("e1", "e2", "e3", "e4").sorted(), s.entries().map { it.id }.sorted())
-
-        // A new start: the v3 of before opens with the master password.
-        fail = false
-        val again = store(dir, beforeUpgrade = { copied }, writeFile = killed).apply { load() }
-        assertEquals(3, disk(dir).version)
-        again.unlock(master143.toCharArray())
-        assertEquals(4, disk(dir).version)
-        assertFalse(again.pendingUpgrade.value)
-        assertEquals(listOf("Cartera de prueba", "Correo de ejemplo", "Foro de ejemplo", "Nota de prueba"), again.entries().map { it.title })
-    }
-
-    /** Review M-6 of task 4: while the upgrade waits, a use is not saved and does not throw; the file stays the v3. */
-    @Test fun markUsedWhileTheUpgradeWaits() = runTest {
-        val dir = phone143("uso")
-        val s = store(dir).apply { load() }
-        s.unlock(master143.toCharArray())
-        assertTrue(s.pendingUpgrade.value)
-        assertFalse(s.markUsed("e1"))
-        assertNull(s.entries().single { it.id == "e1" }.lastUsedAt)
-        assertEquals(text("vault-1.4.3.json"), File(dir, "vault.bin").readText())
-    }
-
-    @Test fun upgradeWaitsForChoiceWithoutBackupFolder() = runTest {
-        val dir = phone143()
-        val s = store(dir).apply { load() }
-        s.unlock(master143.toCharArray())
-        assertTrue(s.state.value is VaultState.Unlocked)
-        assertTrue(s.pendingUpgrade.value)
-        assertEquals(4, s.entries().size)
-        // The history the upgrade made is already what the open vault shows.
-        assertEquals(2, s.entries().single { it.id == "e1" }.history.size)
-        assertEquals(text("vault-1.4.3.json"), File(dir, "vault.bin").readText())
-        // No save until the choice: neither an entry nor a new master password.
-        val refused = assertThrows(IllegalStateException::class.java) { kotlinx.coroutines.runBlocking { s.upsert(note("n")) } }
-        assertEquals(UPGRADE_PENDING, refused.message)
-        assertThrows(IllegalStateException::class.java) { kotlinx.coroutines.runBlocking { s.delete("e2", sinceLock = s.lockEpoch) } }
-        assertThrows(IllegalStateException::class.java) { kotlinx.coroutines.runBlocking { s.changeMaster("una-maestra-nueva-larga".toCharArray()) } }
-        assertEquals(text("vault-1.4.3.json"), File(dir, "vault.bin").readText())
-        // «Exportar una copia antes» exports the v3 on disk, which earlier versions open.
-        val out = ByteArrayOutputStream()
-        assertTrue(s.exportBeforeUpgrade(out))
-        assertEquals("2\n" to text("vault-1.4.3.json"), markerAndVault(out.toByteArray()))
-        assertFalse("no folder: nothing failed", s.upgradeAutoCopyFailed)
-
-        assertTrue(s.completeUpgrade(s.lockEpoch))
-        assertFalse(s.pendingUpgrade.value)
-        assertEquals(4, disk(dir).version)
-        assertFalse("only once", s.completeUpgrade(s.lockEpoch))
-        s.upsert(note("n"))
-        assertEquals(5, VaultCrypto.read(disk(dir), dek("vault-1.4.3.json", master143)).entries.size)
-
-        // A lock before the choice drops the upgrade: the file stays the v3.
-        val other = phone143("otro")
-        val t = store(other).apply { load() }
-        t.unlock(master143.toCharArray())
-        assertTrue(t.pendingUpgrade.value)
-        t.lock()
-        assertFalse(t.pendingUpgrade.value)
-        assertFalse(t.completeUpgrade(t.lockEpoch))
-        assertEquals(text("vault-1.4.3.json"), File(other, "vault.bin").readText())
-        // The next unlock with the master password asks again.
-        t.unlock(master143.toCharArray())
-        assertTrue(t.pendingUpgrade.value)
-    }
-
-    @Test fun upgradeCopiesFirstWithBackupFolder() = runTest {
-        val dir = phone143()
-        var s: VaultStore? = null
-        val seen = mutableListOf<Int>()
-        s = store(dir, beforeUpgrade = {
-            seen += disk(dir).version
-            // The copy is made from the open vault: the v3 still on disk, with the store free to export it.
-            assertTrue(s!!.state.value is VaultState.Unlocked)
-            // Review I-1: no choice is asked while the automatic copy runs, and nothing can be saved meanwhile.
-            assertFalse(s!!.pendingUpgrade.value)
-            assertEquals(UPGRADE_COPYING, assertThrows(IllegalStateException::class.java) { kotlinx.coroutines.runBlocking { s!!.upsert(note("n")) } }.message)
-            val out = ByteArrayOutputStream()
-            assertTrue(s!!.exportBeforeUpgrade(out))
-            assertEquals("2\n" to text("vault-1.4.3.json"), markerAndVault(out.toByteArray()))
-            copied
-        }).apply { load() }
-        s.unlock(master143.toCharArray())
-        assertEquals(listOf(3), seen)
-        assertEquals(4, disk(dir).version)
-        assertFalse(s.pendingUpgrade.value)
-        assertEquals(2, VaultCrypto.read(disk(dir), dek("vault-1.4.3.json", master143)).entries.single { it.id == "e1" }.history.size)
-        // O-3 with a folder: told once, with the copy's name.
-        assertEquals(copied.where, s.upgradeDone.value)
-        s.upgradeDoneShown()
-        assertNull(s.upgradeDone.value)
-        assertFalse(s.upgradeAutoCopyFailed)
-        assertFalse(s.upgradeAutoCopyNotDone)
-
-        // The copy failed: nothing saved, the choice is still to make, and the dialog says the copy failed (M-5).
-        val other = phone143("sin-copia")
-        val t = store(other, beforeUpgrade = { CopyResult.Failed("x") }).apply { load() }
-        t.unlock(master143.toCharArray())
-        assertEquals(text("vault-1.4.3.json"), File(other, "vault.bin").readText())
-        assertTrue(t.pendingUpgrade.value)
-        assertTrue(t.upgradeAutoCopyFailed)
-        assertFalse("a quick failure is not a copy that took too long (recheck D-1.m1)", t.upgradeAutoCopyNotDone)
-        assertNull(t.upgradeDone.value)
-        // A copy that throws is the same.
-        val thrown = store(phone143("lanza"), beforeUpgrade = { throw IOException("x") }).apply { load() }
-        thrown.unlock(master143.toCharArray())
-        assertTrue(thrown.pendingUpgrade.value)
-        assertTrue(thrown.upgradeAutoCopyFailed)
-        assertFalse(thrown.upgradeAutoCopyNotDone)
-        // No folder: asked, without any line about a failed copy.
-        val none = store(phone143("sin-carpeta")).apply { load() }
-        none.unlock(master143.toCharArray())
-        assertTrue(none.pendingUpgrade.value)
-        assertFalse(none.upgradeAutoCopyFailed)
-        assertFalse("no folder is not a copy that took too long (recheck D-1.m1)", none.upgradeAutoCopyNotDone)
-
-        // A v4 is never copied first, and has nothing to tell.
-        var called = false
-        val u = store(dir, beforeUpgrade = { called = true; copied }).apply { load() }
-        u.unlock(master143.toCharArray())
-        assertFalse(called)
-        assertFalse(u.pendingUpgrade.value)
-        assertNull(u.upgradeDone.value)
-    }
-
-    /** Review I-1: the copy «de antes del paso» is never the v4, and never leaves an empty document. */
-    @Test fun theCopyBeforeTheUpgradeIsNeverTheV4() = runTest {
-        val s = store(phone143()).apply { load() }
-        s.unlock(master143.toCharArray())
-        assertTrue(s.completeUpgrade(s.lockEpoch))
-        val out = ByteArrayOutputStream()
-        assertFalse(s.exportBeforeUpgrade(out))
-        assertEquals(0, out.size())
-        // A vault that was always a 4 has no copy before an upgrade either; the plain export still works.
-        val (f, _) = VaultCrypto.create("otra-maestra".toCharArray(), clock, kdf)
-        val v4 = phone143("v4").also { File(it, "vault.bin").writeText(VaultCrypto.encodeFile(f)) }
-        val t = store(v4).apply { load(); unlock("otra-maestra".toCharArray()) }
-        assertFalse(t.exportBeforeUpgrade(ByteArrayOutputStream()))
-        val plain = ByteArrayOutputStream()
-        assertTrue(t.exportBackup(plain))
-        assertEquals("3\n", markerAndVault(plain.toByteArray()).first)
-        // Locked: nothing either.
-        val u = store(phone143("cerrada")).apply { load() }
-        assertFalse(u.exportBeforeUpgrade(ByteArrayOutputStream()))
-    }
-
-    /** Review M-1: the master password is wiped before the copy and the save, which do not need it. */
-    @Test fun theMasterIsWipedBeforeTheCopy() = runTest {
-        val master = master143.toCharArray()
-        var wipedFirst = false
-        val s = store(phone143(), beforeUpgrade = { wipedFirst = master.all { it == '\u0000' }; copied }).apply { load() }
-        s.unlock(master)
-        assertTrue(wipedFirst)
-        assertEquals(4, s.entries().size)
-    }
-
     @Test fun aV4VaultOpensWithTheFingerprint() = runTest {
-        val dir = phone143()
-        val s = store(dir, beforeUpgrade = { copied }).apply { load() }
+        // 3.0 (R46): the vault of 1.4.3 comes in as an import, then locked and opened.
+        val s = store(tmp.newFolder("importada")).apply { load(); importReplace(text("vault-1.4.3.json"), master143.toCharArray()) }
+        s.lock()
         s.unlock(master143.toCharArray())
         s.lock()
         assertNull(s.biometricRefusal)
         s.unlockWithKey(dek("vault-1.4.3.json", master143))
         assertEquals(4, s.entries().size)
-    }
-
-    /** O-6 of the Abogado (part 1): before the upgrade the reason does not ask to take the attachment out of its entry, which cannot be done. */
-    @Test fun aDamagedAttachmentBeforeTheUpgradeAsksForNothingImpossible() = runTest {
-        val old = file("vault-1.4.3.json")
-        val key = dek("vault-1.4.3.json", master143)
-        val ref = AttachmentRef(id = "a".repeat(32), name = "adjunto.txt", size = 1, sha256 = "0".repeat(64), key = "")
-        val entries = VaultCrypto.read(old, key).entries.map { if (it.id == "e1") it.copy(attachments = listOf(ref)) else it }
-        val nonce = ByteArray(12) { 7 }
-        val plain = app.seguridad.core.appJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(VaultEntry.serializer()), entries).toByteArray()
-        val sealed = nonce + app.seguridad.crypto.aead(app.seguridad.crypto.Aead.AES_256_GCM, true, key, nonce, dataAad(old, 3), plain)
-        val dir = phone143()
-        File(dir, "vault.bin").writeText(VaultCrypto.encodeFile(old.copy(data = java.util.Base64.getEncoder().encodeToString(sealed))))
-        val s = store(dir).apply { load() }
-        s.unlock(master143.toCharArray())
-        assertTrue(s.pendingUpgrade.value)
-        fun why(export: suspend () -> Boolean) = assertThrows(CryptoFailure::class.java) { kotlinx.coroutines.runBlocking { export() } }.message
-        assertEquals("El adjunto «adjunto.txt» falta o está dañado y la copia no se puede hacer", why { s.exportBeforeUpgrade(ByteArrayOutputStream()) })
-        // «Exportar» and the copy before an import keep theirs.
-        assertEquals("El adjunto «adjunto.txt» falta o está dañado: quítalo de su entrada para poder hacer la copia", why { s.exportBackup(ByteArrayOutputStream()) })
     }
 }
