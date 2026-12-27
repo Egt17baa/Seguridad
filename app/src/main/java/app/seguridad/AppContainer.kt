@@ -59,6 +59,7 @@ import app.seguridad.vault.displayName
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.CancellationException
@@ -514,7 +515,7 @@ class AppContainer(
      */
     private suspend fun firstVaultMade(created: Boolean) {
         try {
-            val none = withContext(Dispatchers.IO) { registry.vaults.value.none { File(registry.dirOf(it.id), "vault.bin").exists() } }
+            val none = withContext(Dispatchers.IO) { !anyVaultFile() }
             if (none) settings.firstVault(created)
         } catch (e: CancellationException) {
             throw e
@@ -677,19 +678,28 @@ class AppContainer(
         return app.seguridad.settings.settingsEditable(state, withContext(Dispatchers.IO) { anyVaultFile() })
     }
 
-    /** Whether any vault of the phone has its file (shared by [canAddVault] and [settingsEditableNow]). Reads the disk. */
-    private fun anyVaultFile(): Boolean = registry.vaults.value.any { File(registry.dirOf(it.id), "vault.bin").exists() }
+    /**
+     * Whether any vault of the phone has its file (shared by [canAddVault] and [settingsEditableNow]); [salvo], an id not
+     * looked at ([mayFillEmptySlot]). Reads the disk.
+     */
+    private fun anyVaultFile(salvo: String? = null): Boolean = registry.vaults.value.any { it.id != salvo && !Files.notExists(File(registry.dirOf(it.id), "vault.bin").toPath()) }
 
     fun canAddVault(): Boolean = vault.state.value is VaultState.Unlocked || !anyVaultFile()
 
     /**
      * RT-22 (ii) (owner's decision, 17-11-2026): whether the empty vault shown can be filled now («Crea tu bóveda» and
-     * «Importar copia» into it): only when [canAddVault], so while another vault of the phone has its file, the empty one
-     * can only be deleted, and making or importing another needs one of the user's vaults open (as «Bóveda nueva» in
+     * «Importar copia» into it): only when [canAddVault], or when no *other* vault has its file, so while
+     * another vault of the phone has its file, the empty one can only be deleted, and making or importing another needs one of the user's vaults open (as «Bóveda nueva» in
      * «Bóvedas»). Checked by the screens right before they call the store; reads the disk. A new vault made or imported
      * from an open one ([createVault], [importAsNewVault]) does not go through it.
+     *
+     * 3.0, task 3.1 (R70, A2): the file of the vault shown, damaged and not set aside, does not count: its store reads it
+     * again and sets it aside before it writes anything, or says why it cannot ([app.seguridad.vault.KEEP_ASIDE_FAILED]).
      */
-    suspend fun mayFillEmptySlot(): Boolean = withContext(Dispatchers.IO) { canAddVault() }
+    suspend fun mayFillEmptySlot(): Boolean = withContext(Dispatchers.IO) {
+        val id = activeId // Read once: the state and the exception are of the same vault.
+        canAddVault() || (slot(id).store.state.value is VaultState.NoVault && !anyVaultFile(salvo = id))
+    }
 
     /**
      * A new vault: [before] runs on its store while the vault of now is still the active one (so a failure there changes
@@ -897,10 +907,12 @@ class AppContainer(
     /**
      * Whether the folder of the vault [id] has no vault file at all: no `vault.bin` (also one that could not be read) and
      * nothing set aside as damaged (`vault.bin.bad-…`, `att.bad-…`, BOV-2, kept for recovery). Only such a slot is deleted
-     * without its master and its name (review M-2). Reads the disk.
+     * without its master and its name (review M-2). A folder that cannot be listed is empty only if it is known not to be there
+     * (R72, 4). Reads the disk.
      */
     fun isEmptySlot(id: String): Boolean {
-        val names = registry.dirOf(id).list() ?: return true
+        val dir = registry.dirOf(id)
+        val names = dir.list() ?: return Files.notExists(dir.toPath())
         return names.none { it == "vault.bin" || it.startsWith("vault.bin.bad-") || it.startsWith("att.bad-") }
     }
 

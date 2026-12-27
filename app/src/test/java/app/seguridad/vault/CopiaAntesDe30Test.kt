@@ -1085,14 +1085,12 @@ class CopiaAntesDe30Test {
     }
 
     /**
-     * CR-2: a vault of the 2.1.x that could not be read at the start (here, a folder in its place) gives «Crea tu bóveda». Its
-     * file is still there (it could not be set aside) when the write of [fill] fails: the mark is not set, so its next
-     * opening still asks for the copy before 3.0.
+     * CR-2: «Crea tu bóveda» on an empty slot, and the write of [fill] fails with a file of the 2.1.x in its place (the hook
+     * of the save puts it there): the mark is not set, so its next opening still asks for the copy before 3.0.
      */
     private suspend fun TestScope.falloEnHuecoVacio(old: ByteArray, fill: suspend (VaultStore) -> Unit) {
         vaultFile.delete()
         attDir.deleteRecursively()
-        vaultFile.mkdirs()
         marked = false
         events.clear()
         val s = open(null)

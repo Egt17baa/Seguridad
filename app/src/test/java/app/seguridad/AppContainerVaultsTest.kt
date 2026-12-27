@@ -41,6 +41,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 
@@ -324,6 +325,76 @@ class AppContainerVaultsTest {
         val idC = c.createVault("Tres", "maestra-de-prueba-c".toCharArray())
         assertEquals(idC, c.activeVaultId)
         assertTrue(c.vault.unlocked())
+    }
+
+    /**
+     * R70, A2 (3.0, task 3.1): the guard asks for the files of the *other* vaults; the one shown is read again by its store,
+     * which sets a damaged file aside or writes nothing. So the only vault, damaged and still in its place, can be filled.
+     */
+    @Test fun theOnlyVaultWithADamagedFileInItsPlaceCanBeFilled() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        c.settings.load()
+        c.vault.load()
+        assertEquals(VaultState.NoVault, c.vault.state.value)
+        val dir = c.registry.dirOf(PRIMARY_VAULT_ID).apply { mkdirs() }
+        File(dir, "vault.bin").writeText("dañado")
+        assertTrue(c.mayFillEmptySlot())
+        assertFalse("«Bóveda nueva» as before", c.canAddVault())
+        c.vault.create(masterA.toCharArray(), name = "Uno")
+        assertTrue(c.vault.unlocked())
+        assertEquals("dañado", dir.listFiles()!!.single { it.name.startsWith("vault.bin.bad-") }.readText())
+        // Locked, it is not an empty slot.
+        c.vault.lock()
+        assertFalse(c.mayFillEmptySlot())
+    }
+
+    /** R70, A2: with another vault that has its file, a damaged one shown is refused as an empty one (RT-22). */
+    @Test fun aDamagedVaultWithAnotherOnThePhoneCannotBeFilled() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        val (_, idB) = twoVaults(c)
+        c.vault.destroy()
+        assertEquals(idB, c.activeVaultId)
+        assertEquals(VaultState.NoVault, c.vault.state.value)
+        File(c.registry.dirOf(idB).apply { mkdirs() }, "vault.bin").writeText("dañado")
+        assertFalse(c.mayFillEmptySlot())
+        assertFalse(c.canAddVault())
+    }
+
+    /**
+     * R72, 4 (3.0, task 3.1): a vault whose file cannot be told to be there or not (here, a link to itself) counts as there:
+     * no other is made, no guarded setting changes and the one made is not the first of the phone.
+     */
+    @Test fun aVaultFileNotKnownNotToBeThereCountsAsThere() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        twoVaults(c)
+        c.vault.destroy()
+        assertEquals(VaultState.NoVault, c.vault.state.value)
+        val file = File(c.registry.dirOf(PRIMARY_VAULT_ID), "vault.bin").toPath()
+        Files.delete(file)
+        assertTrue("known to be gone", c.canAddVault())
+        Files.createSymbolicLink(file, file)
+        assertFalse(Files.exists(file))
+        assertFalse(c.canAddVault())
+        assertFalse(c.mayFillEmptySlot())
+        assertFalse(c.settingsEditableNow())
+        c.settings.update { it.copy(simpleMode = null) }
+        c.vault.create(masterB.toCharArray(), name = "Dos")
+        assertEquals("not the first vault", null, c.settings.settings.value.simpleMode)
+    }
+
+    /** R72, 4: a folder that cannot be listed (here, a file in its place) is not an empty slot: nothing goes without its master. */
+    @Test fun aSlotThatCannotBeListedIsNotEmpty() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        val (_, idB) = twoVaults(c)
+        c.vault.destroy()
+        val dir = c.registry.dirOf(idB)
+        dir.deleteRecursively()
+        assertTrue("no folder: nothing to protect", c.isEmptySlot(idB))
+        dir.writeText("no es una carpeta")
+        assertFalse(c.isEmptySlot(idB))
+        assertEquals(VaultDeletion.KEPT_DAMAGED, c.deleteVault(idB, CharArray(0), ""))
+        assertEquals("no es una carpeta", dir.readText())
+        assertTrue(c.registry.vaults.value.any { it.id == idB })
     }
 
     /** RT-22 (ii): the screens ask the guard right before they call the store, and its texts are the Ruling's. */
