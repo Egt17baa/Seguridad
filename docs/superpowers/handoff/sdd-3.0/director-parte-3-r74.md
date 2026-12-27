@@ -51,7 +51,7 @@ Lo que se pruebe ahora vale para cerrar puertas. Si el informe final dice que se
 
 **La autoprueba, fuera de la regla.** La regla es para las entradas que borran. La autoprueba solo usa vectores públicos, tiene su propia entrada y se llama una vez, al cargar (`Nucleo.kt:60`). Queda excluida por su nombre y con el motivo, y `NucleoFuenteTest` exige que ninguna otra entrada de *release* la llame.
 
-**El búfer de 16 KiB:** H-1 no se confirma. `TROZO` sigue en 16 KiB. `#[inline(never)]` en `anadir_tramo` y `escribir_tramo` se mantiene, para que siga siendo así.
+**El búfer de 16 KiB:** H-1 no se confirma. `TROZO` sigue en 16 KiB. `#[inline(never)]` en `anadir_tramo` y `escribir_tramo` se mantiene, para que siga siendo así. **[Corrección, R75: no estaba puesto en el código; se pone en la 3.12.]**
 
 **La pila disponible:**
 - ART suma 1 MiB al tamaño que pide cada hilo, sin distinguir 32 y 64 bits (`FixStackSize`, `thread.cc`, leído en Android 13 y 16).
