@@ -48,7 +48,13 @@ export function literalesDeLista(texto, marca) {
 export function versionDeLaApp() {
   const m = deMain("app/build.gradle.kts").match(/versionName\s*=\s*"([^"]+)"/);
   if (!m) throw new Error("No se encuentra versionName en main");
-  return m[1];
+  return versionDescargable(m[1]);
+}
+
+// La versión que se puede descargar: la de main, salvo una cuya release se publicó sin APK. Solo la 2.1.3
+// (8-12-2026, docs/PUBLICAR.md de main): hasta la 3.0, la web y el manual siguen siendo los de la 2.1.2.
+export function versionDescargable(deMain) {
+  return deMain === "2.1.3" ? "2.1.2" : deMain;
 }
 
 export function nombresDeOtrasApps() {

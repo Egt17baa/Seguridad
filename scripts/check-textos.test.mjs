@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { problemas, textoDeHtml } from "./lib/palabras.mjs";
-import { literalesDeLista, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
+import { literalesDeLista, versionDescargable, versionDeLaApp, nombresDeOtrasApps, afirmacionesAbsolutas } from "./lib/main.mjs";
 
 assert.equal(problemas("es 100% seguro").length, 2);
 assert.equal(problemas("no garantiza que el enlace sea seguro").length, 0);
@@ -25,6 +25,9 @@ assert.equal(problemas("no se garantiza").length, 0);
 assert.equal(problemas("lim­pia").length, 1);
 assert.equal(textoDeHtml("<p>a <b>b</b> &laquo;c&raquo;</p>").trim().replace(/\s+/g, " "), "a b «c»");
 assert.match(versionDeLaApp(), /^\d+\.\d+\.\d+$/);
+// Solo la 2.1.3 salió sin APK: cualquier otra versión de main es la que la web tiene que enlazar.
+assert.equal(versionDescargable("2.1.3"), "2.1.2");
+for (const v of ["2.1.2", "2.1.4", "3.0.0"]) assert.equal(versionDescargable(v), v);
 assert.ok(nombresDeOtrasApps().includes("bitwarden"));
 assert.ok(nombresDeOtrasApps().includes("google"));
 assert.ok(afirmacionesAbsolutas().includes("solo en tu móvil"));
