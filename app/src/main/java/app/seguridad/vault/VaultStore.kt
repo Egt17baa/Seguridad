@@ -620,8 +620,9 @@ class VaultStore(
         val conCarpeta = !noEsta(carpeta) // Not known: it goes too, or nothing does.
         val sello = (if (conCarpeta) null else carpetasSinPareja().singleOrNull()) ?: run {
             val hora = now().toString()
-            generateSequence(1) { it + 1 }.map { if (it == 1) hora else "$hora-$it" }
-                .first { noEsta(apartado(file, it)) && (!conCarpeta || noEsta(apartado(carpeta, it))) }
+            (1..APARTADOS_MAX).asSequence().map { if (it == 1) hora else "$hora-$it" }
+                .firstOrNull { noEsta(apartado(file, it)) && (!conCarpeta || noEsta(apartado(carpeta, it))) }
+                ?: throw CryptoFailure(KEEP_ASIDE_FAILED) // Nothing moved. It may be that no name can be told to be free.
         }
         try {
             if (conCarpeta && !mover(carpeta, apartado(carpeta, sello))) throw CryptoFailure(KEEP_ASIDE_FAILED)
@@ -2521,6 +2522,9 @@ private const val IMPORT_DIR_PREFIX = "import-"
 
 /** Between the name of a file or folder set aside and its stamp ([VaultStore.keepAside]). */
 private const val BAD_MARK = ".bad-"
+
+/** Most names tried for what is set aside at one time ([VaultStore]): when none can be told to be free, it cannot be done. */
+private const val APARTADOS_MAX = 100
 
 /** 3.0, task 3.1: what [VaultStore.leerDelDisco] found. */
 private sealed interface EnDisco {

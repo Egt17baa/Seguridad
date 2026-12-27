@@ -287,6 +287,27 @@ class ApartarTest {
         }
     }
 
+    /**
+     * No name can be told to be free (here, every one is too long for the disk): it gives up, and nothing moves. With a
+     * timeout, as before it never ended, with the mutex held.
+     */
+    @Test(timeout = 20_000) fun sinNingunNombreLibreSeRindeYNoMueveNada() = runTest {
+        val largo = File(tmp.root, "v".repeat(250)).apply { writeText("dañado") }
+        assertFalse(Files.exists(apartado(largo, "5000").toPath()) || Files.notExists(apartado(largo, "5000").toPath()))
+        att.mkdir()
+        File(att, "uno").writeText("suyo")
+        val movidos = ArrayList<String>()
+        val s = store(largo) { de, a -> movidos += de.name; de.renameTo(a) }
+        s.load()
+        assertEquals(VaultState.NoVault, s.state.value)
+        assertTexto(KEEP_ASIDE_FAILED, fallo { s.create(maestra) })
+        for ((caso, importa) in importaciones()) assertTexto(KEEP_ASIDE_FAILED, fallo { importa(s) }.also { assertEquals(caso, VaultState.NoVault, s.state.value) })
+        assertEquals(emptyList<String>(), movidos)
+        assertEquals("dañado", largo.readText())
+        assertEquals("suyo", File(att, "uno").readText())
+        assertEquals(listOf(0, 0), listOf(ajustesDeCrear, ajustesDeImportar))
+    }
+
     // ---- A folder set aside alone ----
 
     @Test fun laCarpetaApartadaVuelveSiElArchivoSeLeeBien() = runTest {

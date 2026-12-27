@@ -24,6 +24,12 @@ Rama local `local/parte-3-k`, desde `edcfe8f8`. Nada subido. Especificación: la
 
 Las baterías enteras van con la 3.7. No se ha visto en una pantalla real.
 
+**Después, en otro *commit*: `keepAside` podía no acabar nunca.** Lo encontró la sesión coordinadora. Al dejar de contar «no se sabe» como libre, si no se podía saber de ningún nombre el bucle no terminaba, con el `mutex` tomado. Ahora prueba 100 nombres como mucho (`APARTADOS_MAX`) y después da `KEEP_ASIDE_FAILED`, sin mover ni escribir nada.
+
+- **Test:** `sinNingunNombreLibreSeRindeYNoMueveNada`, con un nombre de archivo tan largo que ningún apartado cabe en el disco. Rojo antes, por tiempo (`TestTimedOutException`, 20 s). `ApartarTest` tiene ahora 53.
+- **Otros sitios que usan `noEsta`:** los demás miran una sola vez cada archivo; ninguno repite ni espera.
+- **Ejecutado:** `ApartarTest`, `VaultFileWritesSourceTest`, `VaultStoreTest`, `InternoTest` y `BorradosTest`, en verde.
+
 ## 0 bis. La ronda de la revisión independiente (R72)
 
 *Commit* aparte, tras unir `b9a6ea32`. Los hallazgos son los de `tarea-3.1-revision.md`, con lo que cambió el director en R72. H-1, H-2 y H-3 eran ciertos: los tres se han visto fallar.
