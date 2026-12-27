@@ -1652,6 +1652,8 @@ class WorkflowHardeningTest {
             "[ \"\$app\" = \"\$cuenta\" ] || falla",
             // Part 3, task 3.5 (CS-1). The powers of ten (R73, 7) are asked for and told, never judged.
             "[ -n \"\$potencias\" ] && [ \"\$salida\" = \"\$bien\"\$'\\n'\"\$potencias\"\$'\\nsalida 0' ] || falla ", "\ndi \"Informativo. \${potencias:-Potencias de diez: sin resultado.}\"\n[ -n \"\$potencias\" ] && ",
+            // R81: the copies with files, there and back on this Android.
+            "app.seguridad.pruebaabort.CopiaIdaYVuelta /data/local/tmp/copias ", "\n[ \"\$salida\" = \"\$bien\"\$'\\nsalida 0' ] || falla ",
         )
         // Task 3.5, step 2: it judges no figure, only whether the measure can be trusted, and nothing but names and numbers reaches the log.
         needs(
@@ -2107,6 +2109,7 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("pila.sh", " NewByteArray)", ")")).isNotEmpty())
         assertTrue(emulatorScripts(without("listas.sh", "        falla \"«\$nombre»", "        di \"«\$nombre»")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "\$'\\nsalida 0' ] || falla \"\$que: \$(grep -x -E 'Sin sitio", "\$'\\nsalida 0' ] || di \"\$que: \$(grep -x -E 'Sin sitio")).isNotEmpty())
+        assertTrue(emulatorScripts(without("fa0-10.sh", "\n[ \"\$salida\" = \"\$bien\"", "\ntrue || [ \"\$salida\" = \"\$bien\"")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "    pulsa \"\$1\" \"\$2\"\n", "    toca \"\$2\"\n")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "falla \"Control \$n: «no encontrado»", "di \"Control \$n: «no encontrado»")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-08.sh", "instala \"\$sin\"", "true \"\$sin\"")).isNotEmpty())

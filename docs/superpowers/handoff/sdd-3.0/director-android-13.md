@@ -61,7 +61,7 @@ Tres commits seguidos, con una CI entera en la punta:
   - Un rojo de FA0-10 en API 33 vuelve a mí.
 - `emulador-16k` sigue solo en 36: las páginas de 16 KB son de Android 15 o posterior.
 - **`emulador-subida` y el caso D:** no cambian (R28-3), y siguen en la imagen de Android 16, donde ya está comprobado el selector de archivos. El APK publicado de la 2.1.2 se instala igual en Android 13 o posterior.
-- **Lo nuevo es de textos, no de CI:** quien tenga la 2.x en un Android anterior pasa su bóveda con una copia `.sgbak` a otro móvil. Eso es «Importar copia», ya cubierto por las copias reales de la 2.x de R28-5; el formato no depende del Android que la hizo.
+- **Lo nuevo es de textos, no de CI:** quien tenga la 2.x en un Android anterior pasa su bóveda con una copia `.sgbak` a otro móvil. Eso es «Importar copia», ya cubierto por las copias reales de la 2.x de R28-5; el formato no depende del Android que la hizo. **(Corregido por R81, 27-12-2026: en Android 13, una copia con adjuntos sale dañada.)**
 - Las casillas del README para «Android 8 a 12» se marcan como «no aplica a la 3.0»; no se borra la historia.
 - La tabla de R25 (NFC por versión de Android) se recorta a Android 13 y posteriores.
 - **Coste si me equivoco:** minutos de CI.

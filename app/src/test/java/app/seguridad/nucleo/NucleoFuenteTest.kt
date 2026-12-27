@@ -1041,6 +1041,19 @@ class NucleoFuenteTest {
     }
 
     /**
+     * R81: on Android 13, a Deflater already used writes broken data after its level changes, so nothing of the app changes one, a ZIP's or
+     * its own. The JVM does not do it: what proves the copies is `copiaIdaYVuelta`, on ART (fa0-10.sh).
+     */
+    @Test
+    fun nadieCambiaElNivelDelZip() {
+        val cambia = Regex("""\bsetLevel\s*\(|\.\s*level\s*=[^=]|\bdeflateParams\b|::\s*setLevel\b""")
+        val fuentes = repoFile("app/src/main").walkTopDown().filter { it.extension in setOf("kt", "java") }.toList()
+        assertTrue("${fuentes.size}", fuentes.size > 100)
+        assertEquals(emptyList<String>(), fuentes.filter { cambia.containsMatchIn(it.readText()) }.map { it.name })
+        for (mal in listOf("zip.setLevel(Deflater.NO_COMPRESSION)", "zip.setLevel (0)", "deflater.level = 0", "Deflater::setLevel")) assertTrue(mal, cambia.containsMatchIn(mal))
+    }
+
+    /**
      * Part 2, Z2-1: `jni` looks for OutOfMemoryError when the core is loaded, before anything else. Only the test variant can leave
      * it out, which is the control that `fa0-10.sh` runs in the emulator: with another name of the property, or without that part,
      * a run in green would no longer prove that the search is needed.
