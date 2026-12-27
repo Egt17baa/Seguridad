@@ -27,7 +27,11 @@ val cargoHost = tasks.register<Exec>("cargoHost") {
 }
 
 tasks.withType<Test>().configureEach {
-    dependsOn(cargoHost)
+    // As inputs, by content, and not only `dependsOn`: java.library.path is a path that never changes, so with a change in Rust
+    // alone the tests stayed UP-TO-DATE, a false green. The .so, which brings its task along; and the sources, which some tests
+    // read (NucleoFuenteTest) and part of which this .so does not carry.
+    inputs.files(cargoHost).withPropertyName("nucleoHostSo").withPathSensitivity(PathSensitivity.NONE)
+    inputs.dir(File(nucleoDir, "src")).withPropertyName("nucleoReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("java.library.path", File(nucleoDir, "target/jvm/debug").path)
     // 3.0, part 2 (R1-1 of its audit): with AVX-512, the JVM's second compiler gets the oracle's `verifySignedText` wrong now and
     // then, and it refuses a good signature: a false red, or a false green where a refusal is expected (tarea-2.14-informe.md).
