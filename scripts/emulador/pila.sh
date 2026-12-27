@@ -22,9 +22,13 @@ comprobar_apk "$apk" "$paquete"
 instala "$apk" "$paquete"
 instalado="$(adb_ shell pm path "$paquete" | tr -d '\r' | sed -n 's/^package://p')"
 [[ "$instalado" =~ ^/data/app/[^\ \']+/base\.apk$ ]] || falla "No se sabe dónde está el APK de prueba."
+# Each run measures 126 things eight times: more than ESPERA gives. Two at the most are 7 minutes, and the step has 10.
+tope="${EMULADOR_ESPERA:-180}"
 for opcion in "" -Xcheck:jni; do
     que="La pila, $([ -z "$opcion" ] && echo "sin CheckJNI" || echo "con CheckJNI")"
-    salida="$(ADB_TOPE=$((ESPERA + 30)) adb_ shell "CLASSPATH=$instalado timeout -s KILL $ESPERA app_process64 $opcion / app.seguridad.canario.PilaDelPuente '$instalado!/lib/x86_64/libclavero_nucleo.so' 2> /dev/null; echo \"salida \$?\"" | tr -d '\r')" || true
+    desde="$SECONDS"
+    salida="$(ADB_TOPE=$((tope + 30)) adb_ shell "CLASSPATH=$instalado timeout -s KILL $tope app_process64 $opcion / app.seguridad.canario.PilaDelPuente '$instalado!/lib/x86_64/libclavero_nucleo.so' 2> /dev/null; echo \"salida \$?\"" | tr -d '\r')" || true
+    di "$que: $((SECONDS - desde)) s, con $tope de tope."
     [ "$(tail -n 2 <<< "$salida")" = $'FIN\nsalida 0' ] || falla "$que: no acaba bien ($(grep -x -E 'FALLO [A-Za-z]+' <<< "$salida" || echo "sin motivo"); $(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida"))."
     lineas="$(sed '$d' <<< "$salida" | sed '$d')"
     mal="$(mal_la_pila "$lineas" GetByteArrayRegion SetByteArrayRegion NewByteArray)"
