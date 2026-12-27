@@ -179,6 +179,11 @@ class DatosAnterioresPorRustTest {
             "vault-1.4.3.json" to listOf("nucleo/DatosAnterioresPorRustTest.kt", "vault/BackupV3Test.kt", "vault/VaultStoreTest.kt", "nucleo/OraculoTest.kt"),
             "vault-2.1.2.json" to listOf("nucleo/DatosAnterioresPorRustTest.kt"),
             "backup-2.1.2.sgbak" to listOf("nucleo/DatosAnterioresPorRustTest.kt"),
+            // Task 3.6 of part 3: the copy each published 2.x made.
+            "apk-2.0.0.sgbak" to listOf("nucleo/CopiasReales2xTest.kt"),
+            "apk-2.1.0.sgbak" to listOf("nucleo/CopiasReales2xTest.kt"),
+            "apk-2.1.1.sgbak" to listOf("nucleo/CopiasReales2xTest.kt"),
+            "apk-2.1.2.sgbak" to listOf("nucleo/CopiasReales2xTest.kt"),
             "settings-1.4.3.json" to emptyList(), // Settings, not crypto: no key, nothing through the core.
         )
         val carpeta = File(repo, "app/src/test/resources/seguridad")

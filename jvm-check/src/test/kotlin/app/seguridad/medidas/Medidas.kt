@@ -17,14 +17,21 @@ import app.seguridad.crypto.pk.decryptMessage
 import app.seguridad.crypto.pk.encryptFileFor
 import app.seguridad.crypto.pk.encryptMessage
 import app.seguridad.nucleo.Nucleo
+import app.seguridad.vault.EntryFilter
 import app.seguridad.vault.EntryType
+import app.seguridad.vault.SearchIndex
 import app.seguridad.vault.VaultCrypto
+import app.seguridad.vault.VaultData
 import app.seguridad.vault.VaultEntry
+import app.seguridad.vault.VaultFile
+import app.seguridad.vault.query
 import org.bouncycastle.crypto.digests.SHA512Digest
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
+import java.lang.management.ManagementFactory
+import java.lang.management.MemoryType
 import java.util.Locale
 import kotlin.system.exitProcess
 import app.seguridad.oraculo.crypto.Aead as AeadOraculo
@@ -42,7 +49,12 @@ import app.seguridad.oraculo.crypto.pk.decryptMessage as decryptMessageOraculo
 import app.seguridad.oraculo.crypto.pk.encryptFileFor as encryptFileForOraculo
 import app.seguridad.oraculo.crypto.pk.encryptMessage as encryptMessageOraculo
 import app.seguridad.oraculo.crypto.pk.verify as verifyOraculo
+import app.seguridad.oraculo.vault.EntryFilter as EntryFilterOraculo
+import app.seguridad.oraculo.vault.SearchIndex as SearchIndexOraculo
 import app.seguridad.oraculo.vault.VaultCrypto as VaultCryptoOraculo
+import app.seguridad.oraculo.vault.VaultData as VaultDataOraculo
+import app.seguridad.oraculo.vault.VaultFile as VaultFileOraculo
+import app.seguridad.oraculo.vault.query as queryOraculo
 
 /*
  * The measurements of 3.0 (task 1.9 of part 1, 2.5 and 2.14 of part 2) in the JVM: the app's own calls through the Rust core (its RELEASE .so)
@@ -52,6 +64,7 @@ import app.seguridad.oraculo.vault.VaultCrypto as VaultCryptoOraculo
  *   ./gradlew -p jvm-check medidas --no-daemon -Pmedidas=argon2,puente  some of them
  *
  * Sections: carga, argon2, puente (one call of 16 MiB), archivo (100 MB, «Cifrar archivo»), boveda (24 MiB of entries),
+ * boveda3 (part 3, task 3.6: opening, saving, sorting and searching with 100, 1 000 and 10 000 entries and with 24 MiB),
  * contactos (an identity, a message and a file of 100 MB), diagnostico (the oracle on arm64; there, by itself), memoria and memoria-archivo (its files only).
  *
  * It measures a desktop JVM, never ART: on a phone, AES is Conscrypt's in 2.1.x, and Bouncy Castle goes through R8 and
@@ -229,6 +242,146 @@ private fun boveda() {
     calentarElAesDeLaJvm()
     comparar("guardar", null, 9, { VaultCryptoOraculo.write(deLa212, nueva.dek, datosDeLa212) }, { VaultCrypto.write(archivo, nueva.dek, datos) })
     comparar("leer", null, 9, { VaultCryptoOraculo.read(deLa212, nueva.dek) }, { VaultCrypto.read(archivo, nueva.dek) })
+}
+
+// ---- boveda3: the starting point of part 3 (task 3.6, step 3)
+
+private const val MUESTRAS_DE_BOVEDA3 = 20
+
+/** What is done with a vault, in the order of a day's use, so that in a new process each one is the first of its kind. */
+private val PASOS = listOf("abrir", "guardar", "ordenar, con el índice de la primera búsqueda", "buscar")
+
+/** What somebody would type: a whole word, a beginning, two words, one with a typo and one that is not there. */
+private val BUSQUEDAS = listOf("correo", "ban", "tienda 42", "ejenplo", "zzzz")
+
+private fun entradaInventada(i: Int) = VaultEntry(
+    "$i", EntryType.LOGIN, "${listOf("Correo", "Banco", "Tienda", "Foro", "Árbol", "ñandú", "Única", "Éxito")[i % 8]} de ejemplo ${i * 7919 % 10_007}", username = "usuaria$i@example.org",
+    password = "clave-inventada-$i", url = "https://www.sitio$i.example/entrar", notes = "nota inventada ".repeat(3), tags = listOf("etiqueta ${i % 20}"), createdAt = 1, updatedAt = 1L + i,
+)
+
+private val TAMANOS = listOf<Pair<String, () -> List<VaultEntry>>>(
+    "100 entradas" to { List(100, ::entradaInventada) },
+    "1 000 entradas" to { List(1_000, ::entradaInventada) },
+    "10 000 entradas" to { List(10_000, ::entradaInventada) },
+    // The same vault as in «boveda».
+    "24 MiB" to { List(6 * 1024) { VaultEntry("$it", EntryType.NOTE, "Nota $it", notes = "inventada ".repeat(400), createdAt = 1, updatedAt = 1) } },
+)
+
+/**
+ * Today's app against the v2.1.2, each in processes of its own with 256 MiB of heap: a fixed reference to compare 3.0 with, not the heap of
+ * any phone. Cold is the first time in a new process, one process for each sample; hot, after 3 s of the same step. No Argon2id: the open key.
+ */
+private fun boveda3() {
+    println("\n## La bóveda abierta, hoy y en la v2.1.2: montón de 256 MiB, $MUESTRAS_DE_BOVEDA3 muestras (mediana, de menos a más y percentil 95)")
+    val carpeta = java.nio.file.Files.createTempDirectory("medidas").toFile()
+    try {
+        for ((que, entradas) in TAMANOS) {
+            val nueva = VaultCrypto.createWithData("una maestra inventada".toCharArray(), 1, KdfParams(1024, 1, 1))
+            val texto = VaultCrypto.encodeFile(VaultCrypto.write(nueva.file, nueva.dek, nueva.data.copy(entries = entradas())))
+            File(carpeta, "vault").writeText(texto)
+            File(carpeta, "dek").writeBytes(nueva.dek)
+            println("\n### $que (${f("%.1f", texto.length / 1e6)} MB en el disco)")
+            val cuales = listOf("v2.1.2", "nucleo")
+            // By turns, so what the machine does in those minutes falls on both.
+            val frias = cuales.associateWith { mutableListOf<List<Double>>() }
+            val sucias = cuales.associateWith { mutableListOf<List<Double>>() }
+            while (cuales.any { frias.getValue(it).size < MUESTRAS_DE_BOVEDA3 && sucias.getValue(it).size < 2 * MUESTRAS_DE_BOVEDA3 }) for (cual in cuales) {
+                if (frias.getValue(cual).size == MUESTRAS_DE_BOVEDA3) continue
+                val una = checkNotNull(hijo(256, "hijo-boveda3", cual, carpeta.path, "frio")) { "$que, $cual: a process with 256 MiB of heap does not end" }.trim().split(' ').map { it.toDouble() }
+                (if (una[0] <= 0.02) frias else sucias).getValue(cual) += una.drop(1)
+            }
+            fun di(ms: List<Double>) = ms.sorted().let { f("%.2f ms (%.2f a %.2f; p95 %.2f; n = %d)", (it[(it.size - 1) / 2] + it[it.size / 2]) / 2, it.first(), it.last(), it[(it.size * 95 + 99) / 100 - 1], it.size) }
+            fun mediana(ms: List<Double>) = ms.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
+            fun fila(paso: String, viejo: List<Double>, nuevo: List<Double>, nota: String = "") =
+                println("$paso | v2.1.2: ${di(viejo)} | hoy: ${di(nuevo)} | hoy / v2.1.2: ${f("%.2f", mediana(nuevo) / mediana(viejo))}$nota")
+            val con = cuales.associateWith { c -> if (frias.getValue(c).size < MUESTRAS_DE_BOVEDA3) frias.getValue(c) + sucias.getValue(c) else frias.getValue(c) }
+            val ruido = if (cuales.any { frias.getValue(it).size < MUESTRAS_DE_BOVEDA3 }) " CON RUIDO" else ""
+            PASOS.forEachIndexed { i, paso -> fila("en frío, $paso", con.getValue("v2.1.2").map { it[i] }, con.getValue("nucleo").map { it[i] }, ruido) }
+            val calientes = cuales.associateWith { c ->
+                checkNotNull(hijo(256, "hijo-boveda3", c, carpeta.path, "caliente")) { "$que, $c: a hot process does not end" }.trim().lines().map { l -> l.split(' ').map { it.toDouble() } }
+            }
+            PASOS.forEachIndexed { i, paso ->
+                val (viejo, nuevo) = cuales.map { calientes.getValue(it)[i] }
+                fila("en caliente, $paso", viejo.drop(1), nuevo.drop(1), if (viejo[0] + nuevo[0] > 0) " CON RUIDO" else "")
+            }
+            for ((i, m) in listOf("el pico del montón de Java, con su basura", "la memoria residente máxima, Java y nativa").withIndex()) {
+                val (viejo, nuevo) = cuales.map { c -> con.getValue(c).map { it[PASOS.size + i] }.sorted().let { f("%.1f MiB (%.1f a %.1f)", mediana(it), it.first(), it.last()) } }
+                println("en frío, todo seguido, $m | v2.1.2: $viejo | hoy: $nuevo")
+            }
+            val minimos = cuales.map { cual ->
+                var no = 1
+                var si = 256
+                while (si - no > 1) ((si + no) / 2).let { if (hijo(it, "hijo-boveda3", cual, carpeta.path, "frio") != null) si = it else no = it }
+                si
+            }
+            println("montón mínimo para todo seguido | v2.1.2: ${minimos[0]} MiB | hoy: ${minimos[1]} MiB")
+        }
+    } finally {
+        carpeta.deleteRecursively()
+    }
+}
+
+/** The [PASOS], each on what the one before left. Opening lets go first of the vault that was open, as locking does. */
+private class BovedaDeHoy(private val texto: String, private val dek: ByteArray) {
+    private var abierta: Pair<VaultFile, VaultData>? = null
+    private var indice: SearchIndex? = null
+    private var vez = 0
+    val pasos = listOf<() -> Unit>(
+        {
+            abierta = null
+            indice = null
+            abierta = VaultCrypto.decodeFile(texto).let { it to VaultCrypto.read(it, dek) }
+        },
+        { abierta!!.let { (archivo, datos) -> check(VaultCrypto.encodeFile(VaultCrypto.write(archivo, dek, datos)).isNotEmpty()) } },
+        {
+            val datos = abierta!!.second
+            indice = SearchIndex.build(datos.entries, datos.folders)
+            check(datos.entries.query(EntryFilter(), datos, 1, { false }, index = indice).size == datos.entries.size)
+        },
+        { abierta!!.second.let { it.entries.query(EntryFilter(text = BUSQUEDAS[vez++ % BUSQUEDAS.size]), it, 1, { false }, index = indice!!) }; Unit },
+    )
+}
+
+private class BovedaDeLa212(private val texto: String, private val dek: ByteArray) {
+    private var abierta: Pair<VaultFileOraculo, VaultDataOraculo>? = null
+    private var indice: SearchIndexOraculo? = null
+    private var vez = 0
+    val pasos = listOf<() -> Unit>(
+        {
+            abierta = null
+            indice = null
+            abierta = VaultCryptoOraculo.decodeFile(texto).let { it to VaultCryptoOraculo.read(it, dek) }
+        },
+        { abierta!!.let { (archivo, datos) -> check(VaultCryptoOraculo.encodeFile(VaultCryptoOraculo.write(archivo, dek, datos)).isNotEmpty()) } },
+        {
+            val datos = abierta!!.second
+            indice = SearchIndexOraculo.build(datos.entries, datos.folders)
+            check(datos.entries.queryOraculo(EntryFilterOraculo(), datos, 1, { false }, index = indice).size == datos.entries.size)
+        },
+        { abierta!!.second.let { it.entries.queryOraculo(EntryFilterOraculo(text = BUSQUEDAS[vez++ % BUSQUEDAS.size]), it, 1, { false }, index = indice!!) }; Unit },
+    )
+}
+
+/**
+ * Cold: one line, the share of the time without a processor, the milliseconds of each step, the most Java heap used and the most resident
+ * memory, in MiB. Hot: a line for each step, 1 if there were too few clean samples or 0, and the milliseconds of each sample.
+ */
+private fun hijoBoveda3(cual: String, carpeta: String, modo: String) {
+    check(Nucleo.cargar())
+    val texto = File(carpeta, "vault").readText()
+    val dek = File(carpeta, "dek").readBytes()
+    val pasos = if (cual == "v2.1.2") BovedaDeLa212(texto, dek).pasos else BovedaDeHoy(texto, dek).pasos
+    if (modo == "caliente") {
+        pasos.forEach { it() }
+        for (paso in pasos) medir(MUESTRAS_DE_BOVEDA3, paso).let { m -> println((listOf(if (m.conRuido) 1 else 0) + m.segundos.map { it * 1e3 }).joinToString(" ")) }
+        return
+    }
+    val sinCpu = espera()
+    val ms = pasos.map { paso -> System.nanoTime().let { t -> paso(); (System.nanoTime() - t) / 1e6 } }
+    val parado = (espera() - sinCpu) / 1e6 / ms.sum()
+    val monton = ManagementFactory.getMemoryPoolMXBeans().filter { it.type == MemoryType.HEAP }.sumOf { it.peakUsage.used } / MIB.toDouble()
+    val residente = File("/proc/self/status").readLines().first { it.startsWith("VmHWM") }.filter { it.isDigit() }.toLong() / 1024.0
+    println((listOf(parado) + ms + monton + residente).joinToString(" "))
 }
 
 /** The public key: opening an identity, a signed message of 1 KB and a signed file of 100 MB, in memory. */
@@ -412,9 +565,9 @@ fun main(args: Array<String>) {
             return
         }
         "hijo-diagnostico" -> return hijoDiagnostico()
-        "hijo-memoria" -> {
+        "hijo-memoria", "hijo-boveda3" -> {
             try {
-                hijoMemoria(args[1], args[2], args[3], args[4].toInt())
+                if (args[0] == "hijo-boveda3") hijoBoveda3(args[1], args[2], args[3]) else hijoMemoria(args[1], args[2], args[3], args[4].toInt())
             } catch (_: Throwable) {
                 exitProcess(1)
             }
@@ -423,7 +576,7 @@ fun main(args: Array<String>) {
     }
     check(Nucleo.cargar()) { "the release .so of the core does not load: ${Nucleo.estado()}" }
     println("arquitectura: ${System.getProperty("os.arch")}; Java ${System.getProperty("java.version")}; montón ${Runtime.getRuntime().maxMemory() / MIB} MiB")
-    val secciones = mapOf("carga" to ::carga, "argon2" to ::argon2, "puente" to ::puente, "archivo" to ::archivo, "boveda" to ::boveda, "contactos" to ::contactos, "diagnostico" to ::diagnostico, "memoria" to { memoria() }, "memoria-archivo" to ::memoriaDeArchivos)
+    val secciones = mapOf("carga" to ::carga, "argon2" to ::argon2, "puente" to ::puente, "archivo" to ::archivo, "boveda" to ::boveda, "boveda3" to ::boveda3, "contactos" to ::contactos, "diagnostico" to ::diagnostico, "memoria" to { memoria() }, "memoria-archivo" to ::memoriaDeArchivos)
     for (pedida in args) require(pedida in secciones) { "no such section: $pedida (${secciones.keys})" }
     for ((nombre, seccion) in secciones) if (nombre in args || (args.isEmpty() && nombre != "memoria-archivo" && (nombre != "diagnostico" || System.getProperty("os.arch") == "aarch64"))) {
         seccion()

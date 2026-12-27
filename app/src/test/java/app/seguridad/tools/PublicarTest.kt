@@ -374,7 +374,8 @@ class PublicarTest {
         val old = OLD_UPLOAD_CERT.lowercase()
         for (doc in listOf("README.md", "docs/PUBLICAR.md", "scripts/publicar/bloque-notas.md", "docs/versiones/README.md")) assertFalse(doc, old in read(doc))
         val trees = listOf("scripts", ".github").flatMap { File(repo, it).walkTopDown().filter { f -> f.isFile && f.extension in setOf("sh", "py", "yml", "md") }.toList() }
-        assertEquals(listOf("apk-2.1.2.sh"), trees.filter { it.readText().contains(old, ignoreCase = true) }.map { it.name })
+        // The two scripts that download a 2.x: the update of case D and, by hand, the copies of task 3.6 of part 3.
+        assertEquals(listOf("apk-2.1.2.sh", "copias-2x.sh"), trees.filter { it.readText().contains(old, ignoreCase = true) }.map { it.name }.sorted())
     }
 
     private fun upload() = Regex("(?m)^\\s*UPLOAD_CERT_SHA256:\\s*([0-9A-Fa-f]{64})\\s*$").find(read(".github/workflows/build-apk.yml"))!!.groupValues[1].lowercase()

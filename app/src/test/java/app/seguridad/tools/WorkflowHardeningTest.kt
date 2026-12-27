@@ -2,6 +2,11 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.tools
 
+import app.seguridad.vault.EntryType
+import app.seguridad.vault.backupCheckAttachments
+import app.seguridad.vault.backupCheckEntries
+import app.seguridad.vault.backupCheckType
+import app.seguridad.vault.backupCheckVersion
 import app.seguridad.vault.newMasterProblem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1658,6 +1663,11 @@ class WorkflowHardeningTest {
             "listas.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "[ \"\$(tail -n 1 \"\$sale\")\" = FIN ] || falla ", "= \"# plainTitle|# titulo|# hosts|\" ] || falla ",
             "    elif ! cmp -s \"\$una\" \"\$guardadas/\$nombre\"; then\n        falla ",
         )
+        // Step 2: only by hand (no job runs it), and only with the APKs published, whole and signed with the key of then.
+        needs(
+            "copias-2x.sh", "echo \"\$suma  \$publicado\" | sha256sum --check --status || falla ", "[ \"\$huella\" = $OLD_UPLOAD_CERT ] || falla ",
+            "github.com/Egt17baa/Seguridad/releases/download/v\$version/Clavero-v\$version.apk\" || falla ", "revision: \\\"\$commit\\\"\\\$\" <<< ",
+        )
         needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
             "adb_ shell 'rm -f /data/tombstones/*'\ndropbox=\"\$(en_dropbox)\"\nadb_ shell kill -ABRT \"\$pid\"\nsin_informe ")
         // R34-3: the lowest Android of 3.0 too.
@@ -1955,8 +1965,15 @@ class WorkflowHardeningTest {
             "lee_bovedas \"\$boveda_una\" \"\$boveda_dos\"", "copia_igual \"\$COPIA_UNA\" \"\$boveda_una\"", "copia_igual \"\$COPIA_DOS\" \"\$boveda_dos\"",
             "instala_al_lado\n", "importa \"\$importar\" \"\$COPIA_UNA\" \"\$MAESTRA\"", "importa \"\$importar_nueva\" \"\$COPIA_DOS\" \"\$OTRA_MAESTRA\"", "comprueba_las_dos dos ",
             "sigue_la_antigua\n", "lee_bovedas \"\$otra_vez\" \"\$copia\"", "cmp -s ", "en \"\$antigua\"", "comprueba_las_dos dos ",
-            "desinstala_la_antigua\n", "en \"\$nueva\"", "comprueba_las_dos una ", "la_30_por_su_cuenta",
+            "desinstala_la_antigua\n", "en \"\$nueva\"", "comprueba_las_dos una ", "comprueba_una_copia\n", "la_30_por_su_cuenta",
         )
+        // R42-1: the kept copy, one entry of each kind, the texts as the app writes them, and nothing is imported.
+        val informe = listOf(backupCheckVersion(3), backupCheckEntries(4)) + listOf(EntryType.LOGIN, EntryType.SEED, EntryType.NOTE, EntryType.TOTP).map { backupCheckType(it, 1) } + backupCheckAttachments(1, 1)
+        inOrder(
+            "comprueba_una_copia", "adb_ push \"\$raiz/app/src/test/resources/seguridad/\$GUARDADA\"", "elige_archivo \"\$GUARDADA\"", "escribe \"\$su_maestra\" \"\$GUARDADA_MAESTRA\"",
+            "pulsa \"\$paquete\" \"\$hazlo\" nodo \"\$paquete\" \"\$sin_problemas\"", "for linea in ${informe.joinToString(" ") { "\"$it\"" }}; do\n        baja_hasta nodo \"\$paquete\" \"\$linea\"\n    done\n",
+        )
+        if ("importa " in body(update, "comprueba_una_copia") || "\nGUARDADA=\"backup-2.1.2.sgbak\"\n" !in update) problems += "subida.sh checks another copy, or imports it"
         // B-4 of the review of the block: what the cases of task P.1 saw of 3.0 in the release APK, now at the end of this one.
         inOrder("crea_otra", "abre_bovedas\n", "pulsa \"\$paquete\" \"\$boveda_nueva\"", "escribe \"\$nombre_boveda\" \"\$1\"", "elige_maestra \"\$2\" \"\$crear\"")
         inOrder(
@@ -1983,7 +2000,7 @@ class WorkflowHardeningTest {
         for (bad in listOf("pm clear \"\$paquete\"", "pm clear \"\$nueva\"", "pm clear \"\$antigua\"", "pm uninstall", "    instala ", "/data/data/\$paquete/files -", "cat \"\$trabajo", "di \"\$(cat", " pull ")) if (bad in update) problems += "subida.sh uses $bad"
         if (!update.trimEnd().endsWith("\nVECES=0\ncaso_d\ndi \"Caso D: bien.\"")) problems += "subida.sh does not run the case"
         // The invented master passwords are only typed, never said.
-        if (update.lines().any { l -> ("\$MAESTRA" in l || "\$OTRA_MAESTRA" in l || "\$TERCERA_MAESTRA" in l) && listOf("di ", "falla ", "echo ").any { it in l } }) problems += "subida.sh says a password"
+        if (update.lines().any { l -> ("\$MAESTRA" in l || "\$GUARDADA_MAESTRA" in l || "\$OTRA_MAESTRA" in l || "\$TERCERA_MAESTRA" in l) && listOf("di ", "falla ", "echo ").any { it in l } }) problems += "subida.sh says a password"
         // The 2.1.2 would not make a vault with a weak one, and the case would fail after minutes of CI.
         for (name in listOf("MAESTRA", "OTRA_MAESTRA", "TERCERA_MAESTRA")) {
             val typed = Regex("(?m)^$name=\"([A-Za-z0-9-]+)\"$").find(update)?.groupValues?.get(1)
@@ -2072,7 +2089,7 @@ class WorkflowHardeningTest {
 
         val dir = File(repo, "scripts/emulador")
         val scripts = dir.listFiles { f -> f.isFile }!!.associate { it.name to it.readText() }
-        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "campo-contrato.sh", "campo-gboard.sh", "campo-memoria.sh", "campo-pantalla.sh", "campo.sh", "canario.sh", "comun.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "listas.sh", "pila.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
+        assertEquals(setOf("alineacion.sh", "apk-2.1.2.sh", "arrancar.sh", "campo-contrato.sh", "campo-gboard.sh", "campo-memoria.sh", "campo-pantalla.sh", "campo.sh", "canario.sh", "comun.sh", "copias-2x.sh", "emulador.py", "esperar.sh", "fa0-08.sh", "fa0-10.sh", "listas.sh", "pila.sh", "sonda-google.sh", "subida.py", "subida.sh"), scripts.keys)
         assertEquals(emptyList<String>(), emulatorScripts(scripts))
         fun without(name: String, from: String, to: String) =
             scripts + (name to scripts.getValue(name).also { assertTrue(from, from in it) }.replace(from, to))
@@ -2174,6 +2191,8 @@ class WorkflowHardeningTest {
             "\"*.sgbak\" \"Vuelto-*.txt\"" to "\"*.sgbak\"",
             "|| aqui_falla \"siguen ahí archivos" to "|| di \"siguen ahí archivos",
             "    la_30_por_su_cuenta\n" to "",
+            "    comprueba_una_copia\n" to "",
+            " \"4 entradas\" " to " ",
             "    crea_otra \"\$TERCERA\"" to "    true \"\$TERCERA\"",
             "    copia_igual \"\$COPIA_TRES\"" to "    true \"\$COPIA_TRES\"",
             "    abre\n    abre_tres\n" to "    abre_tres\n",

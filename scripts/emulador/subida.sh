@@ -49,6 +49,9 @@ COPIA_UNA="Copia-una.sgbak"
 COPIA_DOS="Copia-dos.sgbak"
 COPIA_TRES="Copia-tres.sgbak"
 CARPETA="ClaveroCopias"
+# Not one of these runs: the copy with a kind of each and an attachment that the v2.1.2 wrote, invented too (its README.txt).
+GUARDADA="backup-2.1.2.sgbak"
+GUARDADA_MAESTRA="maestra-de-prueba-212"
 original="$trabajo/original.txt"
 vuelto="$trabajo/vuelto.txt"
 boveda_una="$trabajo/una.bin"
@@ -79,6 +82,12 @@ cerrar="$(texto_de PASSWORD_CHANGE_CLOSE "$fuentes/tools/ToolTexts.kt")"
 exportar="$(texto_de VAULT_EXPORT "$fuentes/settings/SettingsSearch.kt")"
 prefijo="$(texto_de CORE_COPY_PREFIX "$fuentes/vault/AutoBackup.kt")"
 automatica="$(texto_de AUTO_BACKUP_PREFIX "$fuentes/vault/AutoBackup.kt")"
+comprobacion="$fuentes/vault/BackupCheckTexts.kt"
+comprobar="$(texto_de BACKUP_CHECK_TITLE "$comprobacion")"
+elegir_copia="$(texto_de BACKUP_CHECK_PICK "$comprobacion")"
+su_maestra="$(texto_de BACKUP_CHECK_PASSWORD "$comprobacion")"
+hazlo="$(texto_de BACKUP_CHECK_RUN "$comprobacion")"
+sin_problemas="$(texto_de BACKUP_CHECK_OK "$comprobacion")"
 importar="Importar una copia exportada"
 contrasena_de_la_copia="Contraseña maestra de la copia"
 bloqueada="🔒 Bóveda bloqueada"
@@ -91,6 +100,7 @@ permitir=("Allow" "Permitir")
 conocidos=(
     "Antes de empezar" "$saltar" "Crea tu bóveda" "No coinciden" "$crear_primera" "$que_guardar" "Nueva entrada" "$bloqueada" "$incorrecta"
     "Bloquear" "$ajustes_arriba" "$exportar" "$boveda_nueva" "$importar" "$importar_nueva" "$importada" "$contrasena_de_la_copia" "$elegir"
+    "$comprobar" "$elegir_copia" "$hazlo" "$sin_problemas" "$(texto_de BACKUP_CHECK_BUSY "$comprobacion")" "$(texto_de BACKUP_CHECK_HAS_PROBLEMS "$comprobacion")"
     "Copia importada" "$(texto_de COPY_WRONG_PASSWORD_OR_DAMAGED "$fuentes/vault/BackupCheckTexts.kt")" "No se pudo abrir la bóveda" "$(texto_de NUCLEO_NO_CARGA "$fuentes/nucleo/NucleoTexts.kt")"
     "${raices[@]}" "${descargas[@]}" "${guardar[@]}" "${usar_carpeta[@]}" "${permitir[@]}" "$CARPETA" "Elegir carpeta" "Hacer una copia ahora" "Can’t use this folder" "Recent" "Recent files" "Documents" "No items" "Failed to save document" "Wait" "Close app"
 )
@@ -654,7 +664,33 @@ caso_d() {
     desinstala_la_antigua
     en "$nueva"
     comprueba_las_dos una "en la 3.0, tras desinstalar la 2.1.2"
+    comprueba_una_copia
     la_30_por_su_cuenta
+}
+
+# comprueba_una_copia (R42-1): the release APK reads what this case does not make, a 2FA, a wallet and something in the trash. It is not
+# imported: the app would delete that note thirty days after its date.
+comprueba_una_copia() {
+    local linea
+    CASO="Caso D, comprobar una copia"
+    PASO="dejar en Descargas la copia guardada"
+    adb_ push "$raiz/app/src/test/resources/seguridad/$GUARDADA" "/sdcard/Download/$GUARDADA" > /dev/null 2>&1 || aqui_falla "no se puede dejar la copia"
+    PASO="elegir la copia guardada en «$comprobar»"
+    pulsa "$paquete" "Ajustes" nodo "$paquete" "$ajustes_arriba"
+    baja_hasta nodo "$paquete" "$comprobar"
+    pulsa "$paquete" "$comprobar" nodo "$paquete" "$elegir_copia"
+    pulsa "$paquete" "$elegir_copia" empieza "$selector" ""
+    elige_archivo "$GUARDADA" nodo "$paquete" "$GUARDADA"
+    escribe "$su_maestra" "$GUARDADA_MAESTRA"
+    PASO="comprobar la copia guardada"
+    pulsa "$paquete" "$hazlo" nodo "$paquete" "$sin_problemas"
+    # One of each kind, and nothing else: the total says so. They come in this order, and the screen only goes down.
+    for linea in "Formato de la copia: versión 3" "4 entradas" "Acceso: 1" "Frase semilla: 1" "Nota: 1" "Código 2FA: 1" "1 adjunto; coincide: 1"; do
+        baja_hasta nodo "$paquete" "$linea"
+    done
+    pulsa "$paquete" "Atrás" nodo "$paquete" "$comprobar"
+    pulsa "$paquete" "Bóveda" nodo "$paquete" "Bloquear"
+    di "$CASO: la 3.0 comprueba sin importarla la de la v2.1.2: 4 entradas, una por tipo, y su adjunto coincide."
 }
 
 # la_30_por_su_cuenta: with the vaults of the 2.1.2 there, one made in 3.0, its copy and the automatic one. The folder is chosen
