@@ -861,11 +861,12 @@ jobs:
           fi
           grep -F 'must be built with panic = "unwind"' "$RUNNER_TEMP/abort.txt"
 
+      # Part 3, task 3.5: with canario, also that every binary ran some test, tests/canario.rs included (todos-con-tests.sh).
       - name: Tests
         working-directory: nucleo
         run: |
           cargo test --locked
-          cargo test --locked --features canario
+          bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --features canario
           cargo test --locked --features prueba-abort
           cargo test --locked --features prueba-campo
 

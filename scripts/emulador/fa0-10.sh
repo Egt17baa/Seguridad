@@ -269,10 +269,10 @@ que="El resultado sin sitio"
 bien="$(texto_de SIN_SITIO_BIEN "$sin_sitio")"
 salida="$(ADB_TOPE=$((ESPERA + 30)) adb_ shell "CLASSPATH=$instalado timeout -s KILL $ESPERA app_process64 -Xmx$memoria / app.seguridad.pruebaabort.ResultadoSinSitio '$instalado!/lib/x86_64/libclavero_nucleo.so' 2> /dev/null; echo \"salida \$?\"" | tr -d '\r')" || true
 potencias="$(grep -x -E 'Potencias de diez: [[:alnum:] ,-]+\.' <<< "$salida" || true)"
+# R73, 7: `10.0.pow(n)` against its literal. A difference fails nothing; it goes to §2.2 of the plan of part 3. Before CS-1 can fail.
+di "Informativo. ${potencias:-Potencias de diez: sin resultado.}"
 [ -n "$potencias" ] && [ "$salida" = "$bien"$'\n'"$potencias"$'\nsalida 0' ] || falla "$que: $(grep -x -E 'Sin sitio para el resultado, el núcleo dice otra cosa: [[:alpha:]_ ]+\.' <<< "$salida" || echo "sin resultado"). $(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida")."
 di "$bien"
-# R73, 7: `10.0.pow(n)` against its literal. A difference fails nothing; it goes to §2.2 of the plan of part 3.
-di "Informativo. $potencias"
 
 # For information only, in a subshell: nothing here fails the run.
 adb_ shell setprop debug.ignoreappsignalhandler 1 || true
