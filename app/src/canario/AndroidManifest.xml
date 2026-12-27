@@ -21,5 +21,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- R68-5: only acts if the script leaves its mark. Not exported, and it gives nothing. -->
+        <provider
+            android:name="app.seguridad.canario.SinReservas"
+            android:authorities="${applicationId}.sinreservas"
+            android:exported="false" />
     </application>
 </manifest>
