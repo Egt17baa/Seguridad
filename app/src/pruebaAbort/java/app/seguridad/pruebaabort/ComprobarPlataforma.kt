@@ -8,6 +8,7 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.util.Base64
+import kotlin.math.pow
 import kotlin.random.Random
 
 // 3.0, part 2 (R35-2 of the director): the real oracle is 2.1.2 on Android, and the tests compare the core with 2.1.2 on the JVM.
@@ -187,3 +188,21 @@ internal fun sustitucionDistinta(
 }
 
 private const val MUESTRA = 3
+
+// R73, 7: 2.1.2 reads a number with an exponent in the vault with `10.0.pow(n)`, and the core with a table of literals. Clavero never writes
+// one, so a difference fails nothing: it is written down (§2.2 of the plan of part 3).
+
+private val DIECES = doubleArrayOf(
+    1e-18, 1e-17, 1e-16, 1e-15, 1e-14, 1e-13, 1e-12, 1e-11, 1e-10, 1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1,
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18,
+)
+
+/** Whether `10.0.pow(n)`, from -18 to 18, has here the bits of its literal: the exponents that do not, with those they give. */
+internal fun potenciasDeDiez(potencia: (Int) -> Double = { 10.0.pow(it) }): String {
+    val otras = DIECES.withIndex().mapNotNull { (i, literal) ->
+        potencia(i - 18).toRawBits().takeIf { it != literal.toRawBits() }?.let { "${i - 18} da ${it.toHexString()}" }
+    }
+    return POTENCIAS + if (otras.isEmpty()) "las ${DIECES.size}, iguales que su literal." else "${otras.size} de ${DIECES.size}, distintas: ${otras.joinToString()}."
+}
+
+internal const val POTENCIAS = "Potencias de diez: "

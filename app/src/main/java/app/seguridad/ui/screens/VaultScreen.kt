@@ -69,7 +69,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.seguridad.android.BiometricVault
 import app.seguridad.android.FilterObscuredTouches
 import app.seguridad.crypto.CryptoFailure
-import app.seguridad.crypto.newPasswordFailureMessage
 import app.seguridad.imports.IMPORT_TITLE
 import app.seguridad.tools.RESET_WIPES_DAMAGED
 import app.seguridad.tools.VAULT_CREATE_INTRO
@@ -86,6 +85,7 @@ import app.seguridad.vault.UPGRADE_NEEDS_MASTER
 import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultState
 import app.seguridad.vault.VaultStore
+import app.seguridad.vault.createVaultErrorText
 import app.seguridad.vault.launchUnlockWithKey
 import app.seguridad.vault.newMasterProblem
 import kotlinx.coroutines.delay
@@ -356,6 +356,9 @@ private fun CreateVault(store: VaultStore, onImport: () -> Unit) {
     var b by remember { mutableStateOf("") }
     var understood by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // R72, 2: an import into this empty vault goes on after its dialog closes, and after leaving this screen.
+    val importando by store.importando.collectAsStateWithLifecycle()
+    val ocupada = busy || importando
     // Review F5, M2: a password that is not valid text, or no memory for Argon2id, says so; anything else, «Inténtalo de nuevo».
     var failed by remember { mutableStateOf<String?>(null) }
     // A single known word is not a master: the lists load off the main thread (null until they are in), once for this
@@ -406,7 +409,7 @@ private fun CreateVault(store: VaultStore, onImport: () -> Unit) {
             Text("Entiendo que si olvido la contraseña maestra nadie puede recuperar lo que guarde.", modifier = Modifier.padding(start = 8.dp))
         }
         Button(
-            enabled = !busy && words != null && problem == null && a == b && understood,
+            enabled = !ocupada && words != null && problem == null && a == b && understood,
             onClick = {
                 busy = true
                 failed = null
@@ -422,7 +425,7 @@ private fun CreateVault(store: VaultStore, onImport: () -> Unit) {
                         BiometricVault.disable(context, store.id)
                         store.create(pw)
                     } catch (e: Exception) {
-                        failed = newPasswordFailureMessage(e, "No se pudo crear la bóveda. Inténtalo de nuevo.")
+                        failed = createVaultErrorText(e)
                     } finally {
                         pw.fill('\u0000')
                         busy = false
@@ -431,8 +434,8 @@ private fun CreateVault(store: VaultStore, onImport: () -> Unit) {
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Crear bóveda") }
-        if (busy) CircularProgressIndicator(Modifier.size(24.dp))
-        OutlinedButton(onClick = onImport, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Importar una copia exportada") }
+        if (ocupada) CircularProgressIndicator(Modifier.size(24.dp))
+        OutlinedButton(onClick = onImport, enabled = !ocupada, modifier = Modifier.fillMaxWidth()) { Text("Importar una copia exportada") }
         Text(
             "Sirve una copia .sgbak de esta app (con los adjuntos) o una exportación .json de la 1.0.",
             style = MaterialTheme.typography.bodySmall,

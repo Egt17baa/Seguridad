@@ -67,7 +67,7 @@ Copias por paso, de la pasada que menos a la que más, con el texto testigo incl
 - **La frase «no queda ninguna copia nativa» de lo no mostrado era falsa** salvo para el último bloqueo de aquellas pasadas. En la 2, la 3, la 5 y la 10, tras «abrir», había una copia nativa de 23 agujas, 15 de ellas nunca mostradas.
 - **Las llamadas a la bóveda van en el hilo principal.** En su pila no se ve ninguna copia, mirada al menos 3 s después y tras volver a dibujar, no al acabar la llamada.
 - **El secreto del 2FA de la entrada 1 cuenta como nunca mostrado,** porque solo se pinta su código.
-- **La pasada con dos entradas enteras en el volcado de Java no se ha repetido,** 0 de 10. Sigue sin explicación: es lo que miran las 30 pasadas de R68-5, sin hacer.
+- **La pasada con dos entradas enteras en el volcado de Java no se ha repetido,** 0 de 10. Es lo que miran las 30 pasadas de R68-5, abajo.
 - **La KEK,** que salió en las pilas en 2 de 10, no ha salido.
 - **El anillo ya no olvida los bloques entre pasos.** Aparecen más copias en «bloques que el núcleo ya soltó»: otro ha escrito en ese sitio después.
 - **Los sucesos del asignador** son unos 14 500 por paso, casi todos del propio barrido.
@@ -75,3 +75,83 @@ Copias por paso, de la pasada que menos a la que más, con el texto testigo incl
 ### Lo que no se ha leído
 
 9 588 KiB de `goldfish_address_space`, en todas las pasadas. Ahí no se sabe si hay algo. El resto del límite R-13 está en `nucleo/src/canario.rs`.
+
+### Tres pasadas con el código del repaso (`adbe73b7`)
+
+De 183 a 189 s. Los cinco veredictos exigidos, BIEN en las tres. `bloqueada` y `java`, en rojo como se esperaba.
+
+- La semilla en Base64, 1 copia en el volcado de Java, 3 de 3.
+- La copia de abrir, tras abrir y bloquear sin más, en 2 de 3.
+- Cada testigo deja 2 copias nativas en UTF-16 tras el último bloqueo.
+
+### R68-5: 30 pasadas sin las reservas de `kotlinx.serialization` (24 y 27-12-2026)
+
+**La propiedad `kotlinx.serialization.json.pool.size` a 0, solo en la variante** (`CANARIO_SIN_RESERVAS=1`). La app de prueba comprueba que la biblioteca ha hecho caso antes de dar el resultado.
+
+| En el volcado de Java, con la bóveda bloqueada | Con reservas | Sin reservas |
+|---|---|---|
+| Semilla de la identidad, en Base64 | En todas las pasadas | **0 de 30** |
+| Las dos entradas enteras | 1 de 23 pasadas (la 6 de la primera tanda) | **0 de 30** |
+| Las cuatro claves | 0 | 0 de 30 |
+
+Los seis veredictos que tenían que salir bien, `java` incluido, dan BIEN en las 30. `bloqueada` sigue en rojo: la opción no toca la memoria nativa.
+
+- **La causa de la semilla queda probada:** son esas reservas. Con el APK del cierre y sin la opción vuelve a salir, 1 copia; con ella, 0.
+- **La de las dos entradas queda sin explicar y sin repetir** (R76, que retira la regla de R68-5). Si sale 1 de cada 10 veces, no verla en 30 tiene un 4 % de probabilidad. Contando las 23 pasadas con reservas, donde salió una vez, sería un 26 %. La única vez fue con el código anterior a la ronda; con el de después y con reservas, 0 de 14. Por eso el 0 de 30 no demuestra que la opción quite esa copia (revisión de la 3.4, B-2).
+- **Lo que queda en ese volcado** son 8 copias que no se juzgan: 7 del adjunto pintado y 1 de la contraseña copiada.
+- La propiedad no borra nada: deja los búferes al recolector.
+
+**En la memoria nativa y en las pilas, sin cambios de fondo:**
+
+- La copia de abrir, tras abrir y bloquear sin más: 12 de 30. Tras el último bloqueo: 14 de 30.
+- La clave de los datos sigue en las pilas, 30 de 30. La KEK, en 2 (11 y 12). La del adjunto en bytes sale ya tras el primer bloqueo en 1 (30).
+
+**La copia de la contraseña en UTF-8 (R70, B3).** Solo la contraseña de la entrada 1, la que se copia. Siempre en `scudo:primary`, y aparece siempre en el paso «copiar»: en 6 de 30 (6, 13, 18, 23, 26 y 28).
+
+| Pasada | Tras copiar | Tras bloquear otra vez |
+|---|---|---|
+| 6, 13 y 23 | 1 | 0 |
+| 18 | 2, una en un bloque que el núcleo ya soltó | 0 |
+| 26 y 28 | 2 | **1** |
+
+**La 18 volvió al director (R76).** Un bloque que el núcleo ya soltó no señala al núcleo, que lo pone a cero antes de soltarlo; lo que haya ahí lo escribió otro después. Un bloque vivo, sí. De esa pasada no se podrá saber el origen, porque no se guardó la memoria. Desde ahora se mira si la copia lleva la cabecera y el final de un `Parcel` de `ClipData`.
+
+**Cómo se hicieron:**
+
+- El mismo APK en las 30 y el mismo emulador. **El contenedor se reinició entre la 19 y la 20.** La 20 que estaba a medias no cuenta y se repitió entera.
+- De 277 a 661 s por pasada, frente a los 185 s de siempre: había otras tareas compilando, con una carga de 2,3 a 11,6. El control paró el hilo principal de 2,7 a 11,8 s, y no de 1,5 a 2,5. El recorrido va más despacio, y eso puede cambiar cuántas copias nativas siguen ahí: **sus frecuencias no se comparan con las de las otras tandas.**
+- Ese APK es de antes de unir la rama (27-12-2026) y de partir `SinReservas.kt` en funciones para probarlo. Con el APK de después se ha hecho una pasada con la opción y otra sin ella.
+- No se ha guardado ningún volcado: ninguna pasada lo pedía.
+
+### R76: la copia del portapapeles (27-12-2026)
+
+Tres pasadas en Android 13, con reservas y con la marca nueva. De 289 a 360 s, con otras tareas compilando. Se paró en la tercera, donde salió una copia real; el tope era 15.
+
+**El control pasa, 3 de 3.** El texto testigo, escrito en un `Parcel` de `ClipData` y vivo, sale con lo que lo rodea. **En las tres cae en un bloque que el núcleo ya soltó,** aunque lo acaba de escribir Android: confirma que esa marca no señala al núcleo.
+
+**La copia real, en la pasada 3.** Es la contraseña de la entrada 1 en UTF-8, en `scudo:primary`:
+
+| Tras | Copias en UTF-8 | Con la cabecera y el final de un `Parcel` |
+|---|---|---|
+| cerrar la ficha | 0 | |
+| copiar | 2 | 2 |
+| bloquear otra vez | 1 | 1 |
+
+Se cuentan aparte, y `bloqueada` no las da como fallo. Sigue en rojo por lo de siempre.
+
+Que esta copia venga del portapapeles queda visto. **De las de antes no se sabe,** porque entonces no se miraba lo que las rodea.
+
+### R79: el primer canario en la CI, en Android 13 y 16 (CI #217, `a378aea5`, 27-12-2026)
+
+Una pasada por API, con el APK de hoy y sin la propiedad de las reservas. Los seis veredictos que tenían que salir bien, `portapapeles` incluido, dan BIEN en las dos API. Sin zonas sin leer nuevas.
+
+| | Android 13 | Android 16 |
+|---|---|---|
+| `java`, en el volcado final | 1 (la semilla, en Base64) | 18 (la clave del adjunto y la semilla en Base64, un 2FA y las entradas 2 y 3 enteras) |
+| Copias en Java tras «abrir y bloquear sin más» | 21 | 21 |
+| `bloqueada`, tras solo abrir | 10 | 25 |
+
+- **Son dos causas (R79).** La copia nativa, en UTF-16, es la del texto que se lee al abrir (R68-1): la quita la 3.13. La de Java es, muy probablemente, un búfer de `kotlinx.serialization` de cuando la app escribe la bóveda: le falta el principio, pisado por otro JSON. La quita la propiedad de las reservas, no la sesión en Rust.
+- **No es cosa de Android 16:** en Android 13 la copia de Java está en el mismo paso y desaparece después, antes del volcado final.
+- **El contenedor no vale por la CI:** en él, ese paso da 1 copia en Java, no 21. Las 30 pasadas sin reservas, de más arriba, se hicieron en el contenedor y no demuestran que en la CI no salga.
+- **La copia de «1 de cada 10»** pasa de «sin explicar» a «explicación probable, sin probar»: también le faltaba el principio.

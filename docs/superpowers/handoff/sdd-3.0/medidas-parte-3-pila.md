@@ -1,4 +1,4 @@
-# Clavero 3.0, parte 3: lo que queda en la pila (tarea 3.5, paso 1)
+# Clavero 3.0, parte 3: lo que queda en la pila (tarea 3.5, pasos 1 y 2)
 
 Son las cifras de `nucleo/tests/pila.rs`, el método de AU1-2 (`final-audit-parte-1-1.md`). De aquí sale la `ZONA` de `borrar_pila` (tarea 3.12), y lo que hoy se encuentra es su control.
 
@@ -20,7 +20,7 @@ cd nucleo && cargo test --locked --release --test pila     # las otras tres, con
 ## Lo que dice
 
 1. **La `ZONA` sigue en 104 KiB, provisional (R69-2, R71).** Lo más hondo son 68 199 bytes; por 1,5 y a 4 KiB, 100 KiB, con 101 bytes de margen. No se baja: en otra versión de este test, con el mismo núcleo, abrir un mensaje firmado dio 69 659 en armv7, y eso pide 104. El test falla si alguna profundidad por 1,5 pasa de 104 KiB.
-2. **No se puede fijar hasta el paso 2.** `anadir_tramo` y `escribir_tramo` tienen cada uno un búfer de 16 KiB en la pila (`nucleo/src/jni/mod.rs:120`), que este test no compila. `copiar_bytes` pasa por el primero, y la llaman también las entradas más hondas (`jni/pk.rs:358` y `:412`). Si el compilador los pone en línea en la entrada, se suman a los 68 KB: unos 85 KB, que por 1,5 son 124 KiB. Es una cuenta, no una medida.
+2. **El puente no suma sus 16 KiB a lo más hondo** (H-1; «A través del puente»): baja 70 640 bytes como mucho, y la regla da justo 104 KiB. Se fija en la 3.12, con ART y la bóveda medidos (R74).
 3. **Lo más hondo es empezar a abrir un archivo para un contacto,** en las cuatro. Después, abrir un mensaje firmado, con unos 62 KB. Las dos pasan por el mismo X-Wing.
 4. **La clave derivada de la maestra queda en la pila** al abrir la bóveda, al fallar y al envolver. Con instrucciones de AES, 3 o 4 veces entera, hasta a 19 431 bytes de quien llama. Sin ellas (por software y armv7), a trozos: de 1 a 3 de 4. La clave de los datos no se ha visto.
 5. **La copia más honda de todas** está a 46 556 bytes de quien llama, en arm64: la privada de X-Wing, al abrir una identidad. En x86_64 son 45 223 y en armv7 45 711, al abrir una clave de X-Wing.
@@ -46,6 +46,17 @@ Solo en el marco de la prueba se han visto el secreto acordado de X25519, el pun
 
 Es por operación (R69-3): cada una que tenga un secreto de las trece filas de `FILAS` tiene que dejar una señal suya, que son 2 trozos de 8 bytes o más, del derecho o del revés. Además, cada fila tiene que verse en alguna. Se exige en *release*, con tres excepciones: AES donde va por software (y en armv7), H0 fuera de x86_64, y la clave de la maestra al envolver por software, donde solo se ha visto un trozo de cuatro.
 
+**Desde el 27-12-2026 (R77), la fila de HIBP no se exige en x86_64.** Lo que queda de la contraseña depende de la glibc de la máquina, no solo del binario: el mismo ejecutable deja 2 trozos de 5 con la 2.39 (este contenedor) y ninguno con la 2.43 (la CI #216, que por eso falló). No se ha mirado qué función de la glibc lo deja o lo pisa. Se sigue midiendo y escribiendo, y en la 3.12 necesita una copia puesta adrede: en x86_64 las operaciones así pasan de 18 a 19, y por software, de 26 a 27. En arm64 y armv7 queda entera con las dos, y se sigue exigiendo.
+
+Lo exigido sale con las dos glibc y el mismo binario en las cuatro formas (27-12-2026; la 2.43, la de Ubuntu 26.04, sin instalarla; ARM con `qemu`). Además de HIBP, entre las dos glibc solo cambian dos señales, y ninguna se exige: la contraseña en UTF-8 de «Argon2id» en x86_64 y por software, que se pierde con la 2.43, y la `d` de ML-KEM de «ml-kem, la clave de su semilla» en arm64, que aparece con ella. El test escribe la glibc encima de la tabla, y también lo exigido que se ve con lo justo, 2 trozos:
+
+| Exigido con lo justo | x86_64 | x86_64, por software | arm64 | armv7 |
+|---|---|---|---|---|
+| Camellia-256-GCM, sellar, abrir y preparar | sí | sí | sí | sí |
+| ChaCha20-Poly1305, sellar y abrir | sí | no | no | no |
+| Serpent-256-GCM, sellar | no | no | sí | no |
+| bóveda, envolver su clave | no | no se exige | no | sí |
+
 Los pares de operación y secreto sin señal los imprime el test, uno por línea («sin control»): 109 en x86_64, 116 por software, 119 en arm64 y 131 en armv7. **Un 0 tras borrar no dice nada de ellos.** Las operaciones en las que no la tiene ningún secreto necesitan en la 3.12 una copia puesta adrede (R69-5):
 
 | Operación sin ninguna señal | x86_64 | x86_64, por software | arm64 | armv7 |
@@ -62,6 +73,7 @@ Los pares de operación y secreto sin señal los imprime el test, uno por línea
 | Argon2id | la tiene | la tiene | sin señal | sin señal |
 | argon2, el crate | la tiene | la tiene | sin señal | sin señal |
 | SHA3-256 | la tiene | la tiene | la tiene | sin señal |
+| SHA-1 de HIBP | según la glibc | según la glibc | la tiene | la tiene |
 | HMAC-SHA256 | sin señal | sin señal | sin señal | sin señal |
 | ml-kem, la clave de su semilla | sin señal | sin señal | sin señal | sin señal |
 | ed25519-dalek, la clave de su semilla | sin señal | sin señal | sin señal | sin señal |
@@ -173,6 +185,155 @@ En bytes, desde quien llama hasta el más hondo que se ha escrito. **Hay un suel
 | archivo firmado, comprobar | 7719 | 7999 | 7884 | 8595 |
 | **La más honda** | **68199** | **68199** | **67676** | **67211** |
 | **Por 1,5, a 4 KiB** | **100 KiB** | **100 KiB** | **100 KiB** | **100 KiB** |
+
+## A través del puente (paso 2)
+
+Lo que baja cada entrada de la `.so` publicada, desde quien la llama hasta la palabra más honda que ha escrito. Están todas, y `CryptoInventarioTest` falla si una no se mide. **ART no está medido:** lo hace la CI con `scripts/emulador/pila.sh`, en Android 13 y 16, con CheckJNI y sin él.
+
+- **Fecha y base:** 27-12-2026, con la 3.8 (etapa 1) unida, después de los cuatro Bajos de `tarea-3.5-revision.md` (P-1 a P-4). La misma máquina y el mismo compilador que arriba, en *release*, con la *feature* `canario`. Con el núcleo unido, lo más hondo de `pila.rs` sigue en 68 199 bytes en x86_64 y son 67 211 en armv7; las tablas del paso 1 no se han rehecho.
+- **Cómo:** `nucleo/src/canario/medida_pila.rs` pinta 512 KiB de pila y busca lo que se ha escrito, 5 veces por entrada después de 3 sin contar. Se da la que más baja.
+- **x86_64, arm64 y armv7** son de `scripts/nucleo/pila-puente.sh`, a mano: las entradas de verdad con un `JNIEnv` de mentira; arm64 y armv7, con qemu. Son **sin filtro**: cuenta cualquier palabra escrita.
+- **La JVM** (x86_64) es de `PilaDelPuente.kt`, la única con llamadas de JNI de verdad. Ahí hace falta un filtro, que pide 16 palabras escritas entre 128, porque HotSpot escribe por su cuenta más abajo; un marco hondo que escriba poco se mide de menos. Con CheckJNI, como mucho 80 bytes más.
+- **Los controles** bajan 64 KiB (65 536 bytes) a propósito: uno los escribe todos y el otro, solo una palabra al final, que con filtro no se ve (4 096). La altura se toma unas palabras por debajo de quien llama: 8 bytes de menos en arm64 con el disperso. Por debajo de 4 096 bytes no se distingue nada.
+
+| Entrada | x86_64 | arm64 | armv7 | JVM, con filtro |
+|---|---|---|---|---|
+| Control de 64 KiB | 65560 | 65544 | 65540 | 65768 |
+| Control disperso | 65536 | 65528 | 65532 | 4096 |
+| Entrada vacía | 8744 | 8752 | 8516 | 8952 |
+| GetByteArrayRegion | — | — | — | 9600 |
+| SetByteArrayRegion | — | — | — | 9584 |
+| NewByteArray | — | — | — | 9784 |
+| Versión | 4096 | 4096 | 4096 | 4096 |
+| Autoprueba, que no borra | 76480 | 75360 | 76392 | 76688 |
+| Resumen 1 | 17720 | 17792 | 17108 | 18272 |
+| Resumen 2 | 17720 | 17792 | 17108 | 18272 |
+| Resumen 3 | 17720 | 17792 | 17108 | 18272 |
+| Resumen 4 | 17720 | 17792 | 17108 | 18272 |
+| Resumen 5 | 17720 | 17792 | 17108 | 18272 |
+| Resumen 6 | 17720 | 17792 | 17108 | 18272 |
+| SHA-1 de una contraseña | 4096 | 4096 | 4096 | 4096 |
+| Cifrado 1, cifrar | 18328 | 17952 | 17208 | 18632 |
+| Cifrado 1, abrir | 18344 | 17952 | 17208 | 18680 |
+| Cifrado 2, cifrar | 17864 | 17952 | 17208 | 18496 |
+| Cifrado 2, abrir | 17864 | 17952 | 17208 | 18496 |
+| Cifrado 3, cifrar | 24952 | 24864 | 23472 | 25288 |
+| Cifrado 3, abrir | 24968 | 24848 | 23472 | 25304 |
+| Cifrado 4, cifrar | 17864 | 17952 | 17208 | 18496 |
+| Cifrado 4, abrir | 17864 | 17952 | 17208 | 18496 |
+| Cifrado 5, cifrar | 17864 | 17952 | 17208 | 18496 |
+| Cifrado 5, abrir | 17864 | 17952 | 17208 | 18496 |
+| Cifrado 6, cifrar | 24952 | 24864 | 23472 | 25288 |
+| Cifrado 6, abrir | 24968 | 24848 | 23472 | 25304 |
+| Argon2id | 10200 | 7424 | 7444 | 10584 |
+| Argon2id en crudo | 17912 | 17968 | 17216 | 18544 |
+| scrypt | 17800 | 17856 | 17144 | 18432 |
+| PBKDF2 con SHA-256 | 17784 | 17840 | 17136 | 18384 |
+| PBKDF2 con SHA-512 | 17784 | 17840 | 17136 | 18384 |
+| Bóveda, envolver su clave | 18728 | 18304 | 17560 | 19112 |
+| Bóveda, abrir su clave | 18376 | 18432 | 17592 | 19008 |
+| Bóveda, sellar sus datos | 18440 | 18608 | 17624 | 19056 |
+| Bóveda, abrir sus datos | 18360 | 18304 | 17488 | 18848 |
+| Texto con el cifrado 1, cifrar | 18360 | 18160 | 17344 | 18744 |
+| Texto con el cifrado 1, abrir | 18328 | 14320 | 12224 | 17664 |
+| Texto con el cifrado 2, cifrar | 18024 | 18160 | 17344 | 18704 |
+| Texto con el cifrado 2, abrir | 14728 | 12752 | 11500 | 15064 |
+| Texto con el cifrado 3, cifrar | 24984 | 24944 | 23544 | 25368 |
+| Texto con el cifrado 3, abrir | 24952 | 24832 | 23512 | 25288 |
+| Texto con el cifrado 4, cifrar | 18024 | 18160 | 17344 | 18704 |
+| Texto con el cifrado 4, abrir | 14536 | 14592 | 13804 | 14872 |
+| Texto con el cifrado 5, cifrar | 18024 | 18160 | 17344 | 18704 |
+| Texto con el cifrado 5, abrir | 12824 | 12672 | 11592 | 13160 |
+| Texto con el cifrado 6, cifrar | 24984 | 24944 | 23544 | 25368 |
+| Texto con el cifrado 6, abrir | 24952 | 24832 | 23512 | 25288 |
+| Texto con contraseña, cifrar | 18360 | 18160 | 17344 | 18744 |
+| Texto con contraseña, abrir | 18328 | 14320 | 12224 | 17664 |
+| Archivo con el cifrado 1, nuevo | 23384 | 23344 | 20896 | 23736 |
+| Archivo con el cifrado 1, empezar a abrir | 23384 | 23344 | 20896 | 23736 |
+| Archivo con el cifrado 1, cifrar el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 1, abrir el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 1, cifrar un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 1, abrir un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 1, soltar | 4096 | 4096 | 4096 | 4096 |
+| Archivo con el cifrado 2, nuevo | 21064 | 21168 | 19804 | 11008 |
+| Archivo con el cifrado 2, empezar a abrir | 21064 | 21168 | 19804 | 11000 |
+| Archivo con el cifrado 2, cifrar el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 2, abrir el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 2, cifrar un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 2, abrir un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 2, soltar | 4096 | 4096 | 4096 | 4096 |
+| Archivo con el cifrado 3, nuevo | 34600 | 34592 | 32952 | 34952 |
+| Archivo con el cifrado 3, empezar a abrir | 34600 | 34592 | 32952 | 34952 |
+| Archivo con el cifrado 3, cifrar el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 3, abrir el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 3, cifrar un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 3, abrir un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 3, soltar | 4096 | 4096 | 4096 | 4096 |
+| Archivo con el cifrado 4, nuevo | 24184 | 24352 | 23244 | 24536 |
+| Archivo con el cifrado 4, empezar a abrir | 24184 | 24352 | 23244 | 24536 |
+| Archivo con el cifrado 4, cifrar el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 4, abrir el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 4, cifrar un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 4, abrir un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 4, soltar | 4096 | 4096 | 4096 | 4096 |
+| Archivo con el cifrado 5, nuevo | 22472 | 22432 | 21032 | 22824 |
+| Archivo con el cifrado 5, empezar a abrir | 22472 | 22432 | 21032 | 22824 |
+| Archivo con el cifrado 5, cifrar el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 5, abrir el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 5, cifrar un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 5, abrir un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 5, soltar | 4096 | 4096 | 4096 | 4096 |
+| Archivo con el cifrado 6, nuevo | 34600 | 34592 | 32952 | 34888 |
+| Archivo con el cifrado 6, empezar a abrir | 34600 | 34592 | 32952 | 34952 |
+| Archivo con el cifrado 6, cifrar el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 6, abrir el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con el cifrado 6, cifrar un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 6, abrir un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con el cifrado 6, soltar | 4096 | 4096 | 4096 | 6672 |
+| Archivo con contraseña, nuevo | 23384 | 23344 | 20896 | 23672 |
+| Archivo con contraseña, empezar a abrir | 23384 | 23344 | 20896 | 23736 |
+| Archivo con contraseña, cifrar el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con contraseña, abrir el nombre | 17736 | 17824 | 17112 | 18320 |
+| Archivo con contraseña, cifrar un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con contraseña, abrir un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo con contraseña, soltar | 4096 | 4096 | 4096 | 4096 |
+| Identidad nueva | 60800 | 61008 | 60776 | 61088 |
+| Identidad, soltar | 4096 | 4096 | 4096 | 4096 |
+| Identidad, firmar | 17960 | 18064 | 17392 | 18576 |
+| Comprobar una firma | 17640 | 17712 | 17060 | 18256 |
+| Tarjeta, escribir | 17784 | 17920 | 17240 | 18368 |
+| Tarjeta, leer | 18920 | 18992 | 18316 | 19520 |
+| Tarjeta, su nombre | 17816 | 17904 | 17248 | 18368 |
+| Huella | 5304 | 5296 | 4644 | 5600 |
+| Texto, firmar | 4096 | 4096 | 4096 | 4096 |
+| Texto, comprobar su firma | 12528 | 8640 | 8544 | 12816 |
+| Archivo firmado, nuevo | 4096 | 4096 | 4096 | 4096 |
+| Archivo firmado, empezar a comprobar | 4096 | 4096 | 4096 | 4096 |
+| Archivo firmado, sus datos | 17464 | 17520 | 16964 | 18064 |
+| Archivo firmado, firmar | 4096 | 4096 | 4096 | 4312 |
+| Archivo firmado, comprobar | 11952 | 8000 | 8024 | 12224 |
+| Archivo firmado, soltar | 4096 | 4096 | 4096 | 4096 |
+| Mensaje, cifrar | 52656 | 53296 | 52200 | 53024 |
+| Mensaje, abrir | 66944 | 65792 | 66896 | 67264 |
+| Archivo para un contacto, nuevo | 54096 | 54816 | 54304 | 54448 |
+| Archivo para un contacto, empezar a abrir | 70336 | 69184 | 70576 | 70640 |
+| Archivo para un contacto, cifrar el nombre | 18408 | 18496 | 17784 | 18992 |
+| Archivo para un contacto, abrir el nombre | 18408 | 18496 | 17784 | 18992 |
+| Archivo para un contacto, cifrar un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo para un contacto, abrir un lote | 34056 | 34128 | 17052 | 34704 |
+| Archivo para un contacto, cerrarlo | 18408 | 18416 | 18092 | 18728 |
+| Archivo para un contacto, comprobar el final | 19016 | 19072 | 18444 | 19632 |
+| Archivo para un contacto, soltar | 4096 | 4096 | 4096 | 4096 |
+
+**Lo que dice:**
+
+1. **H-1 no se confirma en lo más hondo.** Empezar a abrir un archivo para un contacto baja 70 336 bytes en x86_64, 69 184 en arm64 y 70 576 en armv7; en la JVM, 70 640. Son unos 2 KB más que sin el puente, no 16. En las tres `.so` de *release*, `copiar_bytes` llama a `anadir_tramo`, que es una función aparte: su búfer ya se ha devuelto cuando empieza el trabajo hondo.
+2. **El filtro sí escondía marcos (P-1), pero ninguno de los más hondos.** Al empezar un archivo con ChaCha20-Poly1305 daba 10 648 bytes en x86_64, y son 21 064; en arm64 y armv7 pasa lo mismo. En x86_64 también cambian, en 1 KB o menos, algunas de AES. Las que pasan de 50 KB dan lo mismo con filtro y sin él.
+3. **En los lotes el búfer sí cuenta,** y en x86_64 y arm64, dos veces. `escribir_tramo` está en línea dentro de `flujo_lote`, que por eso ocupa 16 792 y 16 832 bytes, y debajo va `anadir_tramo`, con 16 632 y 16 480. En armv7 las dos son aparte: `flujo_lote` ocupa 192 bytes y un lote baja 17 052. Aun así, un lote es la mitad de lo más hondo.
+4. **Hoy lo decide el compilador.** En `nucleo/src` no hay ningún `#[inline(never)]`: se pone en la 3.12, con `borrar_pila` (R75).
+5. **La `ZONA` sigue en 104 KiB, provisional hasta la 3.12 (R74).** 70 640 por 1,5 son 105 960 bytes, y 104 KiB son 106 496. La regla pasa a pedir 108 KiB con 70 998 bytes: faltan 358.
+6. **La autoprueba, que baja 76 688 bytes en la JVM, queda fuera de la regla (R74):** solo usa vectores públicos y no borra.
+7. **Las llamadas de JNI** añaden menos de 1 KB en la JVM (las tres filas de `…Region` y `NewByteArray`, menos la vacía). Lo que añade Android, sin medir.
 
 ## Las copias
 
@@ -381,8 +542,8 @@ Los datos y las salidas de los resúmenes no son secretos por sí mismos: se mid
 
 ## Lo que no dice
 
-- **La `.so` no es este binario.** El test compila los archivos de `src/` dentro de sí, con `--cfg test` y otras funciones en línea. A través del puente se mide en la variante canario (paso 2 de la 3.5).
-- **Ni ART ni Android.** Faltan los marcos de JNI, y arm64 y armv7 son glibc con `qemu`, con las instrucciones que da `-cpu max` y no las de un móvil.
+- **La `.so` no es este binario.** El test compila los archivos de `src/` dentro de sí, con `--cfg test` y otras funciones en línea. La medida a través del puente sí es de una `.so`, pero de la variante `canario`, que lleva además su gancho en la bóveda.
+- **Ni ART ni Android.** Faltan los marcos de Android dentro de las llamadas de JNI, y arm64 y armv7 son glibc con `qemu`, con las instrucciones que da `-cpu max` y no las de un móvil.
 - **Otras formas del secreto:** claves expandidas, tablas, la clave de AES por software (con los bits repartidos), escalares en otra base y polinomios de ML-KEM. No verlas aquí no dice nada de ellas.
 - **Los registros**, y la pila que se reserva sin escribir en ella.
 - **Los textos firmados, las tarjetas y los datos de la bóveda** (`abrir_datos` y `sellar_datos`), que no tienen caso. Los datos usan el mismo AES-256-GCM que su clave.

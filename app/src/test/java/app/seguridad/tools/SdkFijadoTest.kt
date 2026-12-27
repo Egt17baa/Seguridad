@@ -38,7 +38,9 @@ class SdkFijadoTest {
     @Test fun eachPackageHasItsSha256AndComesFromGoogle() {
         val p = props()
         assertEquals(
-            setOf("platformPackage", "platformUrl", "platformSha256", "buildTools", "buildToolsUrl", "buildToolsSha256", "ndk", "ndkUrl", "ndkSha256"),
+            setOf("platformPackage", "platformUrl", "platformSha256", "buildTools", "buildToolsUrl", "buildToolsSha256", "ndk", "ndkUrl", "ndkSha256") +
+                // The JDK is of scripts/jdk.sh: JdkFijadoTest.
+                setOf("jdkVersion", "jdkX64Url", "jdkX64Sha256", "jdkArm64Url", "jdkArm64Sha256"),
             p.keys,
         )
         for (name in listOf("platform", "buildTools", "ndk")) {

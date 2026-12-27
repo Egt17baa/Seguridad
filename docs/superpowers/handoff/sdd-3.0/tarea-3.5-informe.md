@@ -1,8 +1,8 @@
-# Tarea 3.5, pasos 1, 4 y 6: informe
+# Tarea 3.5: informe
 
-24-12-2026. Rama `local/parte-3-b`, desde `e09ed02f`, con la ronda de `tarea-3.5-revision.md` y `director-parte-3-r69.md` sobre `9a1f0f3d`. Hechos los pasos 1, 4 y 6, y el repaso (N-2 a N-6). Faltan el 2, el 3 y el 5.
+24-12-2026. Rama `local/parte-3-b`, desde `e09ed02f`, con la ronda de `tarea-3.5-revision.md` y `director-parte-3-r69.md` sobre `9a1f0f3d`. El 27-12-2026 se añaden los pasos 5, 2 y 3 y lo de R73-7, con la 3.8 (etapa 1) unida: están los seis pasos.
 
-**En una línea:** la pila está medida (lo más hondo, abrir algo cifrado con X-Wing, baja unos 68 KB; la `ZONA` provisional sigue en 104 KiB, y no se fija hasta el paso 2) y `PuenteSolo` llama ya a cada entrada del puente. **En ART no lo he ejecutado:** queda para la CI.
+**En una línea:** la pila está medida (lo más hondo, abrir algo cifrado con X-Wing, baja unos 68 KB; con el puente, 70 640 bytes; la `ZONA` provisional sigue en 104 KiB, y se fija en la 3.12) y `PuenteSolo` llama ya a cada entrada del puente. **En ART no lo he ejecutado:** queda para la CI.
 
 ## Qué cambia
 
@@ -57,6 +57,27 @@ N-1 (`mod canario` en `pila.rs`) lo ha arreglado la coordinación en la rama, ya
 - **Falta que lo diga ART:** no lo he ejecutado. Hasta ese verde, la regla de la 3.8 no se congela.
 - **`fa0-10.sh`:** una línea más en el registro, después del resultado de ART. No cambian el montón, los marcos ni ninguna condición.
 - **Es la regla de `utf8_chunks`:** la he comparado aparte, en Java y en Rust, con 471 811 secuencias, y dan lo mismo. Esa comparación no queda en la suite; la hará el diferencial de la 3.8.
+
+## Pasos 5, 2 y 3
+
+| Archivo | Qué |
+|---|---|
+| `app/src/pruebaAbort/…/ResultadoSinSitio.kt` (nuevo) y su test | CS-1: con el montón lleno y sitio solo para la excepción, llega `SIN_MEMORIA` |
+| `app/src/pruebaAbort/…/ComprobarPlataforma.kt`, `potenciasDeDiez` | R73-7 |
+| `scripts/emulador/fa0-10.sh` | El bloque «CS-1», después del control del puente. El montón y los marcos no cambian |
+| `nucleo/tests/direcciones.rs` (nuevo) y su `[[test]]` en `nucleo/Cargo.toml` | Los 64 MiB seguidos en 32 bits |
+| `nucleo/src/canario/medida_pila.rs` (nuevo), `mod` y registro en `nucleo/src/canario.rs` | Pinta y lee la pila. Solo con la *feature* `canario` |
+| `app/src/canario/…/PilaDelPuente.kt` y `scripts/emulador/pila.sh` (nuevos) | La medida en ART, para la CI |
+| `scripts/nucleo/pila-puente.c` y `pila-puente.sh` (nuevos) | La misma medida en x86_64, arm64 y armv7 sin ART, a mano |
+| `scripts/nucleo/todos-con-tests.sh` (nuevo) | Falla si un binario de tests no ejecuta ninguno, o si falta alguno |
+| `.github/workflows/build-apk.yml` | La línea de armv7 pasa por ese guion, y el paso «The stack through the bridge» en `emulador-canario` |
+| `NucleoFuenteTest`, `WorkflowHardeningTest` | Fijan lo anterior, con sus contrapruebas |
+
+- **Paso 5, CS-1.** En la JVM da `SIN_MEMORIA`. En ART, sin ejecutar.
+- **Paso 5, armv7.** Con las direcciones ocupadas, Argon2id cabe en un hueco de 64 MiB y 4 KiB. Con 16 huecos a los que les falta una página (1 024 MiB libres) da `KDF_NO_CABE`, sin cerrar el proceso. **No dice cómo están las direcciones en un móvil de 32 bits:** es puerta de la etiqueta.
+- **R73-7.** `fa0-10.sh` escribe qué exponentes de `10.0.pow(n)` no dan el literal y con qué bits, sin fallar. Va en el proceso de `ResultadoSinSitio` y no en `comprobarArt`, porque el guion pide de este un texto exacto.
+- **Paso 2.** Las cifras, en «A través del puente» de `medidas-parte-3-pila.md`. H-1 no se confirma en las entradas hondas; en los lotes el búfer cuenta, una vez en armv7 y dos en x86_64 y arm64. La autoprueba sale como «no borra» y queda fuera de la regla (R74).
+- **Paso 3.** El registro de la CI #214 (armv7) enseña que corrían todos los binarios, `semillas` incluido. El guion lo exige desde ahora; `tests/canario.rs`, que necesita su *feature*, es la única excepción por nombre, con los tests de documentación.
 
 ## Paso 1
 
@@ -115,40 +136,107 @@ La tabla es de la ronda anterior. **En el repaso y el paso 6**, con N-1 unido:
 
 **En rojo antes, en la primera entrega:** `puenteSoloLlamaACadaEntrada`, con 43 entradas sin llamar (12 tests, 1 fallo). Al leer solo `PuenteSolo.kt` cuenta también `aead`, que ya se llamaba desde `ComprobarArt.kt`: de verdad faltaban 42. El plan dice que faltaban «las de la clave pública y `tarjetaNombre`»; faltaban también las de los formatos, la bóveda y casi todas las primitivas.
 
+## Los pasos 5, 2 y 3: qué he ejecutado
+
+Sobre la unión:
+
+| Orden | Resultado |
+|---|---|
+| `cargo fmt --check` | Sin cambios |
+| `cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic`, con `--all-features`, sin él, con `canario`, y en armv7 | Sin avisos. En armv7 salieron dos en `direcciones.rs`, corregidos: la CI no lo ejecuta ahí |
+| `cargo test --locked` | 203 tests, 0 fallos; con `canario`, 221; con `prueba-abort`, 206; con `prueba-campo`, 231; en *release*, 203 |
+| `todos-con-tests.sh cargo test … --release` en armv7, con qemu | Salida 0: 193, 7, `direcciones` 1, `pila` 77, `semillas` 48 y `twofish` 3 |
+| `direcciones` en armv7, tres veces | La misma línea las tres |
+| `pila-puente.sh`, y `PilaDelPuente` en la JVM con CheckJNI y sin él | Acaban bien; las 5 veces dan lo mismo |
+| `:app:testPruebaAbortUnitTest --tests 'app.seguridad.pruebaabort.*'` | 26 tests, 0 fallos |
+| `:app:testDebugUnitTest`, las siete clases de siempre | 143 tests, 0 fallos |
+| `:app:testCanarioUnitTest --tests 'app.seguridad.canario.*'` | 11 tests, 0 fallos |
+| `./gradlew -p jvm-check test`, entero | 3 258 tests, 0 fallos, ninguno saltado |
+| `scripts/check-cabeceras.sh` | 738 archivos con la cabecera, sin errores |
+
+**Las cuatro `.so` son idénticas a las de la rama a la que se une** (`4eec1597`; lo unido después son documentos), compiladas las dos en la misma máquina. SHA-256:
+
+| `.so` | SHA-256 |
+|---|---|
+| arm64 | `0eb0305417c4124fb483e8cd2aa2279253badfc643c71efac1f77363e5c6d76e` |
+| armv7 | `966b4fd2723927b97c054fbecec353e9fb638be08d631defa43111d2b4816b96` |
+| x86_64 | `555b70902451f6915663b2fb453c59b04536dc3b081bf9778e0de915b70d676f` |
+| `prueba-abort`, x86_64 | `898210794cde6cdd330bb56f21c98a90e40960564c1f166aa06e00851f5b3bf9` |
+
+Las dos de x86_64 cambian frente a `5fb8163c` por la 3.8, no por esta tarea.
+
+**En rojo:**
+
+- `ResultadoSinSitioTest`, con el núcleo cambiado adrede para dar `INTERNO`: «el núcleo dice otra cosa: INTERNO». Antes había fallado también sin el cambio, porque el programa cargaba clases con el montón ya lleno; está corregido, y el rojo que cuenta es el de después.
+- `direcciones`, en su primera versión: `SinMemoria` en lugar de `KdfNoCabe`, porque llamaba a la autoprueba y no a la derivación.
+- `todos-con-tests.sh`, a mano y en `aBinaryWithNoTestFailsTheRunOfTheCore`: un binario con 0, uno que falta y uno sin su línea dan 1, y un fallo de `cargo` conserva su código.
+- `WorkflowHardeningTest`, porque `pila.sh` no estaba en la lista cerrada de guiones.
+- `NucleoFuenteTest` y las fijaciones nuevas de `WorkflowHardeningTest` no los he visto en rojo antes: llevan contrapruebas.
+
+## Los cuatro Bajos de la revisión de los pasos 2, 3 y 5
+
+| Hallazgo | Qué se ha hecho | Visto en rojo |
+|---|---|---|
+| P-1 | `leer(todo)` da también la palabra más honda, sin filtro, y hay un segundo control, `disperso`. Los guiones exigen los dos | El control disperso, con filtro: 4 096 bytes de los 65 536 |
+| P-2 | `PilaDelPuente.kt` y `pila-puente.c` miden las 43 entradas, también `version` y las de soltar: no hay ninguna excluida. `laPilaSeMideEnCadaEntrada`, en `CryptoInventarioTest`, lo exige en los dos | Las contrapruebas del test: la línea quitada, comentada o sin medir, y una entrada nueva |
+| P-3 | `scripts/nucleo/pila-entradas.sh`: la lista exacta de nombres y los controles, para ART y para qemu | Sin «Mensaje, abrir», «falta Mensaje, abrir»; y en `theMeasureOfTheStackIsBelievedOnlyWhole`, sin cada una |
+| P-4 | `todos-con-tests.sh` también en la ejecución con `canario`, que exige `tests/canario.rs` | Las contrapruebas de `aBinaryWithNoTestFailsTheRunOfTheCore`, con las dos órdenes |
+| Informativo | `fa0-10.sh` escribe las potencias de diez antes de que CS-1 pueda fallar | No |
+
+- **Ninguna cifra de las más hondas ha subido por quitar el filtro,** así que la `ZONA` no cambia. Las medidas nuevas no pasan de 35 KB.
+- **`#[inline(never)]`** no se toca (R75), y `pila-puente.sh` sigue a mano.
+
+**Qué he ejecutado,** con `40c510ba` unido:
+
+| Orden | Resultado |
+|---|---|
+| `cargo fmt --check`; clippy pedantic con `--all-features`, sin él, con `canario`, y en armv7 con `canario` | Sin cambios ni avisos |
+| `cargo test --locked` | 203 tests, 0 fallos; con `canario`, 221; con `prueba-abort`, 206; con `prueba-campo`, 231; en *release*, 203 |
+| `todos-con-tests.sh`, con `canario` y en armv7 con qemu | Salida 0 las dos; `tests/canario.rs` ejecuta 1 |
+| `pila-puente.sh`, en las tres ABI | Salida 0: 123 líneas en cada una |
+| `PilaDelPuente` en la JVM, con CheckJNI y sin él | Acaba bien, con las 126 líneas |
+| `:app:testDebugUnitTest`, las siete clases de siempre | 145 tests, 0 fallos |
+| `:app:testPruebaAbortUnitTest` y `:app:testCanarioUnitTest`, dirigidos | 26 y 14 tests, 0 fallos |
+| `scripts/check-cabeceras.sh` | 741 archivos con la cabecera, sin errores |
+
+- **Las cuatro `.so` dan las mismas sumas de arriba,** antes y después, y lo unido después no toca `nucleo/`.
+- **`jvm-check` entero no se ha repetido.**
+- **Fallos que salieron al probar, ya corregidos:** `mal_la_pila` salía sin decir el motivo con `set -e` y `pipefail` cuando la lista no cuadraba, y `laPilaSeMideEnCadaEntrada` no leía bien las medidas dentro de un `for` ni la macro de C.
+
 ## Sin medir
 
-- **ART**, con CheckJNI y sin él, en las API 33 y 36: `prueba-abort` en la CI. Hasta entonces el paso 4 está escrito, no comprobado donde importa.
-- La pila a través del puente, en la `.so` de verdad y en Android (paso 2). arm64 y armv7 son glibc con qemu.
+- **ART, en las API 33 y 36, con CheckJNI y sin él:** las entradas del paso 4, CS-1, las potencias de diez, el UTF-8 del paso 6 y la pila a través del puente. Todo está en la CI y no lo he ejecutado.
+- **Las direcciones de una app en un móvil de 32 bits** (puerta de la etiqueta).
+- Android de verdad en arm64 y armv7: lo que hay es glibc con qemu.
 - Lo demás, en «Lo que no dice» de las medidas.
 
 ## Dudas para el director
 
-Ninguna abierta. Las tres primeras están respondidas en R69-2, R69-3 y R69-4, y la cuarta, en R71 (se exige, y es trabajo de la 3.12):
+Ninguna abierta. La última, el `#[inline(never)]` que R74 daba por puesto en `anadir_tramo` y `escribir_tramo` y no lo estaba, está respondida en R75: se pone en la 3.12, con `borrar_pila`.
+
+Las tres primeras están respondidas en R69-2, R69-3 y R69-4, y la cuarta, en R71 (se exige, y es trabajo de la 3.12):
 
 - **Lo que está en el marco de la entrada.** Una privada recién abierta sale del núcleo por valor y pasa por el marco de quien llama. Un `borrar_pila` llamado desde esa misma función no lo alcanza. ¿Se exige que el trabajo vaya en una función que no se ponga en línea con la que borra?
 
-## Cómo preparar los otros pasos
-
-- **2:** los casos y la búsqueda de `pila.rs` no dependen del hilo; en la variante canario cambia quién pinta la pila. ART pone sus marcos encima, y la profundidad se cuenta desde la entrada nativa.
-- **3:** `pila` y `semillas` no tienen arnés y no escriben `test result`. El paso que busque binarios con 0 tests tiene que conocerlos por su nombre; `pila` escribe «pila: 77 casos, 5 veces cada uno».
-- **5:** nada nuevo.
-
 ## Revisión experto-seguridad-cripto
 
-- Ningún formato, parámetro, borrado ni primitiva cambia: `nucleo/src/` y `app/src/main/` están intactos.
+- Ningún formato, parámetro, borrado ni primitiva cambia. `app/src/main/` está intacto, y en `nucleo/src/` solo cambia lo que va detrás de la *feature* `canario`: las `.so` lo confirman.
+- `medida_pila.rs` devuelve un número, nunca lo que ha leído de la pila; `pila.sh` rechaza cualquier línea que no sea un nombre y dos números.
 - Los secretos del test son inventados o de vectores públicos (`pila.rs`, `fn inventado`), y la tabla imprime cuentas, nunca bytes.
 - Los *nonces* fijos están solo en la variante que no se publica y en los tests (`EntradasDelPuente.kt`).
 - `EntradasDelPuente.kt` llama al puente sin `KdfLock` ni `Nucleo.llamar`: corre solo, en un proceso sin bóveda.
 
 ## Revisión Ingeniero Móvil Senior
 
-- Nada llega al APK publicado: el código está en `src/pruebaAbort`.
+- Nada llega al APK publicado: el código está en `src/pruebaAbort` y `src/canario`.
+- `PilaDelPuente` y `ResultadoSinSitio` corren solos, en un proceso sin bóveda ni actividad.
 - Cada manejador se suelta en un `finally` (`con`, `archivosCifrados`, `archivosFirmados` y `archivosParaUnContacto`).
 - Una excepción de Java en una comprobación sale con su nombre en la línea del resultado. Un uso malo de JNI con CheckJNI cierra el proceso: no hay línea, y el último paso es «fin de los pasos».
 
 ## Revisión Doctor Rust PhD
 
-- El `unsafe` nuevo está solo en `mod hilo` de `pila.rs`, un test, y cada bloque lleva su `SAFETY`. El plan lo limita a `src/jni/` y `src/pila.rs` para los módulos del núcleo; este no lo es.
+- El `unsafe` nuevo está en `mod hilo` de `pila.rs` y en `direcciones.rs`, que son tests, y en `src/canario/medida_pila.rs`, que no va en la `.so` publicada. Cada bloque lleva su `SAFETY`. El plan lo limita a `src/jni/` y `src/pila.rs`; lo de `canario` es una excepción de la variante, como ya lo era `canario.rs`.
+- **Límite de `medida_pila.rs`:** escribe y lee por debajo de los marcos vivos, que para Rust no es memoria de nadie. Es una herramienta de medida: vale con este compilador y con el control de 64 KiB, que `pila.sh` exige en cada ejecución.
 - La pila se lee con el hilo en un bucle que en *release* no escribe en ella, sincronizado con `Acquire`/`Release`, y se devuelve después de `pthread_join`. En *debug*, `spin_loop` es una llamada y escribe su dirección de retorno por debajo de `base`: queda esa carrera formal, y ese perfil no exige nada.
 - La operación cruza al otro hilo como `dyn Fn() + Sync`: lo comprueba el compilador.
 - `#![allow(unexpected_cfgs)]`, solo en este archivo, para leer `aes_backend`.

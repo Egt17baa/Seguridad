@@ -209,3 +209,151 @@ Los hilos de la prueba son los de las pantallas en adjuntos y copias; la excepci
 Sin hallazgos nuevos en `nucleo/src/canario.rs` ni en `asignador.rs`: orden de apuntar y liberar, comparación sin etiqueta y `prctl` con `c_ulong`, correctos al leerlos. No he ejecutado `clippy`, los tests ni Miri.
 
 **Textos para el Abogado Digital:** ninguno nuevo por mi parte.
+
+
+---
+
+# Tarea 3.4: la opción sin reservas y sus 30 pasadas (`6ee55542`, `2a835a55`)
+
+**Veredicto: se une.** No hay Críticos, Altos ni Medios. Hay dos Bajos de documento y tres Info. **B-1 tiene que llegar al director antes de la 3.13.**
+
+**Alcance:** no tengo terminal, así que no he ejecutado nada. Tampoco he visto el diff de los dos *commits*: he leído los archivos como están en el árbol. No he abierto el `.jar` de `kotlinx.serialization`.
+
+Rutas bajo `/home/user/clavero-parte-3a/`. Los registros están en `/home/user/Seguridad/.superpowers/sdd/registros-canario/`.
+
+## Hallazgos
+
+### B-1 (Bajo): la pasada 18 cumple una condición de «vuelve al director», y el documento no lo dice
+- R70, B3 (`director-parte-3-r70.md:125`): una copia en UTF-8 en un bloque del núcleo, «vivo o soltado», puede ser nuestra. «Si aparece, vuelve a mí».
+- Ha aparecido: `sinreservas-android13-18.txt:182`, «nativas 1 (scudo:primary, UTF-8, bloque que el núcleo ya soltó)», tras copiar. Tras bloquear ya no está (`:211`).
+- `medidas-parte-3.md:114` la apunta en la tabla, sin avisar de la condición. `tarea-3.4-informe.md:32` solo dice «una o dos copias en UTF-8».
+- **Precondición:** si una copia así siguiera tras bloquear, la excepción de la 3.13 no la cubriría y la puerta 1 saldría roja por azar.
+- Puede ser el portapapeles sobre un sitio reutilizado; no está probado.
+- **Arreglo mínimo:** una frase en los dos documentos, y que el encargo al director nombre la pasada 18.
+
+### B-2 (Bajo): «1 de 23» junta tandas que el propio documento no compara
+- `medidas-parte-3.md:94` y `:100`. La única aparición es de la primera tanda (`android13b-6.txt:205-218`), hecha con otro código. `:5` dice que esas diez pasadas «no se comparan» con las siguientes.
+- Con el código posterior a la ronda y con reservas ha salido 0 de 14: diez de la ronda, tres finales y `cierre-normal.txt`. Por eso, el 0 de 30 no demuestra que la opción quite esa copia.
+- Las dos cuentas son correctas: 0,9³⁰ = 4,2 % y (22/23)³⁰ = 26 %. Con la pasada de cierre serían 1 de 24 y 28 %.
+- El 26 % aún es optimista, porque da por exacta una frecuencia vista una sola vez. Si la opción no hiciera nada, que ese único caso cayera en las 23 con reservas tendría un 43 % (23 de 53).
+- **Arreglo mínimo:** añadir «la única vez fue con el código anterior a la ronda; con el de después, 0 de 14 con reservas». «Se da por la misma, sin probar» está bien: es la regla de R68-5.
+
+### I-1 (Info): cómo ver caer sola la línea que falta
+`WorkflowHardeningTest.kt:1987`. `emulatorJob` (`:948-972`) no mira los `env:`. Basta añadir `env: CANARIO_SIN_RESERVAS: 1` al paso del canario (`build-apk.yml:1663`): por lo que leo, en ese test solo caería la línea nueva. **No es redundante.** Solo mira ese archivo: un `export` en otro guion de `scripts/emulador/` no lo vería.
+
+### I-2 (Info): ningún test une `onCreate` con `dicho()`
+`SinReservas.kt:20-23` y `:35`. Si `pedida` no se guardara, los tres tests seguirían verdes. Lo cazaría `canario.sh:64` en una pasada a mano con la opción, así que no da un resultado falso. Se puede dejar.
+
+### I-3 (Info, para la coordinadora): una frase ambigua en `progress.md`
+`/home/user/Seguridad/docs/superpowers/handoff/sdd-3.0/progress.md:954`: «`bloqueada`, en rojo […] (14 de 30 tras el último bloqueo)». `bloqueada` está en rojo en las 30; 14 son las pasadas en que sigue la copia de abrir.
+
+## 1. La opción
+- **Quita las reservas en la medida.** El proveedor pone la propiedad antes de que arranque la aplicación. `sinReservas` lee por reflexión el tope que la biblioteca ha tomado y falla si no es 0 (`SinReservas.kt:43-49`). La línea sale en los 30 registros.
+- **No se confunde con la pasada normal.** `canario.sh:64` lo exige en los dos sentidos, e `instala` desinstala antes, así que la marca no se hereda.
+- **No llega al APK publicado.** Vive solo en `app/src/canario/`, y en `app/src/main` no aparece. Si llegara, `comprobar-dex.sh:38` rechaza el paquete `app/seguridad/canario`, y `check-manifest.sh --release` rechaza la variante (`:116-121`).
+- **La CI no la pide:** no aparece en los workflows.
+- **El proveedor no se exporta** (`AndroidManifest.xml:28`), y sus métodos no devuelven ningún dato.
+
+## 2. Las cuentas, contra los registros
+
+| Afirmación | Resultado |
+|---|---|
+| `java` y los otros cinco veredictos en BIEN | `java`, 30 de 30. De los otros cinco he visto parte de las líneas, y todas las pasadas acaban con `salida 0`, que `canario.sh` no da si uno falla |
+| `bloqueada` en rojo | 30 de 30 |
+| Volcado: 7 copias del adjunto y 1 de la contraseña, sin semilla ni entradas | 30 de 30 |
+| Copia de abrir | 12 de 30 y, tras el último bloqueo, 14 de 30 |
+| KEK en la 11 y la 12; clave del adjunto tras el primer bloqueo en la 30 | Cuadra |
+| UTF-8 en 6, 13, 18, 23, 26 y 28; tras bloquear, solo 26 y 28 | Cuadra, siempre desde «copiar» |
+| De 277 a 661 s, carga de 2,3 a 11,6, parada de 2,7 a 11,8 s | Cuadra |
+| Semilla con reservas | En las 23 y en `cierre-normal.txt`; en `cierre-sin.txt`, no |
+| La 20 cortada | Solo tiene la cabecera, sin resultado. No cuenta, y la 20 está repetida entera |
+
+**No consta en los registros:** que las 30 usaran el mismo APK. Ninguno guarda su suma; lo afirma el autor.
+
+## 3. Las conclusiones
+- **«La causa de la semilla queda probada»:** se sostiene. Sale 24 de 24 con reservas y 0 de 31 sin ellas, y el mismo resultado con el APK de cierre en los dos modos.
+- **«La 3.13 puede poner la propiedad»:** cumple la regla de R68-5.
+- **Límites bien dichos:** la propiedad no borra nada, y las frecuencias nativas no se comparan entre tandas.
+- Lo de las dos entradas, con B-2.
+
+## 4. Los tests
+Leídos, los tres de `SinReservasTest` caen si se quita lo que protegen: la marca, el nombre o el valor del campo, y el `check`. En `WorkflowHardeningTest` caen por el guion (`:1578-1579`, con contraprueba en `:1986`) y por el proveedor (`:1988-1989`). La línea de la CI, en I-1.
+
+## Sigue abierto en la 3.4
+`emulador-canario` en Android 13 y 16, y la comparación de las `.so`, que el autor dice no haber repetido.
+
+## Revisión experto-seguridad-cripto
+No cambian formatos, claves ni permisos. En los registros que he leído solo hay cuentas y nombres de aguja. Pendiente: B-1.
+
+## Revisión Ingeniero Móvil Senior
+Un `ContentProvider` es el sitio correcto: Android lo crea antes de `Application.onCreate`. Si la reflexión fallara, el recorrido acabaría en ERROR, no en verde.
+
+## Revisión Doctor Rust PhD
+En lo que he leído de este encargo no hay Rust. No he ejecutado `cargo`; las cifras del informe son del autor.
+
+**Textos para el Abogado Digital:** ninguno nuevo.
+
+
+---
+
+# Revisión corta de `0afd7a88` (R76, punto 2)
+
+**Veredicto: se une.** No hay hallazgos de Bajo en adelante; solo dos Info.
+
+**Alcance:** solo he leído, sin ejecutar nada ni ver el diff. Los «rojos» y los números de tests son del autor. Del código público de Android me fío de lo que cita R76. De los registros he leído el tramo final de la pasada 3; de las tres, líneas filtradas.
+
+Rutas bajo `/home/user/clavero-parte-3a/`. `Juicio.kt` y `Recorrido.kt` están en `app/src/canario/java/app/seguridad/canario/`.
+
+## 1. `en_un_parcel` y `Marca`: bien
+- **Son los bytes de R76** (`nucleo/src/canario.rs:713-728`): delante, `1` y el largo en 4 bytes LE; detrás, de 1 a 4 ceros (el del final y el relleno) y `FF FF FF FF`. Con un largo múltiplo de 4 pide 4 ceros, que es lo correcto.
+- **Lecturas:** van por `/proc/self/mem`, a búferes de 8 bytes. `ceros + 4` nunca pasa de 8, y `checked_sub` cubre el principio. Pueden asomarse a la zona vecina, pero si no se puede leer da `false`, sin acceso inválido.
+- **El 2 no esconde el sello.** El control se mira primero (`:682-691`), y un `Parcel` solo puede salir de lo que antes era 0. No pueden coincidir: las dos marcas ocupan los mismos 8 bytes de delante con valores distintos.
+- **Kotlin sigue contando el 2 como copia:** `control` es solo `"1"` (`Juicio.kt:110`), así que entra en `fugas`, en claves, pilas y volcado.
+- El test cambia cada byte de alrededor, prueba los cuatro rellenos y las copias a caballo entre dos lecturas (`:1256-1308`).
+
+## 2. `delPortapapeles`: las cuatro condiciones, sin relajar nada
+- **Solo se resta** de la contraseña de la entrada 1, en UTF-8 y en la comparación con el testigo (`Juicio.kt:173`). Claves, lo nunca mostrado, pilas y bloques vivos se cuentan aparte y sin restar (`:178-180`).
+- **Falla del lado seguro:** si había una copia en el paso anterior, o no se pasa ese informe, no se perdona ninguna (`:195`). Una buena no tapa a una mala.
+- **Copia nuestra que se colara:** no he encontrado ningún camino.
+  - El JSON lleva comillas delante.
+  - El núcleo borra antes de soltar, y un bloque vivo es fallo.
+  - Tendría que ser otro `ClipData` nuestro con esa contraseña. En ese paso solo la copia `copySensitive`.
+- **No mirar el montón de Java en el paso anterior está bien.** Con la bóveda abierta, la contraseña está siempre ahí en UTF-8 (`r76-android13-3.txt:131`). Contarla anularía la excepción siempre. La condición 3 de R76 ya habla solo de memoria nativa, y el volcado de Java tiene sus propios veredictos.
+
+## 3. El control y el veredicto `portapapeles`: bien
+- **Se exige** (`scripts/emulador/canario.sh:26`), y `WorkflowHardeningTest.kt:1612` y `:2024` lo fijan. Si falta el veredicto, también falla.
+- **Cae si la marca falla:** pide el testigo en UTF-8, en memoria nativa, fuera de un bloque vivo y con la marca (`Juicio.kt:199-204`). Una excepción acaba en `ERROR`.
+- **No puede pasar por otra copia:** los testigos nunca van al portapapeles.
+- **El `Parcel` está vivo durante el barrido:** se recicla en el `finally` (`Recorrido.kt:148-156`).
+- **No toca lo ya juzgado:** `bloqueada`, los testigos y el volcado de Java se miden antes (`:91-97`). Los demás controles, también.
+- **Ponerlo antes de escribir los veredictos es correcto:** así `cobertura` incluye ese barrido y un posible desborde del anillo (`:134`, `:139`).
+
+## 4. Los registros: cuadran con el documento
+
+| Afirmación de `medidas-parte-3.md` | Registro |
+|---|---|
+| Tres pasadas, de 289 a 360 s | 326, 360 y 289 s, las tres con `salida 0` |
+| El control pasa 3 de 3, siempre en un bloque ya soltado | Pasada 1, `:205`; 2, `:248`; 3, `:221` |
+| Copia real solo en la 3: 0, 2 y 1, todas con la marca | `:131`, `:160`, `:189` y el resumen `:208`. En la 1 y la 2, cero |
+| `bloqueada` no las da como fallo y sigue en rojo | `:227`: no nombra ninguna en UTF-8 |
+
+- «Que esta copia venga del portapapeles queda visto» se sostiene: aparece en «copiar», no estaba antes y lleva la marca.
+- «De las de antes no se sabe» también es correcto.
+
+## Info
+- **I-1. Quedan textos anteriores a R76.** Los del plan y las medidas R76 se los da a la coordinadora; el del informe no lo asigna.
+  - `docs/superpowers/handoff/sdd-3.0/medidas-parte-3.md:100` y `tarea-3.4-informe.md:39`: «se da por la misma» debe ser «sin explicar».
+  - `medidas-parte-3.md:117` y `tarea-3.4-informe.md:62`: la condición del bloque soltado, que R76 retira.
+  - `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md:1177`: sigue la regla antigua. **Hay que cambiarlo antes de la 3.13**, o se programaría la condición equivocada.
+- **I-2. La excepción no tiene tope de copias.** R76 no lo pide, y el número sale en su línea. Si la app copiara dos veces por error, se vería en la cuenta, pero no fallaría.
+
+## Sigue abierto
+Que este control pase también en Android 16, puerta de la 3.13 según R76; lo da la CI.
+
+**Revisión experto-seguridad-cripto:** la excepción pide prueba del origen y no afloja claves, pilas ni bloques vivos. En las líneas que he leído solo hay cuentas y nombres.
+
+**Revisión Ingeniero Móvil Senior:** el control usa solo API públicas, y no pone nada en el portapapeles.
+
+**Revisión Doctor Rust PhD:** sin `unsafe` nuevo en lo que cambia, y los índices están acotados. No he ejecutado `clippy`, los tests ni Miri.
+
+**Textos para el Abogado Digital:** ninguno mío; el límite de R-13 ya lo recoge R76.
