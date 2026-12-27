@@ -483,28 +483,28 @@ class JsonBovedaDiferencialTest {
         alAzar(listOf(ARCHIVO)) { archivo(it) != null }
     }
 
-    /** [cuantos] cambios al azar, siempre los mismos, sobre [semillas]. Tiene que haber de los que se leen y de los que no. */
-    private fun alAzar(semillas: List<String>, cuantos: Int = 20_000, lee: (ByteArray) -> Boolean) {
-        val azar = Random(38)
-        val bien = (1..cuantos).count {
-            var b = semillas[if (azar.nextInt(4) == 0) azar.nextInt(semillas.size) else 0].toByteArray()
-            repeat(1 + azar.nextInt(3)) {
-                val en = azar.nextInt(b.size + 1)
-                val hasta = minOf(b.size, en + 1 + azar.nextInt(12))
-                b = when (azar.nextInt(6)) {
-                    0 -> b.copyOf(en) + azar.nextInt().toByte() + b.copyOfRange(minOf(b.size, en + 1), b.size)
-                    1 -> b.copyOf(en) + b.copyOfRange(hasta, b.size)
-                    2 -> b.copyOf(hasta) + b.copyOfRange(en, b.size)
-                    3 -> if (azar.nextInt(8) == 0) b.copyOf(en) else b
-                    else -> b.copyOf(en) + TROZOS[azar.nextInt(TROZOS.size)].hexToByteArray() + b.copyOfRange(if (azar.nextBoolean()) en else hasta, b.size)
+    internal companion object {
+        /** [cuantos] cambios al azar, siempre los mismos, sobre [semillas]. Tiene que haber de los que se leen y de los que no. */
+        fun alAzar(semillas: List<String>, cuantos: Int = 20_000, trozos: List<String> = TROZOS, lee: (ByteArray) -> Boolean) {
+            val azar = Random(38)
+            val bien = (1..cuantos).count {
+                var b = semillas[if (azar.nextInt(4) == 0) azar.nextInt(semillas.size) else 0].toByteArray()
+                repeat(1 + azar.nextInt(3)) {
+                    val en = azar.nextInt(b.size + 1)
+                    val hasta = minOf(b.size, en + 1 + azar.nextInt(12))
+                    b = when (azar.nextInt(6)) {
+                        0 -> b.copyOf(en) + azar.nextInt().toByte() + b.copyOfRange(minOf(b.size, en + 1), b.size)
+                        1 -> b.copyOf(en) + b.copyOfRange(hasta, b.size)
+                        2 -> b.copyOf(hasta) + b.copyOfRange(en, b.size)
+                        3 -> if (azar.nextInt(8) == 0) b.copyOf(en) else b
+                        else -> b.copyOf(en) + trozos[azar.nextInt(trozos.size)].hexToByteArray() + b.copyOfRange(if (azar.nextBoolean()) en else hasta, b.size)
+                    }
                 }
+                lee(b)
             }
-            lee(b)
+            assertTrue("$bien de $cuantos se leen", bien in cuantos / 20..cuantos * 19 / 20)
         }
-        assertTrue("$bien de $cuantos se leen", bien in cuantos / 20..cuantos * 19 / 20)
-    }
 
-    private companion object {
         const val ARCHIVO = """{"format":"seguridad-vault","version":4,"kdf":{"memoryKiB":1024,"iterations":2,"parallelism":3},"salt":"AAECAw==","wrappedKey":"Zm9v","data":"Zg==","masterCheckedAt":6,"revision":5}"""
 
         /** Los que se ponen en cada sitio, sea del tipo que sea. */

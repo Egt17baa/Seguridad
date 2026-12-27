@@ -83,7 +83,10 @@ enum class Codigo(val valor: Int) {
     CLAVE_PUBLICA_NO_VALIDA(26),
 
     /** There is text after the signature. */
-    TEXTO_TRAS_LA_FIRMA(27);
+    TEXTO_TRAS_LA_FIRMA(27),
+
+    /** The data of a copy that pass its limits, or with a shape no version writes. */
+    COPIA_CON_MALA_FORMA(28);
 
     companion object {
         fun de(valor: Int): Codigo = entries.firstOrNull { it.valor == valor } ?: INTERNO

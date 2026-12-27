@@ -71,6 +71,8 @@ pub enum Codigo {
     ClavePublicaNoValida = 26,
     /// Hay texto después de la firma.
     TextoTrasLaFirma = 27,
+    /// Los datos de una copia pasan de sus topes o tienen una forma que ninguna versión escribe.
+    CopiaConMalaForma = 28,
 }
 
 impl Codigo {
@@ -114,5 +116,6 @@ mod tests {
         assert_eq!(Codigo::NombreCaracteres as i32, 25);
         assert_eq!(Codigo::ClavePublicaNoValida as i32, 26);
         assert_eq!(Codigo::TextoTrasLaFirma as i32, 27);
+        assert_eq!(Codigo::CopiaConMalaForma as i32, 28);
     }
 }
