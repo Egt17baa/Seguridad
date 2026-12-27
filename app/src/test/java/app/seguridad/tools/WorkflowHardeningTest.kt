@@ -4,6 +4,7 @@ package app.seguridad.tools
 
 import app.seguridad.vault.newMasterProblem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -1573,6 +1574,9 @@ class WorkflowHardeningTest {
             "    \"VEREDICTO \$que: MAL. \"*) falla ", "        *) falla \"No hay veredicto de «\$que».\" ;;\n",
             // B-4 of its review: a list that could not be read does not say that nothing is left; I-4: a green nobody expected is said.
             "canario\\.hprof", "' <<< \"\$listado\" || falla", "echo \"::warning::El canario da BIEN en «\$que»", "[ -z \"\$restos\" ] || falla",
+            // R68-5: the trial without the pools of kotlinx.serialization is asked for by hand, and its result never passes for the normal one.
+            "[ \"\${CANARIO_SIN_RESERVAS:-}\" != 1 ] || adb_ shell touch \"/data/data/\$paquete/sin-reservas\" || falla ",
+            "[ \"\$reservas\" = \"\${CANARIO_SIN_RESERVAS:-0}\" ] || falla ",
         )
         // Task S: the probe ends with a failure if a control sees what must not be there yet or if any of the seven has no answer.
         needs(
@@ -1979,6 +1983,10 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("canario.sh", " cobertura claves-java\"", "\"")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "<<< \"\$listado\" || falla", "<<< \"\$listado\" || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "echo \"::warning::El canario", "true \"El canario")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "[ \"\$reservas\" = \"\${CANARIO_SIN_RESERVAS:-0}\" ] || falla", "true || falla")).isNotEmpty())
+        assertFalse("the CI never asks for the trial of R68-5", "SIN_RESERVAS" in yaml || "sin-reservas" in yaml)
+        val proveedor = Regex("""<provider[^>]*SinReservas[^>]*/>""").find(File(repo, "app/src/canario/AndroidManifest.xml").readText())
+        assertTrue("its provider is not for others", "android:exported=\"false\"" in proveedor?.value.orEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$restos\" ] || falla", "[ -z \"\$restos\" ] || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "    pulsa \"\$1\" \"\$2\"\n", "    toca \"\$2\"\n")).isNotEmpty())
         assertTrue(emulatorScripts(without("fa0-10.sh", "falla \"Control \$n: «no encontrado»", "di \"Control \$n: «no encontrado»")).isNotEmpty())

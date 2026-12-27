@@ -8,7 +8,8 @@ import android.net.Uri
 import java.io.File
 
 /** El archivo que pide la prueba de R68-5, en la carpeta de datos de la app: lo pone `scripts/emulador/canario.sh`, que es root. */
-private const val MARCA = "sin-reservas"
+internal const val MARCA = "sin-reservas"
+internal const val PROPIEDAD = "kotlinx.serialization.json.pool.size"
 
 /**
  * La prueba de R68-5 del director, solo a mano (`CANARIO_SIN_RESERVAS` de `canario.sh`): que `kotlinx.serialization` no guarde ningún
@@ -17,8 +18,7 @@ private const val MARCA = "sin-reservas"
  */
 class SinReservas : ContentProvider() {
     override fun onCreate(): Boolean {
-        pedida = File(checkNotNull(context).dataDir, MARCA).exists()
-        if (pedida) System.setProperty("kotlinx.serialization.json.pool.size", "0")
+        pedida = quitaSiSePide(checkNotNull(context).dataDir)
         return true
     }
 
@@ -31,12 +31,20 @@ class SinReservas : ContentProvider() {
     companion object {
         private var pedida = false
 
-        /** La línea del resultado, si se ha pedido. Falla si la biblioteca no ha hecho caso. */
-        fun dicho(): List<String> {
-            if (!pedida) return emptyList()
-            val tope = Class.forName("kotlinx.serialization.json.internal.ArrayPoolsKt").getDeclaredField("MAX_CHARS_IN_POOL").apply { isAccessible = true }
-            check(tope.getInt(null) == 0) { "sigue habiendo reservas" }
-            return listOf("Reservas de kotlinx.serialization: ninguna. No es la prueba normal.")
-        }
+        /** La línea del resultado, si se ha pedido. */
+        fun dicho(): List<String> = if (pedida) listOf(sinReservas(topeDeLasReservas())) else emptyList()
     }
+}
+
+/** Con [MARCA] en [datos], pone la propiedad. Da si se ha pedido. */
+internal fun quitaSiSePide(datos: File): Boolean = File(datos, MARCA).exists().also { if (it) System.setProperty(PROPIEDAD, "0") }
+
+/** Lo que la biblioteca ha leído de la propiedad, o su valor de siempre: los caracteres que guarda en sus reservas. */
+internal fun topeDeLasReservas(): Int =
+    Class.forName("kotlinx.serialization.json.internal.ArrayPoolsKt").getDeclaredField("MAX_CHARS_IN_POOL").apply { isAccessible = true }.getInt(null)
+
+/** Falla si la biblioteca no ha hecho caso: el resultado diría que es una prueba que no se ha hecho. */
+internal fun sinReservas(tope: Int): String {
+    check(tope == 0) { "sigue habiendo reservas" }
+    return "Reservas de kotlinx.serialization: ninguna. No es la prueba normal."
 }

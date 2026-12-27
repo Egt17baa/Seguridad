@@ -4,6 +4,35 @@
 
 **Sobre la app de hoy, lo más importante:** abrir la bóveda deja una copia entera de ella, en UTF-16, en la memoria nativa. Tras abrir y bloquear sin más, sigue ahí en 5 de 10 pasadas (§4).
 
+## 0 ter. Las 30 pasadas de R68-5 (27-12-2026)
+
+**Resultado: `java` da BIEN en las 30.** Sin las reservas de `kotlinx.serialization` no queda la semilla ni ninguna entrada en el volcado de Java. La causa de la semilla queda probada. La de la pasada con dos entradas se da por la misma, según la regla de R68-5; no está probado. **La 3.13 puede poner la propiedad.** Las cifras, en `medidas-parte-3.md`.
+
+| Qué | Dónde |
+|---|---|
+| La opción: solo si existe el archivo `sin-reservas` de la app de prueba. Va en un `ContentProvider` no exportado, que Android crea antes que la aplicación, porque la biblioteca lee la propiedad una sola vez | `app/src/canario/java/app/seguridad/canario/SinReservas.kt`, `app/src/canario/AndroidManifest.xml` |
+| `CANARIO_SIN_RESERVAS=1`, solo a mano. El guion falla si el resultado es de la prueba que no se ha pedido | `scripts/emulador/canario.sh:32` y `:64` |
+| Tests | `SinReservasTest` (3), `WorkflowHardeningTest` (el guion, que la CI no la pide y que el proveedor no se exporta) |
+
+**En rojo:** los tests se escribieron después que el código, que ya se había guardado sin cerrar. Se vieron caer estropeándolo: los 3 de `SinReservasTest`, y el de `WorkflowHardeningTest` tres veces, por el guion, por el manifiesto y por un workflow que la pide. En esta última cae antes, en una comprobación que ya existía: la línea nueva, por sí sola, no se ha visto caer.
+
+**Ejecutado, con `ccr-ad702c64-hbv0n0` unida:**
+
+| Orden | Resultado |
+|---|---|
+| `:app:testCanarioUnitTest` | 14 tests, 0 fallos |
+| `:app:testDebugUnitTest`, dirigidos | 1 194 tests, 0 fallos |
+| `./gradlew -p jvm-check test`, entero | 3 257 tests, 0 fallos |
+| `:app:lintDebug`, `checkLicense`, `checkCrateLicenses`, `checkAssets`, `scripts/check-cabeceras.sh` | Bien |
+| `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` | Sin avisos |
+| `cargo test --locked`, sin y con `canario` | 203 y 221 tests, 0 fallos |
+
+**Las `.so` publicadas** no se han vuelto a comparar. Aquí no cambia nada de `nucleo/`, y la unión trae el código de la 3.8, que cambia la de x86_64 (R73, punto 10).
+
+**Para la 3.13:** en 6 de las 30 pasadas, copiar la contraseña deja una o dos copias en UTF-8 en la memoria nativa, y en 2 sigue una tras bloquear. La excepción de R70 no está programada.
+
+**Registros:** `sinreservas-android13-1.txt` a `-30.txt`, `sinreservas-cortada-20.txt` y `cierre-*.txt`, en la carpeta de siempre. El emulador está apagado.
+
 ## 0 bis. Los cinco puntos del repaso corto
 
 | Punto | Qué se ha hecho | Dónde |
@@ -18,7 +47,7 @@
 
 **Ejecutado:** `:app:testCanarioUnitTest`, 11 tests, 0 fallos; `:app:testDebugUnitTest` dirigidos, 1 176, 0 fallos; `jvm-check` entero, 3 239, 0 fallos. El Rust no ha cambiado.
 
-**Las cifras de `medidas-parte-3.md` son de antes de estos cinco puntos.** Las tres pasadas con el código final y las 30 de R68-5 van después, en otro *commit*.
+**Las diez pasadas de `medidas-parte-3.md` son de antes de estos cinco puntos.** Las tres con este código y las 30 de R68-5 están al final de ese archivo y en la §0 ter.
 
 Las secciones 1 a 6 son de la primera entrega (`af52eadc`), con las correcciones apuntadas donde tocan. Manda la §0.
 
@@ -75,7 +104,7 @@ Todos los hallazgos de `tarea-3.4-revision.md` se sostienen en el código. Ningu
 
 **El anillo** gasta unos 14 500 sucesos por paso, y no 8 000. Con 262 144 sitios el recorrido casi lo llenaba, y por eso se amplió a 1 048 576.
 
-**Sin hacer, por la pausa pedida por el dueño:** las 30 pasadas de R68-5. El emulador está cerrado y borrado. Sin él ni sus 5 GB, hay que instalarlo otra vez.
+**Las 30 pasadas de R68-5** se hicieron después de esta ronda (§0 ter).
 
 **Registros:** `/home/user/Seguridad/.superpowers/sdd/registros-canario/ronda-android13-1.txt` a `-10.txt`, y `ronda-previa-testigo-al-final.txt`. Solo números y nombres de aguja.
 
@@ -145,7 +174,7 @@ Todos los hallazgos de `tarea-3.4-revision.md` se sostienen en el código. Ningu
 
 1. **La clave de los datos sigue en las pilas tras bloquear.** De 3 a 7 copias en los hilos de `DefaultDispatcher`, 10 de 10; la del adjunto, 1 o 2; la KEK, 2 copias en 2 de 10. No sé qué función las deja.
 2. **`kotlinx.serialization` guarda trozos de la bóveda.** Sus reservas de búferes son estáticas y no se borran. Tras bloquear, ahí sigue la semilla de la identidad, viva y sin cifrar. Es de la app, no del recorrido.
-3. **En 1 de las 10 primeras pasadas, dos entradas enteras nunca mostradas seguían en el volcado de Java** tras bloquear. No sé por qué. En las diez de la ronda no se ha repetido.
+3. **En 1 de las 10 primeras pasadas, dos entradas enteras nunca mostradas seguían en el volcado de Java** tras bloquear. No sé por qué. En las diez de la ronda no se ha repetido, ni en las 30 sin reservas (§0 ter).
 4. **Lo pintado deja copias en la memoria nativa,** las mismas que el texto testigo, que no pasa por la bóveda: 2. Parece del dibujo de Android: el testigo lo indica, no lo prueba.
 5. **Abrir deja la bóveda entera en la memoria nativa,** en una copia en UTF-16 (R68-1). Tras abrir y bloquear sin más, en 5 de 10 pasadas; tras el último bloqueo, en 3 de 10. Lo que se ve encaja con `String(bytes, UTF_8)` en `Vault.kt:469`; no he seguido la llamada dentro de Android.
 
