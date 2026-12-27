@@ -148,7 +148,7 @@ Lo de arriba describe la etapa 1, `7dd1fa41`. Encima:
 | *Fuzzing*, repetido porque el lector cambió con R73 | `json_boveda`, 600 s: 1 318 938 entradas; `bloque`, 60 s: 612 642; sin fallos |
 | `cargo deny --locked check`, `:app:checkCrateLicenses`, `check-cabeceras.sh` | bien |
 | `:app`, 11 clases dirigidas, y los de `pruebaAbort` | 0 fallos |
-| `./gradlew -p jvm-check test`, entero | en la cola al escribir esto |
+| `./gradlew -p jvm-check test`, entero | 3 267 tests, 0 fallos y 0 saltados, con el código de `abe8504f` |
 | `probarAzar` en la JVM, con `-Xcheck:jni` | 0, 32 y 4 096 bytes, dos llamadas distintas; −1 y 4 097 se rechazan |
 
 **En rojo.** Los 20 tests del diferencial con la `.so` sin las entradas (`UnsatisfiedLinkError`). `el_azar_que_falla_no_da_ceros`, si se traga el error. Y diez cambios en el lector, cada uno visto por uno o más tests: 17 niveles, Base64url, `0e309`, el desbordamiento, un enumerado desconocido, una errata en `PASSPORT`, otra en `noTotp`, un `null` que devuelve el valor por defecto en los datos, otro en el archivo y el UTF-8 malo. Un undécimo, DEL en un valor desconocido, no lo veía ninguno: le he puesto su caso en `loQueSeSalta`, y ahora lo ve.
