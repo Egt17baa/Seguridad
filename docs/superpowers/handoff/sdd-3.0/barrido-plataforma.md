@@ -15,7 +15,7 @@ Cómo leer las etiquetas: **visto** = ejecutado; **leído** = en la documentaci�
 
 | | Fallo nuevo | Severidad | Cómo se sabe |
 |---|---|---|---|
-| A-1 | A6 puede decir que borró las copias con la contraseña anterior cuando la carpeta solo dio parte de la lista | Media; Important si se confirma | Documentación leída, efecto deducido |
+| A-1 | A6 puede decir que borró las copias con la contraseña anterior cuando la carpeta solo dio parte de la lista | **Important** (R84) | Leído en un proveedor real, sin ejecutar |
 | B-1 | En Android 13, la hora del archivo viene sin milisegundos, y un cambio puede quedarse sin su copia automática | Baja | Leído en AOSP, efecto deducido |
 | B-2 | En Android 13 a 15, «Limpiar foto» puede rechazar una foto HEIC de 10 bits sana diciendo que está dañada | Baja | Leído en AOSP, efecto deducido |
 
@@ -52,6 +52,8 @@ He encontrado la causa en el código de Android 13. Leído; encaja con la medida
 ### Media
 
 **A-1. `android/SafBackupTarget.kt:117` (`children`) y `vault/AutoBackup.kt:1232-1298` (`rotate`)**
+
+*Corrección (R84): hay un segundo camino. Un proveedor puede no borrar y volver sin error, y `DocumentsContract.deleteDocument` da `true`. La app diría que se borró sin que nadie lo haya hecho. Leído en un proveedor real; sin ejecutar.*
 
 - **Supone** que la lista de la carpeta está completa.
 - **La fuente:** [`DocumentsContract.EXTRA_LOADING`](https://developer.android.com/reference/android/provider/DocumentsContract#EXTRA_LOADING) dice que un proveedor puede devolver «some results» y seguir esperando a la red. Está igual en Android 13 a 16. El código no mira ese aviso (visto: no aparece en `app/src/main`).
@@ -230,7 +232,7 @@ El proyecto compila ya con `compileSdk` 37. Dos cambios que le tocan:
 
 **Revisión experto-seguridad-cripto**
 - Ninguna clave ni comparación de secretos depende de la región, de ICU ni de `Normalizer`: `crypto/Crypto.kt`, `Slip39.kt:324` y la frase de paso solo en ASCII.
-- A-1 es una afirmación de seguridad que puede ser falsa (`SafBackupTarget.kt:117`, `AutoBackup.kt:1298`). Hoy es deducida; confirmada, sería Important.
+- A-1 es una afirmación de seguridad que puede ser falsa (`SafBackupTarget.kt:117`, `AutoBackup.kt:1298`). El director la ha leído en un proveedor real: Important (R84).
 - Ningún arreglo propuesto cambia un formato ni un cifrado.
 
 **Revisión Ingeniero Móvil Senior**
