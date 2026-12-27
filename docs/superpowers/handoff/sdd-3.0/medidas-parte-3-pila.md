@@ -1,4 +1,4 @@
-# Clavero 3.0, parte 3: lo que queda en la pila (tarea 3.5, paso 1)
+# Clavero 3.0, parte 3: lo que queda en la pila (tarea 3.5, pasos 1 y 2)
 
 Son las cifras de `nucleo/tests/pila.rs`, el método de AU1-2 (`final-audit-parte-1-1.md`). De aquí sale la `ZONA` de `borrar_pila` (tarea 3.12), y lo que hoy se encuentra es su control.
 
@@ -20,7 +20,7 @@ cd nucleo && cargo test --locked --release --test pila     # las otras tres, con
 ## Lo que dice
 
 1. **La `ZONA` sigue en 104 KiB, provisional (R69-2, R71).** Lo más hondo son 68 199 bytes; por 1,5 y a 4 KiB, 100 KiB, con 101 bytes de margen. No se baja: en otra versión de este test, con el mismo núcleo, abrir un mensaje firmado dio 69 659 en armv7, y eso pide 104. El test falla si alguna profundidad por 1,5 pasa de 104 KiB.
-2. **No se puede fijar hasta el paso 2.** `anadir_tramo` y `escribir_tramo` tienen cada uno un búfer de 16 KiB en la pila (`nucleo/src/jni/mod.rs:120`), que este test no compila. `copiar_bytes` pasa por el primero, y la llaman también las entradas más hondas (`jni/pk.rs:358` y `:412`). Si el compilador los pone en línea en la entrada, se suman a los 68 KB: unos 85 KB, que por 1,5 son 124 KiB. Es una cuenta, no una medida.
+2. **El puente no suma sus 16 KiB a lo más hondo** (H-1; «A través del puente»): baja 70 624 bytes como mucho, y la regla da justo 104 KiB. Se fija en la 3.12, con ART y la bóveda medidos (R74).
 3. **Lo más hondo es empezar a abrir un archivo para un contacto,** en las cuatro. Después, abrir un mensaje firmado, con unos 62 KB. Las dos pasan por el mismo X-Wing.
 4. **La clave derivada de la maestra queda en la pila** al abrir la bóveda, al fallar y al envolver. Con instrucciones de AES, 3 o 4 veces entera, hasta a 19 431 bytes de quien llama. Sin ellas (por software y armv7), a trozos: de 1 a 3 de 4. La clave de los datos no se ha visto.
 5. **La copia más honda de todas** está a 46 556 bytes de quien llama, en arm64: la privada de X-Wing, al abrir una identidad. En x86_64 son 45 223 y en armv7 45 711, al abrir una clave de X-Wing.
@@ -173,6 +173,61 @@ En bytes, desde quien llama hasta el más hondo que se ha escrito. **Hay un suel
 | archivo firmado, comprobar | 7719 | 7999 | 7884 | 8595 |
 | **La más honda** | **68199** | **68199** | **67676** | **67211** |
 | **Por 1,5, a 4 KiB** | **100 KiB** | **100 KiB** | **100 KiB** | **100 KiB** |
+
+## A través del puente (paso 2)
+
+Lo que baja cada entrada de la `.so`, desde quien la llama hasta lo más hondo que se ha escrito. **ART no está medido:** lo hace la CI con `scripts/emulador/pila.sh`, en Android 13 y 16, con CheckJNI y sin él.
+
+- **Fecha y base:** 27-12-2026, con la 3.8 (etapa 1) unida. La misma máquina y el mismo compilador que arriba, en *release*, con la *feature* `canario`. Con el núcleo unido, lo más hondo de `pila.rs` sigue en 68 199 bytes en x86_64 y son 67 211 en armv7; las tablas del paso 1 no se han rehecho.
+- **Cómo:** `nucleo/src/canario/medida_pila.rs` pinta 512 KiB de pila y busca lo más hondo que se ha escrito, 5 veces por entrada después de 3 sin contar. Las 5 dieron siempre lo mismo.
+- **Las tres primeras columnas** son de `scripts/nucleo/pila-puente.sh`: las entradas de verdad con un `JNIEnv` de mentira; arm64 y armv7, con qemu. **Las dos últimas,** de `PilaDelPuente.kt` en la JVM (x86_64), y son las únicas con llamadas de JNI de verdad.
+- **El control** baja 64 KiB (65 536 bytes) a propósito. Por debajo de 4 096 bytes no se distingue nada.
+
+| Entrada | x86_64 | arm64 | armv7 | JVM | JVM, con CheckJNI |
+|---|---|---|---|---|---|
+| Control de 64 KiB | 65560 | 65544 | 65540 | 65752 | 65752 |
+| Entrada vacía | 8744 | 8752 | 8516 | 8936 | 8936 |
+| GetByteArrayRegion | — | — | — | 9584 | 9664 |
+| SetByteArrayRegion | — | — | — | 9568 | 9648 |
+| NewByteArray | — | — | — | 9768 | 9816 |
+| Autoprueba, que no borra | 76480 | 75360 | 76392 | 76672 | 76672 |
+| Resumen de 100 KiB | — | — | — | 18240 | 18320 |
+| Cifrado 1 | 17864 | 17952 | 17208 | 18632 | 18632 |
+| Cifrado 2 | 17864 | 17952 | 17208 | 18464 | 18544 |
+| Cifrado 3 | 24952 | 24864 | 23472 | 25256 | 25256 |
+| Cifrado 4 | 17864 | 17952 | 17208 | 18464 | 18544 |
+| Cifrado 5 | 17864 | 17952 | 17208 | 18464 | 18544 |
+| Cifrado 6 | 24952 | 24864 | 23472 | 25256 | 25256 |
+| Bóveda, envolver su clave | 18232 | 18304 | 17560 | 19224 | 19224 |
+| Bóveda, abrir su clave | 18376 | 18432 | 17592 | 18976 | 19056 |
+| Identidad nueva | 60800 | 61008 | 60776 | 61056 | 61056 |
+| Mensaje, cifrar | 52656 | 53296 | 52200 | 53120 | 53120 |
+| Mensaje, abrir | 66944 | 65792 | 66896 | 67264 | 67264 |
+| Archivo para un contacto, nuevo | 54096 | 54816 | 54304 | 54528 | 54528 |
+| Archivo para un contacto, empezar a abrir | 70336 | 69184 | 70576 | 70624 | 70624 |
+| Archivo para un contacto, cifrar un lote | 34056 | 34128 | 17044 | 34720 | 34800 |
+| Archivo para un contacto, abrir un lote | 34056 | 34128 | 17044 | 34704 | 34784 |
+| Archivo con el cifrado 1, cifrar un lote | — | — | — | 34720 | 34800 |
+| Archivo con el cifrado 1, abrir un lote | — | — | — | 34704 | 34784 |
+| Archivo con el cifrado 2, cifrar un lote | — | — | — | 34720 | 34800 |
+| Archivo con el cifrado 2, abrir un lote | — | — | — | 34704 | 34784 |
+| Archivo con el cifrado 3, cifrar un lote | — | — | — | 34720 | 34800 |
+| Archivo con el cifrado 3, abrir un lote | — | — | — | 34704 | 34784 |
+| Archivo con el cifrado 4, cifrar un lote | — | — | — | 34720 | 34800 |
+| Archivo con el cifrado 4, abrir un lote | — | — | — | 34704 | 34784 |
+| Archivo con el cifrado 5, cifrar un lote | — | — | — | 34720 | 34800 |
+| Archivo con el cifrado 5, abrir un lote | — | — | — | 34704 | 34784 |
+| Archivo con el cifrado 6, cifrar un lote | — | — | — | 34704 | 34784 |
+| Archivo con el cifrado 6, abrir un lote | — | — | — | 34688 | 34768 |
+
+**Lo que dice:**
+
+1. **H-1 no se confirma en lo más hondo.** Empezar a abrir un archivo para un contacto baja 70 336 bytes en x86_64, 69 184 en arm64 y 70 576 en armv7; en la JVM, 70 624. Son unos 2 KB más que sin el puente, no 16. En las tres `.so` de *release*, `copiar_bytes` llama a `anadir_tramo`, que es una función aparte: su búfer ya se ha devuelto cuando empieza el trabajo hondo.
+2. **En los lotes el búfer sí cuenta,** y en x86_64 y arm64, dos veces. `escribir_tramo` está en línea dentro de `flujo_lote`, que por eso ocupa 16 792 y 16 832 bytes, y debajo va `anadir_tramo`, con 16 632 y 16 480. En armv7 las dos son aparte: `flujo_lote` ocupa 192 bytes y un lote baja 17 044. Aun así, un lote es la mitad de lo más hondo.
+3. **Lo decide el compilador.** En `nucleo/src` no hay ningún `#[inline(never)]`. Si otra versión pusiera `anadir_tramo` en línea en las entradas de X-Wing, esta medida lo enseñaría; hoy nada lo impide.
+4. **La `ZONA` sigue en 104 KiB, provisional hasta la 3.12 (R74).** 70 624 por 1,5 son 105 936 bytes, y 104 KiB son 106 496. La regla pasa a pedir 108 KiB con 70 998 bytes.
+5. **La autoprueba, que baja 76 672 bytes, queda fuera de la regla (R74):** solo usa vectores públicos y no borra.
+6. **Las llamadas de JNI** añaden menos de 1 KB en la JVM (las tres filas de `…Region` y `NewByteArray`, menos la vacía). Lo que añade Android, sin medir.
 
 ## Las copias
 
@@ -381,8 +436,8 @@ Los datos y las salidas de los resúmenes no son secretos por sí mismos: se mid
 
 ## Lo que no dice
 
-- **La `.so` no es este binario.** El test compila los archivos de `src/` dentro de sí, con `--cfg test` y otras funciones en línea. A través del puente se mide en la variante canario (paso 2 de la 3.5).
-- **Ni ART ni Android.** Faltan los marcos de JNI, y arm64 y armv7 son glibc con `qemu`, con las instrucciones que da `-cpu max` y no las de un móvil.
+- **La `.so` no es este binario.** El test compila los archivos de `src/` dentro de sí, con `--cfg test` y otras funciones en línea. La medida a través del puente sí es de una `.so`, pero de la variante `canario`, que lleva además su gancho en la bóveda.
+- **Ni ART ni Android.** Faltan los marcos de Android dentro de las llamadas de JNI, y arm64 y armv7 son glibc con `qemu`, con las instrucciones que da `-cpu max` y no las de un móvil.
 - **Otras formas del secreto:** claves expandidas, tablas, la clave de AES por software (con los bits repartidos), escalares en otra base y polinomios de ML-KEM. No verlas aquí no dice nada de ellas.
 - **Los registros**, y la pila que se reserva sin escribir en ella.
 - **Los textos firmados, las tarjetas y los datos de la bóveda** (`abrir_datos` y `sellar_datos`), que no tienen caso. Los datos usan el mismo AES-256-GCM que su clave.
