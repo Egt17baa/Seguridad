@@ -61,6 +61,10 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for AsignadorQueBorra<A> {
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         #[cfg(test)]
         pruebas::contar();
+        #[cfg(test)]
+        if pruebas::toca_la_pedida() {
+            return core::ptr::null_mut();
+        }
         // SAFETY: mismo contrato que el llamante.
         let p = unsafe { self.0.alloc_zeroed(layout) };
         #[cfg(feature = "canario")]
@@ -285,10 +289,30 @@ pub(crate) mod pruebas {
         // Con inicio `const` y sin destructor: leerlo no reserva memoria.
         static RESERVAS: Cell<usize> = const { Cell::new(0) };
         static SIN_MEMORIA: Cell<bool> = const { Cell::new(false) };
+        /// Cuántas reservas faltan para la que falla (contándola); 0 es ninguna.
+        static CUENTA_ATRAS: Cell<usize> = const { Cell::new(0) };
     }
 
     pub(super) fn toca_fallar() -> bool {
-        SIN_MEMORIA.with(Cell::get)
+        toca_la_pedida() || SIN_MEMORIA.with(Cell::get)
+    }
+
+    /// Si la reserva que se va a hacer es la de [`fallando_la`]; avanza la cuenta atrás.
+    pub(super) fn toca_la_pedida() -> bool {
+        let faltan = CUENTA_ATRAS.with(Cell::get);
+        CUENTA_ATRAS.with(|c| c.set(faltan.saturating_sub(1)));
+        faltan == 1
+    }
+
+    /// Ejecuta `f` con la reserva número `n` (desde 1) de este hilo fallando en el propio asignador, y dice también si ha llegado
+    /// a hacerse. A diferencia de `prim::fallos`, que solo ve las llamadas a `reservar`, alcanza también a la que se hace sin ella:
+    /// esa no puede devolver un error, y cierra el proceso de los tests.
+    pub(crate) fn fallando_la<R>(n: usize, f: impl FnOnce() -> R) -> (R, bool) {
+        CUENTA_ATRAS.with(|c| c.set(n));
+        let r = f();
+        let ha_fallado = CUENTA_ATRAS.with(Cell::get) == 0;
+        CUENTA_ATRAS.with(|c| c.set(0));
+        (r, ha_fallado)
     }
 
     /// Ejecuta `f` con toda reserva nueva de este hilo fallando (`alloc` y `realloc`; no `alloc_zeroed`), como si no
@@ -324,6 +348,33 @@ pub(crate) mod pruebas {
             "crecer pone a cero el bloque viejo"
         );
         drop(v);
+    }
+
+    #[test]
+    fn falla_solo_la_reserva_pedida() {
+        let tres = || {
+            let mut a: Vec<u8> = Vec::new();
+            let mut b: Vec<u8> = Vec::new();
+            // La segunda hace crecer el bloque de la primera.
+            [
+                a.try_reserve_exact(1).is_ok(),
+                a.try_reserve_exact(100).is_ok(),
+                b.try_reserve_exact(1).is_ok(),
+            ]
+        };
+        assert_eq!(fallando_la(1, tres), ([false, true, true], true));
+        assert_eq!(fallando_la(2, tres), ([true, false, true], true));
+        assert_eq!(fallando_la(3, tres), ([true, true, false], true));
+        assert_eq!(fallando_la(4, tres), ([true; 3], false));
+        assert_eq!(tres(), [true; 3], "y después, ninguna");
+        // La que pide el bloque a cero, también. Se le pide directamente, porque un `vec!` cerraría el proceso; y con `black_box`,
+        // para que el compilador no quite una reserva que no se usa.
+        let bloque = core::alloc::Layout::new::<u64>();
+        // SAFETY: el tamaño no es cero.
+        let (p, ha_fallado) = fallando_la(1, || {
+            core::hint::black_box(unsafe { std::alloc::alloc_zeroed(bloque) })
+        });
+        assert!(p.is_null() && ha_fallado);
     }
 
     fn reservas() -> usize {

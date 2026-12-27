@@ -516,11 +516,11 @@ pub(crate) fn vaciar_caducadas(
 #[cfg(test)]
 mod tests {
     use super::{BOVEDA, DIA, Limite, NoAjusta, Vaciado, ajustar, ajustar_a, vaciar_caducadas};
+    use crate::asignador::pruebas::fallando_la;
     use crate::boveda::json_escribir::{escribir_datos, medidas};
     use crate::boveda::json_leer::leer_datos;
     use crate::boveda::modelo::{DatosRef, Estado, Hueco};
     use crate::error::Codigo;
-    use crate::prim::fallos;
 
     /// Un almacén y un estado suyo.
     struct Caso {
@@ -993,6 +993,23 @@ mod tests {
         assert_eq!(prueba(&[otra]), no);
     }
 
+    /// Si el id repetido está en `antes`, vale la última, como en la 2.1.2: solo se conserva la que es igual a ella.
+    #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
+    fn el_id_repetido_en_lo_de_antes() {
+        let (x, y) = (
+            nota("a", &notas(70_000)),
+            nota("a", &notas(70_000).replace('x', "y")),
+        );
+        let mut c = leer(&boveda(&[x.clone(), y.clone()]));
+        let mut prueba = |entrada: String| {
+            let mut otro = c.otro(&boveda(&[entrada]));
+            ajustar(&mut c.almacen, &mut otro, Some(&c.estado))
+        };
+        assert_eq!(prueba(y), Ok(()));
+        assert_eq!(prueba(x), Err(NoAjusta::NoCabe(Limite::Entrada)));
+    }
+
     /// El mismo hueco es la misma entrada aunque haya otra con su id: al buscar por el id saldría la última.
     #[test]
     #[cfg_attr(miri, ignore = "tardaría demasiado")]
@@ -1024,7 +1041,7 @@ mod tests {
         assert_eq!(c.fechas(0), (10..30).collect::<Vec<_>>());
     }
 
-    /// Falle la reserva que falle, `SinMemoria`, y el almacén y los dos estados quedan igual. Después, sale bien.
+    /// Falle la reserva del asignador que falle, `SinMemoria`, y el almacén y los dos estados quedan igual. Después, sale bien.
     #[test]
     #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn ajustar_sin_memoria_en_cada_reserva() {
@@ -1040,7 +1057,8 @@ mod tests {
                 nota("b", "").replace("NOTE", tipo),
                 nota("c", &historial(c, 5)),
             ]);
-            leer(&json).json()
+            let organizacion = r#""folders":[{"id":"c","name":"n"},{"id":"d","name":"n","parentId":"c"}],"views":[{"id":"v","name":"n"}]"#;
+            leer(&json.replacen('{', &format!("{{{organizacion},"), 1)).json()
         };
         let (vieja, nueva) = (con("NOTE", 0..22, -3..0), con("SEED", 0..22, -3..0));
         let queda = con("SEED", 2..22, -2..0);
@@ -1060,11 +1078,12 @@ mod tests {
             }
             let tope = nueva.len() - 3 * version(0, 5).len();
             let (orden, huecos) = (otro.orden.clone(), c.almacen.len());
-            fallos::fallar_la(n);
-            let r = ajustar_a(&mut c.almacen, &mut otro, Some(&c.estado), tope);
-            fallos::fallar_la(0);
+            let (r, ha_fallado) = fallando_la(n, || {
+                ajustar_a(&mut c.almacen, &mut otro, Some(&c.estado), tope)
+            });
             assert_eq!(c.json(), vieja);
-            if r == Ok(()) {
+            if !ha_fallado {
+                assert_eq!(r, Ok(()));
                 assert!(
                     n > 60,
                     "{n}: las dos entradas que se recortan se copian enteras"
@@ -1244,7 +1263,7 @@ mod tests {
         }
     }
 
-    /// Sin memoria, el estado queda igual, con sus fechas y su papelera.
+    /// Falle la reserva del asignador que falle, el estado queda igual, con sus fechas y su papelera.
     #[test]
     fn vaciar_sin_memoria_en_cada_reserva() {
         for n in 1.. {
@@ -1259,10 +1278,11 @@ mod tests {
                 ],
             );
             let (antes, huecos) = (c.json(), c.almacen.len());
-            fallos::fallar_la(n);
-            let r = vaciar_caducadas(&mut c.almacen, &mut c.estado, T0 + 400 * DIA, T0);
-            fallos::fallar_la(0);
-            if r.is_ok() {
+            let (r, ha_fallado) = fallando_la(n, || {
+                vaciar_caducadas(&mut c.almacen, &mut c.estado, T0 + 400 * DIA, T0)
+            });
+            if !ha_fallado {
+                assert!(r.is_ok());
                 assert!(
                     n > 6,
                     "{n}: la lista, el almacén y los dos textos de cada una"
