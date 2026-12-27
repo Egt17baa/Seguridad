@@ -1,7 +1,7 @@
 # 3.0, part 2 (M-2 of the review of task 2.1): the features that are on in each crate of the .so, for each ABI, reviewed by
 # hand. scripts/nucleo/funciones-crates.sh compares this list with `cargo tree` and prints it with --lista; checkCrateLicenses
 # runs it. What must never be on without a new review: `lizard` of curve25519-dalek (code of another holder: the Abogado
-# Digital), `legacy_compatibility` of dalek, `getrandom` and `sys_rng` (the random generator of the system) and `serde`.
+# Digital), `legacy_compatibility` of dalek, the features getrandom and sys_rng of any crate (the random generator of the system enters only as a direct dependency of the core, part 3) and `serde`.
 aead 0.6.1 [alloc] aarch64 armv7 x86_64
 aes 0.9.4 [zeroize] aarch64 armv7 x86_64
 aes-gcm 0.11.1 [aes,alloc,zeroize] aarch64 armv7 x86_64
@@ -30,6 +30,7 @@ curve25519-dalek 5.1.0 [digest,precomputed-tables,zeroize] aarch64 armv7 x86_64
 digest 0.11.3 [block-api,default,mac,zeroize] aarch64 armv7 x86_64
 ed25519 3.0.0 [] aarch64 armv7 x86_64
 ed25519-dalek 3.0.0 [digest,fast,signature,zeroize] aarch64 armv7 x86_64
+getrandom 0.4.4 [] aarch64 armv7 x86_64
 ghash 0.6.0 [zeroize] aarch64 armv7 x86_64
 hkdf 0.13.0 [] aarch64 armv7 x86_64
 hmac 0.13.0 [zeroize] aarch64 armv7 x86_64

@@ -1,4 +1,6 @@
-# Informe: tarea 3.8, etapa 1 (el bloque, el texto y el JSON de la bóveda)
+# Informe: tarea 3.8 (el azar, el bloque, el texto y el JSON de la bóveda)
+
+La etapa 1 y, desde «Etapa 2», la segunda.
 
 Árbol `/home/user/clavero-parte-3r`, rama `local/parte-3-r`, desde `e226217b`. Sin subir. *Commits*: `63367cc2` (Rust), `2cb2f1ad` (*fuzzing*), `f965911e` (Kotlin), `ebf2d997` (el UTF-8 de un sustituto) y el de este informe.
 
@@ -94,12 +96,83 @@ Está todo fijado en los dos lados:
 1. **El Base64 malo y el orden de abrir.** `leer_archivo` da `Danado` antes de que nadie mire la versión o el coste, como dice el contrato. Hoy se miran antes, y con un `data` malo la maestra buena sí abre la clave. La 3.11 pide «el orden de hoy»: para tenerlo, cada Base64 tendría que salir como su propio `Result`. ¿Se cambia el contrato?
 2. **`null` con la clave repetida.** El plan dice «ese valor» y «la última». He seguido al oráculo. Conviene corregir el plan.
 3. **Un número entre comillas que se acaba con los datos** (`"lastUnlockAt":"1`). La 2.1.2 lanza `StringIndexOutOfBoundsException`, que `VaultCrypto.read` no captura; Rust da `Danado`. Solo llega ahí un JSON sellado con la clave buena: una copia hostil con contraseña conocida. ¿Entra en las diferencias admitidas de la §2.2?
-4. **La profundidad en la bóveda propia.** El tope de 16 es del plan. La 2.1.2 solo lo pone en las copias. Lo que escribe la app no se acerca.
+4. **La profundidad en la bóveda propia: aquí no hay diferencia; me equivoqué.** La 2.1.2 mira los 16 niveles siempre, también en la bóveda propia: `jsonNestingWithin` va antes de `if (copy)` (`Vault.kt:461-462` en `v2.1.2`). Lo fija `laProfundidadDeLosDatos` (R73).
 5. **La memoria de unos datos hostiles.** Una entrada ocupa 592 bytes y su JSON más corto, unos 62: casi diez veces. Al crecer, la lista dobla su sitio y durante la copia conviven la vieja y la nueva. Si falta memoria da `SinMemoria`, sin cerrar la app. En una copia lo acota la 3.9, que debería contar ese doble. En la bóveda propia no hay tope.
 6. **`Archivo` lleva un campo más, `sal_texto`** (`modelo.rs:14`). Los datos asociados usan el texto de la sal tal como viene, y de los bytes no se recupera siempre.
 7. **Los exponentes en ART.** La tabla coincide con la JVM. Que Android redondee igual `10^n` no está comprobado; se puede mirar en el paso 6 de la 3.5.
 8. **Un sustituto suelto se escribe como «?»**, igual que hoy: se pierde al guardar, y dos etiquetas distintas pueden quedar con el mismo nombre. No lo he cambiado.
 9. **La condición de «24 MiB más el almacén».** `el_json_se_reserva_una_vez` lo demuestra en el PC con 24 MiB: una reserva del tamaño justo y nada más. En un móvil se mide en la puerta 1.
+
+## Después de la revisión y de R73
+
+Lo de arriba describe la etapa 1, `7dd1fa41`. Encima:
+
+- **R73, 1 y 6.** `leer_archivo` ya no mira el Base64. `Archivo<'_>` guarda `sal_texto` y `envuelta_texto`, y `data` va prestado. `sal()`, `envuelta()` y `datos()` lo decodifican al pedirlo y, si está mal, dan `Autenticacion`. Uno malo no estorba a los otros (`el_base64_del_archivo`), y lo decodificado se borra también si falla a mitad (`el_base64_se_borra`).
+- **R73, 2.** El código ya hacía lo del oráculo; se corrigió el plan.
+- **R73, 3.** `vuelta`, en `JsonBovedaDiferencialTest`, cuenta como rechazo la `StringIndexOutOfBoundsException` solo si los datos se acaban dentro de un número entre comillas. `losDatosCortados` corta unos datos por cada sitio y comprueba que solo sale ahí.
+- **R73, 8.** `dos_etiquetas_con_el_mismo_nombre`, en Rust y contra el oráculo.
+- **B-1.** `cada_campo_en_su_sitio` y `cada_booleano_en_su_sitio` miran el modelo. Cruzar a propósito `username` con `password`, o `favorites` con `expiringSoon`, al leer y al escribir, los pone en rojo; `weak` con `noTotp` solo al leer, también.
+- **B-2, la parte sin puente.** Los nombres de los cinco enumerados, en Rust y contra `entries` del oráculo, y las reglas sin caso. La de `savedAt` se ve en rojo si una versión hereda la fecha. Falta `jsonComoElOraculo`, que necesita las entradas de prueba.
+- **I-1.** El *fuzzing* del archivo escribe lo leído, lo vuelve a leer y compara cada campo.
+- **I-2.** Si `Texto` deja de llevar `Zeroizing`, sus tests no compilan.
+- **I-3 e I-4.** En `Bloque.escribir`, cada parte solo tiene el sitio que se midió. Si el texto crece o encoge, se borra el bloque y da `ARGUMENTO_INVALIDO`. Un número de partes negativo se rechaza.
+- **I-5.** Quitado.
+
+## Etapa 2
+
+*Commits*: `901897c6` (`clippy`), `cebf6e1c` (el diferencial contra Rust) y `abe8504f` (el azar), más el de este informe. Encima de `820d8dfc`, sin reescribirlo.
+
+### Qué cambia
+
+| Archivo | Qué |
+|---|---|
+| `nucleo/src/azar.rs` | `llenar`: pide los bytes al sistema con `getrandom::fill`; si falla, `Interno`. En los tests y con `test-rng`, `inyectado`: unos bytes puestos antes, por hilo; si no bastan, también falla y no los completa con los del sistema |
+| `nucleo/src/jni/mod.rs`, `NucleoNativo.kt` | `probarJsonLeer` y `probarJsonArchivo` (solo `test-rng`) y `probarAzar` (solo `prueba-abort`) |
+| `JsonBovedaDiferencialTest.kt` | cada caso pasa por los dos lados (`vuelta`, `archivo`). Nuevos: `jsonComoElOraculo`, `elArchivoComoElOraculo`, `losEnterosComoElOraculo` y `unCampoDesconocidoMuyHondo` |
+| `ComprobarArt.kt` | `azarBien`, dentro de `comprobarPuente`, que `fa0-10.sh` corre con y sin CheckJNI. No va en `comprobarArt`, que también corre en la JVM, donde esa entrada no existe. `elAzarQueNoVale` prueba el control |
+| `comprobar-so.sh`, `build-apk.yml` | la `.so` de *release* falla si lleva el nombre de una de las tres entradas, y la CI prueba que lo ve en la de `test-rng` y la de `prueba-abort`. Miri pasa también `boveda::` y `bloque::` |
+| `NOTICE`, `notice.txt`, `LicensesScreen.kt`, `README.md`, `avisos-revisados.txt`, `funciones-revisadas.txt`, `CrateLicensesTest.kt` | O-1 a O-3, R-1 (`nadieEligeElMotorDeGetrandom`) y R-2 del Abogado, en el mismo *commit* que el crate |
+
+**B-2.** `mutaciones` recorre los campos por el descriptor de la 2.1.2, y falla si alguno no está en el JSON de partida. En cada campo, y en cada elemento de lista, pone cada valor de su enumerado y otros 21 (`null`, tipos equivocados, fuera de rango…) de tres formas: sustituido, repetido antes y repetido después. Además, el campo cambiado por uno desconocido. Luego, 20 000 al azar con semilla fija para los datos, 2 000 para la lista de las versiones 2 y 3 y 20 000 para el archivo. Se exige que haya de los que se leen y de los que no.
+
+**`ED A0..BF`.** No se excluye: se cambia por los U+FFFD que pone Android y se compara con lo que lee el oráculo de eso.
+
+### Qué he ejecutado
+
+| Orden | Resultado |
+|---|---|
+| `cargo fmt --check`; `clippy` con `-D warnings -W clippy::pedantic`, con todas las opciones, sin ninguna y con cada una | sin avisos |
+| `cargo test --locked`, tests de la biblioteca | sin opciones 201, `canario` 218, `test-rng` 201, `prueba-abort` 204, `prueba-campo` 229 y `--release` 201; 0 fallos. Semillas, 48 |
+| `qemu`, aarch64 y armv7 | 38 tests míos y 48 semillas en cada uno, 0 fallos |
+| Miri | `boveda::` 30 (unos 6 minutos), `bloque::` 4 y 1 saltado, `azar` 3 |
+| *Fuzzing*, repetido porque el lector cambió con R73 | `json_boveda`, 600 s: 1 318 938 entradas; `bloque`, 60 s: 612 642; sin fallos |
+| `cargo deny --locked check`, `:app:checkCrateLicenses`, `check-cabeceras.sh` | bien |
+| `:app`, 11 clases dirigidas, y los de `pruebaAbort` | 0 fallos |
+| `./gradlew -p jvm-check test`, entero | 3 267 tests, 0 fallos y 0 saltados, con el código de `abe8504f` |
+| `probarAzar` en la JVM, con `-Xcheck:jni` | 0, 32 y 4 096 bytes, dos llamadas distintas; −1 y 4 097 se rechazan |
+
+**En rojo.** Los 20 tests del diferencial con la `.so` sin las entradas (`UnsatisfiedLinkError`). `el_azar_que_falla_no_da_ceros`, si se traga el error. Y diez cambios en el lector, cada uno visto por uno o más tests: 17 niveles, Base64url, `0e309`, el desbordamiento, un enumerado desconocido, una errata en `PASSPORT`, otra en `noTotp`, un `null` que devuelve el valor por defecto en los datos, otro en el archivo y el UTF-8 malo. Un undécimo, DEL en un valor desconocido, no lo veía ninguno: le he puesto su caso en `loQueSeSalta`, y ahora lo ve.
+
+**`comprobar-so.sh`**, con la `.so` x86_64 de cada opción: ve las dos entradas del JSON en la de `test-rng`, `probarAzar` en la de `prueba-abort` y el marcador en las cuatro. Las tres de *release* pasan.
+
+**Las `.so` de *release* cambian las tres**, aunque nadie llama al azar todavía:
+
+| ABI | Antes de `getrandom` (`cebf6e1c`) | Con él (`abe8504f`) |
+|---|---|---|
+| arm64-v8a | `0eb0305417c4124fb483e8cd2aa2279253badfc643c71efac1f77363e5c6d76e` | `085ac6dd985158edbc1d67df6bb1647fc6533fff7d546560538e4ad457445fd4` |
+| armeabi-v7a | `966b4fd2723927b97c054fbecec353e9fb638be08d631defa43111d2b4816b96` | `750e3c591ffba61751269c578c1fca87ed1eeae708107d6b86d896df805e0d26` |
+| x86_64 | `b9b8d1efc0e75175195b83abf69b2c59af763f21f92b9889f3ed0e94a6aeeef2` | `38c16854741409c601eacb2ce6c7bf52b043c4b83d608732b9bd19ae9837dee6` |
+
+- Miden lo mismo, importan y exportan los mismos símbolos, y ninguna lleva «getrandom» ni «/dev/urandom»: el código del crate no entra hasta que lo use la 3.11.
+- En arm64 y x86_64 hay el mismo número de cada instrucción; en arm64 solo cambian 15 bytes de código. En armv7, compilada con símbolos, las 1 885 entradas de la tabla tienen los mismos nombres y tamaños.
+- Lo que cambia es el orden. Creo que es porque una dependencia más cambia el identificador del crate, pero no lo he demostrado.
+- La de x86_64 ya había cambiado en `cebf6e1c` respecto a la de la etapa 1 (`555b7090…`). No he mirado por qué; en medio está la fusión `775763f4`.
+
+### Lo que falta y no se puede hacer aquí
+
+- `probarAzar` en Android 13 y 16, con y sin CheckJNI: lo hace `fa0-10.sh` en la CI. No se ha ejecutado en ART.
+- El paso nuevo del control en la CI no se ha ejecutado allí; aquí he pasado el guion a mano con las mismas `.so`.
+- R-3 del Abogado (una frase en `CLAUDE.md`) es del dueño.
 
 ## Revisión experto-seguridad-cripto
 
@@ -108,6 +181,7 @@ Está todo fijado en los dos lados:
 - **Borrado:** los textos y el JSON van en `Zeroizing`. Con un error al final, se borra lo mismo que en una lectura buena (`sin_memoria_en_cada_reserva`). Los números, los booleanos y las clases de una entrada no van en `Zeroizing`: los borra el asignador al soltar el almacén.
 - **Sin fugas:** ni `Texto` ni los tipos de la bóveda tienen `Debug`. Los errores son códigos.
 - **Formatos y criptografía:** no cambia ninguno.
+- **Azar (etapa 2):** solo el del sistema (`azar.rs`), sin motor elegido con `--cfg` (`nadieEligeElMotorDeGetrandom`). Un fallo es un error, nunca ceros. El generador inyectado y las entradas de prueba no están en la `.so` de *release*: `comprobar-so.sh` lo mira por su marcador y por su nombre.
 - **Límite:** esta es mi propia revisión. Falta la independiente, «completa y sola», que pide el plan.
 
 ## Revisión Ingeniero Móvil Senior
@@ -115,15 +189,16 @@ Está todo fijado en los dos lados:
 - `Bloque.kt` no usa Android, no copia de más y nunca pasa un texto por un `Charset`. `Bloque.letras` da un `CharArray` para poder borrar un secreto; `Bloque.texto` da un `String`, que no se puede borrar, y es solo para lo que no lo sea.
 - Las partes leídas son vistas del bloque: dejan de valer cuando se borra. Lo dice su KDoc.
 - Un número de partes enorme no reserva nada por él.
-- No hay llamadas nativas nuevas, ni trabajo en el hilo principal.
+- En la etapa 1 no hay llamadas nativas nuevas. Las tres de la etapa 2 son de prueba: la app no las llama y su `.so` no las tiene.
 
 ## Revisión Doctor Rust PhD
 
 - `clippy::pedantic` sin avisos, edición 2024, sin `unsafe`, sin `unwrap` fuera de los tests.
 - Las operaciones de los enteros usan `wrapping_*` donde la 2.1.2 da la vuelta, y `checked_*` o `saturating_*` en lo demás, porque `overflow-checks` está encendido.
 - Miri, *release*, armv7 y aarch64 en verde.
+- **Etapa 2:** las tres entradas pasan por `entrada`, con sus firmas de `RegisterNatives` comprobadas en su línea `SAFETY`. Todo el `unsafe` nuevo es ese registro.
 - `Medida` y `Escrito` recorren el mismo código (`json_escribir.rs:39`), así que lo medido y lo escrito no pueden separarse sin que falle.
 
 ## Textos para el Abogado Digital (revisión final)
 
-Ninguno. No hay textos de interfaz, licencias ni dependencias nuevas.
+En la etapa 1, ninguno. En la 2, los de su dictamen de `getrandom`, puestos tal cual: `NOTICE` y `notice.txt`, el título de `LicensesScreen.kt:48` y dos frases del `README.md` (O-1, O-2 y R-2).

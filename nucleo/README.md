@@ -28,7 +28,9 @@ cargo +nightly-2026-11-15 miri test --locked --lib borra        # lo que queda d
 cargo +nightly-2026-11-15 miri test --locked --lib manejador    # la tabla de manejadores entera, con sus hilos
 cargo +nightly-2026-11-15 miri test --locked --lib flujo        # los archivos cifrados, por lotes
 cargo +nightly-2026-11-15 miri test --locked --lib formato::sobre   # el sobre de la bóveda, salvo lo que deriva
-export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"   # para las cuatro siguientes
+export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"   # para las seis siguientes
+cargo +nightly-2026-11-15 miri test --locked --lib boveda::     # el texto y el JSON de la bóveda
+cargo +nightly-2026-11-15 miri test --locked --lib bloque::
 cargo +nightly-2026-11-15 miri test --locked --lib prim::contrasena
 cargo +nightly-2026-11-15 miri test --locked --lib prim::resumen
 cargo +nightly-2026-11-15 miri test --locked --features prueba-campo --lib campo
