@@ -250,3 +250,90 @@ La KEK ya se mide en las tres operaciones de la bóveda. Lo que más importa es 
 
 ## Revisión Doctor Rust PhD
 El `unsafe` de `mod hilo` y sus `SAFETY` son correctos en *release*. Antes de unir: N-1 y N-2 (`#[inline(never)]` alrededor de la llamada al núcleo).
+
+
+---
+
+# Revisión de los pasos 2, 3 y 5 (`70149565`)
+
+**Veredicto: se une.** Sin Críticos, Altos ni Medios. Hay cuatro Bajos. P-1, P-2 y P-3 tienen que estar cerrados antes de que la 3.12 use esta medida como puerta; P-4 es solo de texto.
+
+**Alcance:** solo he leído. No tengo consola, así que no he compilado, ni ejecutado tests, qemu o ART, ni recalculado las sumas SHA-256 o las cifras. Tampoco he visto los *diffs*: he leído el árbol en `70149565`. Lo que sigue sale del código. Rutas bajo `/home/user/clavero-parte-3b/`.
+
+## Hallazgos comprobados en el código
+
+**P-1 (Baja). `leer` no da siempre «lo más hondo que se ha escrito».**
+- **Dónde:** `nucleo/src/canario/medida_pila.rs:29-32` y `:60-74`.
+- **Qué pasa:** salta toda palabra escrita que no tenga al menos 16 distintas entre las 128 que empiezan en ella (1 KiB en 64 bits, 512 bytes en armv7).
+- **Precondición:** que el marco más hondo escriba pocas palabras y tenga encima un hueco sin escribir. Entonces mide de menos. El control (`fondo`, `:136`) escribe 64 KiB seguidos y no lo detecta.
+- **Por qué importa:** la regla de la `ZONA` pasa a 108 KiB con 70 998 bytes, y el máximo medido es 70 624, a 374 bytes.
+- **Qué no sé:** no he comprobado que ocurra en ninguna entrada. En contra, la misma operación da 68 199 en `pila.rs` y 70 336 por el puente (x86_64), que cuadra.
+- **Arreglo mínimo:** según el propio comentario, el filtro solo hace falta en HotSpot. En ART y en `pila-puente.sh`, dar también el byte más hondo sin filtro, o añadir un control disperso. Corregir `:7`, `:52` y `docs/superpowers/handoff/sdd-3.0/medidas-parte-3-pila.md:179`.
+
+**P-2 (Baja). Sí se escapan entradas con secretos de la lista.**
+- **Dónde:** `app/src/canario/java/app/seguridad/canario/PilaDelPuente.kt:83-144`, contra los `external fun` de `NucleoNativo`, `NucleoFormatos`, `NucleoBoveda` y `NucleoPk`.
+- **Con secretos o datos privados, sin medir:**
+  - `argon2id`, `argon2idCrudo`, `scrypt`, `pbkdf2`, `sha1HexContrasena`
+  - `textoCifrar`, `textoAbrir`, `bovedaAbrirDatos`, `bovedaSellarDatos`
+  - `identidadFirmar`, `textoFirmar`, `firmaArchivoFirmar`, `tarjetaEscribir`, `contactoCerrar`
+- **Se llaman, pero sin medir:** `flujoNuevoCifrar`, `flujoNuevoAbrir`, `flujoNombre`, `contactoNombre`.
+- **Otros huecos:** tampoco se miden `textoVerificar`, `firmaVerificar`, `tarjetaLeer`, `huella` y el resto de `firmaArchivo*`. `aead` solo se mide cifrando.
+- **El documento** dice «lo que baja cada entrada de la `.so`» (`medidas…:179`). Su «Lo que no dice» (`:437-446`) nombra los textos firmados, las tarjetas y los datos de la bóveda, pero no las demás.
+- **Riesgo hoy, bajo:** las que tienen caso en `pila.rs` bajan menos de 10 KB sin el puente. Las que no lo tienen no las puedo acotar.
+- **Arreglo mínimo:** corregir la frase ahora. Antes de la puerta de la 3.12, un test que exija cada `external fun` de *release* medida o excluida por su nombre y con motivo.
+
+**P-3 (Baja). La lista puede perder hasta cuatro líneas sin que falle.**
+- **Dónde:** `scripts/emulador/pila.sh:30` pide 30 o más, y hoy salen 34. La cabecera (`:9-10`) promete que falla con «a list that is not whole».
+- **Precondición:** quitar de `PilaDelPuente.kt` hasta cuatro medidas, también la más honda.
+- **Arreglo mínimo:** comparar los nombres exactos, o al menos exigir 34.
+
+**P-4 (Baja). «La CI falla si un binario de tests no ejecuta ninguno» solo es verdad en armv7.**
+- **Dónde:** `todos-con-tests.sh` se usa solo en `.github/workflows/build-apk.yml:892`. No lo llevan las demás ejecuciones (`:867-870`, `:881`, `:883`, `:891`, `:1089-1090`).
+- **Hueco concreto:** `tests/canario.rs` está exceptuado en armv7 porque necesita su *feature*, y donde sí la tiene (`:868`) nadie comprueba que ejecute algo.
+- **El plan** solo pedía armv7, así que cumple.
+- **Arreglo mínimo:** escribir «en armv7», o usar el guion también en `:868` y exigir ahí ese binario.
+
+## Informativos
+
+- La entrada se llama a través de una lambda (`PilaDelPuente.kt:87`), no «a la misma altura» que `pintar` y `leer` (`medida_pila.rs:6-7`). Mide de más, hacia el lado seguro.
+- Las cifras de arm64 y armv7 salen de `pila-puente.sh`, a mano; pasa a la CI en la 3.12. ART solo se mide en x86_64, y el documento dice que aún no está medido.
+- `nucleo/tests/direcciones.rs` llama a `derivar_contrasena` sin cruzar JNI. Que `KDF_NO_CABE` llegue a Kotlin en armv7 no lo prueba este test.
+- Si falla CS-1, `fa0-10.sh:272` sale antes de escribir las potencias de diez.
+
+## Respuesta a los cinco puntos
+
+1. **Medida por el puente:** en qemu usa las entradas de verdad con un `JNIEnv` de mentira. Mide lo que dice, con el matiz de P-1. La autoprueba está medida y marcada por su nombre (`PilaDelPuente.kt:101-102`); el test que lo exige es de la 3.12. La lista está incompleta (P-2). La cuenta de la `ZONA` es correcta.
+2. **CS-1 y armv7:** `ResultadoSinSitio` distingue `SIN_MEMORIA` de cualquier otro código y prueba antes y después con sitio. En `direcciones.rs`, quitar `reservar` o el cambio a `KdfNoCabe` haría fallar sus aserciones. **Es por lectura:** no he visto ninguno en rojo.
+3. **Binarios sin tests:** verdad solo en armv7 (P-4). Ahí la lógica es correcta y conserva el código de salida de `cargo`.
+4. **CI y `.so` publicada:**
+   - No hay ningún `continue-on-error` en `build-apk.yml`.
+   - `Cargo.toml` tiene `[[test]] direcciones`, y `canario` no está en ninguna *feature* por defecto.
+   - `medida_pila` cuelga del módulo `canario`; `comprobar-so.sh` y `comprobar-dex.sh` rechazan esa variante.
+   - R8 no puede quitar ni renombrar las clases de prueba: las variantes parten de `debug` y solo `release` está minificada (`app/build.gradle.kts:58, 73-96`).
+5. **Emulador:**
+   - `fa0-10.sh` ejecuta `PuenteSolo` con CheckJNI y sin él (`:239-249`), más su control (`:255-265`).
+   - El UTF-8 va dentro de `comprobarArt` (`ComprobarArt.kt:136`), y otra respuesta impide el resultado bueno (`:209`).
+   - `ResultadoSinSitio` exige la salida exacta (`:272`).
+   - Los fallos acaban en `falla`, que sale con 1 y lo escribe en el resumen. Una diferencia en las potencias solo informa, como pide R73-7.
+   - Estos trabajos solo corren al lanzarlos a mano y fuera de `main`, como antes. **Falta verlos en verde en la CI.**
+
+## Vectores teóricos (requieren ejecución)
+
+- ART o la bóveda (3.11) pueden pasar de 70 998 bytes. R74 ya lo prevé: el autor puede subir la zona hasta 128 KiB.
+- `pila.sh` tiene 90 s por pasada. No sé cuánto tarda en el emulador; si no llega, falla en rojo.
+
+## Revisión experto-seguridad-cripto
+
+La medida no saca ningún dato: solo nombres y números, con datos inventados. No he visto cambios de formato ni de primitivas en lo que he leído. Lo que queda es de cobertura (P-2): una entrada con secretos sin medir no puede darse por cubierta por la `ZONA`.
+
+## Revisión Ingeniero Móvil Senior
+
+Variantes separadas, con `applicationId` propio, no depurables y firmadas con la clave pública de prueba. El hilo de la medida pide 4 MiB, más que la ventana de 512 KiB. Los procesos sueltos llevan tope de tiempo y su código de salida se comprueba.
+
+## Revisión Doctor Rust PhD
+
+- Las firmas de los siete métodos registrados (`medida_pila.rs:144-181`) coinciden con sus `external fun`.
+- Leer y escribir la pila por debajo de los marcos vivos queda fuera de lo que garantiza Rust. Se apoya en accesos volátiles, en `MARGEN` y en que las tres llamadas vayan en el mismo hilo. Es aceptable en código de prueba que no se publica, y el control de 64 KiB lo vigila en parte (P-1).
+- No he pasado `clippy` ni Miri.
+
+**Textos para el Abogado Digital (revisión final):** ninguno.
