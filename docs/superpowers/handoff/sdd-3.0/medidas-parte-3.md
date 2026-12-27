@@ -122,3 +122,21 @@ Los seis veredictos que tenían que salir bien, `java` incluido, dan BIEN en las
 - De 277 a 661 s por pasada, frente a los 185 s de siempre: había otras tareas compilando, con una carga de 2,3 a 11,6. El control paró el hilo principal de 2,7 a 11,8 s, y no de 1,5 a 2,5. El recorrido va más despacio, y eso puede cambiar cuántas copias nativas siguen ahí: **sus frecuencias no se comparan con las de las otras tandas.**
 - Ese APK es de antes de unir la rama (27-12-2026) y de partir `SinReservas.kt` en funciones para probarlo. Con el APK de después se ha hecho una pasada con la opción y otra sin ella.
 - No se ha guardado ningún volcado: ninguna pasada lo pedía.
+
+### R76: la copia del portapapeles (27-12-2026)
+
+Tres pasadas en Android 13, con reservas y con la marca nueva. De 289 a 360 s, con otras tareas compilando. Se paró en la tercera, donde salió una copia real; el tope era 15.
+
+**El control pasa, 3 de 3.** El texto testigo, escrito en un `Parcel` de `ClipData` y vivo, sale con lo que lo rodea. **En las tres cae en un bloque que el núcleo ya soltó,** aunque lo acaba de escribir Android: confirma que esa marca no señala al núcleo.
+
+**La copia real, en la pasada 3.** Es la contraseña de la entrada 1 en UTF-8, en `scudo:primary`:
+
+| Tras | Copias en UTF-8 | Con la cabecera y el final de un `Parcel` |
+|---|---|---|
+| cerrar la ficha | 0 | |
+| copiar | 2 | 2 |
+| bloquear otra vez | 1 | 1 |
+
+Se cuentan aparte, y `bloqueada` no las da como fallo. Sigue en rojo por lo de siempre.
+
+Que esta copia venga del portapapeles queda visto. **De las de antes no se sabe,** porque entonces no se miraba lo que las rodea.

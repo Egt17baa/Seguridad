@@ -23,7 +23,7 @@ apk="${1:?uso: canario.sh <apk de la variante canario>}"
 paquete="io.github.egt17baa.clavero.canario"
 carpeta="/data/data/$paquete/files"
 resultado="$trabajo/canario.txt"
-exige="agujas controles contaminacion cobertura claves-java"
+exige="agujas controles portapapeles contaminacion cobertura claves-java"
 informa="bloqueada java"
 
 titulo "El canario: qué queda en la memoria"
@@ -54,7 +54,7 @@ while IFS= read -r linea; do
     case "$linea" in
         FIN) ;;
         "ERROR "*) falla "El recorrido no acaba: ${linea#ERROR }" ;;
-        "VEREDICTO "* | "Leer la memoria "* | "Tras "* | "Contaminación, "* | "Control en "* | "El volcado de Java"* | "En el volcado de Java"* | "Mostrado, "* | "Reservas de kotlinx.serialization: "* | "  "*) di "$linea" ;;
+        "VEREDICTO "* | "Leer la memoria "* | "Tras "* | "Contaminación, "* | "Control en "* | "El volcado de Java"* | "En el volcado de Java"* | "Mostrado, "* | "Del portapapeles, "* | "Reservas de kotlinx.serialization: "* | "  "*) di "$linea" ;;
         *) falla "El resultado tiene una línea que no se espera." ;;
     esac
 done < "$resultado"
