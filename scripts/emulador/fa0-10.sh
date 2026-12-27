@@ -13,7 +13,8 @@
 #    that sees nothing fail: without this control, finding nothing afterwards would prove nothing.
 # 2. The guard, three times per mode (abort, a write to null, the compiler's trap): the close has the guard's mark and none
 #    of the detectors sees anything (sin_informe in comun.sh). The app must say the same.
-# 3. ART, with the app compiled ahead of time: null accesses, stack overflows and collections still work under the guard.
+# 3. ART, with the app compiled ahead of time: null accesses, stack overflows and collections still work under the guard, and what
+#    2.1.2 used of the platform answers as the core does (ComprobarPlataforma.kt).
 # 4. The bridge on ART (Z2-1 and Z2-2 of the audit of part 2), without and with CheckJNI: the heap full, and an exception
 #    pending when the core throws its own. Then its control, without what fixes Z2-1.
 # 5. For information only: whether the report comes back with debug.ignoreappsignalhandler, for who debugs.
@@ -206,6 +207,8 @@ pulsa "ART" "$art"
 espera_texto "$bien" || falla "ART: no sale el resultado bueno ($(py empieza "$trabajo/ui.xml" "$paquete" "ART falla" 2> /dev/null || echo "sin resultado"); $(marca_de "$(ultimo_cierre "$paquete")"))."
 [ "$(pid_de "$paquete")" = "$pid" ] || falla "ART: la app de prueba se ha cerrado."
 di "$bien"
+# The same button checks it (sustitucionDistinta, R69-7): with another answer there would be no good result.
+di "ART lee el UTF-8 malo como el núcleo: ED A0 80 da tres U+FFFD, y no uno como la JVM."
 adb_ shell am force-stop "$paquete"
 
 bien="$(texto_de PUENTE_BIEN "$fuente")"

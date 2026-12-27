@@ -248,13 +248,32 @@ class InformeDeCierreTest {
         assertNull(plataformaDistinta())
     }
 
-    /** On the JVM the checks pass too, so a failure on Android is Android's. The white space is Android's: the JVM differs in one (R35-1). */
+    /**
+     * R69-7: how bad UTF-8 is replaced. On the JVM the rule of Android fails only in the closed list, and ART has to be right in all of it
+     * (`comprobarArt`, in fa0-10.sh).
+     */
+    @Test
+    fun elUtf8QueSustituye() {
+        assertNull("the JVM, with its list", sustitucionDistinta(comoLaJvm = true))
+        assertEquals("leer EDA080 da 1, leer EDA081 da 1, leer EDA082 da 1", sustitucionDistinta())
+        for ((hex, android, jvm) in listOf(Triple("eda080", 3, 1), Triple("eda0", 2, 1), Triple("eda041", 3, 2), Triple("edbfbf", 3, 1), Triple("eda080edb080", 6, 2), Triple("ed9fbf", 1, 1), Triple("e18041", 2, 2), Triple("f09080", 1, 1), Triple("c080", 2, 2), Triple("f4908080", 4, 4))) {
+            assertEquals(hex, listOf(android, jvm), listOf(false, true).map { leerSustituyendo(hex.hexToByteArray(), it).length })
+        }
+        // Only those: with the surrogates read as Android does, the JVM answers by the rule.
+        val hayLista = Regex("^(?:..)*ED[AB]")
+        assertNull(sustitucionDistinta(leer = { b -> if (hayLista.containsMatchIn(b.toHexString(HexFormat.UpperCase))) leerSustituyendo(b, false) else String(b, Charsets.UTF_8) }))
+        // It would see another way of writing one.
+        assertEquals("escribir [d800], escribir [d801], escribir [d802]", sustitucionDistinta(comoLaJvm = true, escribir = { t -> t.toByteArray(Charsets.UTF_16LE).toString(Charsets.UTF_16LE).toByteArray() }))
+        assertEquals("61F09F98803F3F", escribirSustituyendo("a\uD83D\uDE00\uDC00\uD800").toHexString(HexFormat.UpperCase))
+    }
+
+    /** On the JVM the checks pass too, so a failure on Android is Android's. The white space and the replaced UTF-8 are Android's: the JVM differs (R35-1, R69-7). */
     @Test
     fun lasComprobacionesDeArt() {
         assertTrue("nulo", nuloDaExcepcion())
         assertTrue("pila", pilaDaExcepcion())
         assertTrue("recolector", recolectaConHilosLeyendo())
-        assertEquals(ART_MAL + "espacios (solo Android: ninguno; solo el núcleo: U+180E).", comprobarArt())
+        assertEquals(ART_MAL + "espacios (solo Android: ninguno; solo el núcleo: U+180E), UTF-8 que sustituye (leer EDA080 da 1, leer EDA081 da 1, leer EDA082 da 1).", comprobarArt())
         val android = { c: Char -> c.isWhitespace() || c == '\u180E' }
         assertNull(espaciosDistintos(android))
         assertEquals("solo Android: ninguno; solo el núcleo: U+00A0", espaciosDistintos { android(it) && it != '\u00A0' })

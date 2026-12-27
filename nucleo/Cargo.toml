@@ -119,3 +119,8 @@ harness = false
 [[test]]
 name = "semillas"
 harness = false
+
+# Lo que queda en la pila (parte 3, tarea 3.5): sin el arnés por lo mismo, y para que cada operación corra en su propio hilo.
+[[test]]
+name = "pila"
+harness = false

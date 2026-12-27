@@ -164,3 +164,89 @@ Rutas relativas a `/home/user/clavero-parte-3b/`. `EntradasDelPuente.kt` está e
 ## Textos para el Abogado Digital (revisión final)
 
 Ninguno.
+
+
+---
+
+# Repaso de la ronda de la 3.5 (pasos 1 y 4)
+
+**Veredicto: se une con arreglos.** Son 1 Alto (compilación), 2 Medios y 3 Bajos. Ningún Crítico.
+
+He leído el árbol `/home/user/clavero-parte-3b` en `9de1bacd`: los tres *commits* de la ronda y, encima, un avance rápido que trae la 3.4. Solo lectura: no he compilado ni ejecutado nada, y las cifras son las del autor.
+
+## Defectos comprobados
+
+### N-1 (Alta, bloquea la CI): `pila.rs` no compila con la *feature* `canario`
+- **Dónde:** `nucleo/src/formato/sobre.rs:154-155` y `:174-175` llaman a `crate::canario::apuntar_claves`. `nucleo/tests/pila.rs:35-44` compila `formato/` dentro de sí y no declara `mod canario`. `semillas.rs:14-18` y `benches/medidas.rs:32-36` sí lo declaran.
+- **Precondición:** la 3.4 y la 3.5 juntas, como están hoy. Fallan `cargo clippy --all-features` (`build-apk.yml:851`) y `cargo test --features canario` (`:868`). El «sin avisos» del informe no vale para este árbol: o es de antes de unir la 3.4, o no la incluía.
+- **Arreglo:** el mismo módulo vacío que `semillas.rs:14-18`, y repetir esas dos órdenes.
+
+### N-2 (Media; B-1 mal cerrado): el «marco de la prueba» sí esconde copias del núcleo
+- **Dónde:** `pila.rs:16-17` («no lo deja el núcleo») y `medidas-parte-3-pila.md:39` («Lo que es de la prueba y no del núcleo»). `buscar` (`:328-370`) las saca de `enteras`, `trozos` y `honda`.
+- **Precondición:** el compilador pone en línea una función del núcleo o de un crate en el cierre que llama. Sus variables locales pasan entonces a contar como «prueba».
+- **Pruebas, en la propia tabla:**
+  - **«mensaje firmado, abrir», el texto: «prueba 6/6» en las cuatro** (`medidas:309`). `Abierto` devuelve `texto: &'a str`, una referencia al montón (`nucleo/src/pk/mensaje.rs:134-135`), y el cierre solo clona el cifrado (`pila.rs:1104-1108`). El texto en claro ni entra ni sale por valor: esa copia es del núcleo o de sus crates.
+  - **HMAC-SHA512, «la clave ⊕ opad»: «prueba 4/4» en arm64** (`:245`). La prueba no calcula ese valor en la operación.
+  - **Montgomery, «el escalar ajustado»: «prueba 4/4»** (`:294`). Lo ajusta `mul_clamped`, dentro del crate.
+- **Consecuencia:** hoy el control no da un verde falso, porque esas copias no cuentan como señal. En la 3.12 sí podría: si reutiliza `buscar`, el brazo que borra daría 0 con el texto descifrado todavía en la pila.
+- **Arreglo:**
+  1. Llamar al núcleo a través de una función `#[inline(never)]` (`olvidar(llamar(|| …))`), con los argumentos por valor preparados fuera. Así solo queda en «prueba» lo que se devuelve. Es la misma forma que la 3.12 necesita en la `.so`.
+  2. Repetir las medidas y corregir la cabecera y la línea 39.
+  3. En la 3.12, que el brazo que borra mire también `de_la_prueba`.
+
+### N-3 (Media; M-3 y R69-3 a medias): una operación con secretos puede perder su señal sin que falle nada
+- **Sin fila, nunca hay rojo.** `tiene_senal` empieza en `true` si el caso no tiene ninguna fila exigida (`pila.rs:1577-1583`). Así están todos los archivos, los de un contacto, scrypt, PBKDF2, HMAC, HKDF y los mensajes. La lista de «sin control» solo se imprime (`:1622-1632`) y no se compara con nada.
+  - Ejemplo: crear un archivo para un contacto y empezar a abrirlo dejan su clave entera en las cuatro (`medidas:353, 368`). Si mañana no se viera, el test seguiría verde.
+- **En la bóveda, H0 tapa a la KEK.** Vale la señal de cualquier fila (`:1599-1601`), y las tres operaciones llevan `H0` y `BOVEDA` (`:1151-1157`). Al envolver en x86_64 por software, la KEK da 1 de 4 (`medidas:317`), sin señal, y la operación pasa por H0. El informe lo cuenta; la tabla «Operación sin ninguna señal» no lo recoge.
+- **Precondición:** otro compilador, otro *backend* o un caso nuevo sin `.de(…)`.
+- **Arreglo:**
+  1. Dar fila a «la clave del archivo» en esas dos operaciones.
+  2. En la bóveda, exigir la señal de `BOVEDA`, no la de cualquiera, con la excepción escrita de envolver por software.
+  3. Que la 3.12 no use la tabla escrita a mano: en la misma ejecución, cada **par** sin señal recibe la copia puesta adrede, o el test falla.
+
+### N-4 (Baja): falta la guarda de la `ZONA`
+- **Dónde:** `pila.rs:1617-1621` solo imprime la cifra. R69 («Quién») la pone en esta ronda; el informe la deja para la 3.12.
+- **Precondición:** un caso que pase de 104 KiB × 2/3, unos 71 000 bytes. Hoy el máximo es 68 235.
+- **Arreglo:** una constante provisional de 104 KiB y un `assert!`.
+
+### N-5 (Baja): M-2 está cerrado para la forma de hoy, con un hueco
+- **Dónde:** `CryptoInventarioTest.kt:716` solo ve `private fun x(): Boolean`.
+- **Precondición:** una comprobación `internal`, o sin el tipo escrito (`private fun x() = …`), fuera de `ENTRADAS`. `sinLlamar` cuenta sus llamadas y el test pasa.
+- **Arreglo:** mirar toda función de primer nivel sin parámetros, con cualquier visibilidad y con tipo o sin él, salvo una lista cerrada (`archivo`).
+
+### N-6 (Baja): el documento se contradice con Ed25519
+`medidas:39` dice que la semilla de Ed25519 «solo» se ha visto en el marco de la prueba. La `:298` la da entera fuera de él, a unos 15 300 bytes, al abrir una identidad (ahí se llama «la privada de Ed25519»), y el punto 9 también. **Arreglo:** decir que eso vale solo para el caso suelto del crate.
+
+## Uno por línea
+
+| Punto | Estado |
+|---|---|
+| M-1, R69-1 | Los casos están y llaman a las funciones de verdad. La KEK se comprueba sellando con ella (`:1145-1150`) y la clave del archivo, abriendo su nombre (`:1363-1370`). La bóveda y la identidad están en `FILAS`; scrypt, PBKDF2 y los archivos, no (N-3) |
+| M-2 | Cerrado, salvo N-5. Las contrapruebas (quitada, comentada, repetida y nueva) son buenas |
+| R69-3, Poly1305 en arm64 | Bien: 3 de 4 al sellar y al abrir, y es lo que da la señal allí |
+| R69-4, Camellia | Bien: en `FILAS`, exigida en las tres operaciones, y con la nota en el plan general (`:436`) |
+| B-1 | Mal cerrado (N-2) |
+| B-2 | Cerrado |
+| B-3 | Cerrado: el suelo se mide y se imprime |
+| B-4 | Cerrado: comentario, llamada tras soltar en los cuatro tipos de manejador, archivo de clave, `DE_ABC` y huella contra el oráculo. `version()` sigue igual; acepto la razón del autor |
+| I-1 | Cerrado en *release*; la carrera de *debug* queda dicha |
+| I-2 | Cerrado (`dyn Fn() + Sync`) |
+| I-3 | Cerrado (64 KiB `PROT_NONE`) |
+
+**El documento, por lo demás:** los puntos 1 a 9 cuadran con sus tablas, y las cuentas de 100 y 124 KiB son correctas. Dice que la `ZONA` es provisional, que los 85 KB son una cuenta y que «—» no es «no queda».
+
+## Hipotético
+- `marcar()` escribe justo debajo del cierre y podría tapar los primeros bytes de un resto del núcleo. Son pocos y no cambia ninguna conclusión.
+
+## Sin comprobar
+- Ninguna ejecución: ni las cuatro configuraciones, ni ART, ni la CI. N-1 sale de leer los módulos, no de un error visto.
+- Qué función exacta deja el texto en claro de N-2. Lo comprobado es que no lo pone la prueba ni se devuelve por valor.
+
+## Revisión experto-seguridad-cripto
+La KEK ya se mide en las tres operaciones de la bóveda. Lo que más importa es N-2: un texto descifrado que queda en la pila está apuntado como si no fuera del núcleo. No he visto cambios de formato ni de primitiva; el gancho de `sobre.rs` es de la 3.4.
+
+## Revisión Ingeniero Móvil Senior
+`EntradasDelPuente.kt` suelta cada manejador, también los nuevos, y sigue solo en `src/pruebaAbort`. En ART sigue sin ejecutarse.
+
+## Revisión Doctor Rust PhD
+El `unsafe` de `mod hilo` y sus `SAFETY` son correctos en *release*. Antes de unir: N-1 y N-2 (`#[inline(never)]` alrededor de la llamada al núcleo).
