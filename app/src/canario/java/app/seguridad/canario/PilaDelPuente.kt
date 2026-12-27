@@ -98,7 +98,8 @@ private fun medirTodo(da: (String, Int, Int) -> Unit) {
     mide("SetByteArrayRegion") { NucleoPila.ponerRegion(dieciseis) }
     mide("NewByteArray") { NucleoPila.nuevo() }
 
-    mide("Autoprueba") { NucleoNativo.autoprueba() }
+    // R74: no cuenta para la `ZONA` de `borrar_pila`. Solo usa vectores públicos y no borra.
+    mide("Autoprueba, que no borra") { NucleoNativo.autoprueba() }
     mide("Resumen de 100 KiB") { NucleoNativo.resumen(2, ByteArray(100 shl 10)) }
     val clave = seguidos(0x80, 32)
     for (alg in 1..6) mide("Cifrado $alg") { NucleoNativo.aead(alg, true, clave, seguidos(0x40, 12), NADA, dieciseis) }
@@ -150,7 +151,7 @@ private fun lotes(que: String, cifra: Long, abrir: () -> Long, nombre: (Long, By
     val sellado = nombre(cifra, "doc.pdf".toByteArray())
     mide("$que, cifrar un lote", {}) { largos[it] = NucleoFormatos.flujoLote(cifra, claro, claro.size, false, sellados[it]) }
     val abre = abrir()
-    nombre(abre, sellado)
+    check(nombre(abre, sellado).decodeToString().endsWith("doc.pdf"))
     val sale = ByteArray(POR_REGISTRO)
     mide("$que, abrir un lote", {}) { check(NucleoFormatos.flujoLote(abre, sellados[it], largos[it], false, sale) == sale.size) }
     check(sale.contentEquals(claro))

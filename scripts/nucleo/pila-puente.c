@@ -163,7 +163,8 @@ static void *medir(void *nada) {
     Entero leer = (Entero)de("leer");
     MIDE("Control de 64 KiB", ((Nada)de("fondo"))(e, clase), );
     MIDE("Entrada vacía", ((Nada)de("vacia"))(e, clase), );
-    MIDE("Autoprueba", ((Nada)de("autoprueba"))(e, clase), );
+    // R74: no cuenta para la `ZONA` de `borrar_pila`. Solo usa vectores públicos y no borra.
+    MIDE("Autoprueba, que no borra", ((Nada)de("autoprueba"))(e, clase), );
 
     jbyteArray clave = bytes(0x80, 32), nonce = bytes(0x40, 12), vacio = bytes(0, 0), poco = bytes(0, 16);
     Aead aead = (Aead)de("aead");

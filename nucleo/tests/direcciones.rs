@@ -79,7 +79,7 @@ mod en_32_bits {
 
     /// Deja libres `n` bytes desde `en`, dentro de `apartado`.
     fn abrir_hueco(apartado: *mut c_void, en: usize, n: usize) {
-        assert!(en + n <= APARTADO && en % PAGINA == 0 && n % PAGINA == 0);
+        assert!(en + n <= APARTADO && en.is_multiple_of(PAGINA) && n.is_multiple_of(PAGINA));
         // SAFETY: está dentro de lo que apartó `ocupar`, que no tiene nada y que nadie más usa.
         assert_eq!(unsafe { libc::munmap(apartado.byte_add(en), n) }, 0);
     }
