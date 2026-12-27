@@ -292,3 +292,68 @@ Un `ContentProvider` es el sitio correcto: Android lo crea antes de `Application
 En lo que he leído de este encargo no hay Rust. No he ejecutado `cargo`; las cifras del informe son del autor.
 
 **Textos para el Abogado Digital:** ninguno nuevo.
+
+
+---
+
+# Revisión corta de `0afd7a88` (R76, punto 2)
+
+**Veredicto: se une.** No hay hallazgos de Bajo en adelante; solo dos Info.
+
+**Alcance:** solo he leído, sin ejecutar nada ni ver el diff. Los «rojos» y los números de tests son del autor. Del código público de Android me fío de lo que cita R76. De los registros he leído el tramo final de la pasada 3; de las tres, líneas filtradas.
+
+Rutas bajo `/home/user/clavero-parte-3a/`. `Juicio.kt` y `Recorrido.kt` están en `app/src/canario/java/app/seguridad/canario/`.
+
+## 1. `en_un_parcel` y `Marca`: bien
+- **Son los bytes de R76** (`nucleo/src/canario.rs:713-728`): delante, `1` y el largo en 4 bytes LE; detrás, de 1 a 4 ceros (el del final y el relleno) y `FF FF FF FF`. Con un largo múltiplo de 4 pide 4 ceros, que es lo correcto.
+- **Lecturas:** van por `/proc/self/mem`, a búferes de 8 bytes. `ceros + 4` nunca pasa de 8, y `checked_sub` cubre el principio. Pueden asomarse a la zona vecina, pero si no se puede leer da `false`, sin acceso inválido.
+- **El 2 no esconde el sello.** El control se mira primero (`:682-691`), y un `Parcel` solo puede salir de lo que antes era 0. No pueden coincidir: las dos marcas ocupan los mismos 8 bytes de delante con valores distintos.
+- **Kotlin sigue contando el 2 como copia:** `control` es solo `"1"` (`Juicio.kt:110`), así que entra en `fugas`, en claves, pilas y volcado.
+- El test cambia cada byte de alrededor, prueba los cuatro rellenos y las copias a caballo entre dos lecturas (`:1256-1308`).
+
+## 2. `delPortapapeles`: las cuatro condiciones, sin relajar nada
+- **Solo se resta** de la contraseña de la entrada 1, en UTF-8 y en la comparación con el testigo (`Juicio.kt:173`). Claves, lo nunca mostrado, pilas y bloques vivos se cuentan aparte y sin restar (`:178-180`).
+- **Falla del lado seguro:** si había una copia en el paso anterior, o no se pasa ese informe, no se perdona ninguna (`:195`). Una buena no tapa a una mala.
+- **Copia nuestra que se colara:** no he encontrado ningún camino.
+  - El JSON lleva comillas delante.
+  - El núcleo borra antes de soltar, y un bloque vivo es fallo.
+  - Tendría que ser otro `ClipData` nuestro con esa contraseña. En ese paso solo la copia `copySensitive`.
+- **No mirar el montón de Java en el paso anterior está bien.** Con la bóveda abierta, la contraseña está siempre ahí en UTF-8 (`r76-android13-3.txt:131`). Contarla anularía la excepción siempre. La condición 3 de R76 ya habla solo de memoria nativa, y el volcado de Java tiene sus propios veredictos.
+
+## 3. El control y el veredicto `portapapeles`: bien
+- **Se exige** (`scripts/emulador/canario.sh:26`), y `WorkflowHardeningTest.kt:1612` y `:2024` lo fijan. Si falta el veredicto, también falla.
+- **Cae si la marca falla:** pide el testigo en UTF-8, en memoria nativa, fuera de un bloque vivo y con la marca (`Juicio.kt:199-204`). Una excepción acaba en `ERROR`.
+- **No puede pasar por otra copia:** los testigos nunca van al portapapeles.
+- **El `Parcel` está vivo durante el barrido:** se recicla en el `finally` (`Recorrido.kt:148-156`).
+- **No toca lo ya juzgado:** `bloqueada`, los testigos y el volcado de Java se miden antes (`:91-97`). Los demás controles, también.
+- **Ponerlo antes de escribir los veredictos es correcto:** así `cobertura` incluye ese barrido y un posible desborde del anillo (`:134`, `:139`).
+
+## 4. Los registros: cuadran con el documento
+
+| Afirmación de `medidas-parte-3.md` | Registro |
+|---|---|
+| Tres pasadas, de 289 a 360 s | 326, 360 y 289 s, las tres con `salida 0` |
+| El control pasa 3 de 3, siempre en un bloque ya soltado | Pasada 1, `:205`; 2, `:248`; 3, `:221` |
+| Copia real solo en la 3: 0, 2 y 1, todas con la marca | `:131`, `:160`, `:189` y el resumen `:208`. En la 1 y la 2, cero |
+| `bloqueada` no las da como fallo y sigue en rojo | `:227`: no nombra ninguna en UTF-8 |
+
+- «Que esta copia venga del portapapeles queda visto» se sostiene: aparece en «copiar», no estaba antes y lleva la marca.
+- «De las de antes no se sabe» también es correcto.
+
+## Info
+- **I-1. Quedan textos anteriores a R76.** Los del plan y las medidas R76 se los da a la coordinadora; el del informe no lo asigna.
+  - `docs/superpowers/handoff/sdd-3.0/medidas-parte-3.md:100` y `tarea-3.4-informe.md:39`: «se da por la misma» debe ser «sin explicar».
+  - `medidas-parte-3.md:117` y `tarea-3.4-informe.md:62`: la condición del bloque soltado, que R76 retira.
+  - `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md:1177`: sigue la regla antigua. **Hay que cambiarlo antes de la 3.13**, o se programaría la condición equivocada.
+- **I-2. La excepción no tiene tope de copias.** R76 no lo pide, y el número sale en su línea. Si la app copiara dos veces por error, se vería en la cuenta, pero no fallaría.
+
+## Sigue abierto
+Que este control pase también en Android 16, puerta de la 3.13 según R76; lo da la CI.
+
+**Revisión experto-seguridad-cripto:** la excepción pide prueba del origen y no afloja claves, pilas ni bloques vivos. En las líneas que he leído solo hay cuentas y nombres.
+
+**Revisión Ingeniero Móvil Senior:** el control usa solo API públicas, y no pone nada en el portapapeles.
+
+**Revisión Doctor Rust PhD:** sin `unsafe` nuevo en lo que cambia, y los índices están acotados. No he ejecutado `clippy`, los tests ni Miri.
+
+**Textos para el Abogado Digital:** ninguno mío; el límite de R-13 ya lo recoge R76.

@@ -36,7 +36,7 @@
 
 ## 0 ter. Las 30 pasadas de R68-5 (27-12-2026)
 
-**Resultado: `java` da BIEN en las 30.** Sin las reservas de `kotlinx.serialization` no queda la semilla ni ninguna entrada en el volcado de Java. La causa de la semilla queda probada. La de la pasada con dos entradas se da por la misma, según la regla de R68-5; no está probado. **La 3.13 puede poner la propiedad.** Las cifras, en `medidas-parte-3.md`.
+**Resultado: `java` da BIEN en las 30.** Sin las reservas de `kotlinx.serialization` no queda la semilla ni ninguna entrada en el volcado de Java. La causa de la semilla queda probada. La de la pasada con dos entradas queda sin explicar (R76, que retira la regla de R68-5). **La 3.13 puede poner la propiedad.** Las cifras, en `medidas-parte-3.md`.
 
 | Qué | Dónde |
 |---|---|
@@ -59,7 +59,7 @@
 
 **Las `.so` publicadas** no se han vuelto a comparar. Aquí no cambia nada de `nucleo/`, y la unión trae el código de la 3.8, que cambia la de x86_64 (R73, punto 10).
 
-**Para la 3.13:** en 6 de las 30 pasadas, copiar la contraseña deja una o dos copias en UTF-8 en la memoria nativa, y en 2 sigue una tras bloquear. La excepción de R70 no está programada. La de la pasada 18 estaba en un bloque que el núcleo ya había soltado, y eso cumple la condición de R70, B3, para volver al director.
+**Para la 3.13:** en 6 de las 30 pasadas, copiar la contraseña deja una o dos copias en UTF-8 en la memoria nativa, y en 2 sigue una tras bloquear. La excepción de R70 no está programada. La de la pasada 18 estaba en un bloque que el núcleo ya había soltado; volvió al director, y R76 retira esa condición y pide la marca del `Parcel` (§0 quater).
 
 **Registros:** `sinreservas-android13-1.txt` a `-30.txt`, `sinreservas-cortada-20.txt` y `cierre-*.txt`, en la carpeta de siempre. El emulador está apagado.
 
