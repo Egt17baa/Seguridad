@@ -545,6 +545,7 @@ mod prueba {
 
     use super::{copiar_bytes, entrada, monton};
     use crate::bloque::{self, Parte};
+    use crate::boveda::forma::comprobar_forma;
     use crate::boveda::json_escribir::escribir_datos;
     use crate::boveda::json_leer::{leer_archivo, leer_datos};
     use crate::error::Codigo;
@@ -740,7 +741,8 @@ mod prueba {
     }
 
     /// Tarea 3.8: lee los datos en claro de una bóveda de esa `version` y escribe lo leído, para el test diferencial con el
-    /// oráculo (`JsonBovedaDiferencialTest`).
+    /// oráculo (`JsonBovedaDiferencialTest`). Con la versión en negativo son los de una copia, y antes se mira su forma (tarea 3.9,
+    /// `FormaCopiaDiferencialTest`).
     pub(super) extern "system" fn probar_json_leer<'local>(
         mut env: EnvUnowned<'local>,
         _: JClass<'local>,
@@ -749,7 +751,10 @@ mod prueba {
     ) -> JByteArray<'local> {
         entrada(&mut env, |env| {
             let json = copiar_bytes(env, &json)?;
-            let datos = leer_datos(&json, version)?;
+            if version < 0 {
+                comprobar_forma(&json)?;
+            }
+            let datos = leer_datos(&json, version.saturating_abs())?;
             Ok(env.byte_array_from_slice(&escribir_datos(&datos.prestados())?)?)
         })
     }
