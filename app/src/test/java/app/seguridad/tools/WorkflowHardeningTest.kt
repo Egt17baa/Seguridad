@@ -4,7 +4,6 @@ package app.seguridad.tools
 
 import app.seguridad.vault.newMasterProblem
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -885,7 +884,7 @@ class WorkflowHardeningTest {
             // Part 3, task 3.4: the canary, with nothing of build's.
             emulatorJob(
                 y, "emulador-canario", "[canario]", listOf("Clavero-canario"),
-                listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "canario.sh Clavero-canario.apk", "pila.sh Clavero-canario.apk"),
+                listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "canario.sh Clavero-canario.apk 5", "pila.sh Clavero-canario.apk"),
             ) + inputOfRow18(y)
 
     /**
@@ -1666,9 +1665,11 @@ class WorkflowHardeningTest {
             "    \"VEREDICTO \$que: MAL. \"*) falla ", "        *) falla \"No hay veredicto de «\$que».\" ;;\n",
             // B-4 of its review: a list that could not be read does not say that nothing is left; I-4: a green nobody expected is said.
             "canario\\.hprof", "' <<< \"\$listado\" || falla", "echo \"::warning::El canario da BIEN en «\$que»", "[ -z \"\$restos\" ] || falla",
-            // R68-5: the trial without the pools of kotlinx.serialization is asked for by hand, and its result never passes for the normal one.
-            "[ \"\${CANARIO_SIN_RESERVAS:-}\" != 1 ] || adb_ shell touch \"/data/data/\$paquete/sin-reservas\" || falla ",
-            "[ \"\$reservas\" = \"\${CANARIO_SIN_RESERVAS:-0}\" ] || falla ",
+            // R79: every time asked for is done, and any in red is red. The library says that it keeps no buffers.
+            "grep -qxF \"Reservas de kotlinx.serialization: ninguna.\" \"\$resultado\" || falla", "\nfor ((n = 1; n <= pasadas; n++)); do\n",
+            "    set +e\n    (set -e; una)\n    acaba=\$?\n    set -e\n", "if [ \"\$acaba\" != 0 ]; then rojas+=\" \$n\"; continue; fi\n", "|| falla \"Falta el volcado de Java, \$cual.\"",
+            "for cual in \"tras abrir y bloquear sin más\" \"con la bóveda bloqueada\"; do\n", "echo \"::warning::El canario da MAL en «java»: con las reservas a 0 no se esperaba, vuelve al director (R79).\"",
+            "\n[ -z \"\$rojas\" ] || falla",
         )
         // Task S: the probe ends with a failure if a control sees what must not be there yet or if any of the seven has no answer.
         needs(
@@ -2041,7 +2042,8 @@ class WorkflowHardeningTest {
         val canario = yaml.substring(yaml.indexOf("  emulador-canario:\n"))
         for ((from, to) in listOf(
             " && github.ref != 'refs/heads/main'" to "",
-            "canario.sh Clavero-canario.apk" to "canario.sh Clavero-canario.apk || true",
+            "canario.sh Clavero-canario.apk 5" to "canario.sh Clavero-canario.apk 5 || true",
+            "canario.sh Clavero-canario.apk 5" to "canario.sh Clavero-canario.apk",
             "imagen: [4k33, 4k]" to "imagen: [4k]",
             "needs: [canario]" to "needs: [canario, build]",
             "actions/download-artifact@" to "actions/upload-artifact@",
@@ -2076,10 +2078,11 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("canario.sh", "controles portapapeles ", "controles ")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "<<< \"\$listado\" || falla", "<<< \"\$listado\" || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "echo \"::warning::El canario", "true \"El canario")).isNotEmpty())
-        assertTrue(emulatorScripts(without("canario.sh", "[ \"\$reservas\" = \"\${CANARIO_SIN_RESERVAS:-0}\" ] || falla", "true || falla")).isNotEmpty())
-        assertFalse("the CI never asks for the trial of R68-5", "SIN_RESERVAS" in yaml || "sin-reservas" in yaml)
-        val proveedor = Regex("""<provider[^>]*SinReservas[^>]*/>""").find(File(repo, "app/src/canario/AndroidManifest.xml").readText())
-        assertTrue("its provider is not for others", "android:exported=\"false\"" in proveedor?.value.orEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "    (set -e; una)\n    acaba=\$?", "    una && acaba=0 || acaba=1")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "rojas+=\" \$n\"; continue; fi", "rojas+=\" \$n\"; fi")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "|| falla \"Falta el volcado", "|| di \"Falta el volcado")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "echo \"::warning::El canario da MAL", "true \"El canario da MAL")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$rojas\" ] || falla", "[ -z \"\$rojas\" ] || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$restos\" ] || falla", "[ -z \"\$restos\" ] || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("pila.sh", "[ -z \"\$mal\" ] || falla", "[ -z \"\$mal\" ] || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("pila.sh", " NewByteArray)", ")")).isNotEmpty())
