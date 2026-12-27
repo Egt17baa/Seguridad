@@ -70,6 +70,16 @@ Sobre `2a62b187`. Cada test nuevo, en rojo antes de su arreglo.
 
 **Sin contrastar:** la CI de verdad, y una compilación entera de `reproducir.sh`, con el JDK fijado o con `--otro-jdk`.
 
+### Los tres Info del repaso
+
+Solo cambia `WorkflowHardeningTest`; ninguno tenía caso en el flujo.
+
+- **N-1:** `success()` cuenta como función de estado: `if: ${{ success() || true }}` en un paso con Java cae.
+- **N-2:** `PATH`, `JAVA_HOME`, `GRADLE_OPTS`, `JAVA_OPTS`, `_JAVA_OPTIONS`, `JAVA_TOOL_OPTIONS` y `JDK_JAVA_OPTIONS` caen en el `env:` del flujo, de un trabajo con Java o de un paso. `JAVA_HOME` ya caía.
+- **N-3:** `--otro-jdk` en cualquier flujo cae.
+
+En rojo los tres antes del cambio. Después, `WorkflowHardeningTest`: 41 de 41, con JUnit directo y fuera de la cola.
+
 ## Revisión experto-seguridad-cripto
 
 - La suma se compara antes de desempaquetar (`scripts/jdk.sh`, la línea de `sha256sum`), y las descargas solo admiten HTTPS con TLS 1.2 o más.
