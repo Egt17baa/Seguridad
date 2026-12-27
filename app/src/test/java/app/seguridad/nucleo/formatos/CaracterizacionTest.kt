@@ -686,7 +686,8 @@ class CaracterizacionTest {
             foto.mal("referencia con $nombre $valor", danado) { it.adjuntoAbrir(if (valor.contains(id(1))) dirHostil else carpetas.getValue(it), con(ref, nombre, valor)) }
         }
 
-        // Escribir: los mismos bytes. El ZIP lleva la hora (de 2 en 2 segundos), así que se repite si cambia entre medias.
+        // Escribir: sin adjuntos, los mismos bytes; con ellos, lo mismo dentro y no los mismos bytes, porque la 2.1.2 cambiaba el nivel y en
+        // Android 13 salían rotos (R81; diferencia 13 de la §2.2). El ZIP lleva la hora (de 2 en 2 segundos), así que se repite si cambia entre medias.
         val adjuntos = refs.associate { campo(it, "id") to File(carpetas.getValue(DeLa212), campo(it, "id") + ".bin") }
         val sumas = refs.associate { campo(it, "id") to campo(it, "sha256") }
         for ((nombre, boveda, adj) in listOf(Triple("de una 4", v4, adjuntos), Triple("de una 3", v3, adjuntos), Triple("sin adjuntos", v4, emptyMap()), Triple("de algo que no es una bóveda", "{}", emptyMap()))) {
@@ -697,9 +698,12 @@ class CaracterizacionTest {
                 b = Hoy.copiaEscribir(boveda, adj, sumas)
                 if (a.contentEquals(b)) break
             }
-            assertArrayEquals("la copia $nombre", a, b)
-            assertEquals(listOf(marca, "vault.json") + adj.keys.sorted().map { "att/$it.bin" }, nombres(a))
-            foto.bien("leer la copia $nombre") { leerCopia(it, a) }
+            val dentro = listOf(marca, "vault.json") + adj.keys.sorted().map { "att/$it.bin" }
+            for (copia in listOf(a, b)) assertEquals("la copia $nombre", dentro, nombres(copia))
+            if (adj.isEmpty()) assertArrayEquals("la copia $nombre", a, b) else for (n in dentro) assertArrayEquals("la copia $nombre, $n", contenido(a, n), contenido(b, n))
+            // Cada una, con los dos lectores: la huella es la de la 2.1.2.
+            val leida = foto.bien("leer la copia $nombre") { leerCopia(it, a) }
+            for (l in listOf(DeLa212, Hoy)) assertEquals("la copia de hoy $nombre", leida, leerCopia(l, b))
         }
         val uno = adjuntos.entries.first()
         foto.igual("un adjunto con otra suma") { it.copiaEscribir(v4, adjuntos, mapOf(uno.key to "00".repeat(32))) }
@@ -794,6 +798,8 @@ class CaracterizacionTest {
     private fun carpetasDeLosDos(): Map<Lado, File> = Lado.LOS_DOS.mapIndexed { i, l -> l to tmp.newFolder("att$i") }.toMap()
     private fun sha256(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).toHexString()
 
+    private fun contenido(zip: ByteArray, nombre: String): ByteArray =
+        ZipInputStream(ByteArrayInputStream(zip)).use { z -> generateSequence { z.nextEntry }.first { it.name == nombre }.let { z.readBytes() } }
     private fun nombres(zip: ByteArray): List<String> = ZipInputStream(ByteArrayInputStream(zip)).use { z -> generateSequence { z.nextEntry }.map { it.name }.toList() }
 
     /** Cambia el nombre [de] por [a] (del mismo largo) en todo el ZIP: `ZipOutputStream` no deja escribir dos iguales. */
