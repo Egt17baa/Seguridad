@@ -209,11 +209,12 @@ gh release verify-asset vX.Y.Z Clavero-vX.Y.Z.apk -R Egt17baa/Seguridad
 >
 > GitHub genera una atestación de cada *release* inmutable, con su etiqueta, su commit y sus archivos. Dice qué se publicó y que no ha cambiado; no dice que la app no tenga fallos.
 
-Para repetirlo, en Linux x86_64, con lo que pide el README en [Compilar](../README.md#compilar) y el JDK exacto, Temurin 21.0.13.1+2:
+Para repetirlo, en Linux x86_64, con lo que pide el README en [Compilar](../README.md#compilar) y el JDK exacto, Temurin 21.0.13.1+2, que descarga y comprueba `scripts/jdk.sh`:
 
 ```bash
 export ANDROID_HOME=/ruta/al/android-sdk
-bash scripts/publicar/reproducir.sh Clavero-X.Y.Z-source.tar.gz Clavero-sin-firmar.apk /ruta/a/una/carpeta/nueva
+jdk="$(bash scripts/jdk.sh /ruta/a/otra/carpeta/nueva)" && export "$jdk" && \
+  bash scripts/publicar/reproducir.sh Clavero-X.Y.Z-source.tar.gz Clavero-sin-firmar.apk /ruta/a/una/carpeta/nueva
 python3 -I scripts/publicar/comprobar-firma.py --sin-firmar /ruta/a/una/carpeta/nueva/Clavero-recompilado.apk \
   --firmado Clavero-vX.Y.Z.apk --huella 45621da96189d23d3e6b25d16a24854f562ec99bd1a001255f21187cd77989d8
 ```
