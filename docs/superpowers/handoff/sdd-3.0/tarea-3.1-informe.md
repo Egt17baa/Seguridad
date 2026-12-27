@@ -4,6 +4,32 @@ Rama local `local/parte-3-k`, desde `edcfe8f8`. Nada subido. Especificación: la
 
 `VS` es `app/src/main/java/app/seguridad/vault/VaultStore.kt`; `AT`, `app/src/test/java/app/seguridad/vault/ApartarTest.kt`.
 
+## 0 ter. «Importando», y N-2 del repaso (R72, 2)
+
+*Commit* aparte, con la 3.1 ya unida.
+
+- **`VaultStore.importando`** (`VS:325`): verdadero desde que empieza `importReplace`, en sus dos formas, hasta que acaba la última en marcha. Lo pone y lo quita `mientrasImporta` (`VS:328`), con una cuenta y un `finally`. «Importar como bóveda nueva» pasa por ahí también. «Importar de otra app» (`applyImport`) no: solo funciona con la bóveda abierta, y entonces «Crea tu bóveda» no se ve.
+- **«Crea tu bóveda»** (`VaultScreen.kt:360`): los dos botones se desactivan y sale el círculo que ya había. Sin textos nuevos.
+- **N-2:** `keepAside` ya no usa `exists()` a secas (`noEsta`, `VS:597`). Si no se sabe si la carpeta de adjuntos está, va con el archivo o no se mueve nada. He cambiado también un tercer sitio con la misma duda, `carpetasSinPareja` (`VS:605`): sin él, podía reutilizarse el sello de un `vault.bin.bad-…` que no se sabe si está, y pisarlo.
+
+| Test nuevo (`ApartarTest`, ahora 52) | Visto en rojo |
+|---|---|
+| `losAdjuntosQueNoSeSabeSiEstanSeApartanConElArchivo` | Sí, antes del arreglo: solo se apartaba `vault.bin` |
+| `nuncaSustituyeUnApartadoQueNoSeSabeSiEsta` | Sí, antes del arreglo: el apartado anterior desaparecía. Y otra vez con solo el tercer sitio como estaba |
+| `importandoSigueHastaQueAcabaLaUltima` | Con la cuenta quitada a propósito |
+| `importandoSeQuitaConExitoConErrorYConCancelacion` y `importandoSeQuitaSiSeRechaza` | Con el `finally` quitado a propósito |
+| `crearEImportarEsperanEnLaPantalla` | No. Lee el código de la pantalla: aquí no hay tests de Compose |
+
+**Ejecutado:** los tests de `app.seguridad.vault.*`, `AppContainer*`, `InternoTest`, `BorradosTest` y los que leen el código: **1240 tests, 0 fallos**. `scripts/check-cabeceras.sh`, verde.
+
+Las baterías enteras van con la 3.7. No se ha visto en una pantalla real.
+
+**Después, en otro *commit*: `keepAside` podía no acabar nunca.** Lo encontró la sesión coordinadora. Al dejar de contar «no se sabe» como libre, si no se podía saber de ningún nombre el bucle no terminaba, con el `mutex` tomado. Ahora prueba 100 nombres como mucho (`APARTADOS_MAX`) y después da `KEEP_ASIDE_FAILED`, sin mover ni escribir nada.
+
+- **Test:** `sinNingunNombreLibreSeRindeYNoMueveNada`, con un nombre de archivo tan largo que ningún apartado cabe en el disco. Rojo antes, por tiempo (`TestTimedOutException`, 20 s). `ApartarTest` tiene ahora 53.
+- **Otros sitios que usan `noEsta`:** los demás miran una sola vez cada archivo; ninguno repite ni espera.
+- **Ejecutado:** `ApartarTest`, `VaultFileWritesSourceTest`, `VaultStoreTest`, `InternoTest` y `BorradosTest`, en verde.
+
 ## 0 bis. La ronda de la revisión independiente (R72)
 
 *Commit* aparte, tras unir `b9a6ea32`. Los hallazgos son los de `tarea-3.1-revision.md`, con lo que cambió el director en R72. H-1, H-2 y H-3 eran ciertos: los tres se han visto fallar.

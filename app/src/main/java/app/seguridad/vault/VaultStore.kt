@@ -314,6 +314,26 @@ class VaultStore(
         _generation += 1
     }
 
+    private var importaciones = 0 // Guarded by [_importando].
+    private val _importando = MutableStateFlow(false)
+
+    /**
+     * 3.0 (R72, 2): whether an import that replaces this vault ([importReplace]) is running, from its first look at the disk to
+     * its end, whatever it is. Here and not in the screen, as it goes on after leaving it: «Crea tu bóveda» shows it and
+     * waits, so nobody asks for another vault meanwhile (it would be refused, [replace]).
+     */
+    val importando: StateFlow<Boolean> = _importando.asStateFlow()
+
+    /** Runs [f] with [importando] set: until the last of those running ends. */
+    private suspend fun <T> mientrasImporta(f: suspend () -> T): T {
+        synchronized(_importando) { _importando.value = ++importaciones > 0 }
+        try {
+            return f()
+        } finally {
+            synchronized(_importando) { _importando.value = --importaciones > 0 }
+        }
+    }
+
     private val mutex = Mutex()
     private val _needsMaster = MutableStateFlow(false)
 
@@ -496,7 +516,7 @@ class VaultStore(
     private suspend fun leerDelDisco(): EnDisco = try {
         withContext(io) {
             // «Not there» only when that is known: [File.exists] also says no when it cannot tell (R72, 4).
-            if (!file.exists()) return@withContext if (Files.notExists(file.toPath())) EnDisco.NoHay else EnDisco.NoSeSabe(IOException())
+            if (!file.exists()) return@withContext if (noEsta(file)) EnDisco.NoHay else EnDisco.NoSeSabe(IOException())
             val text = file.readText()
             try {
                 EnDisco.Hay(VaultCrypto.decodeFile(text))
@@ -573,13 +593,16 @@ class VaultStore(
 
     private fun apartado(f: File, sello: String) = File(f.path + BAD_MARK + sello)
 
+    /** Not there, and known: [File.exists] also says no when it cannot tell (R72, 4). */
+    private fun noEsta(f: File) = Files.notExists(f.toPath())
+
     /** The stamps of the attachments' folders set aside without their vault file. */
     private fun carpetasSinPareja(): List<String> {
         val prefix = attachments.dir.name + BAD_MARK
         return attachments.dir.absoluteFile.parentFile?.listFiles().orEmpty()
             .filter { it.name.startsWith(prefix) && it.isDirectory }
             .map { it.name.removePrefix(prefix) }
-            .filter { !apartado(file, it).exists() }
+            .filter { noEsta(apartado(file, it)) }
     }
 
     /**
@@ -594,11 +617,12 @@ class VaultStore(
      */
     private fun keepAside() {
         val carpeta = attachments.dir
-        val conCarpeta = carpeta.exists()
+        val conCarpeta = !noEsta(carpeta) // Not known: it goes too, or nothing does.
         val sello = (if (conCarpeta) null else carpetasSinPareja().singleOrNull()) ?: run {
             val hora = now().toString()
-            generateSequence(1) { it + 1 }.map { if (it == 1) hora else "$hora-$it" }
-                .first { !apartado(file, it).exists() && !(conCarpeta && apartado(carpeta, it).exists()) }
+            (1..APARTADOS_MAX).asSequence().map { if (it == 1) hora else "$hora-$it" }
+                .firstOrNull { noEsta(apartado(file, it)) && (!conCarpeta || noEsta(apartado(carpeta, it))) }
+                ?: throw CryptoFailure(KEEP_ASIDE_FAILED) // Nothing moved. It may be that no name can be told to be free.
         }
         try {
             if (conCarpeta && !mover(carpeta, apartado(carpeta, sello))) throw CryptoFailure(KEEP_ASIDE_FAILED)
@@ -629,7 +653,7 @@ class VaultStore(
             withContext(NonCancellable + io) {
                 val carpeta = attachments.dir
                 val otras = file.absoluteFile.parentFile?.list()?.any { it.startsWith(file.name + BAD_MARK) } ?: true // Not known: nothing moves.
-                val libre = carpeta.list()?.isEmpty() ?: Files.notExists(carpeta.toPath())
+                val libre = carpeta.list()?.isEmpty() ?: noEsta(carpeta)
                 if (libre && !otras) carpetasSinPareja().singleOrNull()?.let { mover(apartado(carpeta, it), carpeta) }
             }
         } catch (e: Throwable) {
@@ -2087,10 +2111,10 @@ class VaultStore(
      * one identity; nothing changes. True when the import dropped a request, still waiting, to replace the old
      * automatic copies (A6; see [beforeReplace]), so the caller says so.
      */
-    suspend fun importReplace(text: String, master: CharArray): Boolean {
+    suspend fun importReplace(text: String, master: CharArray): Boolean = mientrasImporta {
         val since = epoch // Before the disk is looked at (3.0, task 3.1): leaving the app during it counts too.
         val vacia = checkCanReplace()
-        return importText(text, master, since, vacia)
+        importText(text, master, since, vacia)
     }
 
     /**
@@ -2135,7 +2159,10 @@ class VaultStore(
      * file, COPY_TREE_MAX_BYTES, 24 MiB + 4 KiB of data) and, with the linear `fittedHistory`, measured at about twice
      * the read of the same copy without old passwords (RedTeam20Recheck2Test.rt29_).
      */
-    suspend fun importReplace(input: InputStream, master: CharArray, newTag: Boolean = false): Boolean {
+    suspend fun importReplace(input: InputStream, master: CharArray, newTag: Boolean = false): Boolean =
+        mientrasImporta { importStream(input, master, newTag) }
+
+    private suspend fun importStream(input: InputStream, master: CharArray, newTag: Boolean): Boolean {
         // Leaving the app while the disk is looked at (3.0, task 3.1) or the file is read still locks: the copy is imported,
         // but stays locked.
         val since = epoch
@@ -2495,6 +2522,9 @@ private const val IMPORT_DIR_PREFIX = "import-"
 
 /** Between the name of a file or folder set aside and its stamp ([VaultStore.keepAside]). */
 private const val BAD_MARK = ".bad-"
+
+/** Most names tried for what is set aside at one time ([VaultStore]): when none can be told to be free, it cannot be done. */
+private const val APARTADOS_MAX = 100
 
 /** 3.0, task 3.1: what [VaultStore.leerDelDisco] found. */
 private sealed interface EnDisco {
