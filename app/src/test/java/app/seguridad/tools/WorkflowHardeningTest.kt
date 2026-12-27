@@ -2567,12 +2567,15 @@ class WorkflowHardeningTest {
     /** Its lines and no other; its id, only where a condition uses it ([stepsWithoutId]). */
     private fun isJdk(step: List<String>) = step - "id: jdk" == jdkStep
 
-    private val statusFunction = Regex("""\b(?:always|failure|cancelled)\s*\(""", RegexOption.IGNORE_CASE)
+    private val statusFunction = Regex("""\b(?:always|failure|cancelled|success)\s*\(""", RegexOption.IGNORE_CASE)
     private val goesOnAfter = Regex("""^(?:- )?if: \$\{\{ !cancelled\(\) && steps\.([\w-]+)\.outcome == 'success' }}$""")
 
+    /** N-3: reproducir.sh with another JDK is for the gate of the tag (R72), by hand. */
+    private fun otherJdk(y: String): List<String> = lines(y).map { it.second }.filter { "otro-jdk" in it }
+
     /**
-     * B-1 of the review of the JDK: a step with cancelled(), always() or failure() runs although the one of the JDK failed, and then
-     * Java is the runner's. Only `!cancelled()` and the success of the step of the JDK, or of a later one that did not run without it.
+     * B-1 of the review of the JDK: a step with cancelled(), always() or failure(), or with success() and an «or», runs although
+     * the one of the JDK failed, and then Java is the runner's. Only `!cancelled()` and the success of the step of the JDK, or of a later one that did not run without it.
      */
     private fun goesOnWithoutTheJdk(steps: List<List<String>>, runs: (List<String>) -> Boolean): List<String> {
         val at = steps.indexOfFirst(::isJdk)
@@ -2588,7 +2591,7 @@ class WorkflowHardeningTest {
 
     /** I-1: what the steps leave to the next ones. No PATH, and in the environment only these two names and the SDK of [sdkStep]. */
     private fun leavesAnotherJava(job: String, s: List<String>): List<String> = s.filter { l ->
-        "GITHUB_PATH" in l || job !in withoutJava && Regex("""\bPATH\s*[=:]""").containsMatchIn(l) ||
+        "GITHUB_PATH" in l ||
             "GITHUB_ENV" in l && !(job in sdkJobs && s.first() == "- name: $sdkStepName") &&
             !Regex("""^echo "(?:ANDROID_HOME|NUCLEO_RUSTFLAGS)=[^"]*" >> "\${'$'}GITHUB_ENV"$""").matches(l)
     }
@@ -2640,6 +2643,8 @@ class WorkflowHardeningTest {
         val code = lines(y).map { it.first to it.second.trim() }
         for ((job, l) in code) {
             if (Regex("setup-java|java-version|/usr/lib/jvm|JAVA_HOME|org\\.gradle\\.java\\.home|installations\\.paths").containsMatchIn(l.replace("-Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64", ""))) problems += "$job: $l"
+            // N-2: in a step, in the `env:` of the job or in the one of the workflow.
+            if (job !in withoutJava && Regex("""\bPATH["']?\s*[=:]|\b(?:GRADLE|_?JAVA|JAVA_TOOL|JDK_JAVA)_OPT(?:S|IONS)\b""").containsMatchIn(l)) problems += "$job, another Java: $l"
             if ("gradlew -p jvm-check" in l && "-Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false" !in l) problems += "$job looks for a JDK in the machine"
         }
         for (job in code.mapNotNull { it.first }.toSet()) {
@@ -2657,6 +2662,7 @@ class WorkflowHardeningTest {
                 goesOnWithoutTheJdk(steps, runs).forEach { problems += "$job, $it" }
             }
         }
+        otherJdk(y).forEach { problems += "another JDK: $it" }
         for (job in listOf("build", "reproducible")) {
             if (step(y, job, "The exact JDK")?.map { it.trim() } != listOf("- name: The exact JDK", "run: |", "java -version", "java -version 2>> \"\$GITHUB_STEP_SUMMARY\"")) problems += "$job does not say its JDK"
         }
@@ -2697,6 +2703,21 @@ class WorkflowHardeningTest {
             )) refused(name + run, name + run + "\n      - if: ${'$'}{{ $bad }}\n        run: bash scripts/publicar/firmar.sh a b\n")
             refused(name + run, name + run + "\n      - name: Otro\n        id: otro\n        if: always()\n        run: true\n\n      - if: ${'$'}{{ !cancelled() && steps.otro.outcome == 'success' }}\n        run: java -jar x.jar\n")
         }
+        // N-1 to N-3 of its second review: the environment of the job and of the whole workflow too, and another JDK only by hand.
+        val asked = mutableListOf<String>()
+        fun caught(what: String, y: String) { if (jdk(y).isEmpty()) asked += what }
+        for (bad in listOf("PATH: /opt/otro/bin:/usr/bin", "\"PATH\": /opt/otro/bin:/usr/bin", "JAVA_HOME: /opt/otro", "GRADLE_OPTS: -Dorg.gradle.java.home=/opt/otro", "GRADLE_OPTS: -javaagent:/opt/otro.jar", "JAVA_OPTS: -javaagent:/opt/otro.jar", "_JAVA_OPTIONS: -javaagent:/opt/otro.jar")) {
+            for (job in jobs) caught("$job $bad", yaml.replaceFirst("\n  $job:\n", "\n  $job:\n    env:\n      $bad\n"))
+            caught("the workflow $bad", yaml.replaceFirst("\nenv:\n", "\nenv:\n  $bad\n"))
+        }
+        for (job in jobs) {
+            val at = yaml.indexOf("\n  $job:\n")
+            val step = "        run: bash scripts/jdk.sh \"\$RUNNER_TEMP/jdk\"\n"
+            caught("$job success()", yaml.substring(0, at) + yaml.substring(at).replaceFirst(step, "$step\n      - if: ${'$'}{{ success() || true }}\n        run: java -jar x.jar\n"))
+        }
+        for ((name, y) in workflows) assertTrue(name, otherJdk(y).isEmpty())
+        caught("--otro-jdk", yaml.replaceFirst("\"\$RUNNER_TEMP/otra-carpeta-para-compilar\"", "\"\$RUNNER_TEMP/otra-carpeta-para-compilar\" --otro-jdk"))
+        assertEquals(emptyList<String>(), asked)
         for (job in listOf("emulador", "emulador-canario")) {
             val at = yaml.indexOf("\n  $job:\n")
             val rest = yaml.substring(at).also { assertTrue(job, "&& steps.jdk.outcome == 'success' }}" in it) }
