@@ -940,3 +940,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - `jvm-check` entero sobre la 3.8, etapa 1, unida: 3 257 tests, 0 fallos. La rama, subida; `local/pausa` y `local/bloque-3` ya sobran en GitHub (se borran con permiso del dueño). La CI espera a `scripts/jdk.sh` (R74), en `local/jdk`.
 - El dueño aprueba (27-12-2026) borrar de GitHub `local/pausa` (`b4cec2d4`) y `local/bloque-3` (`b4f8ea2f`), con todo lo suyo ya en esta rama. **Siguen ahí:** GitHub rechaza el borrado desde esta sesión (403). Las borra él desde la web.
 - El dueño ha borrado de GitHub `local/pausa` y `local/bloque-3` (27-12-2026).
+- **Tarea 3.1, la ronda de R72, hecha** (`8859584a` y `65c3b213`, sin unir): `:app`, 3 431 tests, y `jvm-check`, 3 290, sin fallos; `assembleDebug` y `lintDebug`, en verde. H-1, H-2, H-3 y H-5, vistos en rojo antes. En repaso corto, con el mismo revisor.
