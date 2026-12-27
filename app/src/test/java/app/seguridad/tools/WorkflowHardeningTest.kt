@@ -103,6 +103,7 @@ class WorkflowHardeningTest {
         |        env:
         |          GITHUB_TOKEN: ¤{{ github.token }}
         |        run: exec bash scripts/publicar/puerta.sh
+        |JDK
         |BUILD_TOOLS
         |UNSIGNED
         |      - name: Sign
@@ -144,6 +145,7 @@ class WorkflowHardeningTest {
         |          version="¤(sed -n 's/^ *versionName = "\(.*\)"¤/\1/p' app/build.gradle.kts)"
         |          bash scripts/publicar/fuentes.sh "¤GITHUB_SHA" "¤version" "¤RUNNER_TEMP/fuentes"
         |          echo "¤FUENTES  ¤RUNNER_TEMP/fuentes/Clavero-¤version-source.tar.gz" | sha256sum --check --strict
+        |JDK
         |BUILD_TOOLS
         |UNSIGNED
         |      - uses: DOWNLOAD
@@ -181,6 +183,7 @@ class WorkflowHardeningTest {
         |      - uses: CHECKOUT
         |        with:
         |          persist-credentials: false
+        |JDK
         |BUILD_TOOLS
         |UNSIGNED
         |      - name: Rehearse the signing with a throwaway key
@@ -207,10 +210,7 @@ class WorkflowHardeningTest {
         |          persist-credentials: false
         |      - name: Check the Gradle wrapper (see the build job)
         |        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
-        |      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
-        |        with:
-        |          distribution: temurin
-        |          java-version: '21.0.13.1+2'
+        |JDK
         |      - name: The exact JDK
         |        run: |
         |          java -version
@@ -287,6 +287,7 @@ class WorkflowHardeningTest {
         |      - uses: CHECKOUT
         |        with:
         |          persist-credentials: false
+        |JDK
         |      - name: Rehearse the publishing against a local server
         |        run: python3 -I scripts/publicar/ensayo-publicar.py
         |BUILD_TOOLS
@@ -374,6 +375,7 @@ class WorkflowHardeningTest {
         |      - uses: CHECKOUT
         |        with:
         |          persist-credentials: false
+        |JDK
         |BUILD_TOOLS
         |UNSIGNED
         |      - name: What anyone downloads is what was checked
@@ -389,6 +391,9 @@ class WorkflowHardeningTest {
         "puerta" to puertaJob, "ensayo-publicar" to ensayoPublicarJob, "publicar" to publicarJob, "comprobar-publicada" to comprobarPublicadaJob,
     ).mapValues { (_, job) ->
         job.replace(
+            "|JDK\n",
+            "|      - name: Install the JDK, with its SHA-256\n              |        run: bash scripts/jdk.sh \"¤RUNNER_TEMP/jdk\"\n",
+        ).replace(
             "BUILD_TOOLS",
             """      - name: Install the build-tools, with their SHA-256
               |        run: |
@@ -966,7 +971,7 @@ class WorkflowHardeningTest {
         val names = code.filter { it.startsWith("          name: ") }.map { it.trim().removePrefix("name: ") }
         if (names != downloads) problems += "downloads: $names"
         val runs = code.map { it.trim() }.filter { it.startsWith("run:") }
-        if (runs != expected.map { "run: bash scripts/emulador/$it" }) problems += "runs: $runs"
+        if (runs != listOf(jdkStep.last()) + expected.map { "run: bash scripts/emulador/$it" }) problems += "runs: $runs"
         return problems
     }
 
@@ -1223,14 +1228,14 @@ class WorkflowHardeningTest {
         if (code.any { it.startsWith("     ") && Regex("""^(- )?if:""").containsMatchIn(it.trim()) }) problems += "a step with if:"
         val steps = code.filter { it.startsWith("      - ") }.map { it.trim().removePrefix("- ").substringBefore("@") }
         val expectedSteps = listOf(
-            "uses: actions/checkout", "name: Check the Gradle wrapper (see the build job)", "uses: actions/setup-java",
+            "uses: actions/checkout", "name: Check the Gradle wrapper (see the build job)", "name: Install the JDK, with its SHA-256",
             "name: Install the Rust core's toolchain and cargo-ndk", "name: Install the Android SDK and NDK, each with its SHA-256",
             "name: Get the Gradle plugins (only a failed download is tried again)",
             "name: $test", "name: Build the test app", "name: Check the test app", "uses: actions/upload-artifact",
         )
         if (steps != expectedSteps) problems += "steps: $steps"
         val uses = code.mapNotNull { Regex("""uses:\s*([^@\s]+)@""").find(it)?.groupValues?.get(1) }
-        if (uses != listOf("actions/checkout", "actions/setup-java", "actions/upload-artifact")) problems += "uses: $uses"
+        if (uses != listOf("actions/checkout", "actions/upload-artifact")) problems += "uses: $uses"
         val text = code.joinToString("\n") { it.trim() }
         for (needed in listOf(
             "run: ./gradlew :app:test${task}UnitTest --tests 'app.seguridad.${type.lowercase()}.*' --no-daemon",
@@ -2497,25 +2502,47 @@ class WorkflowHardeningTest {
         return steps
     }
 
-    private val jdkStep = listOf("- uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880", "with:", "distribution: temurin", "java-version: 21")
+    private val jdkStep = listOf("- name: Install the JDK, with its SHA-256", "run: bash scripts/jdk.sh \"\$RUNNER_TEMP/jdk\"")
 
-    /** P6-3 of the review of P.6: the two jobs that compile the published APK use one exact JDK, whatever image each one gets. */
+    /** P6-3 of the review of P.6: the published APK is compiled with one exact JDK, whatever image each job gets. */
     private val exactJdk = "21.0.13.1+2"
 
+    private val runsJava = Regex("""\./gradlew\b|\bjava -|\b(?:keytool|jarsigner|apksigner|sdkmanager|avdmanager)\b""")
+
+    /** The scripts that run Java, by themselves or through another one. apksigner, sdkmanager and avdmanager are Java too. */
+    private val javaScripts: Set<String> by lazy {
+        val code = File(repo, "scripts").walkTopDown().filter { it.extension in setOf("sh", "py") && it.name != "jdk.sh" }
+            .associate { f -> f.name to f.readLines().filter { !it.trimStart().startsWith("#") }.joinToString("\n") }
+        val found = code.filterValues { runsJava.containsMatchIn(it) }.keys.toMutableSet()
+        while (found.addAll(code.filterValues { text -> found.any { it in text } }.keys)) Unit
+        found
+    }
+
+    private val withoutJava = setOf("puerta", "publicar", "dependency-metadata", "nucleo")
+
     /**
-     * 3.0, task P.4 (DP-4): one JDK, Temurin 21, wherever Gradle runs, and build says the exact one: whoever repeats the APK
-     * needs it. The step is these lines and no other, before any Gradle (m-1 of its review: another distribution, or `if: false`).
+     * R72 and R74 of the director: one JDK, the one of sdk-versions.properties, checked with its SHA-256 by scripts/jdk.sh, in every
+     * job that runs Java, before it does, also where apksigner signs with the key: never the one of the runner, which nobody
+     * checks, nor setup-java, which believes the sum of Adoptium's own API. The step is these lines and no other, once. jvm-check
+     * asks for a toolchain: Gradle does not look for others in the machine. build and reproducible say the exact one.
      */
     private fun jdk(y: String): List<String> {
         val problems = mutableListOf<String>()
         val code = lines(y).map { it.first to it.second.trim() }
+        for ((job, l) in code) {
+            if (Regex("setup-java|java-version|/usr/lib/jvm|JAVA_HOME").containsMatchIn(l.replace("-Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64", ""))) problems += "$job: $l"
+            if ("gradlew -p jvm-check" in l && "-Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false" !in l) problems += "$job looks for a JDK in the machine"
+        }
         for (job in code.mapNotNull { it.first }.toSet()) {
-            val steps = steps(y, job!!)
-            val gradle = steps.indexOfFirst { s -> s.any { Regex("""\bgradlew?\b(?![/.-])""").containsMatchIn(it) } }
-            val java = steps.withIndex().filter { (_, s) -> s.any { "setup-java" in it || "java-version" in it } }
-            val expected = if (job in listOf("build", "reproducible")) jdkStep.dropLast(1) + "java-version: '$exactJdk'" else jdkStep
-            if (java.any { it.value != expected } || java.size > 1) problems += "$job: ${java.map { it.value }}"
-            if (gradle >= 0 && (java.isEmpty() || java.first().index > gradle)) problems += "$job runs Gradle with the runner's JDK"
+            val steps = steps(y, job)
+            val java = steps.indexOfFirst { s -> s != jdkStep && s.any { l -> runsJava.containsMatchIn(l) || javaScripts.any { it in l } } }
+            val ours = steps.withIndex().filter { (_, s) -> s.any { "jdk.sh" in it } }
+            if (java < 0) {
+                if (ours.isNotEmpty()) problems += "$job installs a JDK and does not use it"
+                if (y == yaml && job !in withoutJava) problems += "$job does not run Java any more"
+            } else if (ours.size != 1 || ours.single().value != jdkStep || ours.single().index > java) {
+                problems += "$job runs Java with the runner's: ${ours.map { it.value }}"
+            }
         }
         for (job in listOf("build", "reproducible")) {
             if (step(y, job, "The exact JDK")?.map { it.trim() } != listOf("- name: The exact JDK", "run: |", "java -version", "java -version 2>> \"\$GITHUB_STEP_SUMMARY\"")) problems += "$job does not say its JDK"
@@ -2523,22 +2550,35 @@ class WorkflowHardeningTest {
         return problems
     }
 
-    @Test fun everyGradleRunsOnJdk21() {
-        for ((name, y) in workflows) if (y != yaml) assertTrue(name, lines(y).none { "java-version" in it.second || "gradlew" in it.second })
+    @Test fun everyJavaIsTheOneWithTheSha256() {
+        for ((name, y) in workflows) if (y != yaml) assertTrue(name, lines(y).none { (_, l) -> "java-version" in l || "setup-java" in l || runsJava.containsMatchIn(l) || javaScripts.any { it in l } })
+        assertTrue("$javaScripts", javaScripts.containsAll(listOf("firmar.sh", "ensayo-firma.sh", "comprobar-firma.py", "comprobar-publicada.sh", "ensayo-publicar.py", "reproducir.sh", "arrancar.sh", "fa0-08.sh")))
         assertEquals(emptyList<String>(), jdk(yaml))
-        for (job in listOf("build", "reproducible", "jvm-check", "prueba-abort", "prueba-campo", "canario")) {
+        val jobs = lines(yaml).mapNotNull { it.first }.toSet() - withoutJava
+        assertTrue("$jobs", jobs.containsAll(listOf("firma", "ensayo-firma", "comprobar-firma", "comprobar-publicada", "medidas-arm64", "emulador", "emulador-16k", "emulador-subida", "emulador-campo")))
+        val setupJava = "      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880\n        with:\n          distribution: temurin\n          java-version: 21\n"
+        val name = "      - name: Install the JDK, with its SHA-256\n"
+        val run = "        run: bash scripts/jdk.sh \"\$RUNNER_TEMP/jdk\"\n"
+        for (job in jobs) {
             val at = yaml.indexOf("\n  $job:\n")
-            fun altered(from: String, to: String) = yaml.substring(0, at) + yaml.substring(at).also { assertTrue(from, from in it) }.replaceFirst(from, to)
-            val version = if (job in listOf("build", "reproducible")) "java-version: '$exactJdk'" else "java-version: 21"
-            assertTrue(job, jdk(altered("$version\n", "java-version: 17\n")).isNotEmpty())
-            if (job in listOf("build", "reproducible")) assertTrue(job, jdk(altered("$version\n", "java-version: 21\n")).isNotEmpty())
-            assertTrue(job, jdk(altered("$version\n", "java-version: |\n            21\n            17\n")).isNotEmpty())
-            assertTrue(job, jdk(altered("          $version\n", "")).isNotEmpty())
-            assertTrue(job, jdk(altered("distribution: temurin\n", "distribution: zulu\n")).isNotEmpty())
-            assertTrue(job, jdk(altered("          $version\n", "          $version\n        if: false\n")).isNotEmpty())
-            assertTrue(job, jdk(altered("      - uses: actions/setup-java@", "      - run: ./gradlew help\n\n      - uses: actions/setup-java@")).isNotEmpty())
+            fun refused(from: String, to: String) {
+                val rest = yaml.substring(at).also { assertTrue("$job: $from", from in it) }
+                assertTrue("$job: $to", jdk(yaml.substring(0, at) + rest.replaceFirst(from, to)).isNotEmpty())
+            }
+            refused(name + run, "")
+            refused(name + run, setupJava)
+            refused(name + run, name + run + "\n" + setupJava)
+            refused(name + run, "$name        if: false\n$run")
+            refused(name + run, "$name        continue-on-error: true\n$run")
+            refused(name + run, name + run.replace("\n", " || true\n"))
+            refused(name + run, "      - run: bash scripts/publicar/firmar.sh a b\n\n" + name + run)
+            refused(name + run, name + run + "\n      - run: echo \"JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64\" >> \"\$GITHUB_ENV\"\n")
         }
         assertTrue(jdk(yaml.replace("          java -version\n", "")).isNotEmpty())
+        assertTrue(jdk(yaml.replace(" -Porg.gradle.java.installations.auto-detect=false", "")).isNotEmpty())
+        // The scripts do not choose one either.
+        val choosers = File(repo, "scripts").walkTopDown().filter { f -> f.isFile && f.readLines().any { !it.trimStart().startsWith("#") && Regex("/usr/lib/jvm|JAVA_HOME_|JAVA_HOME=").containsMatchIn(it) } }
+        assertEquals(listOf("jdk.sh"), choosers.map { it.name }.toList())
     }
 
     /** P6-2 of the review of P.6: whoever repeats the APK finds in the README the same versions as the CI. */
@@ -2546,6 +2586,7 @@ class WorkflowHardeningTest {
         val readme = File(repo, "README.md").readText()
         for (needed in listOf(exactJdk, "cargo install cargo-ndk --version 4.1.2 --locked", "(cd nucleo && rustup toolchain install)", "scripts/publicar/reproducir.sh")) assertTrue(needed, needed in readme)
         assertTrue("cargo install cargo-ndk --version 4.1.2 --locked" in yaml)
+        assertTrue("jdkVersion=$exactJdk" in File(repo, "sdk-versions.properties").readLines())
     }
 
     /** m-1 of the review of P.4: the bytecode stays in 17 (DP-4), whatever JDK compiles it. */

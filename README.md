@@ -171,10 +171,11 @@ bash scripts/check-manifest.sh app/build/outputs/apk/debug/app-debug.apk
 
 ### Repetir el APK publicado
 
-`scripts/publicar/reproducir.sh` compila el archivo de fuentes de una versión en una carpeta nueva, con las cachés vacías, y compara byte a byte el resultado con el APK sin firmar. Es lo que hace el trabajo **reproducible** de la CI. Hace falta lo de [Compilar](#compilar), en Linux x86_64, y el JDK exacto con el que se compiló: Temurin 21.0.13.1+2. La CI lo hace en la imagen `ubuntu-26.04` de GitHub.
+`scripts/publicar/reproducir.sh` compila el archivo de fuentes de una versión en una carpeta nueva, con las cachés vacías, y compara byte a byte el resultado con el APK sin firmar. Es lo que hace el trabajo **reproducible** de la CI. Hace falta lo de [Compilar](#compilar), en Linux x86_64, y el JDK exacto con el que se compiló: Temurin 21.0.13.1+2. La CI lo hace en la imagen `ubuntu-26.04` de GitHub. Ese JDK lo descarga `scripts/jdk.sh` de la *release* de Adoptium en GitHub y comprueba su SHA-256, el de `sdk-versions.properties`, antes de desempaquetarlo.
 
 ```bash
 export ANDROID_HOME=/ruta/al/android-sdk
+export "$(bash scripts/jdk.sh /ruta/a/otra/carpeta/nueva)"
 bash scripts/publicar/reproducir.sh Clavero-X.Y.Z-source.tar.gz Clavero-sin-firmar.apk /ruta/a/una/carpeta/nueva
 ```
 

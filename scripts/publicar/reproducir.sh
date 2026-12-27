@@ -9,7 +9,8 @@
 # there with an empty CARGO_HOME, an empty GRADLE_USER_HOME and no build cache, and asks for the same bytes as <unsigned.apk>.
 # If they differ, comparar-apk.py says what and where, also in the summary of the job, and <new folder>/Clavero-recompilado.apk
 # stays to be looked at. It also asks for the three .so without any path of this machine, and proves both checks on something
-# that must fail. The SDK, the NDK, the JDK, rustup and cargo-ndk are the ones of whoever runs it.
+# that must fail. The SDK, the NDK, the JDK (scripts/jdk.sh installs
+# the exact one), rustup and cargo-ndk are the ones of whoever runs it.
 set -euo pipefail
 raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 falla() { echo "reproducir: $*" >&2; exit 1; }
