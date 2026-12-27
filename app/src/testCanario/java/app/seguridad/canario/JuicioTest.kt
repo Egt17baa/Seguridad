@@ -182,6 +182,11 @@ class JuicioTest {
         assertEquals(1, sobra(limpio, sucio).single().count { it == ':' })
         assertTrue(sobra(limpio, sucio).single().startsWith("en el volcado, al final: 3 "))
         assertEquals(2, sobra(sucio, sucio).size)
+        // Las claves, igual: en cualquiera de los dos.
+        fun claves(alAbrir: Informe, alFinal: Informe) = sobraEnJava(listOf("tras solo abrir" to alAbrir, "al final" to alFinal)) { it in CLAVES_EN_JAVA }
+        assertEquals(emptyList<String>(), claves(sucio, sucio))
+        assertEquals(listOf("en el volcado, tras solo abrir: 1 (clave del adjunto, en bytes 1)"), claves(limpio, sucio))
+        assertEquals(listOf("en el volcado, al final: 1 (clave del adjunto, en bytes 1)"), claves(sucio, limpio))
     }
 
     /** Con reservas, el recorrido no da un resultado. Que `core/Json.kt` las quite lo mira JsonTest. */

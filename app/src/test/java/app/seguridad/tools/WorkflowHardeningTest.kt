@@ -1667,7 +1667,9 @@ class WorkflowHardeningTest {
             "canario\\.hprof", "' <<< \"\$listado\" || falla", "echo \"::warning::El canario da BIEN en «\$que»", "[ -z \"\$restos\" ] || falla",
             // R79: every time asked for is done, and any in red is red. The library says that it keeps no buffers.
             "grep -qxF \"Reservas de kotlinx.serialization: ninguna.\" \"\$resultado\" || falla", "\nfor ((n = 1; n <= pasadas; n++)); do\n",
-            "    set +e\n    (set -e; una)\n    acaba=\$?\n    set -e\n", "[ \"\$acaba\" = 0 ] || rojas+=", "\n[ -z \"\$rojas\" ] || falla",
+            "    set +e\n    (set -e; una)\n    acaba=\$?\n    set -e\n", "if [ \"\$acaba\" != 0 ]; then rojas+=\" \$n\"; continue; fi\n", "|| falla \"Falta el volcado de Java, \$cual.\"",
+            "for cual in \"tras abrir y bloquear sin más\" \"con la bóveda bloqueada\"; do\n", "echo \"::warning::El canario da MAL en «java»: con las reservas a 0 no se esperaba, vuelve al director (R79).\"",
+            "\n[ -z \"\$rojas\" ] || falla",
         )
         // Task S: the probe ends with a failure if a control sees what must not be there yet or if any of the seven has no answer.
         needs(
@@ -2077,6 +2079,9 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("canario.sh", "<<< \"\$listado\" || falla", "<<< \"\$listado\" || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "echo \"::warning::El canario", "true \"El canario")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "    (set -e; una)\n    acaba=\$?", "    una && acaba=0 || acaba=1")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "rojas+=\" \$n\"; continue; fi", "rojas+=\" \$n\"; fi")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "|| falla \"Falta el volcado", "|| di \"Falta el volcado")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "echo \"::warning::El canario da MAL", "true \"El canario da MAL")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$rojas\" ] || falla", "[ -z \"\$rojas\" ] || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$restos\" ] || falla", "[ -z \"\$restos\" ] || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("pila.sh", "[ -z \"\$mal\" ] || falla", "[ -z \"\$mal\" ] || di")).isNotEmpty())

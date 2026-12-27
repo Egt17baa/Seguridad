@@ -61,6 +61,10 @@ una() {
     done < "$resultado"
     # With pools, pieces of the vault would be in them (core/Json.kt).
     grep -qxF "Reservas de kotlinx.serialization: ninguna." "$resultado" || falla "No consta que kotlinx.serialization no guarde búferes."
+    # The two dumps that `java` and `claves-java` judge (R79).
+    for cual in "tras abrir y bloquear sin más" "con la bóveda bloqueada"; do
+        grep -q "^El volcado de Java, $cual: " "$resultado" || falla "Falta el volcado de Java, $cual."
+    done
 
     for que in $exige; do
         linea="$(grep "^VEREDICTO $que: " "$resultado" || true)"
@@ -73,6 +77,9 @@ una() {
     for que in $informa; do
         linea="$(grep "^VEREDICTO $que: " "$resultado" || true)"
         case "$linea" in
+            # With no pools, `java` is expected green (R79): it is told until the CI gives it five times in each Android.
+            "VEREDICTO java: BIEN") di "Informativo, java: BIEN." ;;
+            "VEREDICTO java: MAL. "*) di "Informativo, java: MAL. ${linea#VEREDICTO java: MAL. }"; echo "::warning::El canario da MAL en «java»: con las reservas a 0 no se esperaba, vuelve al director (R79)." ;;
             "VEREDICTO $que: BIEN") di "Informativo, $que: BIEN sin que se esperase. Si se repite, pásalo a exige en la puerta de su tramo."; echo "::warning::El canario da BIEN en «$que», que era un rojo esperado." ;;
             "VEREDICTO $que: MAL. "*) di "Informativo, $que: rojo esperado hasta la puerta de su tramo de la parte 3. ${linea#VEREDICTO "$que": MAL. }" ;;
             *) falla "No hay veredicto de «$que»." ;;
@@ -93,8 +100,9 @@ for ((n = 1; n <= pasadas; n++)); do
     acaba=$?
     set -e
     di "La pasada $n ha tardado $((SECONDS - desde)) s."
-    [ "$acaba" = 0 ] || rojas+=" $n"
-    for que in $informa; do if grep -qxF "VEREDICTO $que: BIEN" "$resultado" 2> /dev/null; then verdes+="$que"$'\n'; fi; done
+    # One in red proves nothing, whatever its other verdicts say.
+    if [ "$acaba" != 0 ]; then rojas+=" $n"; continue; fi
+    for que in $informa; do if grep -qxF "VEREDICTO $que: BIEN" "$resultado"; then verdes+="$que"$'\n'; fi; done
 done
-for que in $informa; do di "Informativo, $que: BIEN en $(grep -cxF "$que" <<< "$verdes" || true) de $pasadas."; done
+for que in $informa; do di "Informativo, $que: BIEN en $(grep -cxF "$que" <<< "$verdes" || true) de $pasadas${rojas:+, sin contar las que están en rojo}."; done
 [ -z "$rojas" ] || falla "De $pasadas pasadas, en rojo:$rojas."

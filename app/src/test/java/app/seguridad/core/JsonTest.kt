@@ -37,10 +37,29 @@ class JsonTest {
         }
     }
 
+    /**
+     * Texts and comments, in one go: the start of a comment inside a text opens none, and a quote inside a comment opens no text. A text may have
+     * templates with texts and braces inside them, one level deep.
+     */
+    private val textOrComment: Regex = run {
+        val plain = """"(?:\\.|[^"\\])*+""""
+        val template = """\$\{(?:[^{}"]++|$plain|\{[^{}]*+\})*+\}"""
+        val raw = "\"\"\"(?:$template|[^\"$]++|(?!\"\"\")[\"$])*+\"\"\"+"
+        Regex("""$raw|"(?:\\.|$template|[^"\\\n$]++|\$)*+"|'(?:\\.[^'\n]*|[^'\\\n])'|/\*[\s\S]*?\*/|//[^\n]*""")
+    }
+
+    /** [code] without its comments and with its texts empty, but for those with a template, which is code too. */
+    private fun codeOnly(code: String): String = textOrComment.replace(code) { m ->
+        when {
+            m.value.startsWith("/") -> " "
+            "\${" in m.value -> m.value
+            else -> "\"\""
+        }
+    }
+
     /** What in [code], a file called [name], writes JSON, or could, without going through [appJson]. */
     private fun otherWriters(name: String, code: String): List<String> {
-        val bare = code.replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "").lines()
-            .filterNot { it.startsWith("import kotlinx.serialization.json.") && " as " !in it }.joinToString("\n") { it.replace(Regex(""""(\\.|[^"\\])*""""), "\"\"").substringBefore("//") }
+        val bare = codeOnly(code).lines().filterNot { it.startsWith("import kotlinx.serialization.json.") && " as " !in it }.joinToString("\n")
         // The other `encodeToString`, the one of java.util.Base64.
         val base64 = Regex("""\b(\w+)\s*(?::[^=\n]*)?=\s*(?:java\.util\.)?Base64\.get\w*Encoder\(\)""").findAll(bare).map { it.groupValues[1] }.toSet()
         val writes = Regex("""([\w.()]*?)\s*\??\.?\s*\bencodeTo(String|Stream|JsonElement|BufferedSink|Sink)\b""").findAll(bare).filterNot { m ->
@@ -65,10 +84,13 @@ class JsonTest {
             "val x = Json.encodeToString(a)", "val mine = Json { }", "val mine = Json(appJson) { }", "with(appJson) { encodeToString(a) }", "val j = Json", "Json\n    .encodeToString(a)",
             "import kotlinx.serialization.json.Json as Other", "other.encodeToStream(s, a, out)", "Json.encodeToJsonElement(a)", "appJson.let { it.encodeToString(a) }",
             "val b64 = appJson\nb64.encodeToString(a)", "import org.json.JSONObject", "android.util.JsonWriter(out)",
+            // A text that looks like a comment, a quote that opens nothing, and templates, which are code.
+            "pick(\"image/*\")\nJson.encodeToString(a)\n/** x */", "pick(\"*/*\")\nJson.encodeToString(a) /* x */", "say(\"\${Json.encodeToString(a)}\")", "say(\"\${f(\"x\", Json.encodeToString(a))}\")",
+            "say(\"\"\"\${Json.encodeToString(a)}\"\"\")", "c == '\"'\nJson.encodeToString(a)\nd == '\"'", "// it's \"\nJson.encodeToString(a) // \"", "say(\"https://x\"); Json.encodeToString(a)",
         )) assertTrue(bad, otherWriters("Vault.kt", bad).isNotEmpty())
         for (good in listOf(
             "appJson.encodeToString(a)", "f(appJson.encodeToString(a))", "f(Base64.getEncoder().encodeToString(a))", "Json.parseToJsonElement(text)", "val b64 = Base64.getEncoder()\nb64.encodeToString(a)", "Base64.getUrlEncoder().withoutPadding().encodeToString(a)",
-            "import kotlinx.serialization.json.Json", "/** [Json] */", "x() // Json.encodeToString(a)", "say(\"Json { }\")",
+            "import kotlinx.serialization.json.Json", "/** [Json] */", "x() // Json.encodeToString(a)", "say(\"Json { }\")", "say(\"\"\"a \"Json { }\" // b\"\"\")", "say(\"/* Json { } */ // \\\" Json { }\")", "/* \" */ x() /* Json { } \" */",
         )) assertEquals(good, emptyList<String>(), otherWriters("Vault.kt", good))
     }
 }

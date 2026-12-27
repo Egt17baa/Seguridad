@@ -17,7 +17,7 @@
 
 - **`java` sigue informativo.** Pasa a `exige` en otro *commit*, cuando la CI dé 5 de 5 en las dos API. Al final, el guion dice en cuántas ha dado BIEN.
 - **La importación lee con el `Json` de la biblioteca,** no con `appJson` (`ImportJson.kt`, `ImportKdf.kt`). Solo lee, y la guarda no le deja escribir.
-- **El volcado nuevo solo lo juzga `java`,** como dice R79. `claves-java` sigue mirando el del final.
+- **Los dos volcados los juzgan `java` y `claves-java`** (B-1 de la revisión; en la primera versión, solo `java`).
 
 **En rojo:** el tope, sin la propiedad; la guarda, con un `Json` propio en `VaultLimits.kt`; `JuicioTest`, mirando solo el último volcado y aceptando cualquier tope; `WorkflowHardeningTest`, sin las cinco pasadas y con el guion que no se para en un fallo. El guion, además, con un `adb` de mentira: ocho casos, con un fallo en medio, sin poder instalar, con un volcado olvidado, sin la línea de las reservas y con un número que no vale.
 
@@ -29,6 +29,18 @@
 | `:app:lintDebug`, `checkLicense`, `checkCrateLicenses`, `checkAssets`, `scripts/check-cabeceras.sh` | Bien |
 
 `nucleo/` no cambia. **Registro:** `r79-android13.txt`, con las tres pasadas.
+
+**Los arreglos de su revisión:**
+
+| Punto | Qué se ha hecho |
+|---|---|
+| B-1 | `claves-java` junta los dos volcados: `sobraEnJava`, con `CLAVES_EN_JAVA` |
+| B-2 | `canario.sh` ya no llama esperado a un `java` en MAL: avisa de que vuelve al director. Sigue informativo |
+| B-3 | La guarda de `JsonTest` reconoce textos y comentarios con una sola expresión y no vacía los que llevan `${`. Llega a un nivel de textos o llaves dentro de la plantilla |
+| I-1 | El guion falla si falta alguno de los dos volcados |
+| I-2 | Una pasada en rojo no cuenta en «BIEN en N de 5», y se dice |
+
+En rojo antes: el de `"image/*"` y el de la plantilla, cada uno por su lado, con la forma anterior de quitar textos y comentarios; `JuicioTest`, mirando solo el último volcado y sin mirar las claves; y `WorkflowHardeningTest`, con el volcado que falta solo dicho. El guion, otra vez con el `adb` de mentira, en cinco tandas. **No se ha repetido el emulador:** `Recorrido.kt` compila en el APK de la variante. Dirigidos: `:app:testCanarioUnitTest`, 15 tests, y `:app:testDebugUnitTest`, 831, 0 fallos en los dos; `check-cabeceras.sh`, bien.
 
 **Textos para el Abogado Digital:** ninguno nuevo.
 

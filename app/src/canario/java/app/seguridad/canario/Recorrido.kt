@@ -142,9 +142,10 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         salida += veredicto("controles", sinVer)
         salida += veredicto("portapapeles", controlDelParcel(enParcel))
         salida += veredicto("cobertura", sinCubrir)
-        salida += veredicto("claves-java", listOfNotNull(contadas("en el volcado", java, "h") { it in CLAVES_EN_JAVA }))
+        val volcados = listOf("tras solo abrir" to javaAlAbrir, "al final" to java)
+        salida += veredicto("claves-java", sobraEnJava(volcados) { it in CLAVES_EN_JAVA })
         salida += veredicto("bloqueada", bloqueada)
-        salida += veredicto("java", sobraEnJava(listOf("tras solo abrir" to javaAlAbrir, "al final" to java)))
+        salida += veredicto("java", sobraEnJava(volcados))
         // Lo que no se juzga (tarea 3.4, mira 3), dicho aparte.
         salida += "En el volcado de Java, de lo demás: ${java.fugas("h") { it !in CLAVES_EN_JAVA && !esDelVeredictoJava(it) }} copias."
     }
