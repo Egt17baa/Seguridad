@@ -37,7 +37,7 @@ Rama local `local/parte-3-k`, desde `edcfe8f8`. Nada subido. Especificación: la
 - **Pendiente, para después de unir:** `importando` en la pantalla (R72, 2). No está hecho.
 - **Corregidas** las dos frases falsas que señaló la revisión, en las secciones de revisión del final.
 
-**Ejecutado hasta la pausa (25-12-2026); la ronda no está cerrada:**
+**Ejecutado al cerrar la ronda** (`jvm-check`, el 27-12-2026, sobre `8859584a`; lo demás, el 25-12-2026, con el mismo código):
 
 | Orden | Resultado |
 |---|---|
@@ -45,7 +45,7 @@ Rama local `local/parte-3-k`, desde `edcfe8f8`. Nada subido. Especificación: la
 | `ApartarTest` con el arreglo y los cambios a propósito | 46 tests, 4 fallos, los de arriba |
 | `:app:testDebugUnitTest` entera | **3431 tests, 0 fallos**, 0 saltados |
 | `:app:assembleDebug` y `:app:lintDebug` | Verde; lint, 0 errores y 12 avisos |
-| `./gradlew -p jvm-check test` entera | **Sin resultado:** la paré a medias por la pausa |
+| `./gradlew -p jvm-check test` entera | **3290 tests, 0 fallos**, 0 saltados |
 | `scripts/check-cabeceras.sh` | Verde |
 
 El emulador queda para la CI de la unión.
