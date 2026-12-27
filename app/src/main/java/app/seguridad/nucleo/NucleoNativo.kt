@@ -166,4 +166,17 @@ internal object NucleoNativo {
 
     /** Makes the next [autoprueba] calls of this process expect case [i] one bit off (-1 undoes it): test-rng only. */
     @JvmStatic external fun probarRomperAutoprueba(i: Int)
+
+    /**
+     * 3.0, part 3, task 3.8: reads the data of a vault of that [version] and writes what it has read, for the differential test
+     * with the oracle. Only in the .so of the JVM tests (test-rng).
+     */
+    @JvmStatic external fun probarJsonLeer(json: ByteArray, version: Int): ByteArray
+
+    /**
+     * Reads the file of a vault, without opening it, as a [Bloque] of ten parts: its format, its numbers (version, memory,
+     * iterations, lanes, last check and revision), the texts of the salt and of the wrapped key and, for the salt, the key and the
+     * data, the code of their Base64 (0 if it is right) and their bytes. Only with test-rng.
+     */
+    @JvmStatic external fun probarJsonArchivo(archivo: ByteArray): ByteArray
 }

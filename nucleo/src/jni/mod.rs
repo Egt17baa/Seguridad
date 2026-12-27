@@ -525,6 +525,9 @@ mod prueba {
     use zeroize::Zeroizing;
 
     use super::{copiar_bytes, entrada, monton};
+    use crate::bloque::{self, Parte};
+    use crate::boveda::json_escribir::escribir_datos;
+    use crate::boveda::json_leer::{leer_archivo, leer_datos};
     use crate::error::Codigo;
     use crate::prim::contrasena::{Uso, codificar};
     use crate::prim::kdf::{Coste, comprobar};
@@ -717,9 +720,88 @@ mod prueba {
         });
     }
 
+    /// Tarea 3.8: lee los datos en claro de una bóveda de esa `version` y escribe lo leído, para el test diferencial con el
+    /// oráculo (`JsonBovedaDiferencialTest`).
+    pub(super) extern "system" fn probar_json_leer<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+        json: JByteArray<'local>,
+        version: jint,
+    ) -> JByteArray<'local> {
+        entrada(&mut env, |env| {
+            let json = copiar_bytes(env, &json)?;
+            let datos = leer_datos(&json, version)?;
+            Ok(env.byte_array_from_slice(&escribir_datos(&datos.prestados())?)?)
+        })
+    }
+
+    /// Tarea 3.8: lee el archivo de una bóveda, sin abrirla, y da sus campos en un bloque: el formato; los números; los textos
+    /// de la sal y de la clave envuelta; y, por cada Base64 (la sal, la clave y los datos), su código y sus bytes.
+    pub(super) extern "system" fn probar_json_archivo<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+        archivo: JByteArray<'local>,
+    ) -> JByteArray<'local> {
+        /// El código de un Base64, o 0; quedarse sin memoria no es suyo y sale de la entrada.
+        fn codigo<T>(r: &Result<T, Codigo>) -> Result<[i64; 1], Codigo> {
+            match r {
+                Ok(_) => Ok([0]),
+                Err(Codigo::SinMemoria) => Err(Codigo::SinMemoria),
+                Err(c) => Ok([c.valor().into()]),
+            }
+        }
+        entrada(&mut env, |env| {
+            let archivo = copiar_bytes(env, &archivo)?;
+            let a = leer_archivo(&archivo)?;
+            let (memoria, pasadas, carriles) = a.kdf;
+            let numeros = [
+                a.version.into(),
+                memoria.into(),
+                pasadas.into(),
+                carriles.into(),
+                a.revisada,
+                a.revision,
+            ];
+            let (sal, envuelta, datos) = (a.sal(), a.envuelta(), a.datos());
+            let codigos = [codigo(&sal)?, codigo(&envuelta)?, codigo(&datos)?];
+            let bloque = bloque::escribir(
+                [
+                    Parte::Bytes(&a.formato),
+                    Parte::Numeros(&numeros),
+                    Parte::Bytes(&a.sal_texto),
+                    Parte::Bytes(&a.envuelta_texto),
+                    Parte::Numeros(&codigos[0]),
+                    Parte::Bytes(sal.as_deref().unwrap_or_default()),
+                    Parte::Numeros(&codigos[1]),
+                    Parte::Bytes(envuelta.as_ref().map_or(&[], |v| v.as_slice())),
+                    Parte::Numeros(&codigos[2]),
+                    Parte::Bytes(datos.as_ref().map_or(&[], |v| v.as_slice())),
+                ]
+                .into_iter(),
+            )?;
+            Ok(env.byte_array_from_slice(&bloque)?)
+        })
+    }
+
     /// Las entradas de prueba, que `registrar` añade solo con `test-rng`.
-    pub(super) fn metodos() -> [NativeMethod<'static>; 10] {
+    pub(super) fn metodos() -> [NativeMethod<'static>; 12] {
         [
+            // SAFETY: (EnvUnowned, JClass, JByteArray, jint) -> JByteArray, estático `([BI)[B`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarJsonLeer"),
+                    jni_str!("([BI)[B"),
+                    probar_json_leer as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass, JByteArray) -> JByteArray, estático `([B)[B`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarJsonArchivo"),
+                    jni_str!("([B)[B"),
+                    probar_json_archivo as *mut c_void,
+                )
+            },
             // SAFETY: (EnvUnowned, JClass, JByteArray, JByteArray, JByteArray, jint) -> JByteArray, estático `([B[B[BI)[B`.
             unsafe {
                 NativeMethod::from_raw_parts(

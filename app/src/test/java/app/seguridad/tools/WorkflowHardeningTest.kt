@@ -992,6 +992,16 @@ class WorkflowHardeningTest {
                 echo "::error::comprobar-so.sh ha rechazado la .so con @nombre, pero no por su marcador: @salida"
                 exit 1
                 fi
+                case "@nombre" in
+                test-rng) entradas="probarJsonLeer probarJsonArchivo" ;;
+                *) entradas="" ;;
+                esac
+                for entrada in @entradas; do
+                if ! grep -q "has the test entry @entrada:" <<< "@salida"; then
+                echo "::error::comprobar-so.sh no ha visto @entrada en la .so con @nombre: @salida"
+                exit 1
+                fi
+                done
                 echo "comprobar-so.sh rechaza la .so con @nombre por su marcador, como debe."
                 done
             """,
