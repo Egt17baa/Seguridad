@@ -637,6 +637,7 @@ mod tests {
 
     /// 64 KiB de historial por entrada, justos.
     #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn sesenta_y_cuatro_kib_de_historial() {
         let mut c = leer(&boveda(&[nota(
             "b",
@@ -762,6 +763,7 @@ mod tests {
 
     /// RT-29: una versión se mide una sola vez, y las que sobran de 20, ninguna.
     #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn cada_version_se_mide_una_vez() {
         let mut c = leer(&boveda(&[
             nota("a", &historial(0..25, 10_000)),
@@ -778,6 +780,7 @@ mod tests {
 
     /// `checkLimitsRejectsTooManyFields`, con sus largos en puntos de código.
     #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn los_limites_de_una_entrada() {
         let con = |campos: &[String]| {
             boveda(&[nota("a", &format!(r#","fields":[{}]"#, campos.join(",")))])
@@ -801,6 +804,7 @@ mod tests {
 
     /// Los 64 KiB de una entrada, justos, sin contar su historial ni la fecha de su contraseña (`anEntryOf143JustUnderTheEntryCap…`).
     #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn sesenta_y_cuatro_kib_por_entrada() {
         let hueco = 64 * 1024 - nota("a", &notas(0)).len();
         let justa = nota("a", &notas(hueco));
@@ -824,6 +828,7 @@ mod tests {
 
     /// `checkLimitsRejectsDeepFolders`, `checkLimitsRejectsCycles` y las repetidas.
     #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn los_limites_de_las_carpetas() {
         let con = |c: &[String]| format!(r#"{{"folders":[{}]}}"#, c.join(","));
         let cadena = |n: usize| {
@@ -869,6 +874,7 @@ mod tests {
 
     /// Las vistas, los colores, el nombre y el orden en que se dicen.
     #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn los_limites_de_lo_demas() {
         let vistas = |n: usize, repetida: bool| {
             let una = |i: usize| {
@@ -919,6 +925,7 @@ mod tests {
     /// Una entrada que ya pasaba de los límites se conserva mientras no cambie más que de sitio. También la que llega entera por
     /// `reemplazarDatosTemporal`: ocupa otro hueco, y solo se sabe que es la misma comparándola.
     #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn la_que_ya_era_grande() {
         let mas = |notas: &str| {
             format!(r#","tags":["x"],"folderId":"c","lastUsedAt":5,"notes":"{notas}""#)
@@ -988,6 +995,7 @@ mod tests {
 
     /// El mismo hueco es la misma entrada aunque haya otra con su id: al buscar por el id saldría la última.
     #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn el_mismo_hueco_con_el_id_repetido() {
         let grande = nota("a", &notas(70_000));
         let c = &mut leer(&boveda(&[grande.clone(), grande.replace('x', "y")]));
@@ -1000,6 +1008,7 @@ mod tests {
 
     /// La bóveda entera se mira siempre, y lo que se conserva también se recorta.
     #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn la_que_se_conserva_se_recorta() {
         let vieja = nota("a", &(notas(70_000) + &historial(0..30, 10)));
         let mut c = leer(&boveda(&[vieja]));
@@ -1017,6 +1026,7 @@ mod tests {
 
     /// Falle la reserva que falle, `SinMemoria`, y el almacén y los dos estados quedan igual. Después, sale bien.
     #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn ajustar_sin_memoria_en_cada_reserva() {
         let completa = concat!(
             r#","username":"u","password":"p","url":"w","notes":"n","seedWords":"s","totp":{"secret":"GE","issuer":"i","account":"c","#,
@@ -1210,11 +1220,12 @@ mod tests {
     /// Las restas dan la vuelta, como en Kotlin. Una normal sería un *panic*, también en la `.so` que se publica.
     #[test]
     fn los_extremos_del_reloj() {
-        let extremos = [i64::MIN, i64::MIN + 1, -1, 0, 1, T0, i64::MAX - 1, i64::MAX];
-        for ahora in extremos {
-            for ultima in extremos {
-                for marca in extremos {
-                    for borrada in extremos {
+        let extremos = [i64::MIN, i64::MAX, T0, 0, -1, 1, i64::MIN + 1, i64::MAX - 1];
+        let extremos = &extremos[..if cfg!(miri) { 3 } else { 8 }];
+        for &ahora in extremos {
+            for &ultima in extremos {
+                for &marca in extremos {
+                    for &borrada in extremos {
                         let mut c = papelera(ultima, false, &[("x", Some(borrada))]);
                         let v = c.vaciar(ahora, marca);
                         let salto = |de: i64| ahora.wrapping_sub(de) > 2 * DIA;
