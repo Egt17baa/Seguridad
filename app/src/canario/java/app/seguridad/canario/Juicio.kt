@@ -53,7 +53,10 @@ internal val AGUJAS: List<Aguja> =
     listOf(KEK, CLAVE_DE_LOS_DATOS, MAESTRA, ADJUNTO, CLAVE_DEL_ADJUNTO, CLAVE_DEL_ADJUNTO_64, SEMILLA, SEMILLA_64, TESTIGO, TESTIGO_DE_LA_FICHA) +
         (0 until ENTRADAS).flatMap { e -> Campo.entries.map { aguja(e, it) } }
 
-/** Una línea del informe del núcleo. [zona]: n, nativa; p, pila; j, de Java; h, el volcado. [dueno]: v, vivo; s, ya suelto; -, no se sabe. */
+/**
+ * Una línea del informe del núcleo. [zona]: n, nativa; p, pila; j, de Java; h, el volcado. [dueno]: v, vivo; s, ya suelto; -, no se
+ * sabe. [parcel]: está como la escribe un `Parcel` de `ClipData`, con lo suyo delante y detrás (`en_un_parcel` de `canario.rs`).
+ */
 internal data class Hallazgo(
     val aguja: Int,
     val forma: Int,
@@ -62,6 +65,7 @@ internal data class Hallazgo(
     val dueno: Char,
     val control: Boolean,
     val cuenta: Int,
+    val parcel: Boolean = false,
 )
 
 /**
@@ -101,9 +105,9 @@ internal fun leerInforme(bytes: ByteArray): Informe {
     }
     require(zonas.sumOf { it.second } == fin[2].toLong()) { "informe que no suma" }
     val hallazgos = vistos.map { c ->
-        require(c.size == 7 && c[2] in listOf("n", "p", "j", "h") && c[4] in listOf("v", "s", "-") && c[5] in listOf("0", "1") && c[1].toInt() in FORMAS.indices) { "informe" }
+        require(c.size == 7 && c[2] in listOf("n", "p", "j", "h") && c[4] in listOf("v", "s", "-") && c[5] in listOf("0", "1", "2") && c[1].toInt() in FORMAS.indices) { "informe" }
         require(c[0].toInt() in NUMEROS) { "informe con una aguja que no existe" }
-        Hallazgo(c[0].toInt(), c[1].toInt(), c[2][0], c[3], c[4][0], c[5] == "1", c[6].toInt())
+        Hallazgo(c[0].toInt(), c[1].toInt(), c[2][0], c[3], c[4][0], c[5] == "1", c[6].toInt(), c[5] == "2")
     }
     return Informe(hallazgos, zonas, fin[1].toLong(), fin[2].toLong(), fin[3].toLong(), fin[4].toLong(), fin[5] == "1").also { require(it.leido > 0) { "informe vacío" } }
 }
@@ -161,12 +165,13 @@ internal fun sinCubrir(paso: String, i: Informe): List<String> =
 /**
  * Lo que sobra en la memoria nativa y en las pilas con la bóveda bloqueada (R68-2): las claves y lo nunca mostrado, en cualquier
  * sitio; lo mostrado, en una pila o en un bloque vivo del núcleo, y en el resto solo si deja más copias que su
- * testigo, forma por forma: una copia nuestra en UTF-8 no se tapa con una del dibujo en UTF-16.
+ * testigo, forma por forma: una copia nuestra en UTF-8 no se tapa con una del dibujo en UTF-16. Las [delPortapapeles] no cuentan.
  */
-internal fun sobraBloqueada(paso: String, i: Informe): List<String> {
+internal fun sobraBloqueada(paso: String, i: Informe, antesDeCopiar: Informe? = null): List<String> {
     val deMas = AGUJAS.filter { it.clase == Clase.MOSTRADA }.flatMap { a ->
         val suTestigo = i.porForma("n", "s-") { it == testigoDe(a) }
-        i.porForma("n", "s-") { it == a }.filter { (forma, n) -> n > (suTestigo[forma] ?: 0) }
+        val copias = i.porForma("n", "s-") { it == a }.mapValues { (forma, n) -> if (a == COPIADA && forma == UTF8) n - delPortapapeles(i, antesDeCopiar) else n }
+        copias.filter { (forma, n) -> n > (suTestigo[forma] ?: 0) }
             .map { (forma, n) -> "${a.nombre} $n en ${FORMAS[forma]}, y su testigo ${suTestigo[forma] ?: 0}" }
     }
     return listOfNotNull(
@@ -176,6 +181,27 @@ internal fun sobraBloqueada(paso: String, i: Informe): List<String> {
         if (deMas.isEmpty()) null else "$paso, mostrado y con más copias que su testigo: ${deMas.joinToString("; ")}",
     )
 }
+
+/** La única que el recorrido lleva al portapapeles. */
+internal val COPIADA = aguja(0, Campo.CONTRASENA)
+
+/**
+ * Las copias que ha dejado Android al pasar [COPIADA] al portapapeles, que se cuentan aparte (R76 del director). Tienen que cumplirlo
+ * todo: ser de lo copiado y en UTF-8; no haber ninguna en [antesDeCopiar], el informe del paso anterior; estar en la memoria nativa,
+ * fuera de las pilas y de todo bloque vivo del núcleo; y llevar alrededor lo que escribe un `Parcel` de `ClipData`. Cualquier otra
+ * es un fallo. Sin [antesDeCopiar] no se ha copiado nada.
+ */
+internal fun delPortapapeles(i: Informe, antesDeCopiar: Informe?): Int {
+    if (antesDeCopiar == null || (antesDeCopiar.porForma("np", "vs-") { it == COPIADA }[UTF8] ?: 0) > 0) return 0
+    return enUnParcel(i, COPIADA)
+}
+
+private fun enUnParcel(i: Informe, a: Aguja): Int =
+    i.hallazgos.filter { it.aguja == a.numero && it.forma == UTF8 && it.zona == 'n' && it.dueno != 'v' && it.parcel }.sumOf { it.cuenta }
+
+/** El control de esa marca: con el [TESTIGO] escrito en un `Parcel` vivo, tiene que salir. Si Android lo escribe de otra forma, falla. */
+internal fun controlDelParcel(i: Informe): List<String> =
+    if (enUnParcel(i, TESTIGO) > 0) emptyList() else listOf("el texto testigo, en un Parcel de ClipData, no sale con su marca")
 
 /** El testigo que se pinta las mismas veces que [mostrada]. */
 private fun testigoDe(mostrada: Aguja) = if (mostrada == aguja(0, Campo.TITULO) || mostrada == aguja(0, Campo.USUARIO)) TESTIGO else TESTIGO_DE_LA_FICHA
@@ -200,6 +226,7 @@ internal val ZONAS = mapOf('n' to "nativas", 'p' to "pilas", 'j' to "Java", 'h' 
 
 /** El nombre de cada forma de `canario.rs`, por su número. */
 private val FORMAS = listOf("bytes", "UTF-8", "UTF-16", "Latin-1")
+private const val UTF8 = 1
 
 /** Un informe en líneas, sin ningún dato: el total y, por aguja, dónde está y cómo está escrita. */
 internal fun lineas(titulo: String, i: Informe): List<String> {
@@ -214,7 +241,7 @@ internal fun lineas(titulo: String, i: Informe): List<String> {
                 's' -> ", bloque que el núcleo ya soltó"
                 else -> ""
             }
-            "${ZONAS[k.zona]} ${h.sumOf { it.cuenta }} (${k.region}, ${FORMAS[k.forma]}$dueno)"
+            "${ZONAS[k.zona]} ${h.sumOf { it.cuenta }} (${k.region}, ${FORMAS[k.forma]}$dueno${if (k.parcel) ", con lo que rodea a un Parcel de ClipData" else ""})"
         }
         "  ${a.nombre}: $donde"
     }

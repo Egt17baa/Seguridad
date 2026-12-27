@@ -7,8 +7,9 @@
 //! - Una **aguja** es un secreto con un número; sus **patrones**, las formas en las que puede estar: los bytes tal cual, UTF-8,
 //!   UTF-16 y Latin-1. Se guardan tapados ([`mascara`]) y sin copia intermedia: así el buscador no se encuentra a sí mismo.
 //! - [`barrer`] lee lo escribible de `/proc/self/maps` por `/proc/self/mem`. Su búfer es fijo, se salta y se borra al acabar.
-//! - Lo que sale es un informe de números, nunca un dato: `aguja forma zona región dueño control cuenta`.
+//! - Lo que sale es un informe de números, nunca un dato: `aguja forma zona región dueño marca cuenta` ([`Marca`]).
 //! - Un **control** es una copia dejada adrede, con [`SELLO`] delante: así se sabe que lo que se ha visto es esa copia y no otra.
+//! - Una copia que ha escrito el portapapeles de Android se reconoce por lo que lleva alrededor ([`en_un_parcel`]; R76 del director).
 //!
 //! **Lo que no ve (límite R-13):** las claves expandidas de AES, las tablas de GHASH, los *pads* de HMAC, los bloques de Argon2id,
 //! los registros y lo que guarda el sistema. Y mide la variante: el gancho toma la dirección de la KEK, así que su pila puede no ser
@@ -507,6 +508,16 @@ fn pagina_de(smaps: impl std::io::BufRead) -> Option<usize> {
     (k.is_power_of_two() && k >= 4).then_some(k * 1024)
 }
 
+/// Qué lleva alrededor una copia: su número va en el informe. No puede ser las dos cosas, porque las dos van justo delante.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Marca {
+    Ninguna = 0,
+    /// Una de control: el [`SELLO_TAPADO`] delante.
+    Control = 1,
+    /// Lo que escribe un `Parcel` de `ClipData`.
+    Parcel = 2,
+}
+
 /// Lo que se ha encontrado, sumado.
 struct Hallazgo {
     aguja: i32,
@@ -515,7 +526,7 @@ struct Hallazgo {
     region: String,
     /// `v`, un bloque vivo del núcleo; `s`, uno que ya soltó; `-`, el anillo no lo sabe.
     dueno: char,
-    control: bool,
+    marca: Marca,
     cuenta: u32,
 }
 
@@ -539,10 +550,9 @@ impl Informe {
         }
     }
 
-    fn sumar(&mut self, p: &Patron, zona: Zona, region: &str, dueno: char, control: bool) {
+    fn sumar(&mut self, p: &Patron, zona: Zona, region: &str, dueno: char, marca: Marca) {
         let mismo = self.hallazgos.iter_mut().find(|h| {
-            (h.aguja, h.forma, h.zona, h.dueno, h.control)
-                == (p.aguja, p.forma, zona, dueno, control)
+            (h.aguja, h.forma, h.zona, h.dueno, h.marca) == (p.aguja, p.forma, zona, dueno, marca)
                 && h.region == region
         });
         if let Some(h) = mismo {
@@ -554,7 +564,7 @@ impl Informe {
                 zona,
                 region: region.to_owned(),
                 dueno,
-                control,
+                marca,
                 cuenta: 1,
             });
         }
@@ -595,7 +605,7 @@ impl Informe {
                 h.zona.letra(),
                 h.region,
                 h.dueno,
-                u8::from(h.control),
+                h.marca as u8,
                 h.cuenta
             );
         }
@@ -638,7 +648,7 @@ fn barrer_tramo(
     }: Trozo,
     bufer: &mut [u8],
     informe: &mut Informe,
-    mut visto: impl FnMut(&mut Informe, usize, &Patron, bool),
+    mut visto: impl FnMut(&mut Informe, usize, &Patron, Marca),
 ) -> Vec<(usize, usize)> {
     let mut fallos: Vec<(usize, usize)> = Vec::new();
     // Pegado, empieza un poco antes, y de ahí solo cuenta lo que cruza: lo demás ya se contó.
@@ -672,7 +682,14 @@ fn barrer_tramo(
             let control = i >= LARGO_SELLO
                 && (0..LARGO_SELLO).all(|k| bufer[i - LARGO_SELLO + k] == sello(k))
                 || i < LARGO_SELLO && con_sello_antes(de, en + i);
-            visto(informe, en + i, p, control);
+            let marca = if control {
+                Marca::Control
+            } else if en_un_parcel(de, en + i, p.largo) {
+                Marca::Parcel
+            } else {
+                Marca::Ninguna
+            };
+            visto(informe, en + i, p, marca);
         });
         informe.leidos += (en + avanza).saturating_sub(en.max(desde)) as u64;
         en += avanza;
@@ -688,6 +705,26 @@ fn con_sello_antes(de: &File, en: usize) -> bool {
     };
     de.read_exact_at(&mut antes[..], desde as u64).is_ok()
         && (0..LARGO_SELLO).all(|k| antes[k] == sello(k))
+}
+
+/// Si la copia de `largo` bytes que empieza en `en` está como la escribe un `Parcel` de `ClipData`, que es como va al portapapeles
+/// (`TextUtils.writeToParcel`, `writeString8` y el `mHtmlText` nulo): delante, un 1 y el largo; detrás, un cero, más ceros hasta un
+/// múltiplo de 4, y el −1 del nulo. Cada número, en 4 bytes *little endian*.
+fn en_un_parcel(de: &File, en: usize, largo: usize) -> bool {
+    let (Some(desde), Ok(n)) = (en.checked_sub(8), u32::try_from(largo)) else {
+        return false;
+    };
+    let ceros = 4 - largo % 4;
+    let mut antes = Zeroizing::new([0u8; 8]);
+    let mut detras = Zeroizing::new([0u8; 8]);
+    de.read_exact_at(&mut antes[..], desde as u64).is_ok()
+        && de
+            .read_exact_at(&mut detras[..ceros + 4], (en + largo) as u64)
+            .is_ok()
+        && antes[..4] == 1u32.to_le_bytes()
+        && antes[4..] == n.to_le_bytes()
+        && detras[..ceros].iter().all(|&b| b == 0)
+        && detras[ceros..ceros + 4] == [0xFF; 4]
 }
 
 /// El barrido de la memoria del proceso. Con la lista llena no hay informe ([`Codigo::SinMemoria`]).
@@ -716,13 +753,13 @@ fn barrer(l: &Lista) -> Result<Informe, Codigo> {
                 trozo,
                 &mut leido[..],
                 &mut informe,
-                |inf, en, p, control| {
+                |inf, en, p, marca| {
                     let dueno = match dueno_canario(en) {
                         Some(true) => 'v',
                         Some(false) => 's',
                         None => '-',
                     };
-                    inf.sumar(p, t.zona, &t.region, dueno, control);
+                    inf.sumar(p, t.zona, &t.region, dueno, marca);
                 },
             ));
         }
@@ -782,8 +819,8 @@ fn barrer_hprof(l: &Lista, ruta: &OsStr) -> Result<Informe, Codigo> {
         },
         &mut leido[..],
         &mut informe,
-        |inf, _, p, control| {
-            inf.sumar(p, Zona::Archivo, "hprof", '-', control);
+        |inf, _, p, marca| {
+            inf.sumar(p, Zona::Archivo, "hprof", '-', marca);
         },
     );
     leido.zeroize();
@@ -1043,7 +1080,7 @@ mod tests {
     fn cuentas(i: &Informe, aguja: i32, control: bool) -> u32 {
         i.hallazgos
             .iter()
-            .filter(|h| h.aguja == aguja && h.control == control)
+            .filter(|h| h.aguja == aguja && (h.marca == Marca::Control) == control)
             .map(|h| h.cuenta)
             .sum()
     }
@@ -1144,7 +1181,7 @@ mod tests {
             en_bloque
                 .hallazgos
                 .iter()
-                .filter(|h| h.control)
+                .filter(|h| h.marca == Marca::Control)
                 .all(|h| h.dueno == 'v'),
             "es del núcleo"
         );
@@ -1155,7 +1192,7 @@ mod tests {
         let nativas = |i: &Informe, control| {
             i.hallazgos
                 .iter()
-                .filter(|h| h.zona == Zona::Nativa && h.control == control)
+                .filter(|h| h.zona == Zona::Nativa && (h.marca == Marca::Control) == control)
                 .map(|h| h.cuenta)
                 .sum::<u32>()
         };
@@ -1209,6 +1246,63 @@ mod tests {
                 "{antes}"
             );
             assert_eq!(informe.leidos, datos.len() as u64);
+        }
+        std::fs::remove_file(ruta).unwrap();
+    }
+
+    /// Lo que rodea a una copia en un `Parcel` de `ClipData`, con cada relleno posible. Con un byte distinto, o sin sitio, ya no lo es.
+    #[test]
+    #[cfg_attr(miri, ignore = "Miri no lee archivos con el aislamiento puesto")]
+    fn la_marca_de_un_parcel() {
+        let ruta = std::env::temp_dir().join(format!("canario-c-{}", std::process::id()));
+        for largo in 21..=24u32 {
+            let texto = &unidades(8)[..largo as usize];
+            let mut l = Lista::nueva();
+            l.apuntar_texto(9, texto).unwrap();
+            let mut parcel = 1u32.to_le_bytes().to_vec();
+            parcel.extend(largo.to_le_bytes());
+            parcel.extend(texto.iter().map(|u| u.to_le_bytes()[0]));
+            let relleno = [4, 3, 2, 1][largo as usize % 4];
+            parcel.extend(std::iter::repeat_n(0, relleno));
+            parcel.extend([0xFF; 4]);
+            assert_eq!(parcel.len() % 4, 0, "{largo}");
+            let marcas = |datos: &[u8]| {
+                std::fs::write(&ruta, datos).unwrap();
+                let f = File::open(&ruta).unwrap();
+                let trozo = Trozo {
+                    desde: 0,
+                    hasta: datos.len(),
+                    pegado: false,
+                };
+                let mut informe = Informe::nuevo();
+                let b = Buscador::nuevo(&l);
+                barrer_tramo(&b, &f, trozo, &mut [0; 64], &mut informe, |i, _, p, m| {
+                    i.sumar(p, Zona::Archivo, "x", '-', m);
+                });
+                let vistas: Vec<_> = informe
+                    .hallazgos
+                    .iter()
+                    .map(|h| (h.marca, h.cuenta))
+                    .collect();
+                (vistas, informe.texto())
+            };
+            // En cualquier sitio, también a caballo entre dos lecturas.
+            for antes in 0..90 {
+                let mut datos = vec![7u8; antes];
+                datos.extend(&parcel);
+                datos.extend([7; 20]);
+                let (vistas, texto) = marcas(&datos);
+                assert_eq!(vistas, [(Marca::Parcel, 1)], "{largo} {antes}");
+                assert!(texto.starts_with("9 1 h x - 2 1\n"), "{texto}");
+            }
+            let del_texto = 8..8 + largo as usize;
+            for i in (0..parcel.len()).filter(|i| !del_texto.contains(i)) {
+                let mut otro = parcel.clone();
+                otro[i] ^= 1;
+                assert_eq!(marcas(&otro).0, [(Marca::Ninguna, 1)], "{largo} {i}");
+            }
+            assert_eq!(marcas(&parcel[1..]).0, [(Marca::Ninguna, 1)]);
+            assert_eq!(marcas(&parcel[..parcel.len() - 1]).0, [(Marca::Ninguna, 1)]);
         }
         std::fs::remove_file(ruta).unwrap();
     }
