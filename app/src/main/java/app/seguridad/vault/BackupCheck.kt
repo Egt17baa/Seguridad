@@ -135,6 +135,8 @@ suspend fun checkBackup(
             // The tag as read: never the one the upgrade makes for a copy of before 2.0, which has none (withBackupChecked).
             vaultTag = opened.read.vaultTag,
         )
+    } catch (e: OutOfMemoryError) {
+        throw CryptoFailure(COPY_NO_MEMORY) // 3.0, task 3.2: anywhere else too, the derivation among them. It only reads.
     } finally {
         key?.fill(0)
         dir?.let { d -> withContext(NonCancellable) { withContext(io) { endRun(d) } } }

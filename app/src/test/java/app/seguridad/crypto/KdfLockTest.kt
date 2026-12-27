@@ -186,4 +186,23 @@ class KdfLockTest {
         assertFalse(KdfLock.isLocked)
         s.cancel()
     }
+
+    /** 3.0, task 3.2: made, and it cannot come back: the caller never gets it, so [KdfLock] wipes it; and the lock goes. */
+    @Test fun laClaveDerivadaSeBorraSiNoSePuedeDevolver() = runBlocking {
+        fun clave() = ByteArray(32) { 7 }
+        val (sola, enPar, dentro, dicha) = List(4) { clave() }
+        val formas = listOf<Pair<ByteArray, suspend (FallaAlVolver) -> Any?>>(
+            sola to { d -> KdfLock.derive(d) { d.en = 1; sola } },
+            enPar to { d -> KdfLock.derive(d) { d.en = 1; "x" to enPar } },
+            dentro to { d -> KdfLock.derive(d) { d.en = 1; object : ConClave { override val clave = dentro } } },
+            dicha to { d -> KdfLock.derive(d, { l: List<ByteArray> -> l.forEach { it.fill(0) } }) { d.en = 1; listOf(dicha) } },
+        )
+        for ((clave, f) in formas) {
+            val e = runCatching { f(FallaAlVolver()) }.exceptionOrNull()
+            assertTrue("not handed back", e != null)
+            assertTrue("wiped", clave.all { it == 0.toByte() })
+            assertFalse(KdfLock.isLocked)
+        }
+        assertTrue("handed back, it stays", KdfLock.derive(Dispatchers.Default) { clave() }.all { it == 7.toByte() })
+    }
 }

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.imports
 
+import app.seguridad.crypto.CryptoFailure
+import app.seguridad.nucleo.Sabido
 import app.seguridad.vault.CopyResult
 import kotlinx.coroutines.CancellationException
 
@@ -18,7 +20,8 @@ sealed interface ImportOutcome {
 
     /**
      * The copy was made ([where]), but saving the import threw. That is almost always a full disk, with nothing saved;
-     * see [ImportFlow]. [message] is the fixed [IMPORT_SAVE_FAILED], never what the exception said.
+     * see [ImportFlow]. [message] is the fixed [IMPORT_SAVE_FAILED], never what the exception said, or one of the store's three
+     * fixed texts of running out of memory (3.0, task 3.2).
      */
     data class SaveFailed(val where: String, val message: String = IMPORT_SAVE_FAILED) : ImportOutcome
 }
@@ -54,7 +57,8 @@ class ImportFlow(val copy: suspend () -> CopyResult, val apply: suspend () -> Ap
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return ImportOutcome.SaveFailed(where) // Never what the exception said.
+            val fijo = e.message?.takeIf { e is CryptoFailure && it in SIN_MEMORIA_AL_GUARDAR }
+            return if (fijo != null) ImportOutcome.SaveFailed(where, fijo) else ImportOutcome.SaveFailed(where) // Never what the exception said.
         }
         return when (val r = applied) {
             is ApplyResult.Done -> ImportOutcome.Imported(r, where)
@@ -62,3 +66,6 @@ class ImportFlow(val copy: suspend () -> CopyResult, val apply: suspend () -> Ap
         }
     }
 }
+
+/** 3.0, task 3.2: what [app.seguridad.vault.VaultStore.applyImport] says without memory: nothing written, saved, or not known. */
+private val SIN_MEMORIA_AL_GUARDAR = setOf(IMPORT_NO_MEMORY, Sabido.GUARDADO.frase, Sabido.NO_SE_SABE.frase)

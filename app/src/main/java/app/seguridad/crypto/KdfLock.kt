@@ -55,8 +55,33 @@ object KdfLock {
      * derivations nor the ones still made with Bouncy Castle can be interrupted), and what it made is returned to the
      * caller all the same, so a key it derives always reaches the code that wipes it (BOV-3).
      */
-    suspend fun <T> derive(context: CoroutineContext, block: () -> T): T =
-        mutex.withLock { withContext(NonCancellable) { withContext(context) { block() } } }
+    suspend fun <T> derive(context: CoroutineContext, block: () -> T): T = derive(context, ::borraLaClave, block)
+
+    /**
+     * [derive] with what wipes the result ([borrar]) when [block] made it and it cannot be handed back (no memory on the way,
+     * 3.0, task 3.2): the caller never gets it, so nobody else could.
+     */
+    suspend fun <T> derive(context: CoroutineContext, borrar: (T) -> Unit, block: () -> T): T {
+        var hecho: Result<T>? = null
+        try {
+            return mutex.withLock { withContext(NonCancellable) { withContext(context) { block().also { hecho = Result.success(it) } } } }
+        } catch (e: Throwable) {
+            hecho?.onSuccess(borrar)
+            throw e
+        }
+    }
+
+    /** The [derive] of who does not say how: a key by itself, or in the pair or the [ConClave] that holds it. */
+    private fun borraLaClave(hecho: Any?) {
+        when (hecho) {
+            is ByteArray -> hecho.fill(0)
+            is Pair<*, *> -> {
+                borraLaClave(hecho.first)
+                borraLaClave(hecho.second)
+            }
+            is ConClave -> hecho.clave.fill(0)
+        }
+    }
 
     /**
      * [derive] for code that is not suspending and already runs off the main thread (`FileCrypto.kt`, which streams
@@ -72,6 +97,11 @@ object KdfLock {
         check(!isMainThread()) { "A key derivation must not wait on the main thread" }
         return runBlocking { derive(EmptyCoroutineContext, block) }
     }
+}
+
+/** What a derivation makes with a data key inside: [KdfLock.derive] wipes it if it cannot be handed back (3.0, task 3.2). */
+internal interface ConClave {
+    val clave: ByteArray
 }
 
 /**

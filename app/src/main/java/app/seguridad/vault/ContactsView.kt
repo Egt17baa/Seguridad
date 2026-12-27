@@ -207,9 +207,11 @@ private fun savedAsNewFooter(viaQr: Boolean): String = (if (viaQr) {
  * de cifrado ([CardCheck.SharedKem], cuyo aviso pide comparar las dos). Con [CardCheck.NameIsMine], solo la del contacto
  * que además se llama así ([CardCheck.NameIsMine.alsoContact], revisión final de la 2.1.2, B2-2), nunca la de mi
  * identidad (no es la persona con quien comparar la huella). `null` con los demás resultados, o si la entrada no se lee.
- * Las huellas son públicas.
+ * Las huellas son públicas. Sin memoria, [CryptoFailure] con [PK_NOW_NOT], nunca `null`.
  */
-fun savedFingerprint(check: CardCheck): String? = try {
+fun savedFingerprint(check: CardCheck): String? = sinMemoria(PK_NOW_NOT) { huellaGuardada(check) }
+
+private fun huellaGuardada(check: CardCheck): String? = try {
     when (check) {
         is CardCheck.KeysChanged -> cardFingerprint(check.entry.contactCard())
         is CardCheck.SharedKem ->
@@ -219,6 +221,7 @@ fun savedFingerprint(check: CardCheck): String? = try {
         is CardCheck.New, is CardCheck.Same, is CardCheck.UnreadableNamesake -> null
     }
 } catch (e: CryptoFailure) {
+    if (e.message == PK_NOW_NOT) throw e
     null
 }
 
@@ -432,11 +435,13 @@ class MyCard(val bytes: ByteArray, val text: String, val qrText: String, val fin
 /**
  * La tarjeta de esta identidad, con el nombre que ella se ha puesto (`username`; vacío si no se ha puesto ninguno, y
  * quien la recibe escribe el suyo). Abre la identidad y la cierra antes de volver. Lanza [CryptoFailure] si la entrada no
- * es una identidad o el nombre no vale.
+ * es una identidad o el nombre no vale, y con [PK_NOW_NOT] si no hay memoria o sitio en el núcleo.
  */
-fun VaultEntry.myCard(): MyCard = openIdentity().use { id ->
-    val bytes = id.cardBytes(username)
-    MyCard(bytes, cardText(bytes), cardQr(bytes), fingerprint(id.edPublic, id.kemPublic))
+fun VaultEntry.myCard(): MyCard = sinMemoria(PK_NOW_NOT) {
+    openIdentity().use { id ->
+        val bytes = id.cardBytes(username)
+        MyCard(bytes, cardText(bytes), cardQr(bytes), fingerprint(id.edPublic, id.kemPublic))
+    }
 }
 
 // ---- La lista de contactos ----
