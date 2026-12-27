@@ -140,3 +140,16 @@ Tres pasadas en Android 13, con reservas y con la marca nueva. De 289 a 360 s, c
 Se cuentan aparte, y `bloqueada` no las da como fallo. Sigue en rojo por lo de siempre.
 
 Que esta copia venga del portapapeles queda visto. **De las de antes no se sabe,** porque entonces no se miraba lo que las rodea.
+
+### R79: sin reservas en la app, y dos volcados de Java (27-12-2026)
+
+La propiedad está ya en `core/Json.kt`. Tres pasadas seguidas de `canario.sh … 3`, en Android 13, sin KVM y en el contenedor. **Aquí la copia de Java casi no salía ni con reservas: la prueba que cuenta es la de la CI.**
+
+| Volcado de Java | Nunca mostrado y claves | Lo demás, que no se juzga |
+|---|---|---|
+| Tras abrir y bloquear sin más | 0, 3 de 3 | 0 |
+| Al final, con la bóveda bloqueada | 0, 3 de 3 | 8 copias de lo mostrado |
+
+- `java` da BIEN 3 de 3, y también los seis exigidos. `bloqueada` sigue en rojo por la copia nativa de abrir y la clave de los datos en las pilas.
+- El volcado de más no cambia lo que se ve después: tras abrir hay de 23 a 46 copias nativas, dentro de lo de otras tandas (de 0 a 46). Sí se leen unos 14 MiB más en cada barrido.
+- **Tiempo:** De 302 a 388 s por pasada en el contenedor, con otras tareas compilando. En la CI, sin medir con el volcado de más.

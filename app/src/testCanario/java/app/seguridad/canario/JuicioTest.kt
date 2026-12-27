@@ -171,6 +171,26 @@ class JuicioTest {
         assertEquals(AGUJAS.filter { it.clase == Clase.NUNCA_MOSTRADA } + CLAVE_DEL_ADJUNTO_64, AGUJAS.filter(::esDelVeredictoJava).sortedBy { it == CLAVE_DEL_ADJUNTO_64 })
     }
 
+    /** R79: cuenta lo que haya en cualquiera de los dos volcados, y dice en cuál. */
+    @Test
+    fun losDosVolcadosDeJava() {
+        val limpio = informe("12 1 h hprof - 0 7", "5 0 h hprof - 0 1", "22 1 h hprof - 1 1")
+        val sucio = informe("22 1 h hprof - 0 1", "8 1 h hprof - 0 2")
+        fun sobra(alAbrir: Informe, alFinal: Informe) = sobraEnJava(listOf("tras solo abrir" to alAbrir, "al final" to alFinal))
+        assertEquals(emptyList<String>(), sobra(limpio, limpio))
+        assertEquals(listOf("en el volcado, tras solo abrir: 3 (semilla de la identidad, en Base64 2, contraseña de la entrada 2 1)"), sobra(sucio, limpio))
+        assertEquals(1, sobra(limpio, sucio).single().count { it == ':' })
+        assertTrue(sobra(limpio, sucio).single().startsWith("en el volcado, al final: 3 "))
+        assertEquals(2, sobra(sucio, sucio).size)
+    }
+
+    /** Con reservas, el recorrido no da un resultado. Que `core/Json.kt` las quite lo mira JsonTest. */
+    @Test
+    fun conReservasNoHayResultado() {
+        assertEquals("Reservas de kotlinx.serialization: ninguna.", sinReservas(0))
+        for (tope in listOf(1, 2 * 1024 * 1024)) assertThrows(IllegalStateException::class.java) { sinReservas(tope) }
+    }
+
     @Test
     fun leerMasVecesNoPuedeSubirLaCuenta() {
         val antes = informe("7 0 n x - 0 2", "7 0 j y - 0 1", "3 1 n x - 0 1")
