@@ -305,6 +305,13 @@ class VaultStore(
         }
     }
 
+    /**
+     * 3.0, task 3.2 (R64, D-3): whether the last import ([replace]) wrote the vault file. Only [replace] writes it, and only
+     * AppContainer.newVaultLocked reads it, so a new vault already written, or that may be, is never deleted.
+     */
+    @Volatile internal var importada: Escrito = Escrito.NO
+        private set
+
     private val mutex = Mutex()
 
     private var vault: VaultFile? = null
@@ -511,19 +518,27 @@ class VaultStore(
      */
     private suspend fun <T> derive(block: () -> T): T = KdfLock.derive(compute, block)
 
-    /** [written] runs right after the write, still on [io]: a failure as this comes back does not hide that the file is there (CR-3). */
-    private suspend fun save(v: VaultFile, written: () -> Unit = {}) = withContext(io) {
-        writeFile(file, VaultCrypto.encodeFile(v))
+    /**
+     * [empieza] runs right before the write and [written] right after it, still on [io]: a failure as this comes back does not
+     * hide that the file is there (CR-3). 3.0, task 3.2: the text is made before [empieza], so running out of memory making it is
+     * known to have written nothing.
+     */
+    private suspend fun save(v: VaultFile, empieza: () -> Unit = {}, written: () -> Unit = {}) = withContext(io) {
+        val texto = VaultCrypto.encodeFile(v)
+        empieza()
+        writeFile(file, texto)
         written()
     }
 
     /**
      * [save] for bookkeeping only (the last master check): the file keeps the time of the last change the user made, which
-     * [lastChangeSavedAt] gives. If the time cannot be set back, the worst is one more copy. [written] as in [save].
+     * [lastChangeSavedAt] gives. If the time cannot be set back, the worst is one more copy. [empieza] and [written] as in [save].
      */
-    private suspend fun saveBookkeeping(v: VaultFile, written: () -> Unit = {}) = withContext(io) {
+    private suspend fun saveBookkeeping(v: VaultFile, empieza: () -> Unit = {}, written: () -> Unit = {}) = withContext(io) {
         val changedAt = file.lastModified()
-        writeFile(file, VaultCrypto.encodeFile(v))
+        val texto = VaultCrypto.encodeFile(v)
+        empieza()
+        writeFile(file, texto)
         written()
         if (changedAt > 0) file.setLastModified(changedAt)
     }
@@ -1726,6 +1741,7 @@ class VaultStore(
         vacia: Boolean,
         newTag: Boolean = false,
     ): Boolean = mutex.withLock {
+        importada = Escrito.NO
         // R72, 1: one found, made, opened or imported while the copy was read is not what this import was asked to replace.
         if (vacia && vault != null) throw CryptoFailure(REPLACE_NEEDS_OPEN)
         // 3.0, task 3.1: only with no vault known («Crea tu bóveda») is the disk read, again since [checkCanReplace]. With one
@@ -1798,9 +1814,20 @@ class VaultStore(
                     withContext(io) { moved = moveIn(refs.mapTo(HashSet()) { it.id }, backup.first.attachments, backup.second) }
                 }
                 try {
-                    save(checked) { written = true }
+                    save(
+                        checked,
+                        empieza = { importada = Escrito.NO_SE_SABE },
+                        written = {
+                            written = true
+                            importada = Escrito.SI
+                        },
+                    )
                 } catch (e: Throwable) {
-                    if (!written) throw e // Else it is saved: the import goes on (CR-3).
+                    if (!written) { // Else it is saved: the import goes on (CR-3).
+                        // The rename is the last thing of the write that can fail with an [Exception] (AtomicFile.kt).
+                        if (e is Exception) importada = Escrito.NO
+                        throw e
+                    }
                 }
                 changed()
                 // Before the clock's mark (CR-5): from here the vault in memory is the one on disk.
@@ -1817,6 +1844,8 @@ class VaultStore(
                     key.fill(0)
                     returnMoved(moved)
                     prepared?.let { undo(it) }
+                    // 3.0, task 3.2 (R64, D-3): it may be there, and there was none before. Without its header, [unlock] reads it.
+                    if (importada == Escrito.NO_SE_SABE && vault == null) synchronized(opening) { _state.value = VaultState.Locked }
                 } else if (!open) {
                     importedNotOpened(checked, key)
                 }
@@ -2008,6 +2037,9 @@ private const val BAD_MARK = ".bad-"
 
 /** Most names tried for what is set aside at one time ([VaultStore]): when none can be told to be free, it cannot be done. */
 private const val APARTADOS_MAX = 100
+
+/** 3.0, task 3.2: whether a write of the vault file did it: no, yes, or it is not known (it failed once started). */
+internal enum class Escrito { NO, SI, NO_SE_SABE }
 
 /** 3.0, task 3.1: what [VaultStore.leerDelDisco] found. */
 private sealed interface EnDisco {

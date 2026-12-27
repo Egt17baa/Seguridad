@@ -4,6 +4,7 @@ package app.seguridad
 
 import app.seguridad.settings.oneTarget
 import app.seguridad.settings.autoBackupUri
+import app.seguridad.core.writeTextAtomically
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.vault.AutoBackupResult
 import app.seguridad.vault.BackupSchedule
@@ -16,6 +17,8 @@ import app.seguridad.vault.EntryType
 import app.seguridad.vault.VaultDeletion
 import app.seguridad.vault.deletionText
 import app.seguridad.vault.VAULT_IMPORT_NEW_DONE
+import app.seguridad.vault.VAULT_NO_MEMORY
+import app.seguridad.vault.VaultCrypto
 import app.seguridad.vault.PRIMARY_VAULT_ID
 import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultState
@@ -28,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -41,6 +45,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -823,6 +828,119 @@ class AppContainerVaultsTest {
         assertFails<CryptoFailure> { c.importAsNewVault(ByteArrayInputStream(copy), masterB.toCharArray(), "X") }
         assertEquals(3, c.registry.vaults.value.size)
         assertEquals(first, c.activeVaultId)
+    }
+
+    /** The first vault, open, with a note and its attachment; a copy of it. */
+    private suspend fun conCopia(c: AppContainer): ByteArray {
+        c.settings.load()
+        c.vault.load()
+        c.vault.create(masterA.toCharArray(), name = "Uno")
+        c.vault.upsert(note("n1"))
+        assertTrue(c.vault.addAttachment("n1", ByteArrayInputStream(ByteArray(10) { 3 }), "a.bin"))
+        return ByteArrayOutputStream().also { assertTrue(c.vault.exportBackup(it)) }.toByteArray()
+    }
+
+    /** The files of the vaults made after the first one. */
+    private fun nuevas() = File(tmp.root, "vaults").walkTopDown().filter { it.name == "vault.bin" }.toList()
+
+    private fun esDeUnaNueva(f: File) = f.absoluteFile.startsWith(File(tmp.root, "vaults").absoluteFile)
+
+    /**
+     * 3.0, task 3.2 (R64, D-3): imported and written, and then there is no memory to open it. [VAULT_NO_MEMORY] says the vault
+     * is still saved, so it is: on the list, shown and locked, and it opens later with its attachment.
+     */
+    @Test fun importarComoNuevaSinMemoriaAlAbrirSeQuedaCerrada() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        val copy = conCopia(c)
+        VaultCrypto.beforeDecode = { if (nuevas().isNotEmpty()) throw OutOfMemoryError() }
+        try {
+            val e = runCatching { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "") }.exceptionOrNull()
+            assertTrue("$e", e is CryptoFailure)
+            assertEquals(VAULT_NO_MEMORY, e!!.message)
+        } finally {
+            VaultCrypto.beforeDecode = {}
+        }
+        assertEquals("on the list", 2, c.registry.vaults.value.size)
+        assertEquals("shown", c.registry.vaults.value.last().id, c.activeVaultId)
+        assertEquals(VaultState.Locked, c.vault.state.value)
+        c.vault.unlock(masterA.toCharArray())
+        val adjunto = c.vault.data().entries.single { it.id == "n1" }.attachments.single()
+        assertArrayEquals(ByteArray(10) { 3 }, c.vault.openAttachment("n1", adjunto.id))
+    }
+
+    /**
+     * 3.0, task 3.2 (R64, D-3): the write of the imported vault fails and nobody knows whether the file is there. It stays on
+     * the list, locked, and the vault of before stays shown and open. Without starting again: with the file, it opens;
+     * without it, opening it says there is none and the slot can be deleted. Its attachments, from task 3.13 (CR-6).
+     */
+    @Test fun importarComoNuevaEnLaDudaSeQueda() = runTest {
+        for (escrito in listOf(true, false)) {
+            val root = tmp.newFolder("duda-$escrito")
+            val vaults = File(root, "vaults").absoluteFile
+            val c = AppContainer(
+                root, File(root, "cache"), appVersion = "test", appScope = backgroundScope,
+                vaultWriteFile = { f, text ->
+                    val nueva = f.absoluteFile.startsWith(vaults)
+                    if (!nueva || escrito) f.writeTextAtomically(text)
+                    if (nueva) throw OutOfMemoryError()
+                },
+            )
+            val copy = conCopia(c)
+            assertFails<Throwable> { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "") }
+            assertEquals("escrito $escrito: on the list", 2, c.registry.vaults.value.size)
+            assertEquals("escrito $escrito: the one of before is still shown", PRIMARY_VAULT_ID, c.activeVaultId)
+            assertTrue("escrito $escrito: and open", c.vault.unlocked())
+            val id = c.registry.vaults.value.last().id
+            c.switchTo(id)
+            assertEquals("escrito $escrito", VaultState.Locked, c.vault.state.value)
+            c.vault.unlock(masterA.toCharArray())
+            if (escrito) {
+                assertTrue(c.vault.data().entries.any { it.id == "n1" })
+            } else {
+                assertEquals(VaultState.NoVault, c.vault.state.value)
+                assertEquals(VaultDeletion.DELETED, c.deleteVault(id, charArrayOf(), ""))
+                assertEquals(listOf(PRIMARY_VAULT_ID), c.registry.vaults.value.map { it.id })
+            }
+        }
+    }
+
+    /** 3.0, task 3.2: a full disk is no doubt, the file is not there: nothing is left of the new vault, as always. */
+    @Test fun importarComoNuevaConElDiscoLlenoNoDejaNada() = runTest {
+        val c = AppContainer(
+            tmp.root, cache, appVersion = "test", appScope = backgroundScope,
+            vaultWriteFile = { f, text -> if (esDeUnaNueva(f)) throw IOException("lleno") else f.writeTextAtomically(text) },
+        )
+        val copy = conCopia(c)
+        assertFails<IOException> { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "") }
+        assertSoloLaPrimera(c)
+        assertTrue("never locked by the attempt", c.vault.unlocked())
+    }
+
+    /** 3.0, task 3.2: making an empty vault is undone as always: not written, in doubt, or written. */
+    @Test fun crearUnaNuevaQueFallaNoDejaNada() = runTest {
+        var falla: (File, String) -> Unit = { _, _ -> }
+        val c = AppContainer(
+            tmp.root, cache, appVersion = "test", appScope = backgroundScope,
+            vaultWriteFile = { f, text -> if (esDeUnaNueva(f)) falla(f, text) else f.writeTextAtomically(text) },
+        )
+        conCopia(c)
+        val fallos = listOf<(File, String) -> Unit>(
+            { _, _ -> throw IOException("lleno") },
+            { _, _ -> throw OutOfMemoryError() },
+            { f, text -> f.writeTextAtomically(text); throw OutOfMemoryError() },
+        )
+        for (f in fallos) {
+            falla = f
+            assertFails<Exception> { c.createVault("Dos", masterB.toCharArray()) }
+            assertSoloLaPrimera(c)
+            c.vault.unlock(masterA.toCharArray())
+        }
+    }
+
+    private fun assertSoloLaPrimera(c: AppContainer) {
+        assertEquals(listOf(PRIMARY_VAULT_ID), c.registry.vaults.value.map { it.id })
+        assertEquals(PRIMARY_VAULT_ID, c.activeVaultId)
+        assertEquals("no file of the new one", emptyList<File>(), nuevas())
     }
 
     /**

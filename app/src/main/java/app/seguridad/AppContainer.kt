@@ -3,8 +3,10 @@
 package app.seguridad
 
 import app.seguridad.core.MemoryPlaceStore
+import app.seguridad.core.writeTextAtomically
 import app.seguridad.vault.masterChangedInOtherVaultText
 import app.seguridad.vault.KDF_COST_KEPT
+import app.seguridad.vault.Escrito
 import app.seguridad.vault.VaultLimitExceeded
 import app.seguridad.vault.VAULT_NEW_NEEDS_OPEN
 import app.seguridad.vault.VAULT_FAILED
@@ -156,6 +158,8 @@ class AppContainer(
     private val vaultNow: () -> Long = System::currentTimeMillis,
     /** The Argon2id that wraps a vault's key again after its master opens it ([VaultStore]'s kekDerive); only tests change it. */
     private val vaultKekDerive: app.seguridad.vault.KekDerive = app.seguridad.vault.EXISTING_DERIVE,
+    /** Writes a vault's file ([VaultStore]'s writeFile); only tests change it. */
+    private val vaultWriteFile: (File, String) -> Unit = { f, text -> f.writeTextAtomically(text) },
 ) {
     val settings = SettingsStore(File(filesDir, SETTINGS_FILE), settingsIo)
 
@@ -470,6 +474,7 @@ class AppContainer(
             // Branch review, row 45: the vault opened with the cost it had (no memory to raise it), said once.
             onCostKept = { vaultsNotices.post(KDF_COST_KEPT) },
             kekDerive = vaultKekDerive,
+            writeFile = vaultWriteFile,
         )
 
         /**
@@ -638,11 +643,13 @@ class AppContainer(
      * copy's; if the app is left while [VaultStore.unlock] runs, the copy's name stays (rename finds it locked). The
      * screen always passes "". Returns its id. The copy is checked and saved in the new vault's
      * folder first, with the vault open before still the active one (review I-2): a wrong password or a damaged copy
-     * throws (the exception says why), leaves nothing of the new vault and the vault of before as it was, open or not.
+     * throws (the exception says why), leaves nothing of the new vault and the vault of before as it was, open or not. 3.0,
+     * task 3.2 (R64, D-3): once its file is written, or may be, a failure leaves the new vault on the list, locked.
      * Only then is the vault open before locked and the new one opened with [master] (a second key derivation).
      */
     suspend fun importAsNewVault(input: InputStream, master: CharArray, name: String): String = newVault(
         name,
+        conserva = true,
         // Not the active one yet: its gate keeps it locked, so the vault open now stays open while the copy is checked.
         before = { store ->
             store.load()
@@ -707,6 +714,7 @@ class AppContainer(
      */
     private suspend fun newVault(
         name: String,
+        conserva: Boolean = false,
         before: suspend (VaultStore) -> Unit = {},
         made: suspend (VaultStore) -> Unit,
     ): String {
@@ -715,13 +723,17 @@ class AppContainer(
         // seen at the end too; one before this read has already locked the vault of before, and canAddVault refuses as
         // always.
         val leavesAtStart = leaves.get()
-        return changingVaults.withLock { newVaultLocked(name, leavesAtStart, before, made) }
+        return changingVaults.withLock { newVaultLocked(name, leavesAtStart, conserva, before, made) }
     }
 
-    /** The body of [newVault], under [changingVaults]; [leavesAtStart] was read before the mutex (CR-1). */
+    /**
+     * The body of [newVault], under [changingVaults]; [leavesAtStart] was read before the mutex (CR-1). [conserva] (only
+     * [importAsNewVault]): a vault already written, or that may be, stays ([quedaCerrada]); an empty one just made is undone.
+     */
     private suspend fun newVaultLocked(
         name: String,
         leavesAtStart: Int,
+        conserva: Boolean,
         before: suspend (VaultStore) -> Unit,
         made: suspend (VaultStore) -> Unit,
     ): String {
@@ -737,10 +749,27 @@ class AppContainer(
             made(store)
             if (leaves.get() != leavesAtStart) store.lock(LockReason.LEFT_APP)
         } catch (e: Throwable) {
-            withContext(NonCancellable) { dropVault(info.id, previous) }
+            withContext(NonCancellable) {
+                if (conserva && store.importada != Escrito.NO) quedaCerrada(store, previous, leavesAtStart) else dropVault(info.id, previous)
+            }
             throw e
         }
         return info.id
+    }
+
+    /**
+     * 3.0, task 3.2 (R64, D-3): [store], a new vault written, or that may be, is not deleted: it stays on the list, locked. If
+     * the switch to it was not done, the one of before ([previous]) goes on as the active one.
+     */
+    private suspend fun quedaCerrada(store: VaultStore, previous: String, leavesAtStart: Int) {
+        store.lock(if (leaves.get() != leavesAtStart) LockReason.LEFT_APP else LockReason.MANUAL)
+        if (_activeVault.value !== store) {
+            try {
+                switchTo(previous)
+            } catch (e: Exception) {
+                // As in [dropVault].
+            }
+        }
     }
 
     /**

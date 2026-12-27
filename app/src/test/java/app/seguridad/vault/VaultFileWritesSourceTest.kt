@@ -34,7 +34,10 @@ class VaultFileWritesSourceTest {
             if (otherWrites.containsMatchIn(line)) out += "another write: $line"
             if (!Regex("""\bwriteFile\b""").containsMatchIn(line) || line.startsWith("private val writeFile:")) continue
             writers += lines.subList(0, i).last { Regex("""\bfun\b""").containsMatchIn(it) }.substringAfter("fun ").substringBefore("(")
-            if (line != "writeFile(file, VaultCrypto.encodeFile(v))") out += "not the known write: $line"
+            if (line != "writeFile(file, texto)") out += "not the known write: $line"
+            // 3.0, task 3.2: nothing between the two notices and the write, and the text made before both.
+            val alrededor = lines.subList(maxOf(0, i - 2), i) + lines.getOrElse(i + 1) { "" }
+            if (alrededor != listOf("val texto = VaultCrypto.encodeFile(v)", "empieza()", "written()")) out += "around the write: $alrededor"
         }
         if (writers != listOf("save", "saveBookkeeping")) out += "writers: $writers"
         return out
@@ -46,14 +49,18 @@ class VaultFileWritesSourceTest {
 
     /** The rule sees each way of breaking it, on the real code changed in one place. */
     @Test fun theRuleSeesEachWayOfBreakingIt() {
-        val write = "        writeFile(file, VaultCrypto.encodeFile(v))\n"
+        val write = "        val texto = VaultCrypto.encodeFile(v)\n        empieza()\n        writeFile(file, texto)\n        written()\n"
         assertEquals("both saves have it", 3, source.split(write).size)
         fun plus(line: String) = source.replace("    private fun keepAside() {\n", "    private fun keepAside() {\n        $line\n")
         val bad = listOf(
             "writeFile(file, \"\")", "val w = writeFile", "file.writeText(\"\")", "file.writeTextAtomically(\"\")", "file.outputStream().use { }",
             "FileOutputStream(file).use { }", "other.renameTo(file)", "other.copyTo(file, true)", "this.file.writeBytes(b)",
             "mover(otro, file)", "mover(apartado(file, \"1\"), file)",
-        ).map(::plus)
+        ).map(::plus) + listOf(
+            "        val texto = VaultCrypto.encodeFile(v)\n        writeFile(file, texto)\n        empieza()\n        written()\n",
+            "        empieza()\n        val texto = VaultCrypto.encodeFile(v)\n        writeFile(file, texto)\n        written()\n",
+            "        val texto = VaultCrypto.encodeFile(v)\n        empieza()\n        writeFile(file, texto)\n        otra()\n        written()\n",
+        ).map { source.replaceFirst(write, it) }
         for (b in bad) {
             assertNotEquals("the change is in the code", source, b)
             assertNotEquals(emptyList<String>(), problems(b))
