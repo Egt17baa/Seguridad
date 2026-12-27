@@ -136,7 +136,7 @@ class ApartarTest {
     }
 
     private fun vacia() {
-        tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+        tmp.root.listFiles()!!.forEach { it.deleteRecursively(); it.delete() } // A link to itself, too.
         boveda.alMirar = {}
         ajustesDeCrear = 0
         ajustesDeImportar = 0
@@ -151,6 +151,13 @@ class ApartarTest {
             assertTrue("still in its place", File(boveda.path).delete())
             assertTrue(guardada.renameTo(File(boveda.path)))
         }
+    }
+
+    /** Neither there nor known not to be there. */
+    private fun enlaceASiMismo(f: File) {
+        val p = File(f.path).toPath()
+        Files.createSymbolicLink(p, p)
+        assertFalse(Files.exists(p) || Files.notExists(p))
     }
 
     private fun sinMemoria() {
@@ -247,6 +254,37 @@ class ApartarTest {
         boveda.writeText("otra vez")
         store().load()
         assertEquals(listOf("att.bad-5000", "att.bad-9000", "vault.bin.bad-5000", "vault.bin.bad-9000"), apartados())
+    }
+
+    /** Repaso of task 3.1, N-2: attachments not known not to be there (here, a link to itself) go aside with the file. */
+    @Test fun losAdjuntosQueNoSeSabeSiEstanSeApartanConElArchivo() = runTest {
+        boveda.writeText("dañado")
+        enlaceASiMismo(att)
+        val s = store()
+        s.load()
+        assertEquals(VaultState.NoVault, s.state.value)
+        assertEquals(listOf("att.bad-5000", "vault.bin.bad-5000"), apartados())
+        assertTrue(Files.notExists(att.toPath()))
+        // And if they cannot go, nothing does.
+        vacia()
+        boveda.writeText("dañado")
+        enlaceASiMismo(att)
+        store { de, a -> de.name != "att" && de.renameTo(a) }.also { it.load() }
+        assertEquals("dañado", boveda.readText())
+        assertEquals(emptyList<String>(), apartados())
+    }
+
+    /** The same doubt about the names set aside before: a stamp not known to be free is not used. */
+    @Test fun nuncaSustituyeUnApartadoQueNoSeSabeSiEsta() = runTest {
+        for (sola in listOf(false, true)) {
+            vacia()
+            boveda.writeText("dañado")
+            enlaceASiMismo(apartado(boveda, "5000"))
+            if (sola) apartado(att, "5000").mkdir() // Its file is not known not to be there: not a folder alone.
+            store().load()
+            assertTrue(Files.isSymbolicLink(apartado(boveda, "5000").toPath()))
+            assertEquals("dañado", apartado(boveda, "5000-2").readText())
+        }
     }
 
     // ---- A folder set aside alone ----
@@ -737,6 +775,74 @@ class ApartarTest {
                 assertEquals(caso, suyos, adjuntos(apartado(att, "5000")))
             }
         }
+    }
+
+    // ---- «Importando» (R72, 2) ----
+
+    @Test fun importandoSeQuitaConExitoConErrorYConCancelacion() = runTest {
+        for ((forma, importa) in importaciones()) for (fin in listOf("success", "error", "cancelled")) {
+            val caso = "$forma, $fin"
+            vacia()
+            val s = store()
+            s.load()
+            assertFalse(caso, s.importando.value)
+            lateinit var importacion: Job
+            var alLeer = false
+            beforeCopyRead = {
+                alLeer = s.importando.value
+                if (fin == "error") throw IOException("test")
+                if (fin == "cancelled") importacion.cancel()
+            }
+            var e: Throwable? = null
+            importacion = launch { e = fallo { importa(s) } }
+            importacion.join()
+            beforeCopyRead = {}
+            assertTrue("$caso: while it runs", alLeer)
+            assertEquals("$caso: $e", fin == "success", e == null)
+            assertEquals(caso, fin == "cancelled", importacion.isCancelled)
+            assertFalse("$caso: at the end", s.importando.value)
+        }
+    }
+
+    /** Refused before the copy is read, too. */
+    @Test fun importandoSeQuitaSiSeRechaza() = runTest {
+        for ((caso, importa) in importaciones()) {
+            vacia()
+            conBoveda()
+            val s = store()
+            s.load()
+            assertTexto("Abre la bóveda antes de importar una copia", fallo { importa(s) })
+            assertFalse(caso, s.importando.value)
+        }
+    }
+
+    @Test fun importandoSigueHastaQueAcabaLaUltima() = runTest {
+        val copias = importaciones()
+        conBoveda()
+        val s = store()
+        s.load()
+        s.unlock(maestra)
+        val mutex = VaultStore::class.java.getDeclaredField("mutex").apply { isAccessible = true }.get(s) as Mutex
+        mutex.lock()
+        val larga = launch(start = CoroutineStart.UNDISPATCHED) { copias.getValue("sgbak")(s) }
+        assertTrue(larga.isActive)
+        assertTrue(fallo { s.importReplace("no es una copia", maestra) } is CryptoFailure)
+        assertTrue("the first one is still running", s.importando.value)
+        mutex.unlock()
+        larga.join()
+        assertFalse(s.importando.value)
+        assertEquals(listOf("De la copia"), (s.state.value as VaultState.Unlocked).entries.map { it.title })
+    }
+
+    /** «Crea tu bóveda» turns its two buttons off and shows its circle meanwhile. Read from the code: no Compose test here. */
+    @Test fun crearEImportarEsperanEnLaPantalla() {
+        val pantalla = generateSequence(File(".").absoluteFile) { it.parentFile }
+            .map { File(it, "app/src/main/java/app/seguridad/ui/screens/VaultScreen.kt") }.first { it.isFile }.readText()
+            .substringAfter("private fun CreateVault(").substringBefore("private fun UnlockVault(")
+        for (linea in listOf(
+            "val importando by store.importando.collectAsStateWithLifecycle()", "val ocupada = busy || importando", "enabled = !ocupada && words != null",
+            "if (ocupada) CircularProgressIndicator(", "OutlinedButton(onClick = onImport, enabled = !ocupada,",
+        )) assertTrue(linea, linea in pantalla)
     }
 
     // ---- Leaving the app, and the open vault ----
