@@ -10,7 +10,8 @@ use crate::prim::reservar;
 /// Un texto de la bóveda, que se pone a cero al soltarse. Es una secuencia de unidades UTF-16, como un `String` de Kotlin,
 /// porque admite sustitutos sueltos. Cómo se guarda no sale de este archivo.
 ///
-/// No tiene `Debug`, `Clone` ni `==`: puede ser una contraseña. Para ordenar y juntar etiquetas está [`Texto::comparar`].
+/// No tiene `Debug`, `Clone` ni `==`: puede ser una contraseña. Para saber si dos son iguales está [`Texto::igual`], y para ordenar
+/// ids y etiquetas, [`Texto::comparar`].
 pub(crate) struct Texto(Zeroizing<Vec<u16>>);
 
 impl Texto {
@@ -43,6 +44,18 @@ impl Texto {
     /// Sus unidades UTF-16.
     pub(crate) fn unidades(&self) -> impl ExactSizeIterator<Item = u16> + Clone {
         self.0.iter().copied()
+    }
+
+    /// Otro igual, con una reserva del tamaño justo; vacío, ninguna.
+    pub(crate) fn copiar(&self) -> Result<Self, Codigo> {
+        Self::de(self.unidades())
+    }
+
+    /// Si los dos son iguales, unidad a unidad. Recorre todo el texto aunque la primera ya no lo sea: pueden ser contraseñas, y lo
+    /// que tarda solo depende de sus largos.
+    pub(crate) fn igual(&self, otro: &Self) -> bool {
+        let distintas = |a: u16, (x, y): (u16, u16)| core::hint::black_box(a | (x ^ y));
+        self.0.len() == otro.0.len() && self.unidades().zip(otro.unidades()).fold(0, distintas) == 0
     }
 
     pub(crate) fn es_vacio(&self) -> bool {
@@ -115,6 +128,38 @@ mod tests {
         assert!(Texto::vacio().es("") && Texto::vacio().es_vacio() && !texto("a").es_vacio());
         assert_eq!(texto("a").comparar(&texto("a")), Ordering::Equal);
         assert_ne!(texto("a").comparar(&texto("b")), Ordering::Equal);
+    }
+
+    /// Iguales hasta la última unidad, con sustitutos sueltos y sin confundir lo que en UTF-8 sería el mismo `?`.
+    #[test]
+    fn iguales() {
+        let t = |u: &[u16]| Texto::de(u.iter().copied()).expect("cabe");
+        let uno = [0x61, 0xD800, 0x62];
+        assert!(t(&uno).igual(&t(&uno)) && t(&[]).igual(&t(&[])));
+        for otro in [
+            &[0x61, 0xD801, 0x62][..],
+            &[0x61, 0xD800, 0x63],
+            &[0x63, 0xD800, 0x62],
+            &uno[..2],
+            &[],
+        ] {
+            assert!(
+                !t(&uno).igual(&t(otro)) && !t(otro).igual(&t(&uno)),
+                "{otro:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn se_copia() {
+        let unidades = [0x61, 0xD800, 0];
+        let t = Texto::de(unidades.into_iter()).expect("cabe");
+        let copia = t.copiar().expect("cabe");
+        drop(t);
+        assert!(copia.unidades().eq(unidades));
+        fallos::fallar_la(1);
+        assert!(Texto::vacio().copiar().expect("no reserva").es_vacio());
+        assert_eq!(copia.copiar().err(), Some(Codigo::SinMemoria));
     }
 
     #[test]

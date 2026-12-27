@@ -13,8 +13,10 @@ use crate::error::Codigo;
 use crate::prim::reservar;
 
 pub(crate) mod forma;
+pub(crate) mod historial;
 pub(crate) mod json_escribir;
 pub(crate) mod json_leer;
+pub(crate) mod limites;
 pub(crate) mod modelo;
 pub(crate) mod texto;
 

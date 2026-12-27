@@ -546,8 +546,12 @@ mod prueba {
     use super::{copiar_bytes, entrada, monton};
     use crate::bloque::{self, Parte};
     use crate::boveda::forma::comprobar_forma;
+    use crate::boveda::historial::con_version;
     use crate::boveda::json_escribir::escribir_datos;
     use crate::boveda::json_leer::{leer_archivo, leer_datos};
+    use crate::boveda::limites::{BOVEDA, NoAjusta, ajustar_a, vaciar_caducadas};
+    use crate::boveda::modelo::{DatosRef, Estado};
+    use crate::boveda::poner;
     use crate::error::Codigo;
     use crate::prim::contrasena::{Uso, codificar};
     use crate::prim::kdf::{Coste, comprobar};
@@ -807,9 +811,96 @@ mod prueba {
         })
     }
 
+    /// Tarea 3.10: una regla de la bóveda, para `LimitesDiferencialTest`. Recibe un bloque con unos números y los datos, en JSON, de
+    /// antes y los nuevos; los de antes pueden faltar. Da otro con sus números y los datos que quedan. Según el primer número:
+    ///
+    /// - 0, ajustar los nuevos: el tope de la bóveda (0, el de verdad) y, por cada entrada nueva, cuál de las de antes es, o -1 si no
+    ///   es la misma. Da el límite que no se cumple, o 0;
+    /// - 1, la primera entrada nueva en lugar de la primera de antes, con su versión: la hora;
+    /// - 2, vaciar la papelera de los nuevos: la hora y la marca. Da cuántas ha quitado y si se la ha saltado.
+    pub(super) extern "system" fn probar_reglas<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+        bloque: JByteArray<'local>,
+    ) -> JByteArray<'local> {
+        entrada(&mut env, |env| {
+            let bloque = copiar_bytes(env, &bloque)?;
+            let [numeros, antes, nuevos] = bloque::leer_exacto(&bloque)?;
+            let mut numeros = bloque::numeros(numeros)?;
+            let mut numero = || numeros.next().ok_or(Codigo::ArgumentoInvalido);
+            let vacios = antes.is_empty();
+            let antes = leer_datos(if vacios { b"{}" } else { antes }, 4)?;
+            let nuevos = leer_datos(nuevos, 4)?;
+            let mut almacen = antes.almacen;
+            let antes = Estado {
+                orden: antes.orden,
+                organizacion: antes.organizacion,
+            };
+            let mut e = Estado {
+                orden: nuevos.orden,
+                organizacion: nuevos.organizacion,
+            };
+            let mut hecho = [0; 2];
+            match numero()? {
+                0 => {
+                    let tope = usize::try_from(numero()?).map_err(|_| Codigo::ArgumentoInvalido)?;
+                    for (en, hueco) in e.orden.iter_mut().zip(nuevos.almacen) {
+                        *en = if let Ok(cual) = usize::try_from(numero()?) {
+                            *antes.orden.get(cual).ok_or(Codigo::ArgumentoInvalido)?
+                        } else {
+                            poner(&mut almacen, hueco)?;
+                            u32::try_from(almacen.len() - 1).map_err(|_| Codigo::Interno)?
+                        };
+                    }
+                    let tope = if tope == 0 { BOVEDA } else { tope };
+                    let antes = (!vacios).then_some(&antes);
+                    match ajustar_a(&mut almacen, &mut e, antes, tope) {
+                        Ok(()) => {}
+                        Err(NoAjusta::NoCabe(limite)) => hecho[0] = limite as i64,
+                        Err(NoAjusta::SinMemoria) => return Err(Codigo::SinMemoria),
+                        Err(NoAjusta::Interno) => return Err(Codigo::Interno),
+                    }
+                }
+                1 => {
+                    let mut primera = nuevos.almacen;
+                    let nueva = primera.first_mut().and_then(|h| h.0.take());
+                    let de_antes = almacen.first().and_then(|h| h.0.as_ref());
+                    let (Some(nueva), Some(de_antes)) = (nueva, de_antes) else {
+                        return Err(Codigo::ArgumentoInvalido);
+                    };
+                    let nueva = con_version(de_antes, nueva, numero()?)?;
+                    primera.first_mut().ok_or(Codigo::Interno)?.0 = Some(nueva);
+                    almacen = primera;
+                }
+                2 => {
+                    almacen = nuevos.almacen;
+                    let v = vaciar_caducadas(&mut almacen, &mut e, numero()?, numero()?)?;
+                    let quitadas = i64::try_from(v.quitadas).map_err(|_| Codigo::Interno)?;
+                    hecho = [quitadas, v.saltada.into()];
+                }
+                _ => return Err(Codigo::ArgumentoInvalido),
+            }
+            let json = escribir_datos(&DatosRef {
+                almacen: &almacen,
+                orden: &e.orden,
+                organizacion: &e.organizacion,
+            })?;
+            let partes = [Parte::Numeros(&hecho), Parte::Bytes(&json)];
+            Ok(env.byte_array_from_slice(&bloque::escribir(partes.into_iter())?)?)
+        })
+    }
+
     /// Las entradas de prueba, que `registrar` añade solo con `test-rng`.
-    pub(super) fn metodos() -> [NativeMethod<'static>; 12] {
+    pub(super) fn metodos() -> [NativeMethod<'static>; 13] {
         [
+            // SAFETY: (EnvUnowned, JClass, JByteArray) -> JByteArray, estático `([B)[B`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarReglas"),
+                    jni_str!("([B)[B"),
+                    probar_reglas as *mut c_void,
+                )
+            },
             // SAFETY: (EnvUnowned, JClass, JByteArray, jint) -> JByteArray, estático `([BI)[B`.
             unsafe {
                 NativeMethod::from_raw_parts(

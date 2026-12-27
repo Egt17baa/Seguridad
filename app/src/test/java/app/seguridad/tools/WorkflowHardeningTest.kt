@@ -1068,7 +1068,7 @@ class WorkflowHardeningTest {
                 exit 1
                 fi
                 case "@nombre" in
-                test-rng) entradas="probarJsonLeer probarJsonArchivo" ;;
+                test-rng) entradas="probarJsonLeer probarJsonArchivo probarReglas" ;;
                 prueba-abort) entradas="probarAzar" ;;
                 *) entradas="" ;;
                 esac
