@@ -419,7 +419,7 @@ class JsonBovedaDiferencialTest {
      * Cada valor de [e], de una clave o de una lista, con su descriptor en la v2.1.2 y cómo queda el JSON entero al poner otra cosa en su
      * sitio. En un objeto lo que se pone es el miembro entero, con su clave.
      */
-    private fun sitios(e: JsonElement, d: SerialDescriptor?, camino: String, poner: (String) -> String, ver: (Sitio) -> Unit) {
+    private fun sitios(e: JsonElement, d: SerialDescriptor?, poner: (String) -> String, ver: (Sitio) -> Unit) {
         val partes = when (e) {
             is JsonObject -> e.entries.map { (k, v) ->
                 val hijo = d?.let { if (it.kind == StructureKind.MAP) it.getElementDescriptor(1) else it.getElementDescriptor(it.getElementIndex(k)) }
@@ -432,17 +432,18 @@ class JsonBovedaDiferencialTest {
         for ((i, parte) in partes.withIndex()) {
             val (clave, valor, hijo) = parte
             val con = { s: String -> poner(partes.withIndex().joinToString(",", abre, cierra) { (j, p) -> if (i == j) s else p.first + p.second }) }
-            ver(Sitio("$camino/$clave$i", clave, "$valor", hijo, con))
-            sitios(valor, hijo, "$camino/$clave$i", { con(clave + it) }, ver)
+            ver(Sitio(d?.serialName.orEmpty().trimEnd('?') + "." + clave.trim(':', '"'), clave, "$valor", hijo, con))
+            sitios(valor, hijo, { con(clave + it) }, ver)
         }
     }
 
-    private class Sitio(val camino: String, val clave: String, val valor: String, val descriptor: SerialDescriptor?, val con: (String) -> String)
+    /** [campo], con su tipo: `name` es de la bóveda, de una carpeta, de una vista, de un adjunto y de un campo propio. */
+    private class Sitio(val campo: String, val clave: String, val valor: String, val descriptor: SerialDescriptor?, val con: (String) -> String)
 
     private fun mutaciones(json: String, d: SerialDescriptor, prueba: (String) -> Unit) {
         val vistos = mutableSetOf<String>()
-        sitios(Json.parseToJsonElement(json), d, "", { it }) { s ->
-            vistos += s.clave.trim(':', '"')
+        sitios(Json.parseToJsonElement(json), d, { it }) { s ->
+            vistos += s.campo
             // `entries` de cada enumerado, por su descriptor.
             val nombres = generateSequence(s.descriptor) { x -> x.takeIf { it.kind == StructureKind.LIST }?.getElementDescriptor(0) }.last()
                 .takeIf { it.kind == SerialKind.ENUM }?.elementNames?.toList().orEmpty().flatMap { listOf("\"$it\"", "[\"$it\"]") }
@@ -452,10 +453,10 @@ class JsonBovedaDiferencialTest {
             // Sin el campo, y con uno que no se conoce en su lugar.
             if (s.clave.isNotEmpty()) for (v in VALORES) prueba(s.con("\"nueva\":$v"))
         }
-        // Ningún campo de la v2.1.2 se queda fuera de [json].
+        // Ningún campo de ningún tipo de la v2.1.2 se queda fuera de [json].
         fun campos(d: SerialDescriptor, ya: MutableSet<String>): Set<String> {
             if (d.kind == StructureKind.CLASS && !ya.add(d.serialName.trimEnd('?'))) return emptySet()
-            return (if (d.kind == StructureKind.CLASS) d.elementNames.toSet() else emptySet()) + d.elementDescriptors.filter { it.kind is StructureKind }.flatMap { campos(it, ya) }
+            return (if (d.kind == StructureKind.CLASS) d.elementNames.map { d.serialName.trimEnd('?') + "." + it }.toSet() else emptySet()) + d.elementDescriptors.filter { it.kind is StructureKind }.flatMap { campos(it, ya) }
         }
         assertEquals(emptySet<String>(), campos(d, mutableSetOf()) - vistos)
     }
