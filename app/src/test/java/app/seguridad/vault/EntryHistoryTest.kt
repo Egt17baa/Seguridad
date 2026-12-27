@@ -227,10 +227,9 @@ class EntryHistoryTest {
         val v3 = fixture.copy(data = sealed)
         assertEquals(3, v3.version)
         val dir = tmp.newFolder("p143")
-        File(dir, "vault.bin").writeText(VaultCrypto.encodeFile(v3))
         clock = 1_800_000_000_000L + 3_600_000L
-        val s = store(dir).apply { load(); unlock(master143.toCharArray()) }
-        assertTrue(s.completeUpgrade(s.lockEpoch))
+        // 3.0 (R46): imported, then locked and opened.
+        val s = store(dir).apply { load(); importReplace(VaultCrypto.encodeFile(v3), master143.toCharArray()); lock(); unlock(master143.toCharArray()) }
         val e = s.entry("grande")
         // One version of 40 KiB fits in the 64 KiB; the newest one (the last password before the current one) is kept.
         assertEquals(listOf("clave-vieja-5"), e.history.map { it.entry.password })
@@ -363,7 +362,6 @@ class EntryHistoryTest {
 class StoreSaveErrorTextTest {
     @Test fun onlyKnownTextsReachTheScreen() {
         assertEquals(VAULT_TOO_BIG, storeSaveErrorText(VaultLimitExceeded(VAULT_TOO_BIG)))
-        assertEquals(UPGRADE_PENDING, storeSaveErrorText(IllegalStateException(UPGRADE_PENDING)))
         assertEquals("Solo puede haber una identidad", storeSaveErrorText(IllegalStateException("Solo puede haber una identidad")))
         assertEquals(TRASH_SAVE_FAILED, storeSaveErrorText(IllegalStateException("A vault already exists")))
         assertEquals(TRASH_SAVE_FAILED, storeSaveErrorText(IllegalStateException()))

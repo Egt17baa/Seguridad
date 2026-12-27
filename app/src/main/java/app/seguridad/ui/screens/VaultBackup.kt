@@ -168,7 +168,7 @@ fun vaultActions(store: VaultStore, snackbar: SnackbarHostState): VaultActions {
                             "La bóveda se bloqueó: no se ha cambiado nada"
                         }
                     } catch (e: Exception) {
-                        // Review F5, M2; review fixes, CR-6: an upgrade waiting says so too.
+                        // Review F5, M2; review fixes, CR-6: a limit says so too.
                         storeSaveErrorText(e, fallback = newPasswordFailureMessage(e, "No se pudo cambiar la contraseña maestra"))
                     } finally {
                         pw.fill('\u0000')

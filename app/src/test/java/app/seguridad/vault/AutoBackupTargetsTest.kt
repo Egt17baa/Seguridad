@@ -1510,19 +1510,22 @@ class AutoBackupTargetsTest {
     }
 
     /**
-     * Branch review, B I-2, P-I2: A6 also deletes the copies made before the upgrade to 2.0 (they are on the lists of
-     * import copies, [UPGRADE_COPY_PREFIX]); every text that says which copies it deletes, or counts those left, names them.
+     * 3.0, task 3.7 (R46): the app makes no copies before 2.0 or 3.0, so what A6 deletes names neither; the texts that count
+     * the files left unlisted still name those of before 2.0, which the 2.x may have left in the folder
+     * ([UPGRADE_COPY_PREFIX]); none names those of before 3.0.
      */
     @Test fun theA6TextsNameTheCopiesOfBefore20() {
-        val texts = listOf(
+        val deleted = listOf(
             app.seguridad.tools.PASSWORD_CHANGE_REPLACE_COPIES, AUTO_BACKUP_REPLACED, AUTO_BACKUP_REPLACED_SEVERAL,
             a6PartialText(1, 2), a6PartialText(1, 3),
+        )
+        val unlisted = listOf(
             autoBackupUnlistedText(1), autoBackupUnlistedText(2), autoBackupUnlistedText(1, true), autoBackupUnlistedText(2, true),
             a6UnlistedInDoneText(1, 1), a6UnlistedInDoneText(2, 2),
         )
-        for (t in texts) assertTrue(t, "antes de la 2.0" in t)
-        // 3.0, task 1.7: and the copy made before the new core, listed with them too ([CORE_COPY_PREFIX]).
-        for (t in texts) assertTrue(t, "de la 3.0" in t)
+        for (t in unlisted) assertTrue(t, "antes de la 2.0" in t)
+        for (t in deleted) assertFalse(t, "antes de la 2.0" in t)
+        for (t in deleted + unlisted) assertFalse(t, "de la 3.0" in t)
         // Re-review B m-1: several copies in one folder, in plural.
         assertTrue(autoBackupUnlistedText(2), "(automáticas," in autoBackupUnlistedText(2))
     }

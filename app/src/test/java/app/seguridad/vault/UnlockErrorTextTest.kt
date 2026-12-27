@@ -148,20 +148,20 @@ class UnlockErrorTextTest {
         assertEquals(1, told)
     }
 
-    /** Row 45: the same from the vault of 1.4.3 (version 3): it goes to version 4 with its own cost, said once. */
+    /** Row 45: the same from the vault of 1.4.3 (version 3), imported (3.0, R46): it goes to version 4 with its own cost, said once. */
     @Test fun noMemoryWhenWrappingAgainUpgradesWithTheFileCost() = runTest {
         var told = 0
         val dir = tmp.newFolder("p143")
         val f = File(dir, "vault.bin")
-        f.writeText(javaClass.getResourceAsStream("/seguridad/vault-1.4.3.json")!!.use { it.readBytes() }.decodeToString())
         val s = VaultStore(
             f, Dispatchers.Unconfined, Dispatchers.Unconfined, now = { 1_800_000_000_000L + 3_600_000L }, kdf = { KdfParams(2048, 2, 1) },
             kekDerive = noMemoryAboveTheFile, onCostKept = { told++ },
         )
         s.load()
+        s.importReplace(javaClass.getResourceAsStream("/seguridad/vault-1.4.3.json")!!.use { it.readBytes() }.decodeToString(), "maestra-de-prueba-143".toCharArray())
+        s.lock()
         s.unlock("maestra-de-prueba-143".toCharArray())
         assertTrue(s.state.value is VaultState.Unlocked)
-        assertTrue(s.completeUpgrade(s.lockEpoch))
         val disk = VaultCrypto.decodeFile(f.readText())
         assertEquals(VaultFile.VERSION, disk.version)
         assertEquals(VaultKdf(1024, 1, 1), disk.kdf)
@@ -169,8 +169,8 @@ class UnlockErrorTextTest {
     }
 
     /**
-     * Re-review of the branch, A N-1: [KDF_COST_KEPT] is true on the three paths it is told on (a v4 whose save may fail,
-     * the upgrade still waiting in memory, an import): it never says the vault was saved.
+     * Re-review of the branch, A N-1: [KDF_COST_KEPT] is true on the two paths it is told on (a v4 whose save may fail,
+     * an import): it never says the vault was saved.
      */
     @Test fun theCostKeptTextSaysNoSave() {
         assertEquals(

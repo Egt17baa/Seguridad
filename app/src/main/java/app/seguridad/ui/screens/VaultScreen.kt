@@ -81,7 +81,6 @@ import app.seguridad.vault.EntryType
 import app.seguridad.vault.MASTER_TOO_WEAK
 import app.seguridad.vault.MIN_MASTER
 import app.seguridad.vault.masterUnlockErrorText
-import app.seguridad.vault.UPGRADE_NEEDS_MASTER
 import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultState
 import app.seguridad.vault.VaultStore
@@ -329,8 +328,9 @@ fun VaultScreen(
 
 /**
  * What every screen that needs the open vault shows until it is: a spinner while loading, «Crea tu bóveda» with no vault
- * and «Bóveda bloqueada» when locked. Only with the vault open does it draw [content], with the entries (the dialog of
- * the upgrade to format v4 is the navigation's, ronda 1 of task 10 phase B, I-1); when the vault locks, [content] leaves the composition at once, so no data stays on screen. Any touch counts as use for the idle lock.
+ * and «Bóveda bloqueada» when locked. Only with the vault open does it draw [content], with the entries;
+ * when the vault locks, [content] leaves the composition at once, so no data stays on screen. Any touch counts as use for
+ * the idle lock.
  * [onImport] is the «Importar una copia exportada» button of the creation screen (see [vaultActions]).
  */
 @Composable
@@ -504,8 +504,6 @@ private fun UnlockVault(store: VaultStore) {
                 BiometricRefusal.CLOCK -> Text(CLOCK_CHANGED_TEXT, style = MaterialTheme.typography.bodySmall)
                 BiometricRefusal.MASTER_DUE ->
                     Text("Por seguridad, cada 7 días hay que escribir la contraseña maestra.", style = MaterialTheme.typography.bodySmall)
-                // 2.0: a vault of version 2 or 3 passes to v4 with the master password, once.
-                BiometricRefusal.UPGRADE -> Text(UPGRADE_NEEDS_MASTER, style = MaterialTheme.typography.bodySmall)
                 // A file this version cannot open: no notice (the master password says it is not compatible).
                 BiometricRefusal.UNSUPPORTED, null -> Unit
             }

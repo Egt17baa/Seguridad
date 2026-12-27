@@ -348,7 +348,7 @@ fun VaultPickerScreen(container: AppContainer, onBack: () -> Unit) {
         PickerDialog.Rename -> NameDialog(VAULT_RENAME, openData?.name.orEmpty(), onDismiss = { dialog = null }) { name ->
             dialog = null
             run {
-                // Review fixes, CR-6: an upgrade waiting or a name too long says so, not VAULT_FAILED (AppContainer).
+                // Review fixes, CR-6: a name too long says so, not VAULT_FAILED (AppContainer).
                 try {
                     active.rename(name)
                     null

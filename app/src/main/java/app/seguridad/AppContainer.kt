@@ -465,14 +465,6 @@ class AppContainer(
             trashClockMark = { trashClockMark(id) },
             elapsed = elapsedRealtime,
             awayInMultiWindow = { _awayInOtherApp.value },
-            // 2.0: the copy before the vault passes to v4, in this vault's automatic copies' folder; none (no folder, or it
-            // failed) leaves the choice to the user (the upgrade dialog, Abogado Digital O-3).
-            beforeUpgrade = { autoBackup.copyBeforeUpgrade() },
-            // 3.0, part 1, task 1.7 (I-6): the copy before the new core writes this vault, once: its mark, and the copy in
-            // its automatic copies' folder; none (no folder, or it failed) leaves the choice to the user.
-            coreCopyDone = { settings.settings.value.vault(id).copiaAntesDe30 },
-            onCoreCopyDone = { settings.updateVault(id) { it.copy(copiaAntesDe30 = true) } },
-            beforeCore = { autoBackup.copyBeforeCore() },
             id = id,
             active = { activeId == id },
             // Branch review, row 45: the vault opened with the cost it had (no memory to raise it), said once.
@@ -821,7 +813,7 @@ class AppContainer(
         if (store.state.value is VaultState.NoVault && !isEmptySlot(id)) return@withLock VaultDeletion.KEPT_DAMAGED
         if (store.state.value !is VaultState.NoVault) {
             // Review fixes, CR-7: a locked vault (of any version) is never opened to be deleted: its master is only
-            // checked (checkMasterToDelete), so no upgrade, copy, purge of the trash or new wrap of its key happens.
+            // checked (checkMasterToDelete), so no copy, purge of the trash or new wrap of its key happens.
             val name = if (store.state.value is VaultState.Unlocked) {
                 if (!store.confirmMaster(master)) return@withLock VaultDeletion.LOCKED
                 (store.state.value as? VaultState.Unlocked)?.data?.name ?: return@withLock VaultDeletion.LOCKED

@@ -6,9 +6,6 @@ package app.seguridad.settings
  * 2.0, task 10 (phase B): what the app shows by itself, one at a time ([openingItem]). Everything that can come up
  * without being asked for, from the code:
  * - «Antes de empezar» (NoticeScreen, until accepted; the guide's «Saltar» never skips it, O-7);
- * - 3.0, task 1.7: the choice before the new core saves anything of a vault of the 2.1.x (VaultUpgrade.kt, I-6), and the
- *   line of the copy made (RP-9, owner's decision);
- * - the choice before passing to format v4 and, after it, the line about the copy made (VaultUpgrade.kt, O-3);
  * - the dialog after a change of master password (MasterChangedDialog, A6);
  * - what an action of «Bóvedas» said (it switched vaults, so it waits in AppContainer);
  * - how a replacement of the old copies asked for while locked went (ReplaceOutcomeDialog, A6);
@@ -23,11 +20,11 @@ package app.seguridad.settings
 enum class VaultPhase { LOADING, NONE, LOCKED, OPEN }
 
 /** What can be shown by itself, in the order it is shown. */
-enum class OpeningItem { NOTICE, CORE_COPY, CORE_COPY_DONE, UPGRADE, UPGRADE_DONE, MASTER_CHANGED, VAULTS_NOTICE, A6_OUTCOME, RENAME, APPEARANCE, GUIDE }
+enum class OpeningItem { NOTICE, MASTER_CHANGED, VAULTS_NOTICE, A6_OUTCOME, RENAME, APPEARANCE, GUIDE }
 
 /**
- * What is due now: [noticeAccepted] («Antes de empezar»), the [vault] shown, the upgrade's choice and its line
- * ([upgradePending], [upgradeDone]), the dialogs waiting ([masterChangedOpen], [vaultsNotice], [a6Outcome]), the two
+ * What is due now: [noticeAccepted] («Antes de empezar»), the [vault] shown, the dialogs waiting ([masterChangedOpen],
+ * [vaultsNotice], [a6Outcome]), the two
  * notices once shown ([renameDue], [appearanceDue]), the guide due or asked for in Ajustes ([guide]), whether the screen
  * is a tab ([onTabRoot]) and whether something of the app is on its way to a screen ([deliveryPending]: a QR handed over,
  * a picker or the scanner open).
@@ -35,8 +32,6 @@ enum class OpeningItem { NOTICE, CORE_COPY, CORE_COPY_DONE, UPGRADE, UPGRADE_DON
 data class OpeningState(
     val noticeAccepted: Boolean,
     val vault: VaultPhase,
-    val upgradePending: Boolean,
-    val upgradeDone: Boolean,
     val masterChangedOpen: Boolean,
     val vaultsNotice: Boolean,
     val a6Outcome: Boolean,
@@ -45,10 +40,6 @@ data class OpeningState(
     val guide: GuideKind?,
     val onTabRoot: Boolean,
     val deliveryPending: Boolean,
-    /** 3.0, task 1.7: the choice before the new core saves anything ([app.seguridad.vault.VaultStore.coreCopyPending]). */
-    val coreCopyPending: Boolean = false,
-    /** 3.0, task 1.7, RP-9: the line of the copy before 3.0 made ([app.seguridad.vault.VaultStore.coreCopyNotice]). */
-    val coreCopyDone: Boolean = false,
 )
 
 /**
@@ -60,21 +51,14 @@ fun guideRequestKept(onTab: String?, vault: VaultPhase): Boolean =
     onTab == "settings" && (vault == VaultPhase.OPEN || vault == VaultPhase.NONE)
 
 /**
- * The one thing to show now, or null. In the order of [OpeningItem]: «Antes de empezar» before anything; the upgrade
- * and its copy before every other dialog (the guide never delays the copy before v4); the notices of the name and the
- * look only with the vault open or with none (never over the gate, where they would cover the password field or sit
- * under the fingerprint); the guide last, only then too, on a tab and with nothing of the app on its way.
+ * The one thing to show now, or null. In the order of [OpeningItem]: «Antes de empezar» before anything; the
+ * notices of the name and the look only with the vault open or with none (never over the gate, where they would cover the
+ * password field or sit under the fingerprint); the guide last, only then too, on a tab and with nothing of the app on its way.
  */
 fun openingItem(s: OpeningState): OpeningItem? {
     if (!s.noticeAccepted) return OpeningItem.NOTICE
-    val open = s.vault == VaultPhase.OPEN
-    val calm = open || s.vault == VaultPhase.NONE
+    val calm = s.vault == VaultPhase.OPEN || s.vault == VaultPhase.NONE
     return when {
-        s.coreCopyPending && open -> OpeningItem.CORE_COPY
-        // RP-10: before the upgrade's choice, so no dialog of a choice comes up under the finger that closes this line.
-        s.coreCopyDone && open -> OpeningItem.CORE_COPY_DONE
-        s.upgradePending && open -> OpeningItem.UPGRADE
-        s.upgradeDone && open -> OpeningItem.UPGRADE_DONE
         s.masterChangedOpen -> OpeningItem.MASTER_CHANGED
         s.vaultsNotice -> OpeningItem.VAULTS_NOTICE
         s.a6Outcome -> OpeningItem.A6_OUTCOME
