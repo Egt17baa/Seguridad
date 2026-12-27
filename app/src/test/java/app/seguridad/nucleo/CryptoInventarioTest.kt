@@ -748,6 +748,43 @@ class CryptoInventarioTest {
         assertTrue("the ones left out are still there", NO_COMPRUEBAN.all { Regex("""(?m)^private fun $it\(\)""").containsMatchIn(codigo) })
     }
 
+    /** The native methods that a measure of the stack calls: each `mide(` of PilaDelPuente.kt is one line whose last block has one call to the core. */
+    private fun medidas(codigo: String): List<String> = SinComentarios(codigo).leer().lines().map { it.trim() }.filter { Regex("""^(for \(.*\) )?mide\(""").containsMatchIn(it) }.flatMap { l ->
+        val llama = Regex("""\{ ([^{}]*) \}$""").find(l)?.groupValues?.get(1).orEmpty()
+        val entradas = Regex("""\b(Nucleo\w+\.\w+)\(""").findAll(llama).map { it.groupValues[1] }.toList()
+        assertEquals("one call to measure: $l", 1, entradas.size)
+        entradas
+    }
+
+    /** The same of pila-puente.c, where each `MIDE(` has one `LA(type, "method")`. */
+    private fun medidasEnC(codigo: String): List<String> = codigo.lines().map { it.trim() }.filter { Regex("""^MIDE(_EN)?\(.*;$""").containsMatchIn(it) }.map { l ->
+        val entradas = Regex("""\bLA\(\w+, "(\w+)"\)""").findAll(l).map { it.groupValues[1] }.toList()
+        assertEquals("one call to measure: $l", 1, entradas.size)
+        entradas.single()
+    }
+
+    /**
+     * Part 3, task 3.5 (P-2): the stack is measured in every entry of the published .so, on ART (PilaDelPuente.kt) and without it
+     * (pila-puente.c). None is left out; one that has to be goes here by its name and with its reason.
+     */
+    @Test
+    fun laPilaSeMideEnCadaEntrada() {
+        val enArt = File(repo, "app/src/canario/java/app/seguridad/canario/PilaDelPuente.kt").readText()
+        val enC = File(repo, "scripts/nucleo/pila-puente.c").readText()
+        fun faltan(codigo: String, de: Map<String, String> = fuentes) = entradas(de) - medidas(codigo).toSet()
+        fun faltanEnC(codigo: String) = entradas().map { it.substringAfter('.') } - medidasEnC(codigo).toSet()
+        assertEquals(emptyList<String>(), faltan(enArt))
+        assertEquals(emptyList<String>(), faltanEnC(enC))
+        // It would see one that is missing: its line taken away or commented out, called but not measured, and a new entry of the bridge.
+        val linea = "        mide(\"Huella\") { NucleoPk.huella(yo.ed, yo.kem) }\n"
+        assertTrue("the line is there", linea in enArt)
+        for (otra in listOf("", "// $linea", "        NucleoPk.huella(yo.ed, yo.kem)\n")) assertEquals(listOf("NucleoPk.huella"), faltan(enArt.replace(linea, otra)))
+        val conOtra = fuentes + ("nucleo/NucleoPk.kt" to fuentes.getValue("nucleo/NucleoPk.kt").replace("@JvmStatic external fun huella(", "@JvmStatic external fun otra(a: Int)\n    @JvmStatic external fun huella("))
+        assertEquals(listOf("NucleoPk.otra"), faltan(enArt, conOtra))
+        val lineaEnC = enC.lines().single { "\"huella\"" in it }
+        for (otra in listOf("", "// $lineaEnC")) assertEquals(listOf("huella"), faltanEnC(enC.replace(lineaEnC, otra)))
+    }
+
     // --- R8-1 to R8-3: no native call on the main thread (design, §7.2) ---
 
     /** From the brace that closes [apertura] (the text up to and with its «{») to its «}», in [codigo]. */

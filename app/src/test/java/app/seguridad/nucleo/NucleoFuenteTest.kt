@@ -644,7 +644,7 @@ class NucleoFuenteTest {
         assertTrue(con("lib.rs", "#[cfg(feature = \"canario\")]\nmod canario;\n", "mod canario;\n").isNotEmpty())
         // Part 3, task 3.5: the stack through the bridge, in a file and a class of their own.
         metodosDeLaVariante(rust.getValue("canario.rs"), "NucleoCanario", 8)
-        metodosDeLaVariante(rust.getValue("canario/medida_pila.rs"), "NucleoPila", 7, sinEntrada = setOf("pintar", "leer", "fondo"))
+        metodosDeLaVariante(rust.getValue("canario/medida_pila.rs"), "NucleoPila", 8, sinEntrada = setOf("pintar", "leer", "fondo", "disperso"))
     }
 
     /** The native methods that [fuente] registers are the [cuantos] of [objeto], and each one goes through `entrada` but those that touch no JNI. */
@@ -652,7 +652,7 @@ class NucleoFuenteTest {
         val firmas = Regex("""from_raw_parts\(\s*jni_str!\("(\w+)"\),\s*jni_str!\("([^"]+)"\)""").findAll(fuente).associate { it.groupValues[1] to it.groupValues[2] }
         val clase = repoFile("app/src/canario/java/app/seguridad/canario").walk().filter { it.isFile }.map { it.readText() }.single { "\ninternal object $objeto {" in it }
             .substringAfter("\ninternal object $objeto {").substringBefore("\n}\n")
-        val tipos = mapOf("Int" to "I", "CharArray" to "[C", "ByteArray" to "[B", "IntArray" to "[I")
+        val tipos = mapOf("Int" to "I", "CharArray" to "[C", "ByteArray" to "[B", "IntArray" to "[I", "Boolean" to "Z")
         val declara = Regex("""@JvmStatic\s+external fun (\w+)\(([^)]*)\)(?:: (\w+))?""").findAll(clase).associate { m ->
             val entra = m.groupValues[2].split(", ").filter { it.isNotEmpty() }.joinToString("") { tipos.getValue(it.substringAfter(": ")) }
             m.groupValues[1] to "($entra)${if (m.groupValues[3].isEmpty()) "V" else tipos.getValue(m.groupValues[3])}"

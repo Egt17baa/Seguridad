@@ -16,9 +16,9 @@ internal object NucleoPila {
     @JvmStatic
     external fun pintar()
 
-    /** Los bytes que ha bajado lo que se ha llamado desde [pintar]; 4096 si no llega a eso. */
+    /** Los bytes que ha bajado lo que se ha llamado desde [pintar]: hasta el marco más hondo o, con [todo], hasta la palabra más honda. */
     @JvmStatic
-    external fun leer(): Int
+    external fun leer(todo: Boolean): Int
 
     /** No hace nada. */
     @JvmStatic
@@ -39,12 +39,17 @@ internal object NucleoPila {
     /** El control: baja 64 KiB. */
     @JvmStatic
     external fun fondo()
+
+    /** El otro control: baja 64 KiB y solo escribe en el fondo. */
+    @JvmStatic
+    external fun disperso()
 }
 
 /**
  * Cuánto baja la pila en las entradas del puente (R71: solo medir). En un proceso con ART y nada más, que abre
  * `scripts/emulador/pila.sh` con este mismo APK, como `PuenteSolo` en pruebaAbort. Escribe una línea por entrada, con lo menos y lo
- * más que ha bajado en [VECES] veces, y [ACABA]. Los datos son inventados y ninguno sale.
+ * más que ha bajado en [VECES] veces y lo más que ha bajado sin filtro (`medida_pila.rs`; en la JVM eso no dice nada), y [ACABA].
+ * `CryptoInventarioTest` exige aquí todas las entradas de *release*. Los datos son inventados y ninguno sale.
  */
 internal object PilaDelPuente {
     @JvmStatic
@@ -52,7 +57,7 @@ internal object PilaDelPuente {
         System.load(args[0])
         val lineas = mutableListOf<String>()
         var fallo: Throwable? = null
-        val hilo = Thread(null, { medirTodo { nombre, menos, mas -> lineas += "$nombre: $menos a $mas" } }, "pila", 4L shl 20)
+        val hilo = Thread(null, { Medida { lineas += it }.todo() }, "pila", 4L shl 20)
         hilo.setUncaughtExceptionHandler { _, e -> fallo = e }
         hilo.start()
         hilo.join()
@@ -80,81 +85,205 @@ private class Alguien(desde: Int) {
     val id = NucleoPk.identidadNueva(seguidos(desde, 32), ed, kem)
 }
 
-private fun medirTodo(da: (String, Int, Int) -> Unit) {
-    fun mide(nombre: String, despues: (Any?) -> Unit = {}, llama: (Int) -> Any?) {
+/** Cada `mide`, en una línea y con una sola llamada al núcleo en su último bloque: así las cuenta `CryptoInventarioTest`. */
+private class Medida(private val escribe: (String) -> Unit) {
+    /** Lo de [prepara] y [despues] no cuenta. A [llama] le llega lo que da [prepara]: el número de la vez, si no se dice otra cosa. */
+    private fun mide(nombre: String, prepara: (Int) -> Long = { it.toLong() }, despues: (Long, Any?) -> Unit = { _, _ -> }, llama: (Long) -> Any?) {
         val bajan = List(ANTES + VECES) { vez ->
+            val con = prepara(vez)
             NucleoPila.pintar()
-            val sale = llama(vez)
-            val baja = NucleoPila.leer()
-            despues(sale)
-            baja
+            val sale = llama(con)
+            val baja = NucleoPila.leer(false)
+            val sinFiltro = NucleoPila.leer(true)
+            despues(con, sale)
+            baja to sinFiltro
         }.drop(ANTES)
-        da(nombre, bajan.min(), bajan.max())
+        escribe("$nombre: ${bajan.minOf { it.first }} a ${bajan.maxOf { it.first }}; sin filtro, ${bajan.maxOf { it.second }}")
     }
-    val dieciseis = ByteArray(16)
-    mide("Control de 64 KiB") { NucleoPila.fondo() }
-    mide("Entrada vacía") { NucleoPila.vacia() }
-    mide("GetByteArrayRegion") { NucleoPila.region(dieciseis) }
-    mide("SetByteArrayRegion") { NucleoPila.ponerRegion(dieciseis) }
-    mide("NewByteArray") { NucleoPila.nuevo() }
 
-    // R74: no cuenta para la `ZONA` de `borrar_pila`. Solo usa vectores públicos y no borra.
-    mide("Autoprueba, que no borra") { NucleoNativo.autoprueba() }
-    mide("Resumen de 100 KiB") { NucleoNativo.resumen(2, ByteArray(100 shl 10)) }
-    val clave = seguidos(0x80, 32)
-    for (alg in 1..6) mide("Cifrado $alg") { NucleoNativo.aead(alg, true, clave, seguidos(0x40, 12), NADA, dieciseis) }
+    private val clave = seguidos(0x80, 32)
+    private val nonce = seguidos(0x40, 12)
+    private val sal = seguidos(0x10, 16)
+    private val dieciseis = ByteArray(16)
+    private val frase = "maestra inventada".toCharArray()
 
-    val formato = "seguridad-vault".toByteArray()
-    val sal = "c2FsIGludmVudGFkYS4uLg==".toByteArray()
-    val campos = longArrayOf(4, 1024, 1, 1, 3, 1_790_000_000_000)
-    val maestra = "maestra inventada".toCharArray()
-    val dek = seguidos(0x60, 32)
-    val nonce = seguidos(0x20, 12)
-    fun envolver() = NucleoBoveda.bovedaEnvolverClave(maestra, 1, seguidos(0x10, 16), MONTON_KIB, campos, formato, sal, dek, nonce)
-    val envuelta = envolver()
-    mide("Bóveda, envolver su clave") { envolver() }
-    mide("Bóveda, abrir su clave") { NucleoBoveda.bovedaAbrirClave(maestra, seguidos(0x10, 16), MONTON_KIB, campos, formato, sal, envuelta) }
-
-    val yo = Alguien(0)
-    val ana = Alguien(0xA0)
-    mide("Identidad nueva", { NucleoPk.identidadSoltar(it as Long) }) { NucleoPk.identidadNueva(seguidos(0, 32), ByteArray(32), ByteArray(1216)) }
-    val texto = "Un texto inventado".toCharArray()
-    fun cifrar() = NucleoPk.mensajeCifrar(true, yo.id, texto, ana.ed, ana.kem, seguidos(0x40, 64))
-    val mensaje = Base64.getUrlDecoder().decode(cifrar().decodeToString().removePrefix("SGM1:"))
-    val firmante = ByteArray(33)
-    mide("Mensaje, cifrar") { cifrar() }
-    mide("Mensaje, abrir") { NucleoPk.mensajeAbrir(ana.id, mensaje, firmante) }
-
-    val cabeza = ByteArray(1132)
-    fun nuevo() = NucleoPk.contactoNuevoCifrar(ana.ed, ana.kem, yo.ed, seguidos(0x40, 64), seguidos(0x20, 7), cabeza)
-    mide("Archivo para un contacto, nuevo", { NucleoPk.contactoSoltar(it as Long) }) { nuevo() }
-    mide("Archivo para un contacto, empezar a abrir", { NucleoPk.contactoSoltar(it as Long) }) { NucleoPk.contactoNuevoAbrir(ana.id, cabeza) }
-    lotes("Archivo para un contacto", nuevo(), { NucleoPk.contactoNuevoAbrir(ana.id, cabeza) }, NucleoPk::contactoNombre, ::mide)
-
-    // La cabecera de un `.sgenc` de la 1.3.0, con archivo de clave; su quinto byte es el cifrado.
-    for (alg in 1..6) {
-        val cabecera = Base64.getDecoder().decode("U0cBAgMDAAAAAAAAoKGio6SlpqeoqaqrrK2ur7CxsrO0tbYA").copyOf(35).also { it[4] = alg.toByte() }
-        lotes(
-            "Archivo con el cifrado $alg", NucleoFormatos.flujoNuevoCifrar(cabecera, 1, null, clave, MONTON_KIB),
-            { NucleoFormatos.flujoNuevoAbrir(cabecera, 1, null, clave, MONTON_KIB) }, NucleoFormatos::flujoNombre, ::mide,
-        )
+    fun todo() {
+        mide("Control de 64 KiB") { NucleoPila.fondo() }
+        mide("Control disperso") { NucleoPila.disperso() }
+        mide("Entrada vacía") { NucleoPila.vacia() }
+        mide("GetByteArrayRegion") { NucleoPila.region(dieciseis) }
+        mide("SetByteArrayRegion") { NucleoPila.ponerRegion(dieciseis) }
+        mide("NewByteArray") { NucleoPila.nuevo() }
+        primitivas()
+        boveda()
+        textos()
+        for (alg in 1..6) archivos("Archivo con el cifrado $alg", alg, 1)
+        archivos("Archivo con contraseña", 1, 0)
+        val yo = Alguien(0)
+        val ana = Alguien(0xA0)
+        firmas(yo)
+        mensajes(yo, ana)
+        contacto(yo, ana)
+        NucleoPk.identidadSoltar(yo.id)
+        NucleoPk.identidadSoltar(ana.id)
     }
-    NucleoPk.identidadSoltar(yo.id)
-    NucleoPk.identidadSoltar(ana.id)
-}
 
-/** Un registro entero en cada llamada: al cifrar con [cifra] y al abrirlos después. */
-private fun lotes(que: String, cifra: Long, abrir: () -> Long, nombre: (Long, ByteArray) -> ByteArray, mide: (String, (Any?) -> Unit, (Int) -> Any?) -> Unit) {
-    val claro = ByteArray(POR_REGISTRO) { (it * 7).toByte() }
-    val sellados = List(ANTES + VECES) { ByteArray(POR_REGISTRO + ETIQUETAS) }
-    val largos = IntArray(sellados.size)
-    val sellado = nombre(cifra, "doc.pdf".toByteArray())
-    mide("$que, cifrar un lote", {}) { largos[it] = NucleoFormatos.flujoLote(cifra, claro, claro.size, false, sellados[it]) }
-    val abre = abrir()
-    check(nombre(abre, sellado).decodeToString().endsWith("doc.pdf"))
-    val sale = ByteArray(POR_REGISTRO)
-    mide("$que, abrir un lote", {}) { check(NucleoFormatos.flujoLote(abre, sellados[it], largos[it], false, sale) == sale.size) }
-    check(sale.contentEquals(claro))
-    NucleoFormatos.flujoSoltar(cifra)
-    NucleoFormatos.flujoSoltar(abre)
+    private fun primitivas() {
+        mide("Versión") { NucleoNativo.version() }
+        // R74: no cuenta para la `ZONA` de `borrar_pila`. Solo usa vectores públicos y no borra.
+        mide("Autoprueba, que no borra") { NucleoNativo.autoprueba() }
+        val largo = ByteArray(100 shl 10)
+        for (alg in 1..6) mide("Resumen $alg") { NucleoNativo.resumen(alg, largo) }
+        mide("SHA-1 de una contraseña") { NucleoNativo.sha1HexContrasena(frase) }
+        for (alg in 1..6) {
+            val sellado = NucleoNativo.aead(alg, true, clave, nonce, NADA, dieciseis)
+            mide("Cifrado $alg, cifrar") { NucleoNativo.aead(alg, true, clave, nonce, NADA, dieciseis) }
+            mide("Cifrado $alg, abrir") { NucleoNativo.aead(alg, false, clave, nonce, NADA, sellado) }
+        }
+        mide("Argon2id") { NucleoNativo.argon2id(frase, 1, sal, 1024, 1, 1, MONTON_KIB, 32) }
+        mide("Argon2id en crudo") { NucleoNativo.argon2idCrudo(clave, sal, NADA, NADA, 1024, 1, 1, 32) }
+        mide("scrypt") { NucleoNativo.scrypt(clave, sal, 16, 8, 1, 32) }
+        mide("PBKDF2 con SHA-256") { NucleoNativo.pbkdf2(2, clave, sal, 2, 64) }
+        mide("PBKDF2 con SHA-512") { NucleoNativo.pbkdf2(3, clave, sal, 2, 64) }
+    }
+
+    private fun boveda() {
+        val formato = "seguridad-vault".toByteArray()
+        val salTexto = "c2FsIGludmVudGFkYS4uLg==".toByteArray()
+        val campos = longArrayOf(4, 1024, 1, 1, 3, 1_790_000_000_000)
+        val datos = "{\"entries\":[]}".toByteArray()
+        val envuelta = NucleoBoveda.bovedaEnvolverClave(frase, 1, sal, MONTON_KIB, campos, formato, salTexto, clave, nonce)
+        val sellados = NucleoBoveda.bovedaSellarDatos(clave, campos, formato, salTexto, datos, nonce)
+        val version = IntArray(1)
+        mide("Bóveda, envolver su clave") { NucleoBoveda.bovedaEnvolverClave(frase, 1, sal, MONTON_KIB, campos, formato, salTexto, clave, nonce) }
+        mide("Bóveda, abrir su clave") { NucleoBoveda.bovedaAbrirClave(frase, sal, MONTON_KIB, campos, formato, salTexto, envuelta) }
+        mide("Bóveda, sellar sus datos") { NucleoBoveda.bovedaSellarDatos(clave, campos, formato, salTexto, datos, nonce) }
+        mide("Bóveda, abrir sus datos") { NucleoBoveda.bovedaAbrirDatos(clave, campos, formato, salTexto, sellados, version) }
+    }
+
+    private fun textos() {
+        val claro = "Un texto inventado".toByteArray()
+        fun letras(token: ByteArray) = CharArray(token.size) { token[it].toInt().toChar() }
+        for (alg in 1..6) {
+            val token = letras(NucleoFormatos.textoCifrar(claro, 1, null, clave, alg, 0, 0, 0, MONTON_KIB, sal, nonce))
+            mide("Texto con el cifrado $alg, cifrar") { NucleoFormatos.textoCifrar(claro, 1, null, clave, alg, 0, 0, 0, MONTON_KIB, sal, nonce) }
+            mide("Texto con el cifrado $alg, abrir") { NucleoFormatos.textoAbrir(token, 1, null, clave, MONTON_KIB) }
+        }
+        val token = letras(NucleoFormatos.textoCifrar(claro, 0, frase, null, 1, 1024, 1, 1, MONTON_KIB, sal, nonce))
+        mide("Texto con contraseña, cifrar") { NucleoFormatos.textoCifrar(claro, 0, frase, null, 1, 1024, 1, 1, MONTON_KIB, sal, nonce) }
+        mide("Texto con contraseña, abrir") { NucleoFormatos.textoAbrir(token, 0, frase, null, MONTON_KIB) }
+    }
+
+    /** Un `.sgenc` con archivo de clave ([tipo] 1) o con contraseña (0). */
+    private fun archivos(que: String, alg: Int, tipo: Int) {
+        // La cabecera de un `.sgenc` de la 1.3.0; su quinto byte es el cifrado, y el sexto, el secreto.
+        val cabecera = Base64.getDecoder().decode(if (tipo == 1) "U0cBAgMDAAAAAAAAoKGio6SlpqeoqaqrrK2ur7CxsrO0tbYA" else "U0cBAgIBAAAEAAEBcHFyc3R1dnd4eXp7fH1+f4CBgoOEhYYA").copyOf(35).also { it[4] = alg.toByte() }
+        val contrasena = frase.takeIf { tipo == 0 }
+        val deArchivo = clave.takeIf { tipo == 1 }
+        fun nuevo() = NucleoFormatos.flujoNuevoCifrar(cabecera, tipo, contrasena, deArchivo, MONTON_KIB)
+        fun abrir() = NucleoFormatos.flujoNuevoAbrir(cabecera, tipo, contrasena, deArchivo, MONTON_KIB)
+        val doc = "doc.pdf".toByteArray()
+        val suelta = { id: Long, _: Any? -> NucleoFormatos.flujoSoltar(id) }
+        mide("$que, nuevo", despues = { _, id -> NucleoFormatos.flujoSoltar(id as Long) }) { NucleoFormatos.flujoNuevoCifrar(cabecera, tipo, contrasena, deArchivo, MONTON_KIB) }
+        mide("$que, empezar a abrir", despues = { _, id -> NucleoFormatos.flujoSoltar(id as Long) }) { NucleoFormatos.flujoNuevoAbrir(cabecera, tipo, contrasena, deArchivo, MONTON_KIB) }
+        val cifra = nuevo()
+        val sellado = NucleoFormatos.flujoNombre(cifra, doc)
+        mide("$que, cifrar el nombre", { nuevo() }, suelta) { NucleoFormatos.flujoNombre(it, doc) }
+        mide("$que, abrir el nombre", { abrir() }, suelta) { NucleoFormatos.flujoNombre(it, sellado) }
+        val abre = abrir()
+        NucleoFormatos.flujoNombre(abre, sellado)
+        lotes(que, cifra, abre)
+        mide("$que, soltar", { nuevo() }) { NucleoFormatos.flujoSoltar(it) }
+        NucleoFormatos.flujoSoltar(cifra)
+        NucleoFormatos.flujoSoltar(abre)
+    }
+
+    /** Un registro entero en cada llamada: al cifrar con [cifra] y al abrirlos después con [abre]. */
+    private fun lotes(que: String, cifra: Long, abre: Long) {
+        val claro = ByteArray(POR_REGISTRO) { (it * 7).toByte() }
+        val sellados = List(ANTES + VECES) { ByteArray(POR_REGISTRO + ETIQUETAS) }
+        val largos = IntArray(sellados.size)
+        val sale = ByteArray(POR_REGISTRO)
+        mide("$que, cifrar un lote", despues = { vez, n -> largos[vez.toInt()] = n as Int }) { NucleoFormatos.flujoLote(cifra, claro, claro.size, false, sellados[it.toInt()]) }
+        mide("$que, abrir un lote") { NucleoFormatos.flujoLote(abre, sellados[it.toInt()], largos[it.toInt()], false, sale) }
+        check(sale.contentEquals(claro))
+    }
+
+    private fun firmas(yo: Alguien) {
+        mide("Identidad nueva", despues = { _, id -> NucleoPk.identidadSoltar(id as Long) }) { NucleoPk.identidadNueva(clave, ByteArray(32), ByteArray(1216)) }
+        mide("Identidad, soltar", { NucleoPk.identidadNueva(clave, ByteArray(32), ByteArray(1216)) }) { NucleoPk.identidadSoltar(it) }
+        val etiqueta = "seguridad-card-v1\u0000".toByteArray()
+        val firma = NucleoPk.identidadFirmar(yo.id, etiqueta, dieciseis)
+        mide("Identidad, firmar") { NucleoPk.identidadFirmar(yo.id, etiqueta, dieciseis) }
+        mide("Comprobar una firma") { NucleoPk.firmaVerificar(yo.ed, etiqueta, dieciseis, firma) }
+        val nombre = "Ana".toByteArray()
+        val tarjeta = NucleoPk.tarjetaEscribir(yo.id, nombre)
+        val ed = ByteArray(32)
+        val kem = ByteArray(1216)
+        mide("Tarjeta, escribir") { NucleoPk.tarjetaEscribir(yo.id, nombre) }
+        mide("Tarjeta, leer") { NucleoPk.tarjetaLeer(tarjeta, ed, kem) }
+        mide("Tarjeta, su nombre") { NucleoPk.tarjetaNombre(nombre) }
+        mide("Huella") { NucleoPk.huella(yo.ed, yo.kem) }
+        val texto = "Un texto inventado".toCharArray()
+        val firmado = NucleoPk.textoFirmar(yo.id, texto).decodeToString().toCharArray()
+        mide("Texto, firmar") { NucleoPk.textoFirmar(yo.id, texto) }
+        mide("Texto, comprobar su firma") { NucleoPk.textoVerificar(firmado, ed) }
+
+        val datos = ByteArray(POR_REGISTRO)
+        val suelta = { id: Long, _: Any? -> NucleoPk.firmaArchivoSoltar(id) }
+        fun conDatos(id: Long) = id.also { NucleoPk.firmaArchivoDatos(it, datos, datos.size) }
+        val nueva = conDatos(NucleoPk.firmaArchivoNueva())
+        val sgsig = NucleoPk.firmaArchivoFirmar(nueva, yo.id)
+        NucleoPk.firmaArchivoSoltar(nueva)
+        mide("Archivo firmado, nuevo", despues = { _, id -> NucleoPk.firmaArchivoSoltar(id as Long) }) { NucleoPk.firmaArchivoNueva() }
+        mide("Archivo firmado, empezar a comprobar", despues = { _, id -> NucleoPk.firmaArchivoSoltar(id as Long) }) { NucleoPk.firmaArchivoNuevaVerificar(sgsig) }
+        mide("Archivo firmado, sus datos", { NucleoPk.firmaArchivoNueva() }, suelta) { NucleoPk.firmaArchivoDatos(it, datos, datos.size) }
+        mide("Archivo firmado, firmar", { conDatos(NucleoPk.firmaArchivoNueva()) }, suelta) { NucleoPk.firmaArchivoFirmar(it, yo.id) }
+        mide("Archivo firmado, comprobar", { conDatos(NucleoPk.firmaArchivoNuevaVerificar(sgsig)) }, suelta) { NucleoPk.firmaArchivoVerificar(it) }
+        mide("Archivo firmado, soltar", { conDatos(NucleoPk.firmaArchivoNueva()) }) { NucleoPk.firmaArchivoSoltar(it) }
+    }
+
+    private fun mensajes(yo: Alguien, ana: Alguien) {
+        val texto = "Un texto inventado".toCharArray()
+        val ikm = seguidos(0x40, 64)
+        val firmante = ByteArray(33)
+        val mensaje = Base64.getUrlDecoder().decode(NucleoPk.mensajeCifrar(true, yo.id, texto, ana.ed, ana.kem, ikm).decodeToString().removePrefix("SGM1:"))
+        mide("Mensaje, cifrar") { NucleoPk.mensajeCifrar(true, yo.id, texto, ana.ed, ana.kem, ikm) }
+        mide("Mensaje, abrir") { NucleoPk.mensajeAbrir(ana.id, mensaje, firmante) }
+    }
+
+    private fun contacto(yo: Alguien, ana: Alguien) {
+        val que = "Archivo para un contacto"
+        val ikm = seguidos(0x40, 64)
+        val prefijo = seguidos(0x20, 7)
+        val cabeza = ByteArray(1132)
+        val doc = "doc.pdf".toByteArray()
+        val suelta = { id: Long, _: Any? -> NucleoPk.contactoSoltar(id) }
+        fun nuevo() = NucleoPk.contactoNuevoCifrar(ana.ed, ana.kem, yo.ed, ikm, prefijo, cabeza)
+        fun abrir() = NucleoPk.contactoNuevoAbrir(ana.id, cabeza)
+        mide("$que, nuevo", despues = { _, id -> NucleoPk.contactoSoltar(id as Long) }) { NucleoPk.contactoNuevoCifrar(ana.ed, ana.kem, yo.ed, ikm, prefijo, cabeza) }
+        mide("$que, empezar a abrir", despues = { _, id -> NucleoPk.contactoSoltar(id as Long) }) { NucleoPk.contactoNuevoAbrir(ana.id, cabeza) }
+        val cifra = nuevo()
+        val sellado = NucleoPk.contactoNombre(cifra, doc)
+        mide("$que, cifrar el nombre", { nuevo() }, suelta) { NucleoPk.contactoNombre(it, doc) }
+        mide("$que, abrir el nombre", { abrir() }, suelta) { NucleoPk.contactoNombre(it, sellado) }
+        val abre = abrir()
+        check(NucleoPk.contactoNombre(abre, sellado).decodeToString().endsWith("doc.pdf"))
+        lotes(que, cifra, abre)
+
+        // Con un solo lote, el último, y después el registro que lo cierra.
+        val lote = ByteArray(dieciseis.size + ETIQUETAS)
+        fun alFinal(id: Long, nombre: ByteArray, datos: ByteArray, n: Int, sale: ByteArray) = id.also {
+            NucleoPk.contactoNombre(it, nombre)
+            NucleoFormatos.flujoLote(it, datos, n, true, sale)
+        }
+        val otro = alFinal(nuevo(), doc, dieciseis, dieciseis.size, lote)
+        val final = NucleoPk.contactoCerrar(otro, yo.id, NADA)
+        val claro = ByteArray(lote.size)
+        val aparte = ByteArray(lote.size)
+        mide("$que, cerrarlo", { alFinal(nuevo(), doc, dieciseis, dieciseis.size, aparte) }, suelta) { NucleoPk.contactoCerrar(it, yo.id, NADA) }
+        mide("$que, comprobar el final", { alFinal(abrir(), sellado, lote, dieciseis.size + 16, claro) }, suelta) { NucleoPk.contactoCerrar(it, 0, final) }
+        mide("$que, soltar", { nuevo() }) { NucleoPk.contactoSoltar(it) }
+        for (id in listOf(cifra, abre, otro)) NucleoPk.contactoSoltar(id)
+    }
 }
