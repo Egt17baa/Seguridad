@@ -60,7 +60,7 @@ class CryptoInventarioTest {
      * Kotlin source without its comments (nested ones too) nor backticks, and with each «;» as a line end. Strings and
      * characters stay as they are, with the code of their templates read as code: a «//» inside one is not a comment.
      */
-    private class SinComentarios(private val t: String) {
+    internal class SinComentarios(private val t: String) {
         private var i = 0
         private val out = StringBuilder()
 
