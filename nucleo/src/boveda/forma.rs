@@ -425,11 +425,12 @@ mod tests {
     #[test]
     #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn rt21_el_arbol() {
-        // 24 MiB de etiquetas vacías, y ninguna lista larga. En una vista no son sobrantes.
+        // 24 MiB de etiquetas vacías, y ninguna lista larga. En una vista no son sobrantes. Con punteros de 32 bits ocupan la
+        // mitad, y hace falta el doble.
         let vista =
             r#"{"id":"","name":"","filter":{"tags":[~]}}"#.replace('~', &iguales(8_200, r#""""#));
-        let json = format!(r#"{{"views":[{}]}}"#, iguales(1_000, &vista));
-        assert!(json.len() < 25 << 20);
+        let vistas = 8_000 / size_of::<usize>();
+        let json = format!(r#"{{"views":[{}]}}"#, iguales(vistas, &vista));
         assert_eq!(da(&json), MAL);
         // Un texto, a dos bytes por letra.
         let largo = |n: u64| {
