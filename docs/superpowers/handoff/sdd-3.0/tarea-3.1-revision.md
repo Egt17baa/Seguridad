@@ -225,3 +225,78 @@ Lo he ejecutado con la única bóveda del móvil, desde la primera lectura:
 - **Textos para el Abogado:** ninguno nuevo. `REPLACE_NEEDS_OPEN` puede salir con la bóveda ya abierta, como acepta R72.
 
 **Limpieza:** mi copia está quitada y tu árbol, sin cambios, en `65c3b213`. Queda el registro `/tmp/claude-0/s/660241588741/scratchpad/rev31-g3.log`.
+
+
+---
+
+# Repaso de «importando» y del tope de `keepAside`
+
+**Veredicto: se une** (`2fc55861` y `916ecb34`). No hay ningún hallazgo que bloquee. Quedan tres Info.
+
+Lo he probado en una copia mía en `916ecb34`, ya quitada. Las líneas son de ese *commit*. Sin mutar, `ApartarTest` (53), `VaultStoreTest` (79), `AttachmentsTest` (22), `InternoTest` (31) y `AppContainerVaultsTest` (37) dan 0 fallos.
+
+## 1. `importando`
+- **Vuelve a falso: comprobado.**
+  - Hice 60 rondas de 4 importaciones a la vez en hilos reales (texto y flujo), con cancelaciones al azar. En las 60 acabó en falso, y 63 importaciones terminaron bien.
+  - La cuenta (`VaultStore.kt:328-335`) hace que siga en verdadero hasta que acaba la última.
+- **Ningún camino se lo salta: por lectura.** Las dos formas de `importReplace` (l. 2114 y 2162) pasan por `mientrasImporta`, y son las que usan `VaultBackup.kt:198` y `AppContainer.kt:658`. «Importar de otra app» no pasa, pero pide la bóveda abierta.
+- **Botones apagados para siempre:** solo en el caso de I-1.
+
+## 2. `keepAside` y `carpetasSinPareja`
+- **Un `att` que no se sabe si está:** se aparta con el archivo. Si después el archivo no se puede mover, vuelven los dos.
+- **Un sello anterior dudoso:** no se pisa. Con `att.bad-5000` dudoso, el par pasa entero a `-2` y el enlace sigue igual.
+- **Al rendirse no mueve ni escribe nada:** con los 100 nombres ocupados, el archivo sigue intacto y `create` lo rechaza con «No se ha podido apartar…».
+- **Móvil normal:** como en la 3.1. El *diff* de `ApartarTest` solo quita una línea, la de limpieza, y las cinco clases pasan.
+- **Otros `exists()` a secas en `VaultStore.kt`:**
+  - **l. 519:** lo sigue `noEsta`.
+  - **l. 631:** es inofensivo. Con un `att` dudoso que no se puede mover, pide además devolver algo que no existe; falla y no cambia nada (comprobado).
+  - **l. 2357 y 2376:** son de los adjuntos, anteriores a la tarea, y no dependen de esto.
+- **Bucles:** no queda ninguno sin tope en `VaultStore.kt`.
+
+## 3. Mutaciones
+Cayeron 13 de 14: 9 de 10 en `VaultStore.kt` y 4 de 4 en `VaultScreen.kt`.
+
+| Protección quitada | Test que cae |
+|---|---|
+| Bajar la cuenta al fallar | los tres de `importando…` |
+| La cuenta de varias | `importandoSigueHastaQueAcabaLaUltima` |
+| `mientrasImporta` en la forma de texto | `importandoSeQuitaConExito…` |
+| `mientrasImporta` en la forma de flujo | `importandoSeQuitaConExito…` e `importandoSigueHasta…` |
+| `noEsta` en `conCarpeta` | `losAdjuntosQueNoSeSabeSiEstan…` |
+| `noEsta` del archivo en la búsqueda del sello | `nuncaSustituyeUnApartado…` y `sinNingunNombreLibre…` |
+| `noEsta` en `carpetasSinPareja` | `nuncaSustituyeUnApartado…` |
+| Lanzar al rendirse | `sinNingunNombreLibre…` |
+| `noEsta` en `leerDelDisco` | `siNoSeSabeSiEstaNoEsQueNoHaya` |
+| Los dos botones, el círculo y `busy \|\| importando` | `crearEImportarEsperanEnLaPantalla` |
+| **`noEsta` de la carpeta en la búsqueda del sello (l. 624)** | **ninguno (I-2)** |
+
+El tope en sí no lo he quitado, para no dejar un bucle infinito. Que ese test lo cubre lo digo por lectura: tiene un límite de 20 s.
+
+## Hallazgos (Info)
+
+**I-1. Un documento que nunca responde deja los botones apagados hasta reiniciar la app.**
+- **Dónde:** `VaultScreen.kt:360-361`, `412` y `438`; `VaultBackup.kt:191-198`.
+- **Precondición:** el proveedor del archivo elegido se queda colgado durante la lectura y no devuelve ni datos ni error.
+- **Comprobado en el almacén:** aunque se cancele, `importando` sigue en verdadero hasta que la lectura se suelta. La importación va en `NonCancellable`.
+- **Consecuencia:** no se pueden pulsar «Crear bóveda» ni «Importar una copia exportada» en esa bóveda hasta cerrar el proceso. Antes bastaba con salir de la pantalla y volver. No se pierde nada, y el almacén sigue dejando crear.
+- **Arreglo:** ninguno obligatorio. Es lo que pide R72, y basta con dejarlo escrito como límite con nombre. Cerrar el `InputStream` pasado un tiempo sería otra tarea.
+
+**I-2. Falta un test para la carpeta apartada dudosa (`VaultStore.kt:624`).**
+- **Comprobado:** el código es correcto. Con `!exists()` en su lugar no se pierde nada; solo deja de apartar y el par se queda en su sitio.
+- **Arreglo mínimo:** `vault.bin` dañado, `att/uno` y `att.bad-5000` como enlace a sí mismo. Se espera `att.bad-5000-2/uno`, `vault.bin.bad-5000-2` y el enlace intacto.
+
+**I-3. «Importar copia» de Ajustes no mira `importando`.** Lo he visto por lectura (`SettingsScreen.kt`, `canImport`). R72 solo pide `CreateVault`, y sobre un hueco vacío la segunda importación la rechaza el almacén (`vacia`). No hace falta cambiarlo.
+
+## No comprobado
+- Nada en un emulador ni en un móvil: la pantalla solo la cubre un test que lee el código fuente.
+- «No se sabe» lo he simulado con enlaces a sí mismos, no con errores reales de disco (EIO, EACCES).
+- No he revisado `Bloque.kt`, `BloqueTest` ni `JsonBovedaDiferencialTest`. Aparecen en el rango entre `65c3b213` y `916ecb34`, pero no son del encargo.
+
+## Revisión experto-seguridad-cripto
+Sin hallazgos de seguridad. La duda cuenta como «puede haber algo» (`VaultStore.kt:519`, `597`, `605`, `620-625`) y rendirse no cambia el disco. No cambian la criptografía, los formatos ni los textos. RT-22 no se toca: `importando` solo apaga botones, y la barrera sigue en el almacén.
+
+## Revisión Ingeniero Móvil Senior
+Correcto. El estado vive en el almacén y sobrevive al giro y al cambio de pestaña. La cuenta y el valor cambian bajo el mismo cerrojo, sin suspender dentro (`VaultStore.kt:329` y `333`), y la pantalla lo recoge con `collectAsStateWithLifecycle` (`VaultScreen.kt:360`). Queda I-1 como límite.
+
+## Revisión Doctor Rust PhD
+No aplica: lo revisado no toca `nucleo/`.
