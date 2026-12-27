@@ -14,6 +14,8 @@
 //! los registros y lo que guarda el sistema. Y mide la variante: el gancho toma la dirección de la KEK, así que su pila puede no ser
 //! igual que la de la `.so` publicada.
 
+mod medida_pila;
+
 #[cfg(target_os = "android")]
 use core::ffi::c_ulong;
 use core::ffi::c_void;
@@ -1023,7 +1025,7 @@ pub(crate) fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     ];
     // SAFETY: cada método apunta a una función con la firma que declara (comprobado en su línea), y la clase es la que los declara.
     unsafe { env.register_native_methods(&clase, &metodos)? };
-    Ok(())
+    medida_pila::registrar(env)
 }
 
 #[cfg(test)]

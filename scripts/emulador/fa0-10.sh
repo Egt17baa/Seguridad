@@ -17,13 +17,15 @@
 #    2.1.2 used of the platform answers as the core does (ComprobarPlataforma.kt).
 # 4. The bridge on ART (Z2-1 and Z2-2 of the audit of part 2), without and with CheckJNI: the heap full, and an exception
 #    pending when the core throws its own. Then its control, without what fixes Z2-1.
-# 5. For information only: whether the report comes back with debug.ignoreappsignalhandler, for who debugs.
+# 5. CS-1: with no room in the heap for a result of the core, Kotlin gets SIN_MEMORIA and no other code.
+# 6. For information only: whether the report comes back with debug.ignoreappsignalhandler, for who debugs.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
 apk="${1:?uso: fa0-10.sh <apk de prueba-abort>}"
 paquete="io.github.egt17baa.clavero.pruebaabort"
 fuente="app/src/pruebaAbort/java/app/seguridad/pruebaabort/InformeDeCierre.kt"
+sin_sitio="app/src/pruebaAbort/java/app/seguridad/pruebaabort/ResultadoSinSitio.kt"
 leer="$(texto_de LEER "$fuente")"
 control="$(texto_de PROVOCAR_CONTROL "$fuente")"
 sin_pulsar="$(texto_de SIN_PULSAR "$fuente")"
@@ -261,6 +263,16 @@ mas="${marcos#* }"
 [ "$mas" -ge 20 ] || falla "$que: no vuelve, pero no se ve la recursión (como mucho, $mas marcos del núcleo en la pila)."
 # How it ended is only for information (R65-5): 137 is a SIGKILL, the one of the limit if it took that long; with less time, the process ended by itself.
 di "$que: no vuelve; acaba en $tardado s ($(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida")), y la pila llega a $mas marcos del núcleo. El control vale."
+
+# CS-1: the result does not fit and the exception does, in another process (ResultadoSinSitio, pruebaAbort).
+que="El resultado sin sitio"
+bien="$(texto_de SIN_SITIO_BIEN "$sin_sitio")"
+salida="$(ADB_TOPE=$((ESPERA + 30)) adb_ shell "CLASSPATH=$instalado timeout -s KILL $ESPERA app_process64 -Xmx$memoria / app.seguridad.pruebaabort.ResultadoSinSitio '$instalado!/lib/x86_64/libclavero_nucleo.so' 2> /dev/null; echo \"salida \$?\"" | tr -d '\r')" || true
+potencias="$(grep -x -E 'Potencias de diez: [[:alnum:] ,-]+\.' <<< "$salida" || true)"
+[ -n "$potencias" ] && [ "$salida" = "$bien"$'\n'"$potencias"$'\nsalida 0' ] || falla "$que: $(grep -x -E 'Sin sitio para el resultado, el núcleo dice otra cosa: [[:alpha:]_ ]+\.' <<< "$salida" || echo "sin resultado"). $(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida")."
+di "$bien"
+# R73, 7: `10.0.pow(n)` against its literal. A difference fails nothing; it goes to §2.2 of the plan of part 3.
+di "Informativo. $potencias"
 
 # For information only, in a subshell: nothing here fails the run.
 adb_ shell setprop debug.ignoreappsignalhandler 1 || true

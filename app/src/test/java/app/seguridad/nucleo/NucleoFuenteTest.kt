@@ -642,18 +642,28 @@ class NucleoFuenteTest {
         assertTrue(con("formato/sobre.rs", "    crate::canario::apuntar_claves(&kek, dek);\n", "").isNotEmpty())
         assertTrue(con("prim/kdf.rs", "\nuse ", "\ncrate::canario::otra();\nuse ").isNotEmpty())
         assertTrue(con("lib.rs", "#[cfg(feature = \"canario\")]\nmod canario;\n", "mod canario;\n").isNotEmpty())
-        val fuente = rust.getValue("canario.rs")
+        // Part 3, task 3.5: the stack through the bridge, in a file and a class of their own.
+        metodosDeLaVariante(rust.getValue("canario.rs"), "NucleoCanario", 8)
+        metodosDeLaVariante(rust.getValue("canario/medida_pila.rs"), "NucleoPila", 7, sinEntrada = setOf("pintar", "leer", "fondo"))
+    }
+
+    /** The native methods that [fuente] registers are the [cuantos] of [objeto], and each one goes through `entrada` but those that touch no JNI. */
+    private fun metodosDeLaVariante(fuente: String, objeto: String, cuantos: Int, sinEntrada: Set<String> = emptySet()) {
         val firmas = Regex("""from_raw_parts\(\s*jni_str!\("(\w+)"\),\s*jni_str!\("([^"]+)"\)""").findAll(fuente).associate { it.groupValues[1] to it.groupValues[2] }
-        val clase = repoFile("app/src/canario/java/app/seguridad/canario/NucleoCanario.kt").readText()
+        val clase = repoFile("app/src/canario/java/app/seguridad/canario").walk().filter { it.isFile }.map { it.readText() }.single { "\ninternal object $objeto {" in it }
+            .substringAfter("\ninternal object $objeto {").substringBefore("\n}\n")
         val tipos = mapOf("Int" to "I", "CharArray" to "[C", "ByteArray" to "[B", "IntArray" to "[I")
         val declara = Regex("""@JvmStatic\s+external fun (\w+)\(([^)]*)\)(?:: (\w+))?""").findAll(clase).associate { m ->
             val entra = m.groupValues[2].split(", ").filter { it.isNotEmpty() }.joinToString("") { tipos.getValue(it.substringAfter(": ")) }
             m.groupValues[1] to "($entra)${if (m.groupValues[3].isEmpty()) "V" else tipos.getValue(m.groupValues[3])}"
         }
         assertEquals(declara, firmas)
-        assertEquals(8, firmas.size)
+        assertEquals(cuantos, firmas.size)
         assertEquals(emptyList<String>(), punterosDistintos(fuente))
-        for (entrada in fuente.split("extern \"system\" fn ").drop(1)) assertTrue(entrada.substringBefore("<"), "entrada(&mut env" in entrada.substringBefore("\n}\n"))
+        for (entrada in fuente.split("extern \"system\" fn ").drop(1)) {
+            val nombre = entrada.takeWhile { it.isLetterOrDigit() || it == '_' }
+            assertEquals(nombre, nombre !in sinEntrada, "entrada(&mut env" in entrada.substringBefore("\n}\n"))
+        }
     }
 
     @Test
