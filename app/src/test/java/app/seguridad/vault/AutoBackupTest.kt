@@ -821,13 +821,32 @@ class AutoBackupTest {
         opened().apply { upsert(note("1")) }
         val vaultFile = File(tmp.root, "vault.bin")
         assertTrue(vaultFile.setLastModified(1_700_000_000_000L))
-        lastCopy = 1_700_000_000_000L + 1
+        lastCopy = 1_700_000_000_000L + 1_000 // 3.3 bis: in a later second, as the file's time may have no milliseconds.
         val s = store().apply { load() }
         val target = MemoryTarget()
         auto(s, target)
         s.unlock(master.toCharArray())
         settle()
         assertEquals(0, target.writes)
+    }
+
+    /**
+     * 3.3 bis (R84, B-1): a change saved 400 ms after the last copy, with a file whose time has no milliseconds: it looks earlier
+     * than the copy, and it is not in it.
+     */
+    @Test fun unCambioDelMismoSegundoQueLaCopiaSeCopia() = runTest {
+        opened().apply { upsert(note("1")) }
+        val segundo = 1_700_000_000_000L
+        val vaultFile = File(tmp.root, "vault.bin")
+        assertTrue(vaultFile.setLastModified((segundo + 700) / 1_000 * 1_000))
+        assertEquals("reached", segundo, vaultFile.lastModified())
+        lastCopy = segundo + 300
+        val s = store().apply { load() }
+        val target = MemoryTarget()
+        auto(s, target)
+        s.unlock(master.toCharArray())
+        settle()
+        assertEquals(1, target.writes)
     }
 
     @Test fun noCopyYetIsMadeAtUnlock() = runTest {

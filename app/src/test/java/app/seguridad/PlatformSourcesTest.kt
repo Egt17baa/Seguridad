@@ -1782,6 +1782,21 @@ class PlatformSourcesTest {
     }
 
     /**
+     * 3.3 bis (R84, I-1): on Android `\\d` takes the digits of every script, and on the JVM of the tests only 0 to 9: a regular
+     * expression of the app says `[0-9]`. No exceptions; `\\s` stays.
+     */
+    @Test fun nadieUsaClasesUnicodeParaCifras() {
+        var dir: File? = File(".").absoluteFile
+        while (dir != null && !File(dir, "app/src/main/java/app/seguridad").isDirectory) dir = dir.parentFile
+        val archivos = File(dir, "app/src/main").walk().filter { it.isFile && it.extension in setOf("kt", "java") }.toList()
+        assertTrue("${archivos.size}", archivos.size > 100)
+        val cifras = Regex("""\\[dD]|\\[pP]\{(Is|general_category=|gc=)?(Nd|Digit|digit)\}|\[:digit:]""")
+        assertTrue(listOf("""\d""", """\\d{8}""", """\D""", """\p{Nd}""", """\p{IsDigit}""").all { cifras.containsMatchIn(it) })
+        val usos = archivos.flatMap { f -> f.readLines().mapIndexedNotNull { i, l -> if (cifras.containsMatchIn(l)) "${f.name}:${i + 1}" else null } }
+        assertEquals(emptyList<String>(), usos)
+    }
+
+    /**
      * 3.0, the round of the branch review of part 1 (RBB-1 and RBB-4; R14-17 and R14-19): the view models that call the core
      * catch any failure, in this order, with fixed texts: one out of `viewModelScope.launch` closes the app. The name of
      * the exception's code never reaches the screen, and a failure inside the core does not blame the connection.

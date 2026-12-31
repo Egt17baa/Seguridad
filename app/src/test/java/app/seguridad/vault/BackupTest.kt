@@ -449,6 +449,18 @@ class BackupTest {
         assertEquals("seguridad-boveda-20270105.sgbak", backupFileName(LocalDate.of(2027, 1, 5)))
     }
 
+    /** 3.3 bis (R84, I-2): the name has the digits 0 to 9 whatever the phone's language, or the app would not know it as its own. */
+    @Test fun elNombreDeLaCopiaNoDependeDeLaRegion() {
+        val antes = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG"))
+            assertFalse("reached: this locale writes other digits", "%04d".format(2026) == "2026")
+            assertEquals("seguridad-boveda-20261026.sgbak", backupFileName(LocalDate.of(2026, 10, 26)))
+        } finally {
+            java.util.Locale.setDefault(antes)
+        }
+    }
+
     @Test fun neverWritesACopyItCouldNotReadBack() {
         val dir = phone("w")
         val f = File(dir, "x").apply { writeBytes(bytes(10)) }

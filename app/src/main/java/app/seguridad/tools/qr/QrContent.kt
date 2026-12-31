@@ -297,7 +297,7 @@ private fun matmsg(t: String): QrKind? {
     return QrKind.Email(field("TO").trim().ifEmpty { return null }, field("SUB"), field("BODY"))
 }
 
-private val COORDINATE = Regex("[+-]?\\d+(\\.\\d+)?")
+private val COORDINATE = Regex("[+-]?[0-9]+(\\.[0-9]+)?")
 
 private fun geo(t: String): QrKind? {
     if (!t.startsWithIgnoreCase("geo:")) return null

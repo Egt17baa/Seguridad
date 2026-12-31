@@ -102,10 +102,10 @@ private const val SUFFIX = ".sgbak"
 private const val TEMP_SUFFIX = ".tmp"
 
 /** The temporary names this class writes: the only files it deletes by name (cut copies, never complete ones). */
-private val TEMP_NAME = Regex("seguridad-auto-\\d{8}-\\d{6}\\.sgbak\\.tmp")
+private val TEMP_NAME = Regex("seguridad-auto-[0-9]{8}-[0-9]{6}\\.sgbak\\.tmp")
 
 /** The names of complete copies: only counted (COPIAS-2), never deleted by name (NV-2). */
-private val COPY_NAME = Regex("seguridad-auto-\\d{8}-\\d{6}\\.sgbak")
+private val COPY_NAME = Regex("seguridad-auto-[0-9]{8}-[0-9]{6}\\.sgbak")
 
 /**
  * 1.4.0: the copy made just before «Importar de otra app» ([AutoBackup.copyBeforeImport]), in the same folder, with a
@@ -114,10 +114,10 @@ private val COPY_NAME = Regex("seguridad-auto-\\d{8}-\\d{6}\\.sgbak")
 const val IMPORT_COPY_PREFIX = "seguridad-antes-de-importar-"
 
 /** [TEMP_NAME] for [IMPORT_COPY_PREFIX]: a cut import copy, deleted with the automatic ones' leftovers. */
-private val IMPORT_TEMP_NAME = Regex("seguridad-antes-de-importar-\\d{8}-\\d{6}\\.sgbak\\.tmp")
+private val IMPORT_TEMP_NAME = Regex("seguridad-antes-de-importar-[0-9]{8}-[0-9]{6}\\.sgbak\\.tmp")
 
 /** [COPY_NAME] for [IMPORT_COPY_PREFIX]: only counted by the «copias sin apuntar» notice, never deleted by name. */
-private val IMPORT_COPY_NAME = Regex("seguridad-antes-de-importar-\\d{8}-\\d{6}\\.sgbak")
+private val IMPORT_COPY_NAME = Regex("seguridad-antes-de-importar-[0-9]{8}-[0-9]{6}\\.sgbak")
 
 /**
  * The copies the 2.x made just before a vault passed to format v4. The 3.0 makes none (R46), but its folder may be the one
@@ -127,16 +127,16 @@ private val IMPORT_COPY_NAME = Regex("seguridad-antes-de-importar-\\d{8}-\\d{6}\
 const val UPGRADE_COPY_PREFIX = "seguridad-antes-de-2-0-"
 
 /** [TEMP_NAME] for [UPGRADE_COPY_PREFIX]. */
-private val UPGRADE_TEMP_NAME = Regex("seguridad-antes-de-2-0-\\d{8}-\\d{6}\\.sgbak\\.tmp")
+private val UPGRADE_TEMP_NAME = Regex("seguridad-antes-de-2-0-[0-9]{8}-[0-9]{6}\\.sgbak\\.tmp")
 
 /** [COPY_NAME] for [UPGRADE_COPY_PREFIX]: only counted by the «copias sin apuntar» notice, never deleted by name. */
-private val UPGRADE_COPY_NAME = Regex("seguridad-antes-de-2-0-\\d{8}-\\d{6}\\.sgbak")
+private val UPGRADE_COPY_NAME = Regex("seguridad-antes-de-2-0-[0-9]{8}-[0-9]{6}\\.sgbak")
 
 /**
  * 2.1.2, R-16: the date in the name of any of the temporary copies above ([TEMP_NAME], [IMPORT_TEMP_NAME],
  * [UPGRADE_TEMP_NAME]).
  */
-private val TEMP_STAMP = Regex("seguridad-(?:auto-|antes-de-importar-|antes-de-2-0-)(\\d{8}-\\d{6})\\.sgbak\\.tmp")
+private val TEMP_STAMP = Regex("seguridad-(?:auto-|antes-de-importar-|antes-de-2-0-)([0-9]{8}-[0-9]{6})\\.sgbak\\.tmp")
 
 /** 2.1.2, R-16: a temporary copy begun longer ago than this is a leftover; a newer one may be another vault's, being written. */
 private const val STALE_TEMP_MS = 24L * 60 * 60 * 1000
@@ -907,11 +907,14 @@ class AutoBackup(
         }
     }
 
-    /** A change saved after [t]'s last copy (or no copy yet): one was due when the app was closed. */
+    /**
+     * A change saved after [t]'s last copy (or no copy yet): one was due when the app was closed. 3.3 bis (R84, B-1): the file's
+     * time may come without milliseconds, so a change of the same second as the copy counts; at worst, a copy more.
+     */
     private fun missed(t: BackupTargetSettings): Boolean = try {
         val changed = store.lastChangeSavedAt()
         val last = t.lastAt
-        changed != null && (last == null || changed > last)
+        changed != null && (last == null || changed >= last - last % 1000)
     } catch (e: Exception) {
         false
     }
