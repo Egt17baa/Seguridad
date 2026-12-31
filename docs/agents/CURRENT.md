@@ -16,7 +16,7 @@ Unidas y subidas: 3.1, 3.4, 3.5, 3.7, 3.8 y 3.9. En la pausa del 27-12-2026 qued
 | Tarea | Árbol y rama aquí | Copia | Qué falta |
 |---|---|---|---|
 | 3.2 (sin memoria, un texto y no un cierre) | `local/parte-3-k` (`6510853c`) | `pausa/3.2` | Cerrada y revisada. Unida en la línea principal |
-| 3.3 (qué se sabe cuando falla el núcleo) | `clavero-parte-3`, `local/parte-3-k33` | no | Hecha y revisada; en su ronda de arreglos (R89) |
+| 3.3 (qué se sabe cuando falla el núcleo) | `clavero-parte-3`, `local/parte-3-k33` | no | Cerrada y revisada (R89). Unida en `local/bloque-4`; batería entera en marcha. La 3.3 bis, empezada en `local/parte-3-k33bis` |
 | 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` (`9bb8794f`, y cuatro archivos) | `pausa/3.6` | Las cuatro copias en Android 16, la rota con tres adjuntos, el paso 2 bis y las medidas; luego 3.6 bis (R82, R83, R85) |
 | 3.10 (límites, historial y papelera) | `local/parte-3-r` (`0c7babb4`) | `pausa/3.10` | Acabada y revisada, con R87. Unida en la línea principal |
 | 3.11 (la sesión) | `clavero-parte-3r`, `local/parte-3-s` | no | Hecha y revisada; en su ronda de arreglos (R90). Después, el mismo revisor y un `verificador`; luego la 3.11 bis |
