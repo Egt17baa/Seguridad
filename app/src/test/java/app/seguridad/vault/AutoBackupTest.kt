@@ -998,7 +998,7 @@ class AutoBackupTest {
         }
     }
 
-    /** The same with Ajustes unreadable for the rest of that copy: what was read before it is what the list grows from. */
+    /** The same with Ajustes unreadable for the rest of that copy: it is added to the list Ajustes has, never to one read before (R89-4). */
     @Test fun sinPoderLeerLosAjustesLaCopiaEscritaSeApunta() = runTest {
         for (fallo in listOf(OutOfMemoryError("test"), IllegalStateException("test"))) {
             clock = 1_793_008_800_000L
@@ -1292,6 +1292,86 @@ class AutoBackupTest {
         assertTrue("reached", alcanzado)
         assertEquals(1, req.copies.size)
         assertEquals("told to the dialog all the same", req.copies, dichas)
+    }
+
+    /** Re-review of 3.3: something fails after the copy, and the master changes while it is being listed: it is still looked at again. */
+    @Test fun siFallaTrasLaCopiaYLaMaestraCambiaAlApuntarlaSeDice() = runTest {
+        for (fallo in listOf(OutOfMemoryError("test"), IllegalStateException("test"))) {
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget()
+            val dichas = ArrayList<String>()
+            var req = BackupTargetSettings(FOLDER, 5, BackupSchedule.ON_CHANGE)
+            var falla = false
+            var cambia = false
+            val a = oneTargetBackup(
+                s, folder = { FOLDER }, open = { target }, backgroundScope, now = { clock }, lastCopyAt = { lastCopy }, copies = { req.copies },
+                keep = {
+                    if (falla && target.files.keys.any(name::matches)) {
+                        falla = false
+                        throw fallo
+                    }
+                    5
+                },
+                replacePending = { req.replacePending }, replaceTargets = { req.replaceTargets },
+                onResult = { r ->
+                    req = req.withResult(r)
+                    if (cambia) {
+                        cambia = false
+                        assertTrue(s.changeMaster("otra-maestra-de-prueba".toCharArray()))
+                        req = req.copy(replacePending = true, replaceTargets = listOf("otra"))
+                    }
+                },
+                zone = ZoneOffset.UTC, onOldPasswordCopy = { _, id -> dichas += id },
+            )
+            runCurrent()
+            falla = true
+            cambia = true
+            a.requestOne(FOLDER)
+            settle()
+            assertFalse("$fallo: reached", falla || cambia)
+            assertEquals("$fallo", 1, req.copies.size)
+            assertEquals("$fallo: told to the dialog", req.copies, dichas)
+            assertEquals("$fallo: with those of the request", listOf("otra") + req.copies, req.replaceTargets)
+        }
+    }
+
+    /** Re-review of 3.3: the same change of master, with Ajustes unreadable right after listing the copy: told all the same. */
+    @Test fun sinPoderLeerLaPeticionTrasApuntarlaSeDiceIgual() = runTest {
+        for (fallo in listOf(OutOfMemoryError("test"), IllegalStateException("test"))) {
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget()
+            val dichas = ArrayList<String>()
+            var req = BackupTargetSettings(FOLDER, 5, BackupSchedule.ON_CHANGE)
+            var cambia = false
+            var falla = false
+            val a = oneTargetBackup(
+                s, folder = { FOLDER }, open = { target }, backgroundScope, now = { clock }, lastCopyAt = { lastCopy }, copies = { req.copies },
+                replacePending = {
+                    if (falla) {
+                        falla = false
+                        throw fallo
+                    }
+                    req.replacePending
+                },
+                replaceTargets = { req.replaceTargets },
+                onResult = { r ->
+                    req = req.withResult(r)
+                    if (cambia) {
+                        cambia = false
+                        assertTrue(s.changeMaster("otra-maestra-de-prueba".toCharArray()))
+                        falla = true
+                    }
+                },
+                zone = ZoneOffset.UTC, onOldPasswordCopy = { _, id -> dichas += id },
+            )
+            runCurrent()
+            cambia = true
+            a.requestOne(FOLDER)
+            settle()
+            assertFalse("$fallo: reached", falla || cambia)
+            assertEquals("$fallo", 1, req.copies.size)
+            assertEquals("$fallo: told to the dialog", req.copies, dichas)
+        }
     }
 
     /** 3.0, task 3.2: with the copy already made, no memory while the old ones go is as a folder that refuses: never «no copy». */

@@ -141,3 +141,13 @@ No aplica.
 ### Textos para el Abogado Digital (revisión final)
 
 Ninguno nuevo. L-3.3, y «Lo que has cambiado sí está guardado», que sale ahora en más casos al importar como bóveda nueva.
+
+## Tras el repaso
+
+Los tres detalles del repaso (`tarea-3.3-repaso.md`), hechos:
+
+- `oldAfterListed` lee la petición con `targetOr(uri, null)`: si no se puede leer, el diálogo se avisa igual. Test `sinPoderLeerLaPeticionTrasApuntarlaSeDiceIgual`.
+- `siFallaTrasLaCopiaYLaMaestraCambiaAlApuntarlaSeDice` sujeta `checked = written.id` en `trasEscribirla`.
+- El comentario de `sinPoderLeerLosAjustesLaCopiaEscritaSeApunta`, corregido.
+
+Rojo, sin la línea y sin el arreglo: `77 tests completed, 2 failed`, los dos con «told to the dialog expected:<[doc-1]> but was:<[]>». Verde: `BUILD SUCCESSFUL in 29s`, 77 tests, 0 fallos.

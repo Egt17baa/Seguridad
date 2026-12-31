@@ -1072,7 +1072,8 @@ class AutoBackup(
         keepOld(uri, id)
         // As [attempt] leaves it for a copy under the password of before: the state of now is not copied with the new one.
         copiedRevision.remove(uri)
-        val t = target(uri)
+        // Not readable now (no memory): the saved request stays as it is, [oldLeft] has the copy and the dialog is told all the same.
+        val t = targetOr(uri, null)
         val saved = t?.takeIf { it.replacePending }?.replaceTargets
         if (saved != null && id !in saved) {
             try {
