@@ -6,6 +6,8 @@
 
 **Resultado:** hecha. En 5 000 secuencias de cambios al azar, el núcleo deja el mismo JSON que la 2.1.2 o dice el mismo límite. Las `.so` publicadas no cambian. Hay **una elección para confirmar**, abajo; ninguna contradicción entre el plan y el oráculo.
 
+**Corregido tras la revisión** (`tarea-3.10-revision.md`, B-1 y B-2; `director-parte-3-r86.md`). El primer informe daba por comprobadas tres cosas que no lo estaban: van abajo, en «Lo que el primer informe decía de más».
+
 ## Qué cambia
 
 Nada de esto lo llama todavía la app. Lo llamará la sesión (3.11).
@@ -75,11 +77,21 @@ Esta vez los tests fueron antes que el código.
 - **Rust:** con las funciones vacías fallaron los 26 tests que había. 25, por su razón. `ajustar_sin_memoria_en_cada_reserva` fallaba por un error del propio test, que arreglé; sin el código que libera los huecos, cae por lo suyo.
 - **Kotlin:** los 3, con una `.so` compilada con las funciones vacías. La ejecuté después de escribir el código, porque la primera vez el test no compilaba.
 - **45 cambios en el código, uno a uno:** caen todos. En la primera pasada vivían 11. Para tres faltaban tests, y están puestos (el desempate de dos versiones con la misma fecha, el mismo hueco con el id repetido y las carpetas en orden inverso). Uno de los cambios no cambiaba nada y lo sustituí. Los otros siete eran un fallo de la pasada, que compartía directorio con otra compilación: repetida entera y sola, caen.
-- `que_es_lo_mismo`, `iguales` y `se_copia` se escribieron después de su código. Los dos primeros caen con los cambios anteriores; a `se_copia` no lo he visto caer.
+- `que_es_lo_mismo`, `iguales` y `se_copia` se escribieron después de su código. Los dos primeros caen con los cambios anteriores; a `se_copia` lo vio caer la revisión, con tres cambios.
+
+## Lo que el primer informe decía de más
+
+- **«Comprobado en cada reserva y no en una muestra».** Los tests hacían fallar cada llamada a `reservar`, no cada reserva del asignador: al quitar un `reservar`, seguían en verde (B-1). Ahora falla la reserva n-ésima del propio asignador (`asignador::pruebas::fallando_la`), y una que no pueda dar error cierra el proceso de los tests. El número de reservas está fijado: 25 en `con_version` y 110 en `ajustar`, cuyos datos llevan ya carpetas y vistas, que antes no llegaban a `madres` ni a `por_id`.
+- **`lo_que_no_se_guarda_se_borra`** no prueba que las copias se borren en los caminos de error. Falla la primera reserva, cuando aún no hay ninguna copia. Solo prueba que `nueva` se suelta, y con eso el asignador la pone a cero. Que lo copiado a medias se borre sale de los tipos (`Texto`) y del asignador, no de ese test. La revisión sí contó los bytes vivos tras cada fallo de `ajustar` y `vaciar_caducadas`: ninguno de más.
+- **`la_marca_de_la_papelera_no_es_la_de_la_huella`** no prueba que la papelera reciba su marca. Prueba que la hora que se le pasa decide, con dos valores distintos. Quien elige cuál pasar es la sesión: hace falta un test en la 3.11.
+
+**Tests nuevos de esta ronda:** el id repetido en lo de antes (B-2), copiar una entrada con solo una de las dos fechas de la caducidad, `laFechaDeLaContrasenaNoSePierde` (los casos de `PasswordMarkTest` que solo piden estas reglas) y `losSustitutosSueltos`. Las secuencias al azar llevan ahora sustitutos sueltos; antes, el propio test los cambiaba por `?` antes de dárselos al núcleo.
+
+**Cambios a propósito de esta ronda,** uno a uno: sin el `reservar` del historial, el de `por_id` de `conservadas`, el de `madres` o el de los ids de carpetas y vistas, el proceso de los tests se cierra (SIGABRT); con el desempate por id al revés, cae `el_id_repetido_en_lo_de_antes`.
 
 ## Para el director
 
-- **`Texto::igual`, para confirmar.** Comparar dos entradas compara sus contraseñas. El plan no dice cómo, y la 2.1.2 usa `==`. La decisión (b) de la 1.4.0 pide tiempo constante, así que un texto se recorre entero aunque la primera letra ya no sea igual. Sí se nota el largo y qué campo es el primero que cambia. Los dos lados son siempre de la misma bóveda abierta.
+- **`Texto::igual`:** confirmado en R86. Se queda como está, y su comentario dice hasta dónde llega.
 
 ## Para la 3.11
 
@@ -91,9 +103,9 @@ Esta vez los tests fueron antes que el código.
 
 ## Revisión experto-seguridad-cripto
 
-- Nada se pierde sin querer: solo se quita historial, y si falta memoria el estado queda como estaba (`limites.rs:280`), comprobado en cada reserva y no en una muestra.
-- La papelera recibe su marca, nunca la de la huella (`limites.rs:478`), y no se salta dos veces seguidas.
-- Las copias van en los mismos tipos que se borran al soltarse, también en los caminos de error (`lo_que_no_se_guarda_se_borra`).
+- Nada se pierde sin querer: solo se quita historial, y si falta memoria el estado queda como estaba (`sustituir`, en `limites.rs`), comprobado haciendo fallar cada reserva del asignador.
+- La papelera no se salta dos veces seguidas (`vaciar_caducadas`). Que reciba su marca y no la de la huella depende de quien llame, y se comprueba en la 3.11.
+- Las copias van en los mismos tipos que se borran al soltarse; por los tipos, no por un test propio.
 - No cambia ningún formato, primitiva ni texto.
 
 ## Revisión Ingeniero Móvil Senior

@@ -81,6 +81,7 @@ fn ultimo_cambio(e: &Entrada) -> i64 {
 mod tests {
     use super::con_version;
     use crate::asignador::pruebas::borrados;
+    use crate::asignador::pruebas::fallando_la;
     use crate::boveda::json_escribir::escribir_datos;
     use crate::boveda::json_leer::leer_datos;
     use crate::boveda::modelo::{DatosRef, Entrada, Hueco, Organizacion};
@@ -274,7 +275,7 @@ mod tests {
         assert_eq!(fechas, espera);
     }
 
-    /// Falle la reserva que falle, sale `SinMemoria`, sin *panic* y con todo soltado.
+    /// Falle la reserva del asignador que falle, sale `SinMemoria`, sin *panic* y con todo soltado.
     #[test]
     fn sin_memoria_en_cada_reserva() {
         let antes = concat!(
@@ -285,15 +286,10 @@ mod tests {
         );
         for n in 1.. {
             let (vieja, nueva) = (entrada(antes), entrada(&antes.replace(r#""t""#, r#""u""#)));
-            fallos::fallar_la(n);
-            let hecho = con_version(&vieja, nueva, 100);
-            fallos::fallar_la(0);
-            if hecho.is_ok() {
-                let hechas = n - 1;
-                assert!(
-                    hechas >= 19,
-                    "{hechas}: cada texto y cada lista de la versión, y su sitio en el historial"
-                );
+            let (hecho, ha_fallado) = fallando_la(n, || con_version(&vieja, nueva, 100));
+            if !ha_fallado {
+                assert!(hecho.is_ok());
+                assert_eq!(n - 1, 25, "todas las reservas, ni una más");
                 return;
             }
             assert_eq!(hecho.err(), Some(Codigo::SinMemoria), "la {n}");

@@ -43,6 +43,7 @@ import app.seguridad.oraculo.vault.jsonBytes
 import app.seguridad.oraculo.vault.purgedTrash
 import app.seguridad.oraculo.vault.withVersion
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -73,8 +74,11 @@ class LimitesDiferencialTest {
     /** Los mismos datos en objetos nuevos, como los que llegan por `reemplazarDatosTemporal`. */
     private fun releida(d: VaultData) = appJson.decodeFromString(VaultData.serializer(), json(d))
 
+    /** [json] con sus sustitutos sueltos escapados: en UTF-8 llegarían al núcleo como `?`. */
+    private fun conSueltos(json: String) = SUELTO.replace(json) { "\\u%04x".format(it.value.single().code) }
+
     private fun nucleo(numeros: LongArray, antes: VaultData?, nuevos: VaultData): Pair<List<Long>, String> {
-        val partes = listOf(antes?.let(::json).orEmpty(), json(nuevos)).map { Bloque.Parte.bytes(it.toByteArray()) }
+        val partes = listOf(antes?.let(::json).orEmpty(), json(nuevos)).map { Bloque.Parte.bytes(conSueltos(it).toByteArray()) }
         val (hecho, queda) = Bloque.leer(NucleoNativo.probarReglas(Bloque.escribir(Bloque.Parte.numeros(numeros), partes[0], partes[1])), 2)
         return hecho.asLongBuffer().let { b -> List(b.remaining()) { b.get() } } to Bloque.bytes(queda).decodeToString()
     }
@@ -84,7 +88,9 @@ class LimitesDiferencialTest {
 
     private fun json(d: DatosApp) = jsonApp.encodeToString(DatosApp.serializer(), d)
 
-    private fun igual(que: String, espera: Pair<List<Long>, String>, hay: Pair<List<Long>, String>) {
+    private fun igual(que: String, deLaApp: Pair<List<Long>, String>, hay: Pair<List<Long>, String>) {
+        // Lo que se guarda son los bytes, y ahí un sustituto suelto es un `?`.
+        val espera = deLaApp.first to deLaApp.second.toByteArray().decodeToString()
         if (espera == hay) return
         val en = espera.second.commonPrefixWith(hay.second).length
         fun cerca(t: String) = t.substring(maxOf(0, en - 200), minOf(t.length, en + 200))
@@ -320,14 +326,82 @@ class LimitesDiferencialTest {
         }
     }
 
+    /**
+     * Los casos de `PasswordMarkTest` que solo piden estas reglas, con sus valores: la fecha de la contraseña aguanta los cambios que
+     * no la tocan, y no cuenta en los 64 KiB de la entrada.
+     */
+    @Test fun laFechaDeLaContrasenaNoSePierde() {
+        val vieja = 1_700_000_000_000L
+        var hora = vieja + 2 * 365 * DIA
+        fun guardada(antes: VaultEntry, nueva: VaultEntry): VaultEntry {
+            hora += 1_000
+            val queda = conVersion(antes, nueva.copy(updatedAt = hora), hora, conLaApp = true)
+            return ajustar(VaultData(entries = listOf(antes)), VaultData(entries = listOf(queda)), conLaApp = true)!!.entries.single()
+        }
+        val acceso = VaultEntry("e", EntryType.LOGIN, "Banco", password = "clave-antigua", createdAt = vieja, updatedAt = vieja, rotateMonths = 6)
+        // editsThatKeepThePasswordKeepItsDate: favorita, una etiqueta, un adjunto que se pone y se quita.
+        var e = acceso
+        for (cambio in listOf<(VaultEntry) -> VaultEntry>(
+            { it.copy(favorite = true) }, { it.copy(tags = listOf("banco")) },
+            { it.copy(attachments = listOf(AttachmentRef("a", "hola.txt", 4, "00", "AA=="))) }, { it.copy(attachments = emptyList()) },
+        )) {
+            e = guardada(e, cambio(e))
+            assertEquals(vieja, e.passwordChangedAt)
+        }
+        // clearingTheHistoryKeepsTheDateOfTheList, hasta que se borra el historial, que es de la 3.17.
+        val deLaLista = acceso.copy(passwordHistory = listOf(PasswordChange("aún-más-antigua", vieja + 1_000)))
+        assertEquals(vieja + 1_000, guardada(deLaLista, deLaLista.copy(notes = "nota nueva")).passwordChangedAt)
+        // aSaveWithoutChangesAddsNoVersion.
+        assertEquals(emptyList<EntryVersion>(), guardada(acceso, acceso).history)
+        // anEntryWithoutPasswordStaysWithoutAMarkAndANewPasswordIsNow.
+        val sin = acceso.copy(password = "", rotateMonths = null)
+        assertEquals(null, guardada(sin, sin.copy(favorite = true)).passwordChangedAt)
+        assertEquals(hora + 1_000, guardada(acceso, acceso.copy(password = "clave-nueva")).passwordChangedAt)
+        // anEntryOf143JustUnderTheEntryCap…: a 10 bytes del tope, con una edición del mismo largo y al dejar de ser favorita.
+        fun alTope(favorita: Boolean) = acceso.copy(favorite = favorita).let { a ->
+            a.copy(notes = "x".repeat(1 + (VaultLimits.ENTRY_MAX_JSON_BYTES - 10 - jsonBytes(VaultEntry.serializer(), a.copy(notes = "x"))).toInt()))
+        }
+        val llena = alTope(favorita = false)
+        assertEquals(VaultLimits.ENTRY_MAX_JSON_BYTES - 10L, jsonBytes(VaultEntry.serializer(), llena))
+        val editada = guardada(llena, llena.copy(notes = llena.notes.dropLast(1) + "y"))
+        assertEquals(vieja, editada.passwordChangedAt)
+        assertTrue(jsonBytes(VaultEntry.serializer(), editada.copy(history = emptyList())) > VaultLimits.ENTRY_MAX_JSON_BYTES)
+        val favorita = alTope(favorita = true)
+        assertEquals(vieja, guardada(favorita, favorita.copy(favorite = false)).passwordChangedAt)
+    }
+
+    /** Un sustituto suelto es un punto de código en los topes de los textos, un byte en los tamaños y una letra distinta de las demás. */
+    @Test fun losSustitutosSueltos() {
+        val nota = VaultEntry("e", EntryType.NOTE, "\uDFFF", createdAt = 0, updatedAt = 0)
+        fun cabe(d: VaultData, antes: VaultData? = null) = ajustar(antes, d, conLaApp = true) != null
+        for ((n, bien) in listOf(100 to true, 101 to false)) {
+            assertEquals(bien, cabe(VaultData(entries = listOf(nota.copy(fields = listOf(CustomField("f", "\uD800".repeat(n), FieldKind.TEXT, "")))))))
+            assertEquals(bien, cabe(VaultData(name = "\uDC00".repeat(n))))
+        }
+        val sitio = VaultLimits.ENTRY_MAX_JSON_BYTES - jsonBytes(VaultEntry.serializer(), nota.copy(notes = "n")).toInt() + 1
+        val justa = nota.copy(notes = "\uD800".repeat(sitio))
+        assertTrue(cabe(VaultData(entries = listOf(justa))))
+        val grande = VaultData(entries = listOf(justa.copy(notes = justa.notes + "\uD800")))
+        assertFalse(cabe(grande))
+        // Se escriben igual, pero no son la misma: la que ya pasaba del tope se conserva solo si no cambia.
+        assertTrue(cabe(releida(grande), grande))
+        assertFalse(cabe(grande.copy(entries = grande.entries.map { it.copy(title = "\uDFFE") }), grande))
+        val acceso = nota.copy(type = EntryType.LOGIN, password = "\uD800")
+        assertEquals(100L, conVersion(acceso, acceso.copy(password = "\uDBFF"), 100, conLaApp = true).passwordChangedAt)
+        assertEquals(0L, conVersion(acceso, acceso.copy(favorite = true), 100, conLaApp = true).passwordChangedAt)
+    }
+
     private companion object {
         const val T0 = 1_800_000_000_000L
         const val DIA = 24 * 60 * 60_000L
         val EXTREMOS = listOf(Long.MIN_VALUE, Long.MIN_VALUE + 1, -2 * DIA, -1, 0, 1, T0, T0 + 1, T0 + 30 * DIA, Long.MAX_VALUE - 1, Long.MAX_VALUE)
         val CLAVES = listOf("", "una", "otra", "ñ\"\\")
 
-        /** Los que se escapan o no ocupan un byte: el tamaño no es el largo. */
-        val RAROS = listOf('"'.code, '\\'.code, 1, 0x1F, '\n'.code, 0x2028, 'ñ'.code, '€'.code, 0x1F510)
+        /** Los que se escapan o no ocupan un byte, y dos sustitutos sueltos: el tamaño no es el largo. */
+        val RAROS = listOf('"'.code, '\\'.code, 1, 0x1F, '\n'.code, 0x2028, 'ñ'.code, '€'.code, 0x1F510, 0xD800, 0xDFFF)
+
+        /** Una pareja es un solo carácter para `Regex`: aquí solo caen los sueltos. */
+        val SUELTO = Regex("[\\uD800-\\uDFFF]")
 
         /** Los textos de la v2.1.2, cada uno en el sitio de su número en `Limite`, desde el 1. */
         val LIMITES = listOf(

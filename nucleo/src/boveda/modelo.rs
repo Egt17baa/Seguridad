@@ -760,6 +760,24 @@ mod tests {
         assert!(escrito.igual_salvo_sitio(&por_defecto) && por_defecto.igual_salvo_sitio(&escrito));
     }
 
+    /// Al copiar, un campo no depende de otro: también con uno solo de los dos de la caducidad.
+    #[test]
+    fn se_copia_sin_uno_de_la_caducidad() {
+        for (sin, caduca, rotar_meses) in [
+            (r#""rotateMonths":6,"#, Some(9), None),
+            (r#""expiresAt":9,"#, None, Some(6)),
+        ] {
+            assert!(COMPLETA.contains(sin), "{sin}");
+            let una = entrada(&COMPLETA.replacen(sin, "", 1));
+            let copia = una.copiar(|_| true).expect("cabe");
+            assert_eq!(
+                (copia.ficha.caduca, copia.ficha.rotar_meses),
+                (caduca, rotar_meses)
+            );
+            assert!(una.igual_salvo_sitio(&copia));
+        }
+    }
+
     /// Los nombres del JSON, todos: una errata en uno, y una bóveda con una sola entrada de ese tipo no abriría.
     /// `losEnumeradosDeLaApp`, en Kotlin, los compara con los de la 2.1.2.
     #[test]

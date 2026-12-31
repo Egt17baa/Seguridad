@@ -51,8 +51,10 @@ impl Texto {
         Self::de(self.unidades())
     }
 
-    /// Si los dos son iguales, unidad a unidad. Recorre todo el texto aunque la primera ya no lo sea: pueden ser contraseñas, y lo
-    /// que tarda solo depende de sus largos.
+    /// Si los dos son iguales, unidad a unidad. Recorre todo el texto aunque la primera ya no lo sea, porque pueden ser
+    /// contraseñas. No promete tiempo constante: se notan los largos y, al comparar entradas, el primer campo distinto. Basta
+    /// porque los dos son de la bóveda abierta. Una etiqueta, un MAC o una clave que llegan de fuera se comprueban con la
+    /// verificación de su crate, no con esto.
     pub(crate) fn igual(&self, otro: &Self) -> bool {
         let distintas = |a: u16, (x, y): (u16, u16)| core::hint::black_box(a | (x ^ y));
         self.0.len() == otro.0.len() && self.unidades().zip(otro.unidades()).fold(0, distintas) == 0
