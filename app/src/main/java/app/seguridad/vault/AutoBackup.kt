@@ -244,7 +244,8 @@ fun scheduledCopiesText(n: Int): String = if (n == 1) "Se hizo la copia con cale
  * How a copy went: [folder] is the one it was made for (as [AutoBackup]'s folder gave it), [writtenAt] when the copy
  * was taken (its name's time) if it was written, even when [error] says its old copies could not be deleted; [error]
  * null when all went well. [copies] is, after a written copy, the ids of this app's copies in that folder, oldest
- * first, to keep for the next rotation; null when nothing was written (the list stays as it was).
+ * first, to keep for the next rotation (only the new one with [addsCopies]); null when nothing was written (the list stays
+ * as it was).
  */
 data class AutoBackupResult(
     val folder: String,
@@ -303,6 +304,11 @@ data class AutoBackupResult(
     val summary: A6Summary? = null,
     /** Round 6: with [summary], the [a6Snapshot] it told, kept as [A6State.said] once the user closes it. */
     val said: String? = null,
+    /**
+     * R89-4: [copies] is only the copy just written, to be added to the list saved, not a list in its place: after a failure, or
+     * for a copy under the password of before, no list read before this result is ever written.
+     */
+    val addsCopies: Boolean = false,
 )
 
 /** How [AutoBackup.copyBeforeImport] went. */
@@ -770,6 +776,22 @@ class AutoBackup(
     /** The target of [uri] as it is saved now; null once it is no longer one. */
     private fun target(uri: String): BackupTargetSettings? = targets().firstOrNull { it.uri == uri }
 
+    /** [target], or [siFalla] if it cannot be read: once a copy is made, that never keeps it off its list (3.0, task 3.3). */
+    private fun targetOr(uri: String, siFalla: BackupTargetSettings?): BackupTargetSettings? = try {
+        target(uri)
+    } catch (e: Throwable) {
+        if (!e.esDeLaCarpeta()) throw e
+        siFalla
+    }
+
+    /**
+     * 3.0, task 3.3: a copy being made in [folder], with what was read before its snapshot ([attempt]), and [written] once it is
+     * there (null again once it was deleted, [oldPassword]). Made before the copy, so noting it needs no memory.
+     */
+    private class EnCurso(val folder: BackupTarget, val at: Long, val generation: Long, val master: Long, val mark: String?) {
+        var written: BackupEntry? = null
+    }
+
     /**
      * The copy before «Importar de otra app» (spec «Confirmar: la copia y el guardado»), with the vault as it is: the
      * same `seguridad-backup` copy, with the same master password, as the automatic ones ([VaultStore.exportBackup]),
@@ -822,8 +844,9 @@ class AutoBackup(
                         onImportCopy(uri, written.id, generation, true)
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (e: Exception) {
-                        // Not listed (a full disk): A6 counts it as unlisted, by its name, and [oldLeft] still has it.
+                    } catch (e: Throwable) {
+                        if (!e.esDeLaCarpeta()) throw e
+                        // Not listed (a full disk, no memory): A6 counts it as unlisted, by its name, and [oldLeft] still has it.
                     }
                     tellOldPassword(uri, written.id)
                 }
@@ -833,8 +856,9 @@ class AutoBackup(
                 onImportCopy(uri, written.id, generation, false)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                // Not listed (a full disk): the copy is there all the same; A6 then counts it as unlisted, by its name.
+            } catch (e: Throwable) {
+                if (!e.esDeLaCarpeta()) throw e
+                // Not listed (a full disk; no memory, R89-1): the copy is there all the same; A6 then counts it as unlisted, by its name.
             }
             // Audit FA-01 (2.1.2): looked at again once listed, as [attempt] does: a change of the master password while it
             // was listed (the A6 dialog read the copies without it) makes it a copy under the password of before. It stays
@@ -846,8 +870,9 @@ class AutoBackup(
                     onImportCopy(uri, written.id, generation, true)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
-                    // Not saved (a full disk): the copy is on the list of import copies and in [oldLeft] all the same.
+                } catch (e: Throwable) {
+                    if (!e.esDeLaCarpeta()) throw e
+                    // Not saved (a full disk, no memory): the copy is on the list of import copies and in [oldLeft] all the same.
                 }
                 tellOldPassword(uri, written.id)
                 return CopyResult.Failed(IMPORT_COPY_MASTER_CHANGED)
@@ -908,8 +933,27 @@ class AutoBackup(
         // once it is listed.
         var checked: String? = null
         var master = 0L
+        // 3.0, task 3.3 (R88, T3): once [copyTo] gives the copy, no failure says that there is none.
+        var enCurso: EnCurso? = null
         pending -= uri
-        if (target(uri) == null) return null
+        // Only for what was already told: its lists may be of a vault an import is replacing right now, so none is written (R89-4).
+        val antes = target(uri) ?: return null
+
+        /**
+         * What is said of the copy [written] if something fails after it, whatever it is: it is added to the list, with its time, and
+         * the old ones stay. It never touches the folder again (R89, B-1).
+         */
+        fun trasEscribirla(c: EnCurso, written: BackupEntry): AutoBackupResult {
+            if (store.generation != c.generation) return stale(uri, c.at, c.generation, replaceAll)
+            if (store.masterChanges != c.master) {
+                return oldPasswordLeft(uri, c, written, replace).also { leftOld = written.id }
+            }
+            checked = written.id
+            return AutoBackupResult(
+                uri, c.at, AUTO_BACKUP_OLD_NOT_DELETED, listOf(written.id), generation = c.generation, replaceTargets = replace?.targets,
+                newRequest = replace?.newRequest == true, mark = c.mark, request = replace?.request, addsCopies = true,
+            )
+        }
         val result = try {
             val folder = open(uri) ?: return null
             if (store.state.value !is VaultState.Unlocked) {
@@ -927,14 +971,18 @@ class AutoBackup(
             // 2.1.2, C-2: read with the generation. A change of the master password while the copy is written (a slow
             // provider) leaves a copy that opens with the password of before ([VaultStore.masterChanges]).
             master = store.masterChanges
+            val copia = EnCurso(folder, at, generation, master, mark)
+            enCurso = copia
             val written = copyTo(uri, folder, at) ?: return null
+            copia.written = written
             if (store.generation == generation && store.masterChanges == master) copiedRevision[uri] = revision
             if (store.generation != generation) {
                 stale(uri, at, generation, replaceAll)
             } else if (store.masterChanges != master) {
-                oldPassword(uri, folder, written, at, generation, replace).also { if (it.copies != null) leftOld = written.id }
+                oldPassword(uri, copia, written, replace).also { if (it.copies != null) leftOld = written.id }
             } else {
-                val owned = target(uri)?.copies.orEmpty()
+                val leido = target(uri)
+                val owned = leido?.copies.orEmpty()
                 // A request without targets (saved before 1.3.0): every listed copy but the new one, as before (M4).
                 // It is an inherited request ([LEGACY_A6_REQUEST]), so since row 17 it always ends with [a6StaleText],
                 // never with AUTO_BACKUP_REPLACED. No import copy (1.4.0) nor the copy before 2.0 is from before that
@@ -953,9 +1001,10 @@ class AutoBackup(
                     checked = written.id
                     // Review I-3 of task 8: the request is still the one asked for when this ends: still saved for this
                     // target (an import drops it), or, asked now ([replaceOldCopies]), no import since it was asked.
-                    // Otherwise nothing it was asked to delete is said to be deleted.
+                    // Otherwise nothing it was asked to delete is said to be deleted. If it cannot be read now, as it was after the
+                    // copy, never as before it (R89-6): an import may have dropped it since.
                     val stillAsked = replace == null ||
-                        if (replace.newRequest) replace.since == null || replace.since == generation else target(uri)?.replacePending == true
+                        if (replace.newRequest) replace.since == null || replace.since == generation else targetOr(uri, leido)?.replacePending == true
                     val done = rotation.replaceDone && stillAsked
                     val error = if (replaceAll && rotation.error == null && !stillAsked) AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY else rotation.error
                     // CR-1: «replaced» (which clears the saved request) only when every target and every leftover temporary
@@ -972,10 +1021,12 @@ class AutoBackup(
         } catch (e: CancellationException) {
             // Only this class's scope being cancelled ends the copies; one thrown by the folder is just a failure.
             currentCoroutineContext().ensureActive()
-            AutoBackupResult(uri, null, AUTO_BACKUP_FAILED, newRequest = replace?.newRequest == true, request = replace?.request)
+            enCurso?.let { c -> c.written?.let { trasEscribirla(c, it) } }
+                ?: AutoBackupResult(uri, null, AUTO_BACKUP_FAILED, newRequest = replace?.newRequest == true, request = replace?.request)
         } catch (e: Throwable) {
-            // Never closes the app: even an Error here only means there is no copy this time.
-            AutoBackupResult(uri, null, messageFor(e), newRequest = replace?.newRequest == true, request = replace?.request)
+            // Never closes the app: even an Error here only means there is no copy this time, or that the old ones stay.
+            enCurso?.let { c -> c.written?.let { trasEscribirla(c, it) } }
+                ?: AutoBackupResult(uri, null, messageFor(e), newRequest = replace?.newRequest == true, request = replace?.request)
         }
         // R-6: a replacement promises the retry only while its request is saved (read now, after an import that may have
         // dropped it; one that failed puts it back, and then it is tried again).
@@ -984,14 +1035,15 @@ class AutoBackup(
             AUTO_BACKUP_TEMP_LEFT -> AUTO_BACKUP_TEMP_LEFT_NO_RETRY // R-1 of the Abogado's final ruling.
             else -> null
         }
-        val said = if (replace != null && noRetry != null && target(uri)?.replacePending != true) {
+        // With the copy made, settings that cannot be read promise nothing ([targetOr]), and the copy is still listed.
+        val said = if (replace != null && noRetry != null && targetOr(uri, null)?.replacePending != true) {
             result.copy(error = noRetry)
         } else {
             result
         }
         // Review I-2: told once per request, whatever the target that told it.
         val told = said.error?.takeIf {
-            replace != null && replace.announce && !said.replaced && it !in replace.told && it !in target(uri)?.replaceTold.orEmpty()
+            replace != null && replace.announce && !said.replaced && it !in replace.told && it !in targetOr(uri, antes)?.replaceTold.orEmpty()
         }
         val recorded = if (told != null) said.copy(toldKey = told) else said
         // Review M-3: a copy that could not be written is not tried again at once when the app is opened.
@@ -1020,15 +1072,17 @@ class AutoBackup(
         keepOld(uri, id)
         // As [attempt] leaves it for a copy under the password of before: the state of now is not copied with the new one.
         copiedRevision.remove(uri)
-        val t = target(uri)
+        // Not readable now (no memory): the saved request stays as it is, [oldLeft] has the copy and the dialog is told all the same.
+        val t = targetOr(uri, null)
         val saved = t?.takeIf { it.replacePending }?.replaceTargets
         if (saved != null && id !in saved) {
             try {
                 onResult(recorded.copy(replaceTargets = saved + id))
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                // Not saved (a full disk): the copy is on the target's list and in [oldLeft] all the same.
+            } catch (e: Throwable) {
+                if (!e.esDeLaCarpeta()) throw e
+                // Not saved (a full disk, no memory): the copy is on the target's list and in [oldLeft] all the same.
             }
         }
         tellOldPassword(uri, id)
@@ -1053,19 +1107,27 @@ class AutoBackup(
      * [AUTO_BACKUP_OLD_NOT_DELETED] (true: the copy was made, the old ones not deleted) and its request stays. No setting
      * gets a new field.
      */
-    private fun oldPassword(uri: String, folder: BackupTarget, written: BackupEntry, at: Long, generation: Long, replace: Replace?): AutoBackupResult {
-        if (removed(folder, written, AUTO_BACKUP_PREFIX)) {
+    private fun oldPassword(uri: String, c: EnCurso, written: BackupEntry, replace: Replace?): AutoBackupResult {
+        if (removed(c.folder, written, AUTO_BACKUP_PREFIX)) {
+            c.written = null // First of all (R89-6): it is gone, so whatever fails now never lists it.
             defer(uri)
             val failed = if (replace != null) AUTO_BACKUP_FAILED else null
-            return AutoBackupResult(uri, null, failed, generation = generation, newRequest = replace?.newRequest == true, request = replace?.request)
+            return AutoBackupResult(uri, null, failed, generation = c.generation, newRequest = replace?.newRequest == true, request = replace?.request)
         }
+        return oldPasswordLeft(uri, c, written, replace)
+    }
+
+    /**
+     * [oldPassword] for a copy that stays in the folder: it is added to its list ([AutoBackupResult.addsCopies]), without asking the
+     * folder anything. A saved request that cannot be read stays as it is, and [oldLeft] has the copy.
+     */
+    private fun oldPasswordLeft(uri: String, c: EnCurso, written: BackupEntry, replace: Replace?): AutoBackupResult {
         val error = if (replace != null) AUTO_BACKUP_OLD_NOT_DELETED else null
         keepOld(uri, written.id)
-        val t = target(uri)
-        val saved = if (replace != null) replace.targets else t?.takeIf { it.replacePending }?.replaceTargets
+        val saved = if (replace != null) replace.targets else targetOr(uri, null)?.takeIf { it.replacePending }?.replaceTargets
         return AutoBackupResult(
-            uri, at, error, copies = (t?.copies.orEmpty() + written.id).distinct(), generation = generation,
-            replaceTargets = saved?.let { (it + written.id).distinct() }, newRequest = replace?.newRequest == true, request = replace?.request,
+            uri, c.at, error, copies = listOf(written.id), generation = c.generation, replaceTargets = saved?.let { (it + written.id).distinct() },
+            newRequest = replace?.newRequest == true, request = replace?.request, addsCopies = true,
         )
     }
 

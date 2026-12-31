@@ -10,9 +10,12 @@ import app.seguridad.vault.Escrito
 import app.seguridad.vault.VaultLimitExceeded
 import app.seguridad.vault.VAULT_NEW_NEEDS_OPEN
 import app.seguridad.vault.VAULT_FAILED
+import app.seguridad.vault.VAULT_NO_MEMORY
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.nucleo.Sabido
+import app.seguridad.nucleo.esInterno
+import app.seguridad.nucleo.textoDeInterno
 import app.seguridad.vault.copyFailureText
 import app.seguridad.vault.masterUnlockErrorText
 import app.seguridad.core.Notice
@@ -778,12 +781,17 @@ class AppContainer(
     }
 
     /**
-     * R88, C3: what [e] says of an import as a new vault whose file is there, or may be ([escrita]): that, and never to try again,
-     * which would make another one. A [CryptoFailure] has its own text; a cancellation, or an [Error] that is not of memory, as it is.
+     * R88, C3, and R89-3: what [e] says of an import as a new vault whose file is there, or may be ([escrita]): that, and never to try
+     * again, which would make another one, nor that the password is wrong. So does a [CryptoFailure], whatever its text, but for
+     * [VAULT_NO_MEMORY], which says already that the vault is saved. A cancellation, or an [Error] that is not of memory, as it is.
+     * 3.0, task 3.3: if the core failed, behind [textoDeInterno]; also when it was the save after the import (its name), whose own
+     * text is only of that save.
      */
     private fun loQueSeSabe(e: Throwable, escrita: Escrito): Throwable = when {
-        escrita == Escrito.NO || e is CryptoFailure || e is CancellationException || (e !is Exception && e !is OutOfMemoryError) -> e
-        else -> CryptoFailure((if (escrita == Escrito.SI) Sabido.GUARDADO else Sabido.NO_SE_SABE).frase)
+        escrita == Escrito.NO || e is CancellationException || (e !is Exception && e !is OutOfMemoryError) -> e
+        e is CryptoFailure && e.message == VAULT_NO_MEMORY -> e
+        e.esInterno() || e is CryptoFailure && Sabido.entries.any { e.message == textoDeInterno(it) } -> CryptoFailure(textoDeInterno(escrita.sabido))
+        else -> CryptoFailure(escrita.sabido.frase)
     }
 
     /**
@@ -1134,6 +1142,8 @@ class AppContainer(
             throw e
         } catch (e: Exception) {
             // A full disk: Ajustes just shows the previous state, and the copy just made is not rotated; never closes the app.
+        } catch (e: OutOfMemoryError) {
+            // The same (R89).
         }
     }
 
@@ -1149,6 +1159,8 @@ class AppContainer(
             throw e
         } catch (e: Exception) {
             // A full disk: the copy is there, only not listed (A6 counts it as unlisted by its name); never closes the app.
+        } catch (e: OutOfMemoryError) {
+            // The same (R89).
         }
     }
 
@@ -1169,6 +1181,8 @@ class AppContainer(
             throw e
         } catch (e: Exception) {
             false // A full disk: a new request is not made (round 5, m-2); a summary may be told again. Never closes the app.
+        } catch (e: OutOfMemoryError) {
+            false // The same (R89).
         }
     }
 

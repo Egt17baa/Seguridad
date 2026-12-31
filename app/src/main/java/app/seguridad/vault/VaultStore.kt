@@ -2,7 +2,10 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.vault
 
+import app.seguridad.nucleo.NucleoException
 import app.seguridad.nucleo.Sabido
+import app.seguridad.nucleo.esInterno
+import app.seguridad.nucleo.textoDeInterno
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -1066,7 +1069,8 @@ class VaultStore(
      * the mutex held, and false refuses it (nothing saved, false). 2.0, task 4: with [bookkeeping] the save is
      * like the last master check's ([commit] with `mustSave` false: the file keeps the time of the last change, [revision]
      * does not go up, a failed write leaves the change in memory only). Out of memory (3.0, task 3.2) throws [CryptoFailure]
-     * with [textoSinMemoria] if nothing began to be written, or with what is known of the write ([conEscritura]).
+     * with [textoSinMemoria] if nothing began to be written, or with what is known of the write ([conEscritura]). A failure inside
+     * the core (task 3.3), always with what is known, behind [textoDeInterno].
      */
     private suspend fun modifyData(
         accept: suspend (VaultFile) -> Boolean = { true },
@@ -1621,8 +1625,8 @@ class VaultStore(
     /**
      * New master password and a new data key; false if the vault was locked, so nothing changed. Once the new file
      * is saved the vault locks (both data keys wiped), so the user opens it with the new password before going on,
-     * which also proves they remember it. If anything fails, it throws and the vault stays open as it was. Out of memory (3.0,
-     * task 3.2), as [modifyData].
+     * which also proves they remember it. If anything fails, it throws and the vault stays open as it was. Out of memory, or
+     * a failure inside the core (3.0, tasks 3.2 and 3.3), as [modifyData].
      */
     suspend fun changeMaster(newMaster: CharArray): Boolean = conEscritura(SAVE_NO_MEMORY) { escritura -> mutex.withLock {
         val v = vault ?: return@withLock false
@@ -1699,9 +1703,11 @@ class VaultStore(
      * automatic copies (A6; see [beforeReplace]), so the caller says so.
      */
     suspend fun importReplace(text: String, master: CharArray): Boolean = mientrasImporta {
-        val since = epoch // Before the disk is looked at (3.0, task 3.1): leaving the app during it counts too.
-        val vacia = checkCanReplace()
-        importText(text, master, since, vacia)
+        internoSinEmpezar {
+            val since = epoch // Before the disk is looked at (3.0, task 3.1): leaving the app during it counts too.
+            val vacia = checkCanReplace()
+            importText(text, master, since, vacia)
+        }
     }
 
     /**
@@ -1743,7 +1749,7 @@ class VaultStore(
      * the read of the same copy without old passwords (RedTeam20Recheck2Test.rt29_).
      */
     suspend fun importReplace(input: InputStream, master: CharArray, newTag: Boolean = false): Boolean =
-        mientrasImporta { importStream(input, master, newTag) }
+        mientrasImporta { internoSinEmpezar { importStream(input, master, newTag) } }
 
     private suspend fun importStream(input: InputStream, master: CharArray, newTag: Boolean): Boolean {
         // Leaving the app while the disk is looked at (3.0, task 3.1) or the file is read still locks: the copy is imported,
@@ -1784,7 +1790,8 @@ class VaultStore(
      * [importReplace]; [backup] is the copy read and its temporary folder, null for a JSON export. [since] is [epoch]
      * when the import started: a lock since then leaves the imported vault locked. [vacia] is what [checkCanReplace] said: there was
      * no vault to replace when it started. Returns [ReplacePrepared.droppedRequest]. Out of memory (3.0, task 3.2):
-     * [COPY_NO_MEMORY] if nothing began to be written, else what is known of the write ([importada]).
+     * [COPY_NO_MEMORY] if nothing began to be written, else what is known of the write ([importada]). A failure inside the core
+     * (task 3.3), always what is known, behind [textoDeInterno].
      */
     private suspend fun replace(
         incoming: VaultFile,
@@ -1907,13 +1914,15 @@ class VaultStore(
         } }
     } }
 
-    /** [importada] from the start for [block], and what is known of its write when there is no memory. With the mutex held. */
+    /** [importada] from the start for [block], and what is known of its write without memory or if the core fails. With the mutex held. */
     private inline fun <T> conImportada(block: () -> T): T {
         importada = Escrito.NO
         return try {
             block()
         } catch (e: OutOfMemoryError) {
             throw CryptoFailure(importada.siFaltaMemoria(COPY_NO_MEMORY))
+        } catch (e: NucleoException) {
+            throw e.conLoSabido(importada)
         }
     }
 
@@ -2062,11 +2071,17 @@ fun storeSaveErrorText(e: Throwable, fallback: String = TRASH_SAVE_FAILED): Stri
         e is VaultLimitExceeded && text != null -> text
         e is OrganizeRefused && text != null -> text
         e is IllegalStateException && text == ONLY_ONE_IDENTITY -> text
-        // 3.0, task 3.2: what a save says without memory; any other CryptoFailure, the generic one.
-        e is CryptoFailure && (text == SAVE_NO_MEMORY || text == Sabido.GUARDADO.frase || text == Sabido.NO_SE_SABE.frase) -> text
+        // 3.0, tasks 3.2 and 3.3: what a save says without memory, or if the core fails; any other CryptoFailure, the generic one.
+        e is CryptoFailure && text != null && text in LO_QUE_DICE_GUARDAR -> text
         else -> fallback
     }
 }
+
+/** The texts of [conEscritura]: without memory (task 3.2), and of a failure inside the core (task 3.3). */
+private val LO_QUE_DICE_GUARDAR = setOf(
+    SAVE_NO_MEMORY, Sabido.GUARDADO.frase, Sabido.NO_SE_SABE.frase,
+    textoDeInterno(Sabido.NADA_CAMBIADO), textoDeInterno(Sabido.GUARDADO), textoDeInterno(Sabido.NO_SE_SABE),
+)
 
 private const val REPLACE_NEEDS_OPEN = "Abre la bóveda antes de importar una copia"
 
@@ -2104,13 +2119,21 @@ private const val BAD_MARK = ".bad-"
 private const val APARTADOS_MAX = 100
 
 /** 3.0, task 3.2: whether a write of the vault file did it: no, yes, or it is not known (it failed once started). */
-internal enum class Escrito { NO, SI, NO_SE_SABE }
+internal enum class Escrito(val sabido: Sabido) {
+    NO(Sabido.NADA_CAMBIADO), SI(Sabido.GUARDADO), NO_SE_SABE(Sabido.NO_SE_SABE)
+}
 
 /** What to say when there is no memory: [antes] if nothing began to be written, else what is known ([Sabido]). */
-private fun Escrito.siFaltaMemoria(antes: String): String = when (this) {
-    Escrito.NO -> antes
-    Escrito.SI -> Sabido.GUARDADO.frase
-    Escrito.NO_SE_SABE -> Sabido.NO_SE_SABE.frase
+private fun Escrito.siFaltaMemoria(antes: String): String = if (this == Escrito.NO) antes else sabido.frase
+
+/** 3.0, task 3.3: a failure inside the core as a [CryptoFailure] that says what is known of the write; any other code, as it is. */
+private fun NucleoException.conLoSabido(escrito: Escrito): Exception = if (esInterno()) CryptoFailure(textoDeInterno(escrito.sabido)) else this
+
+/** 3.0, task 3.3: [block], an import, with a failure of the core before [VaultStore.replace], which says its own, as nothing changed. */
+private inline fun <T> internoSinEmpezar(block: () -> T): T = try {
+    block()
+} catch (e: NucleoException) {
+    throw e.conLoSabido(Escrito.NO)
 }
 
 /** 3.0, task 3.2: how far one save went, told by its two notices ([VaultStore.save]). */
@@ -2118,13 +2141,18 @@ private class Escritura {
     @Volatile var escrito = Escrito.NO
 }
 
-/** [block], one save: out of memory, [CryptoFailure] with [antes] or, once it began to write, with what is known. */
+/**
+ * [block], one save: out of memory, [CryptoFailure] with [antes] or, once it began to write, with what is known. 3.0, task 3.3: a
+ * failure inside the core, always with what is known ([conLoSabido]).
+ */
 private inline fun <T> conEscritura(antes: String, block: (Escritura) -> T): T {
     val escritura = Escritura()
     return try {
         block(escritura)
     } catch (e: OutOfMemoryError) {
         throw CryptoFailure(escritura.escrito.siFaltaMemoria(antes))
+    } catch (e: NucleoException) {
+        throw e.conLoSabido(escritura.escrito)
     }
 }
 
