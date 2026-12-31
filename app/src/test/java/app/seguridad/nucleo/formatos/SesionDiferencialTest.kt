@@ -167,18 +167,17 @@ class SesionDiferencialTest {
         val f = VaultCrypto.decodeFile(archivo)
         val dek = VaultCrypto.unlock(f, MAESTRA.toCharArray(), MONTON)
         val azar = Puesto()
-        VaultCrypto.afterMasterUnlock(
-            f, dek, MAESTRA.toCharArray(), AHORA, kdf, azar,
+        VaultCrypto.afterMasterUnlockWithData(
+            f, dek, MAESTRA.toCharArray(), AHORA, kdf, azar, copy = true,
             // Lo de `VaultStore.replace`.
             prepare = { d ->
                 checkCopyData(d)
                 if (!conAdjuntos && d.entries.any { it.attachments.isNotEmpty() }) throw CryptoFailure(CON_ADJUNTOS)
                 if (nueva) d.copy(vaultTag = ByteArray(16).also(azar::nextBytes).joinToString("") { "%02x".format(it) }, lastCheckedBackupAt = 0) else d
             },
-        )
+        ).file
     }
 
-    /** `afterMasterUnlock` lee sin mirar la forma de una copia; la que la tiene mala falla antes, con el mismo texto. */
     private fun importada(que: String, archivo: String, kdf: KdfParams = MINIMO, nueva: Boolean = false, conAdjuntos: Boolean = false): Sale {
         val espera = importarEnLa212(archivo, kdf, nueva, conAdjuntos)
         return importar(archivo, kdf, nueva, conAdjuntos).also { igual(que, espera, it) }

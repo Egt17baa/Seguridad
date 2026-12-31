@@ -1226,16 +1226,18 @@ pub(super) mod pruebas {
 
     use zeroize::Zeroizing;
 
-    use super::{Sesion, abrir_con_clave_si, base64};
+    use super::{Sesion, base64};
     use crate::boveda::json_escribir::{escribir_archivo, escribir_datos};
     use crate::boveda::json_leer::leer_datos;
-    use crate::boveda::modelo::{Entrada, FORMATO, VERSION};
+    use crate::boveda::modelo::{Entrada, Estado, FORMATO, Sobre, VERSION};
     use crate::formato::sobre::{Campos, SITIO, envolver_clave, sellar_datos};
     use crate::prim::contrasena::Uso;
     use crate::prim::kdf::Coste;
 
     pub(crate) const DEK: [u8; 32] = [7; 32];
     pub(crate) const MAESTRA: &str = "maestra-de-prueba";
+    /// Una clave envuelta que no es ni Base64.
+    pub(crate) const MALA: &[u8] = b"\"no es\" Base64";
     pub(crate) const MONTON: u64 = 1024 * 1024;
     pub(crate) const MINIMO: Coste = Coste {
         memoria_kib: 8,
@@ -1258,7 +1260,7 @@ pub(super) mod pruebas {
             revision: 5,
             revisada: 1000,
         };
-        let envuelta = maestra.map_or(b"\"no es\" Base64".to_vec(), |m| {
+        let envuelta = maestra.map_or(MALA.to_vec(), |m| {
             let m = utf16(m);
             let uso = Uso::Existente;
             let e = envolver_clave(&m, uso, &[3; 16], MONTON, &campos, &DEK, &[4; 12]);
@@ -1270,12 +1272,23 @@ pub(super) mod pruebas {
         escribir_archivo(&campos, &envuelta, &sellado.expect("se sella")).expect("cabe")
     }
 
-    /// La sesión de una bóveda con esos datos, sin borrador.
+    /// La sesión de una bóveda con esos datos, como tras abrirla y descartar su mantenimiento. Sin descifrar nada: abrir tiene sus
+    /// tests, y con Miri cada sellado tarda segundos.
     pub(crate) fn abierta(json: &str) -> Sesion {
-        let archivo = archivo(json, VERSION, None);
-        let r = abrir_con_clave_si(|| Ok(()), &archivo, &DEK, 2000, 2000);
-        let (mut s, _) = r.expect("se abre");
-        s.descartar(s.borrador());
+        let d = leer_datos(json.as_bytes(), VERSION).expect("se lee");
+        let disco = Estado {
+            orden: d.orden,
+            organizacion: d.organizacion,
+            revision: 5,
+            sobre: Sobre {
+                kdf: (8, 1, 1),
+                sal_texto: base64(&[3; 16]).expect("cabe"),
+                envuelta_texto: MALA.to_vec(),
+                revisada: 1000,
+            },
+        };
+        let mut s = Sesion::nueva(&Zeroizing::new(DEK), d.almacen, Some((disco, [0; 32])));
+        s.ultimo = 1;
         s
     }
 
@@ -1375,8 +1388,10 @@ mod tests {
     type UnCambio = (&'static str, fn() -> Cambio);
 
     /// Los cambios que se hacen sobre [`tres`], cada uno nuevo cada vez.
-    fn cambios() -> [UnCambio; 6] {
-        [
+    ///
+    /// Miri, que tarda minutos en cada uno, solo mira los dos primeros.
+    fn cambios() -> impl Iterator<Item = UnCambio> {
+        let todos: [UnCambio; 6] = [
             ("guardar", || {
                 Cambio::Guardar(entrada(&nota("b", r#","notes":"otra""#)))
             }),
@@ -1394,7 +1409,8 @@ mod tests {
                     sobre: super::Sobre::vacio(),
                 })
             }),
-        ]
+        ];
+        todos.into_iter().take(if cfg!(miri) { 2 } else { 6 })
     }
 
     /// Falle la reserva que falle, también la que no pasa por `reservar`: sale `SinMemoria`, lo confirmado es lo mismo, no hay borrador,
@@ -1427,6 +1443,7 @@ mod tests {
 
     /// Un cambio que no cabe, que se rechaza después de ocupar huecos, tampoco deja nada.
     #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn lo_que_no_cabe_no_deja_nada() {
         let mut s = abierta(&tres());
         let grande = Cambio::Guardar(entrada(&nota(
@@ -1591,7 +1608,7 @@ mod tests {
     /// Lo que sobra al confirmar se borra ahí mismo, no cuando se cierre la bóveda.
     #[test]
     fn lo_borrado_no_queda_en_el_almacen() {
-        let secreto = nota("a", &format!(r#","notes":"{}""#, "secreto".repeat(1000)));
+        let secreto = nota("a", &format!(r#","notes":"{}""#, "secreto".repeat(200)));
         let mut s = abierta(&boveda(&[secreto, nota("b", "")]));
         let c = reemplazar(&boveda(&[nota("b", "")]));
         let n = preparar(&mut s, c).expect("cabe").expect("cambia");
@@ -1599,7 +1616,7 @@ mod tests {
         assert_eq!(llenos(&s), 2, "hasta confirmar, sigue");
         let antes = borrados();
         s.confirmar(n).expect("se confirma");
-        assert!(borrados() - antes >= 14_000);
+        assert!(borrados() - antes >= 2_800);
         assert_eq!((llenos(&s), json(&s)), (1, boveda(&[nota("b", "")])));
     }
 
@@ -2475,7 +2492,7 @@ mod tests_de_la_tabla {
         let no = Err(Codigo::ArgumentoInvalido);
         let mut abiertas = [abrir(&t), abrir(&t)];
         let habia = sin_borrar();
-        for i in 0..3 * SITIOS {
+        for i in 0..if cfg!(miri) { 2 } else { 3 * SITIOS } {
             assert_eq!(t.reservar_numero(), no, "una tercera");
             t.bloquear(abiertas[i % 2], false);
             abiertas[i % 2] = abrir(&t);
@@ -2584,6 +2601,29 @@ mod tests_de_la_tabla {
         assert_eq!(marca(&t, id), Some(Marca::Cerrando));
     }
 
+    /// Solo cuenta lo que ha entregado esa llamada, y solo si ha salido.
+    #[test]
+    fn lo_que_no_sale_no_se_ha_entregado() {
+        let t = Sesiones::nueva();
+        let id = abrir(&t);
+        let r = t.con_y_termina(id, |s| {
+            let n = usar(s, 100_000)?;
+            s.entregar(n)?;
+            Err::<(), _>(Codigo::SinMemoria)
+        });
+        assert_eq!(r, Err(Codigo::SinMemoria));
+        t.bloquear(id, true);
+        assert_eq!(marca(&t, id), Some(Marca::Cerrando), "falta el guardado");
+        t.descartar(id, 2);
+        // Lo de una llamada de antes no borra la sesión en otra que no entrega nada.
+        let id = abrir(&t);
+        let (n, _) = cambiar(&t, id).expect("cambia");
+        assert_eq!(t.confirmar(id, n), Ok(()));
+        t.bloquear(id, true);
+        assert_eq!(t.con_y_termina(id, |_| Ok(())), Ok(()));
+        assert_eq!(clave(&t, id), Some(false));
+    }
+
     #[test]
     fn dos_bloqueos_seguidos() {
         for (primero, segundo, queda) in [
@@ -2688,7 +2728,7 @@ mod tests_de_la_tabla {
     /// Un guardado y un bloqueo a la vez, en cualquier orden: o no salen los bytes, o confirmarlos va bien.
     #[test]
     fn confirmar_lo_entregado_nunca_da_bloqueada() {
-        for i in 0..if cfg!(miri) { 8 } else { 400 } {
+        for i in 0..if cfg!(miri) { 4 } else { 400 } {
             let t = Sesiones::nueva();
             let id = abrir(&t);
             let empieza = AtomicBool::new(false);
@@ -2721,7 +2761,7 @@ mod tests_de_la_tabla {
     fn los_turnos_se_reparten() {
         let t = Sesiones::nueva();
         let ids = [abrir(&t), abrir(&t)];
-        let vueltas = if cfg!(miri) { 5 } else { 200 };
+        let vueltas = if cfg!(miri) { 2 } else { 200 };
         scope(|h| {
             for i in 0..4 {
                 let (t, id) = (&t, ids[i % 2]);

@@ -16,10 +16,12 @@ use hpke::{Deserializable, Kem, OpModeS, Serializable, setup_sender_with_rng};
 use zeroize::Zeroizing;
 
 use crate::bloque::{self, Parte};
+use crate::boveda::cambios::{Cambio, Maestra};
 use crate::boveda::forma::{comprobar_forma, contar};
-use crate::boveda::json_escribir::escribir_datos;
+use crate::boveda::json_escribir::{escribir_archivo, escribir_datos};
 use crate::boveda::json_leer::{leer_archivo, leer_datos};
-use crate::boveda::modelo::Archivo;
+use crate::boveda::modelo::{Adjunto, Archivo, Datos, Entrada, FORMATO};
+use crate::boveda::sesion::{Sesion, Sesiones, abrir_con_maestra_si, crear};
 use crate::boveda::texto::Texto;
 use crate::error::Codigo;
 use crate::formato::cabecera::{
@@ -821,6 +823,350 @@ pub fn forma_copia(datos: &[u8]) -> bool {
     leido.is_ok()
 }
 
+/// Una orden de [`cambios`]: qué y sus detalles.
+const ORDEN: usize = 5;
+
+/// La sesión de la bóveda: en el 0, abierta con la maestra; en el 1, importada, y en el 2, recién creada. Después de su número, tantas
+/// órdenes, y el resto es el JSON de sus datos. Las órdenes preparan un cambio, lo confirman, lo descartan o bloquean, de las dos formas.
+///
+/// Tras cada una, lo que se lee es lo último confirmado, y sellado otra vez se abre y da lo mismo.
+pub fn cambios(datos: &[u8]) -> bool {
+    let (m, resto) = modo(datos, 3);
+    let ([cuantas], resto) = tomar(resto);
+    let (ordenes, json) = resto.split_at(resto.len().min(ORDEN * usize::from(cuantas)));
+    // Dos vueltas: ya sin sustitutos sueltos, que al escribirse cambian.
+    let vuelta = |json: &[u8]| {
+        let d = leer_datos(json, 4).ok()?;
+        Some(escribir_datos(&d.prestados()).expect("se escribe").to_vec())
+    };
+    let Some(json) = vuelta(json).and_then(|j| vuelta(&j)) else {
+        return false;
+    };
+    let Some(mut p) = Prueba::nueva(m, &json) else {
+        return false;
+    };
+    let mut confirmados = false;
+    for orden in ordenes.chunks(ORDEN) {
+        confirmados |= p.ordenar(tomar(orden).0, &json);
+        p.comprobar();
+    }
+    p.tabla.soltar(p.id);
+    assert_eq!(p.tabla.con(p.id, |_| Ok(())), Err(Codigo::Bloqueada));
+    confirmados
+}
+
+/// Lo que se espera de una sesión.
+struct Prueba {
+    tabla: Sesiones,
+    id: i64,
+    /// El JSON de lo confirmado, si hay algo.
+    disco: Option<Vec<u8>>,
+    /// El borrador que hay, y el JSON de los bytes que ha dado, si ya los ha dado.
+    borrador: Option<(i64, Option<Vec<u8>>)>,
+    /// La maestra de lo confirmado y la del borrador.
+    maestras: [u16; 2],
+    /// Si el borrador es el de otra maestra: confirmarlo acaba la sesión, también si la maestra es la misma.
+    termina: bool,
+    /// Lo que se ha pedido al bloquear: nada, dejar acabar el guardado o todo.
+    bloqueada: u8,
+    acabada: bool,
+}
+
+/// Abre un archivo con esa maestra, y da el JSON de lo que hay en él.
+fn lo_que_hay(archivo: &[u8], maestra: u16) -> Vec<u8> {
+    let r = abrir_con_maestra_si(
+        || Ok(()),
+        archivo,
+        &[maestra],
+        u64::MAX,
+        MINIMO,
+        9,
+        9,
+        &mut false,
+    );
+    json_de(&r.expect("lo sellado se abre").0)
+}
+
+fn json_de(s: &Sesion) -> Vec<u8> {
+    let d = s.confirmado().expect("hay algo confirmado");
+    escribir_datos(&d).expect("se escribe").to_vec()
+}
+
+impl Prueba {
+    fn nueva(m: u8, json: &[u8]) -> Option<Self> {
+        let tabla = Sesiones::nueva();
+        let id = tabla.reservar_numero().expect("hay sitio");
+        let maestra = [0x61];
+        let vacio = Texto::de(core::iter::empty()).expect("cabe");
+        let sesion = if m == 2 {
+            crear(&maestra, u64::MAX, MINIMO, 9, vacio, &mut 0).expect("se crea")
+        } else {
+            let archivo = archivo_sellado(json, &maestra);
+            let r = if m == 0 {
+                let buena = &mut false;
+                tabla.abrir_con_maestra(id, &archivo, &maestra, u64::MAX, MINIMO, 9, 9, buena)
+            } else {
+                let (max, detalle) = (u64::MAX, &mut 0);
+                tabla.importar(id, &archivo, &maestra, max, MINIMO, 9, true, true, detalle)
+            };
+            match r {
+                Ok((s, _)) => s,
+                Err(e) => {
+                    assert_eq!((m, e), (1, Codigo::CopiaConMalaForma));
+                    return None;
+                }
+            }
+        };
+        let borrador = Some((sesion.borrador(), None));
+        tabla.meter(id, sesion).expect("entra");
+        Some(Self {
+            tabla,
+            id,
+            disco: (m == 0).then(|| json.to_vec()),
+            borrador,
+            maestras: [maestra[0]; 2],
+            termina: false,
+            bloqueada: 0,
+            acabada: false,
+        })
+    }
+
+    /// Hace una orden, y dice si ha confirmado algo.
+    fn ordenar(&mut self, [que, a, b, c, d]: [u8; ORDEN], json: &[u8]) -> bool {
+        let n = self.borrador.as_ref().map_or(0, |b| b.0);
+        // De vez en cuando, otro número.
+        let numero = if a >= 0xf0 { n + 1 } else { n };
+        match que % 11 {
+            0..=6 => self.preparar(que % 11, [a, b, c, d], json),
+            7 => self.entregar(numero),
+            8 => {
+                let r = self.tabla.confirmar(self.id, numero);
+                return self.confirmado(numero, r);
+            }
+            9 => {
+                self.tabla.descartar(self.id, numero);
+                // Ya bloqueada no cambia nada: si se confirma, sigue yendo bien.
+                let sin_sesion = self.bloqueada == 2 || self.entregado_al_cerrar();
+                if numero == n && n != 0 && !sin_sesion {
+                    self.borrador = None;
+                    self.acabada |= self.disco.is_none();
+                }
+            }
+            _ => {
+                let entregado = matches!(self.borrador, Some((_, Some(_))));
+                let guardando = a & 1 == 1;
+                self.tabla.bloquear(self.id, guardando);
+                let pide = if guardando && !entregado { 1 } else { 2 };
+                self.bloqueada = self.bloqueada.max(pide);
+            }
+        }
+        false
+    }
+
+    /// Los cinco que preparan (R1): un cambio, los datos enteros, un adjunto, otra maestra y, al empezar, abrir, crear o importar.
+    fn preparar(&mut self, que: u8, [a, b, c, d]: [u8; 4], json: &[u8]) {
+        let revision = self.tabla.con_y_termina(self.id, |s| Ok(s.revision()));
+        let mut datos = leer_datos(json, 4).expect("se ha leído antes");
+        let una = una_entrada(&mut datos, [a, b, c]);
+        let id = |e: &Entrada| e.ficha.id.copiar().expect("cabe");
+        let maestra = u16::from(b'a' + c % 4);
+        let cambio = match (que, una) {
+            (0, una) => {
+                datos
+                    .almacen
+                    .extend(una.map(|e| crate::boveda::modelo::Hueco(Some(e))));
+                let cuantos = datos.orden.len();
+                datos.orden.rotate_left(usize::from(b) % cuantos.max(1));
+                datos
+                    .orden
+                    .truncate(cuantos - usize::from(a & 3).min(cuantos));
+                if a & 4 != 0 && datos.almacen.len() > cuantos {
+                    datos.orden.push(u32::try_from(cuantos).expect("cabe"));
+                }
+                let revision = revision.unwrap_or(0) + i64::from(a >= 0xf0);
+                Cambio::Reemplazar { datos, revision }
+            }
+            (1, Some(e)) => Cambio::Guardar(e),
+            (2, Some(e)) => {
+                let i = usize::from(b);
+                let carpetas = &datos.organizacion.carpetas;
+                let carpeta = carpetas.get(i % carpetas.len().max(1));
+                Cambio::Mover {
+                    ids: vec![id(&e)],
+                    carpeta: carpeta
+                        .filter(|_| b < 0x80)
+                        .map(|c| c.id.copiar().expect("cabe")),
+                }
+            }
+            (3, Some(e)) => Cambio::Usada(id(&e)),
+            (4, Some(e)) => Cambio::Papelera(vec![id(&e), id(&e)]),
+            (5, Some(e)) => Cambio::AdjuntoNuevo {
+                adjunto: Adjunto {
+                    id: texto_de(b),
+                    nombre: texto_de(c),
+                    tamano: 1,
+                    sha256: texto_de(b),
+                    clave: texto_de(c),
+                },
+                entrada: id(&e),
+            },
+            _ => {
+                let m = Maestra::nueva(&[maestra], u64::MAX, MINIMO, 10).expect("deriva");
+                Cambio::Maestra(m)
+            }
+        };
+        let es_maestra = matches!(cambio, Cambio::Maestra(_));
+        let ahora = 1_000_000 * i64::from(d >> 1);
+        let en_uno = d & 1 == 1;
+        let r = self.tabla.con_y_termina(self.id, |s| {
+            let n = s.preparar(cambio, ahora, &mut 0)?;
+            let bytes = n.filter(|_| en_uno).map(|n| s.entregar(n)).transpose()?;
+            Ok((n, bytes))
+        });
+        match r {
+            Ok((Some(n), bytes)) => {
+                assert!(self.borrador.is_none() && self.disco.is_some());
+                assert!(self.bloqueada < 2 && !self.acabada);
+                self.maestras[1] = if es_maestra {
+                    maestra
+                } else {
+                    self.maestras[0]
+                };
+                self.termina = es_maestra;
+                self.borrador = Some((n, None));
+                if let Some(bytes) = bytes {
+                    self.entregado(&bytes);
+                }
+            }
+            Ok((None, _)) => assert!(self.borrador.is_none() && !es_maestra),
+            Err(Codigo::Bloqueada) => assert!(self.bloqueada != 0 || self.acabada),
+            Err(Codigo::CambioMientras) => {
+                assert!(self.borrador.is_some() || self.disco.is_none() || a >= 0xf0);
+            }
+            Err(e) => assert!(matches!(
+                e,
+                Codigo::NoCabe | Codigo::YaNoEsta | Codigo::ArgumentoInvalido
+            )),
+        }
+    }
+
+    /// Si se han entregado los bytes con el bloqueo ya pedido: la sesión se ha borrado.
+    fn entregado_al_cerrar(&self) -> bool {
+        self.bloqueada != 0 && matches!(self.borrador, Some((_, Some(_))))
+    }
+
+    fn entregar(&mut self, numero: i64) {
+        let r = self.tabla.con_y_termina(self.id, |s| s.entregar(numero));
+        match r {
+            Ok(bytes) => {
+                assert!(matches!(self.borrador, Some((n, None)) if n == numero));
+                self.entregado(&bytes);
+            }
+            Err(Codigo::Bloqueada) => assert!(self.bloqueada != 0 || self.acabada),
+            Err(Codigo::ArgumentoInvalido) => {
+                assert!(matches!(self.borrador, Some((n, Some(_))) if n == numero));
+            }
+            Err(e) => {
+                assert_eq!(e, Codigo::CambioMientras);
+                assert!(self.borrador.as_ref().is_none_or(|b| b.0 != numero));
+            }
+        }
+    }
+
+    fn entregado(&mut self, bytes: &[u8]) {
+        let hay = lo_que_hay(bytes, self.maestras[1]);
+        self.borrador.as_mut().expect("hay borrador").1 = Some(hay);
+    }
+
+    fn confirmado(&mut self, numero: i64, r: Result<(), Codigo>) -> bool {
+        let entregado = matches!(self.borrador, Some((n, Some(_))) if n == numero);
+        match r {
+            // Lo ya confirmado, otra vez y ya bloqueada, también va bien.
+            Ok(()) if !entregado => assert!(self.bloqueada != 0 || self.acabada),
+            Ok(()) => {
+                self.disco = self.borrador.take().and_then(|b| b.1);
+                self.acabada |= self.termina;
+                self.maestras[0] = self.maestras[1];
+                return true;
+            }
+            Err(e) => {
+                assert!(!entregado, "lo entregado siempre se confirma");
+                assert!(match e {
+                    Codigo::Bloqueada => self.bloqueada != 0 || self.acabada,
+                    Codigo::ArgumentoInvalido => self.borrador.is_some(),
+                    _ => e == Codigo::CambioMientras,
+                });
+            }
+        }
+        false
+    }
+
+    /// Lo que se lee es lo confirmado, y sellado y abierto otra vez da lo mismo.
+    fn comprobar(&self) {
+        let r = self.tabla.con(self.id, |s| {
+            let sellado = s.sellar(|| self.tabla.sigue(self.id))?;
+            Ok((json_de(s), sellado))
+        });
+        if self.bloqueada != 0 || self.acabada {
+            assert_eq!(r.err(), Some(Codigo::Bloqueada));
+        } else if self.disco.is_none() {
+            // Al crear y al importar aún no hay nada que leer (R5).
+            assert_eq!(r.err(), Some(Codigo::CambioMientras));
+        } else {
+            let (hay, sellado) = r.expect("se lee");
+            assert!(Some(&hay) == self.disco.as_ref());
+            assert!(lo_que_hay(&sellado, self.maestras[0]) == hay);
+        }
+    }
+}
+
+fn texto_de(c: u8) -> Texto {
+    Texto::de(core::iter::once(u16::from(c))).expect("cabe")
+}
+
+/// Una de las entradas de `datos`, cambiada o con otro id, según `que`.
+fn una_entrada(datos: &mut Datos, [a, b, c]: [u8; 3]) -> Option<Entrada> {
+    let i = usize::from(b & 0x7f) % datos.almacen.len().max(1);
+    let e = datos.almacen.get(i)?.0.as_ref()?;
+    let mut e = e.copiar(|_| true).expect("cabe");
+    if a & 8 != 0 {
+        e.ficha.contrasena = texto_de(c);
+    }
+    if a & 16 != 0 {
+        e.ficha.titulo = texto_de(c);
+    }
+    if a & 32 != 0 {
+        e.ficha.id = texto_de(c);
+    }
+    Some(e)
+}
+
+/// El archivo de una bóveda con esos datos.
+fn archivo_sellado(json: &[u8], maestra: &[u16]) -> Vec<u8> {
+    let sal = [3; 16];
+    let base64 = |b: &[u8]| {
+        let mut v = Vec::new();
+        crate::formato::base64::escribir_con_relleno(b, &mut v);
+        v
+    };
+    let sal_texto = base64(&sal);
+    let campos = Campos {
+        formato: FORMATO,
+        version: 4,
+        kdf: (8, 1, 1),
+        sal: &sal_texto,
+        revision: 5,
+        revisada: 1,
+    };
+    let uso = Uso::Nueva;
+    let clave = sobre::envolver_clave(maestra, uso, &sal, u64::MAX, &campos, &CLAVE, &[4; 12]);
+    let mut claro = Zeroizing::new(Vec::with_capacity(json.len() + sobre::SITIO));
+    claro.extend_from_slice(json);
+    let sellado = sobre::sellar_datos(&Zeroizing::new(CLAVE), &campos, claro, &[5; 12]);
+    let envuelta = base64(&clave.expect("se envuelve"));
+    escribir_archivo(&campos, &envuelta, &sellado.expect("se sella")).expect("se escribe")
+}
+
 /// El interior de un mensaje firmado de verdad: el *fuzzing* no puede acertar una firma, y sin él nunca comprobaría quién firma en el
 /// modo «a mano». Vale allí porque la encapsulación es la misma: sale del mismo aleatorio.
 fn interior_firmado() -> Vec<u8> {
@@ -865,6 +1211,10 @@ const LISTA: &[u8] = br#"[{"id":"i","type":"NOTE","title":"t","createdAt":1,"upd
 /// Unas semillas de cada objetivo, con su nombre. Las que empiezan por `vale` se aceptan.
 pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
     let con = |m: u8, datos: &[u8]| [&[m][..], datos].concat();
+    let sesion = |m: u8, ordenes: &[[u8; ORDEN]]| {
+        let cuantas = u8::try_from(ordenes.len()).expect("son pocas");
+        [&[m, cuantas], ordenes.as_flattened(), BOVEDA].concat()
+    };
     let sg = |clase: Clase, argon: bool| {
         let mut que = [5; 30];
         que[1] = u8::from(!argon);
@@ -1072,14 +1422,64 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             con(0, br#"{"tag\u0043olors":{"a":"RED"}}"#),
         ),
         ("forma_copia", "vale-repetidos", con(0, REPETIDOS)),
+        ("cambios", "vale-abierta", sesion(0, TODAS)),
+        ("cambios", "vale-importada", sesion(1, &TODAS[1..])),
+        ("cambios", "vale-creada", sesion(2, &TODAS[1..])),
+        (
+            "cambios",
+            "vale-otra-maestra",
+            sesion(0, &[[9; 5], [6, 0, 0, 1, 1], [8, 0, 0, 0, 0]]),
+        ),
+        (
+            "cambios",
+            "vale-bloqueada",
+            sesion(
+                0,
+                &[
+                    [9; 5],
+                    [1, 8, 0, 65, 0],
+                    [10, 1, 0, 0, 0],
+                    [7, 0, 0, 0, 0],
+                    [10, 0, 0, 0, 0],
+                    [8, 0, 0, 0, 0],
+                ],
+            ),
+        ),
+        ("cambios", "mal-sin-datos", con(0, b"\0[")),
     ]
 }
+
+/// Una bóveda que se puede importar, para [`cambios`].
+const BOVEDA: &[u8] = br#"{"entries":[{"id":"a","type":"LOGIN","title":"t","password":"p","createdAt":1,"updatedAt":2,"folderId":"c"},{"id":"b","type":"NOTE","title":"u","createdAt":1,"updatedAt":2,"history":[{"savedAt":1,"entry":{"id":"b","type":"NOTE","title":"v","createdAt":1,"updatedAt":2}}]},{"id":"i","type":"IDENTITY","title":"i","createdAt":1,"updatedAt":2},{"id":"p","type":"NOTE","title":"p","createdAt":1,"updatedAt":2,"deletedAt":3}],"folders":[{"id":"c","name":"C"},{"id":"d","name":"D","parentId":"c"}],"lastUnlockAt":4,"name":"Casa"}"#;
+
+/// Descarta el mantenimiento y hace cada cambio: unos, en una llamada, y otros, en dos.
+const TODAS: &[[u8; ORDEN]] = &[
+    [9, 0, 0, 0, 0],
+    [7, 0, 0, 0, 0],
+    [8, 0, 0, 0, 0],
+    [0, 12, 1, 65, 1],
+    [8, 0, 0, 0, 0],
+    [1, 8, 0, 66, 0],
+    [7, 0, 0, 0, 0],
+    [8, 0xf0, 0, 0, 0],
+    [8, 0, 0, 0, 0],
+    [2, 0, 1, 0, 3],
+    [9, 0, 0, 0, 0],
+    [3, 0, 0, 0, 9],
+    [8, 0, 0, 0, 0],
+    [4, 0, 1, 0, 9],
+    [8, 0, 0, 0, 0],
+    [5, 0, 0, 67, 1],
+    [8, 0, 0, 0, 0],
+    [6, 0, 0, 1, 1],
+    [8, 0, 0, 0, 0],
+];
 
 /// Lo que hace un objetivo con una entrada: si la acepta.
 pub type Objetivo = fn(&[u8]) -> bool;
 
 /// Los objetivos por su nombre.
-pub const TODOS: [(&str, Objetivo); 11] = [
+pub const TODOS: [(&str, Objetivo); 12] = [
     ("cabecera", cabecera),
     ("texto_sg1", texto_sg1),
     ("flujo_abrir", flujo_abrir),
@@ -1091,4 +1491,5 @@ pub const TODOS: [(&str, Objetivo); 11] = [
     ("bloque", bloque),
     ("json_boveda", json_boveda),
     ("forma_copia", forma_copia),
+    ("cambios", cambios),
 ];
