@@ -6,6 +6,7 @@ import app.seguridad.settings.oneTarget
 import app.seguridad.settings.autoBackupUri
 import app.seguridad.core.writeTextAtomically
 import app.seguridad.crypto.CryptoFailure
+import app.seguridad.crypto.FallaAlAvisar
 import app.seguridad.crypto.FallaAlEntrar
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.nucleo.Sabido
@@ -27,9 +28,13 @@ import app.seguridad.vault.PRIMARY_VAULT_ID
 import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultState
 import app.seguridad.vault.VaultStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -1010,6 +1015,8 @@ class AppContainerVaultsTest {
             assertTrue("$paso: $e", e is CryptoFailure)
             assertEquals(paso, Sabido.NO_SE_SABE.frase, e!!.message)
             assertEquals("$paso: on the list", 2, c.registry.vaults.value.size)
+            assertEquals("$paso: the one of before, at the second try", PRIMARY_VAULT_ID, c.activeVaultId)
+            assertEquals(paso, PRIMARY_VAULT_ID, c.vault.id)
         }
     }
 
@@ -1047,13 +1054,142 @@ class AppContainerVaultsTest {
             },
         )
         val copy = conCopia(c)
-        assertFails<IllegalStateException> { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "") }
+        val e = runCatching { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "") }.exceptionOrNull()
+        assertTrue("$e", e is CryptoFailure) // R88, C3: never «No se pudo hacer. Inténtalo de nuevo.», which would make another.
+        assertEquals(Sabido.NO_SE_SABE.frase, e!!.message)
         assertEquals("on the list", 2, c.registry.vaults.value.size)
         assertEquals(PRIMARY_VAULT_ID, c.activeVaultId)
         assertTrue(c.vault.unlocked())
         c.switchTo(c.registry.vaults.value.last().id)
         c.vault.unlock(masterA.toCharArray())
         assertTrue(c.vault.data().entries.any { it.id == "n1" })
+    }
+
+    /**
+     * R88, C3: imported and open, and then its name cannot be saved: it is there, whatever the failure was, and that is what is
+     * said. A cancellation, or an [Error] that is not of memory, goes on as it is.
+     */
+    @Test fun importarComoNuevaYaEscritaDiceQueEstaGuardada() = runTest {
+        val fallos = listOf(IOException("lleno") to true, IllegalStateException("test") to true, CancellationException("test") to false, StackOverflowError("test") to false)
+        for ((fallo, seDice) in fallos) {
+            val root = tmp.newFolder("escrita-${fallo.javaClass.simpleName}")
+            val vaults = File(root, "vaults").absoluteFile
+            lateinit var c: AppContainer
+            c = AppContainer(
+                root, File(root, "cache"), appVersion = "test", appScope = backgroundScope,
+                vaultWriteFile = { f, text ->
+                    if (f.absoluteFile.startsWith(vaults) && c.activeVaultId != PRIMARY_VAULT_ID && c.vault.unlocked()) throw fallo
+                    f.writeTextAtomically(text)
+                },
+            )
+            val copy = conCopia(c)
+            val e = runCatching { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "Copia") }.exceptionOrNull()
+            if (seDice) {
+                assertTrue("$fallo: $e", e is CryptoFailure)
+                assertEquals("$fallo", Sabido.GUARDADO.frase, e!!.message)
+            } else {
+                assertEquals("$fallo", fallo.javaClass, e?.javaClass)
+            }
+            assertEquals("$fallo", 2, c.registry.vaults.value.size)
+            assertEquals("$fallo", VaultState.Locked, c.vault.state.value)
+        }
+    }
+
+    /** R88, C2: open already, the app was left, and there is no memory even to begin undoing: it is locked all the same. */
+    @Test fun sinMemoriaNiParaEmpezarADeshacerLaNuevaSeCierra() = runTest {
+        lateinit var c: AppContainer
+        c = AppContainer(
+            tmp.root, cache, appVersion = "test", appScope = backgroundScope,
+            vaultWriteFile = { f, text ->
+                if (esDeUnaNueva(f)) {
+                    if (c.activeVaultId == PRIMARY_VAULT_ID) c.lockOnLeave()
+                    if (c.activeVaultId != PRIMARY_VAULT_ID && c.vault.unlocked()) throw OutOfMemoryError()
+                }
+                f.writeTextAtomically(text)
+            },
+        )
+        val copy = conCopia(c)
+        val falla = FallaAlEntrar("newVaultLocked")
+        val e = runCatching { withContext(falla) { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "Copia") } }.exceptionOrNull()
+        assertTrue("reached", falla.fallo)
+        assertTrue("$e", e is CryptoFailure)
+        assertNotEquals(PRIMARY_VAULT_ID, c.vault.id)
+        assertEquals(VaultState.Locked, c.vault.state.value)
+        assertEquals(LockReason.LEFT_APP, c.vault.lastLockReason)
+    }
+
+    /**
+     * R88, C1: a switch cut half way ([AppContainer.activeVaultId] is already the other, and the one shown is not) is done by
+     * asking for it again, or for the one shown. [AppContainer.lockEpoch] only goes up, and only the one shown can be opened.
+     */
+    @Test fun unCambioCortadoSePuedeRepetir() = runTest {
+        val id = AppContainer::class.java.getDeclaredField("activeId").apply { isAccessible = true }
+        for (alaOtra in listOf(true, false)) {
+            val root = tmp.newFolder("cortado-$alaOtra")
+            val c = AppContainer(root, File(root, "cache"), appVersion = "test", appScope = backgroundScope)
+            val (a, idB) = twoVaults(c)
+            val b = c.vault
+            c.switchTo(PRIMARY_VAULT_ID)
+            repeat(20) { a.lock() } // Its count is far ahead of the other's.
+            c.vault.unlock(masterA.toCharArray())
+            val antes = c.lockEpoch
+            id.set(c, idB)
+            c.switchTo(if (alaOtra) idB else PRIMARY_VAULT_ID)
+            val (vista, otra) = if (alaOtra) b to a else a to b
+            assertSame("$alaOtra", vista, c.vault)
+            assertEquals("$alaOtra", vista.id, c.activeVaultId)
+            assertTrue("$alaOtra: ${c.lockEpoch} > $antes", c.lockEpoch > antes)
+            assertFalse("$alaOtra: the one left is locked", a.unlocked() || b.unlocked())
+            otra.unlock((if (alaOtra) masterA else masterB).toCharArray())
+            assertFalse("$alaOtra: its gate is shut", otra.unlocked())
+            vista.unlock((if (alaOtra) masterB else masterA).toCharArray())
+            assertTrue("$alaOtra", vista.unlocked())
+        }
+    }
+
+    /**
+     * R88, C1 and C4: the switch to a new vault runs out of memory half way, and going back could not even begin. The new
+     * one goes, and the one shown is still the active one: it opens, and another can be chosen. The app says so, and does not close.
+     */
+    @Test fun unCambioQueFallaAMediasNoDejaActivaLaBorrada() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        val (_, idB) = twoVaults(c)
+        val b = c.vault
+        val aviso = FallaAlAvisar()
+        val mira = CoroutineScope(Job() + aviso)
+        mira.launch { b.state.collect { } }
+        val antes = c.lockEpoch
+        aviso.falla = true // As the vault left is locked: after the new one is the active one, before it is shown.
+        val sinVolver = FallaAlEntrar("switchTo", antes = 1, veces = 2)
+        val dicho = runCatching { withContext(sinVolver) { c.runVaultsAction { c.createVault("Tres", masterB.toCharArray()); null } } }
+        assertTrue("half way", aviso.fallo)
+        assertFalse("nothing to go back to: the switch put the active one back itself", sinVolver.fallo)
+        assertEquals(listOf(PRIMARY_VAULT_ID, idB), c.registry.vaults.value.map { it.id })
+        assertSame(b, c.vault)
+        assertEquals("never the one deleted", idB, c.activeVaultId)
+        assertTrue(c.lockEpoch > antes)
+        c.vault.lock()
+        c.vault.unlock(masterB.toCharArray())
+        assertTrue(c.vault.unlocked())
+        c.switchTo(PRIMARY_VAULT_ID)
+        c.vault.unlock(masterA.toCharArray())
+        assertTrue(c.vault.unlocked())
+        assertEquals(KDF_NO_MEMORY_NOW, dicho.getOrThrow())
+        mira.cancel()
+    }
+
+    /** R88, C4: an action of «Bóvedas» without memory says it, and the next one can run. */
+    @Test fun unaAccionDeBovedasSinMemoriaLoDice() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        twoVaults(c)
+        val falla = FallaAlEntrar("switchTo")
+        val dicho = runCatching { withContext(falla) { c.runVaultsAction { c.switchTo(PRIMARY_VAULT_ID); null } } }
+        assertTrue(falla.fallo)
+        assertFalse(c.vaultsBusy.value)
+        assertEquals(KDF_NO_MEMORY_NOW, dicho.getOrThrow())
+        assertEquals(KDF_NO_MEMORY_NOW, c.vaultsNotice.value)
+        assertEquals(null, c.runVaultsAction { c.switchTo(PRIMARY_VAULT_ID); null })
+        assertEquals(PRIMARY_VAULT_ID, c.vault.id)
     }
 
     private fun assertSoloLaPrimera(c: AppContainer) {

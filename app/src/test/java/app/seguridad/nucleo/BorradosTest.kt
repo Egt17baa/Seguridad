@@ -242,7 +242,7 @@ private val BORRADOS = """
     modifyData |  | val current = (_state.value as? VaultState.Unlocked)?.data ?: return@withLock false.also { key.fill(0) }
     modifyData | catch (e: Throwable) | key.fill(0)
     modifyData | if (next == null) | key.fill(0)
-    addAttachment | finally | plain.fill(0)
+    addAttachment | finally | plain?.fill(0)
     openAttachment | catch (e: Throwable) | plain?.fill(0)
     openAttachment | if (epoch != since) | opened.fill(0)
     changeMaster | finally | key.fill(0)

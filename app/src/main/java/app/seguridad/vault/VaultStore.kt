@@ -1564,19 +1564,21 @@ class VaultStore(
         // the save, also if the vault was opened again before the read ended.
         val sinceLock = epoch
         // 3.0, task 3.2: nothing is written yet, so without memory for the document the vault is as it was.
-        val plain = sinMemoria(SAVE_NO_MEMORY) { withContext(io) { attachments.read(input) } }
+        // R88-5: noted before it comes back, as in [openAttachment]: a cancellation on the way does not leave it in memory.
+        var plain: ByteArray? = null
         try {
+            val leido = sinMemoria(SAVE_NO_MEMORY) { withContext(io) { attachments.read(input).also { plain = it } } }
             // Branch review, C-1: the total counts the trash too (a copy holds it), so no copy the app writes is refused.
             return modifyData(sinceLock = sinceLock) { data ->
                 val entry = data.live.firstOrNull { it.id == entryId && !it.type.isPersonal } ?: return@modifyData null
                 // Audit, row 84: the number of files of a copy first, the trash counted too.
                 if (!attachmentCountFits(data)) throw AttachmentLimit(ATTACHMENTS_COUNT_WOULD_PASS)
-                if (!attachmentsFit(data, plain.size.toLong())) throw AttachmentLimit(ATTACHMENTS_TOTAL_WOULD_PASS)
-                val ref = withContext(io) { attachments.add(plain, name) }
+                if (!attachmentsFit(data, leido.size.toLong())) throw AttachmentLimit(ATTACHMENTS_TOTAL_WOULD_PASS)
+                val ref = withContext(io) { attachments.add(leido, name) }
                 data.copy(entries = data.entries.map { if (it === entry) it.copy(attachments = it.attachments + ref, updatedAt = now(), passwordChangedAt = frozenPasswordMark(it)) else it })
             }
         } finally {
-            plain.fill(0)
+            plain?.fill(0)
         }
     }
 
