@@ -61,7 +61,7 @@ pub(crate) struct Sesion {
     pub(super) entregado: Option<i64>,
     /// Ya no sirve: se ha confirmado otra maestra, o descartado lo que se creaba o importaba.
     pub(super) acabada: bool,
-    /// Lo que hace un test al empezar a borrarla.
+    /// Lo que hace un test al acabar de borrarla: es el último campo, y se suelta después de la clave y del almacén.
     #[cfg(test)]
     al_soltar: pruebas::AlSoltar,
 }
@@ -1152,7 +1152,7 @@ impl Sesiones {
 
     /// Confirma el borrador `n`. Si se entregó y después se bloqueó, va bien y no hace nada, exista o no la sesión: lo escrito está en el
     /// disco. Con lo entregado nunca da [`Codigo::Bloqueada`], hasta que ese número se descarta o la sesión se suelta: hay que confirmar
-    /// antes de [`Sesiones::soltar`].
+    /// antes de [`Sesiones::soltar`], y una sola vez.
     ///
     /// Uno que no es el que hay, o que se descartó, es [`Codigo::CambioMientras`] sin bloquear, y [`Codigo::Bloqueada`] si no.
     pub(crate) fn confirmar(&self, id: i64, n: i64) -> Result<(), Codigo> {

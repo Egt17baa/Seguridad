@@ -12,9 +12,9 @@
 //! tomar su turno y ver que se está soltando es un solo paso, y no hay un orden de cerrojos que respetar. Con el cerrojo
 //! tomado no corre nunca código de quien usa la tabla, ni el `Drop` de un elemento.
 //!
-//! Un hilo tiene como mucho un turno, de cualquier tabla y también de una bóveda ([`Dentro`]): un `con` dentro de otro es [`Codigo::Interno`] en vez de un
-//! bloqueo mutuo. Quien necesite dos elementos (un resumen y una identidad) saca del primero lo que haga falta, termina
-//! ese `con` y entra en el segundo.
+//! Un hilo tiene como mucho un turno, de cualquier tabla y también de una bóveda ([`Dentro`]): un `con` dentro de otro
+//! es [`Codigo::Interno`] en vez de un bloqueo mutuo. Quien necesite dos elementos (un resumen y una identidad) saca del
+//! primero lo que haga falta, termina ese `con` y entra en el segundo.
 
 use core::cell::Cell;
 use core::mem::take;
