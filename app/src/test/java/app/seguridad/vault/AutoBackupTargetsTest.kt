@@ -19,6 +19,7 @@ import app.seguridad.settings.listedCopies
 import app.seguridad.settings.vault
 import app.seguridad.settings.withAutoBackupResult
 import app.seguridad.settings.withTarget
+import app.seguridad.settings.withImportCopy
 import app.seguridad.settings.withTargetAdded
 import app.seguridad.settings.withTargetFolderChanged
 import app.seguridad.settings.withTargetRemoved
@@ -140,8 +141,18 @@ class AutoBackupTargetsTest {
         override fun list(prefix: String): List<BackupEntry> {
             val n = lists++
             failListFrom?.let { if (n >= it) throw java.io.IOException("no se puede listar") }
+            alListar()
             return files.keys.filter { it.startsWith(prefix) }.map { BackupEntry("doc:$it", it) }
         }
+
+        override fun nombres(prefix: String): Set<String> {
+            return files.keys.filter { it.startsWith(prefix) }.toSet()
+        }
+
+        /** R91: runs at each [list] (it may throw), and after each [delete], whose ids are in [pedidos]. */
+        var alListar: () -> Unit = {}
+        var alBorrar: () -> Unit = {}
+        val pedidos = mutableListOf<String>()
 
         fun resetLists() {
             lists = 0
@@ -151,8 +162,10 @@ class AutoBackupTargetsTest {
         var failDelete: Exception? = null
 
         override fun delete(id: String) {
+            pedidos += id
             failDelete?.let { throw it }
             files.remove(id.removePrefix("doc:"))
+            alBorrar()
         }
 
         fun copies() = files.keys.filter { it.startsWith(AUTO_BACKUP_PREFIX) && !it.endsWith(".tmp") }
@@ -965,7 +978,7 @@ class AutoBackupTargetsTest {
         settle()
         a6Asked(s, a)
         two.resetLists()
-        two.failListFrom = 1 // The name of the copy is found; the listing of the rotation fails.
+        two.failListFrom = 0 // The name of the copy is found; the listing of the rotation fails.
         s.unlock(masterA.toCharArray())
         advanceTimeBy(4_001) // 3.3 bis: asked for three times, 2 s apart.
         runCurrent()
@@ -2161,6 +2174,145 @@ class AutoBackupTargetsTest {
                 assertEquals(que, CopyResult.Failed(IMPORT_COPY_MASTER_CHANGED), r)
                 assertEquals("$que: told to the dialog", 1, dichas.size)
             }
+        }
+    }
+
+    // ---- R91-3: the target is read again before deleting ----
+
+    private val uno = "content://uno"
+
+    /** «uno» with [n] copies, one of before importing and a temporary one of long ago, keeping [n]; its folder. */
+    private suspend fun TestScope.conCopias(s: VaultStore, id: String, carpeta: Folder, n: Int) {
+        settings.updateVault(id) { it.withTargetAdded(uno, BackupSchedule.ON_CHANGE, keep = n) }
+        repeat(n) { i ->
+            clock += 60_000
+            s.upsert(note("n$i"))
+            settle()
+        }
+        val importada = "seguridad-antes-de-importar-20301101-100000.sgbak"
+        carpeta.files[importada] = byteArrayOf(1)
+        carpeta.files["seguridad-auto-20200101-000000.sgbak.tmp"] = byteArrayOf(1)
+        settings.updateVault(id) { it.withImportCopy(uno, "doc:$importada") }
+        assertEquals(n, target(id, uno).copies.size)
+        assertTrue(carpeta.pedidos.isEmpty())
+    }
+
+    @Test fun siSeQuitaLaCarpetaMientrasSeEsperaNoSeBorra() = runTest {
+        for (cuando in listOf("waiting", "between deletes", "writing", "writing, and chosen again")) for (a6 in listOf(null, "saved", "now")) {
+            val que = "$cuando, A6: $a6"
+            if (cuando == "writing, and chosen again" && a6 != "saved") continue // Only then is the target read again.
+            val id = que
+            val s = opened(que.filter { it.isLetter() }, masterA)
+            val carpeta = Folder()
+            val results = ArrayList<AutoBackupResult>()
+            var alLeer: () -> Unit = {}
+            val a = auto(s, id, mapOf(uno to carpeta), afterResult = { results += it }, alLeer = { alLeer() })
+            conCopias(s, id, carpeta, 10)
+            val antes = target(id, uno)
+            fun ajusta(cambio: (VaultSettings) -> VaultSettings) = kotlinx.coroutines.runBlocking { settings.updateVault(id, cambio) }
+            var quitada = false
+            fun quita() {
+                if (quitada) return
+                quitada = true
+                ajusta { it.withTargetRemoved(uno) }
+            }
+            var espera = false
+            fun arma() {
+                when (cuando) {
+                    "waiting" -> carpeta.alListar = {
+                        if (!espera) {
+                            espera = true
+                            throw java.io.IOException("cargando")
+                        }
+                    }
+                    "between deletes" -> carpeta.alBorrar = { quita() }
+                    else -> carpeta.onWrite = { quita() }
+                }
+                var lecturas = 0
+                if (cuando == "writing, and chosen again") {
+                    alLeer = { if (quitada && ++lecturas == 2) ajusta { it.withTargetAdded(uno, BackupSchedule.ON_CHANGE) } }
+                }
+            }
+            results.clear()
+            clock += 60_000
+            when (a6) {
+                null -> {
+                    arma()
+                    s.upsert(note("x"))
+                    settle()
+                }
+                "saved" -> {
+                    a6Asked(s, a)
+                    arma()
+                    s.unlock(masterA.toCharArray())
+                    runCurrent()
+                }
+                else -> {
+                    arma()
+                    backgroundScope.launch { a.replaceOldCopies(antes.copies + antes.importCopies) }
+                    runCurrent()
+                }
+            }
+            if (cuando == "waiting") {
+                assertTrue("$que: reached", espera)
+                quita()
+            }
+            advanceTimeBy(8_001)
+            runCurrent()
+            assertTrue("$que: reached", quitada)
+            assertEquals("$que: nothing more is deleted", if (cuando == "between deletes") 1 else 0, carpeta.pedidos.size)
+            assertTrue("$que: never said to be done", results.none { it.replaced })
+            if (cuando != "writing, and chosen again") ajusta { it.withTargetAdded(uno, BackupSchedule.ON_CHANGE) }
+            val vuelta = target(id, uno)
+            assertEquals("$que: its list is whole", antes.copies, vuelta.copies.take(10))
+            assertEquals("$que: and that of before importing", antes.importCopies, vuelta.importCopies)
+            assertEquals(que, 10, vuelta.keep)
+            if (a6 == "saved") assertTrue("$que: A6 pending", vuelta.replacePending)
+        }
+    }
+
+    /** The settings cannot be read half way through: no more is deleted, and what is listed is what the folder still has. */
+    @Test fun siLosAjustesNoSeLeenAMitadDeBorrarDecideLaLista() = runTest {
+        for (fallo in listOf(OutOfMemoryError("test"), IllegalStateException("test"))) for (borradas in listOf(0, 1)) {
+            val que = "$fallo, after $borradas deleted"
+            val s = opened("lee-${fallo.javaClass.simpleName}-$borradas", masterA)
+            val carpeta = Folder()
+            var falla = false
+            var veces = 0
+            val results = ArrayList<AutoBackupResult>()
+            val a = auto(
+                s, que, mapOf(uno to carpeta),
+                afterResult = {
+                    results += it
+                    falla = false
+                },
+                alLeer = {
+                    if (falla) {
+                        veces++
+                        throw fallo
+                    }
+                },
+            )
+            conCopias(s, que, carpeta, 3)
+            val antes = target(que, uno)
+            clock += 60_000
+            val pedidas = antes.copies + antes.importCopies
+            s.lock()
+            runCurrent()
+            assertEquals(AUTO_BACKUP_REPLACE_WAITS, a.replaceOldCopies(pedidas).error)
+            if (borradas == 0) carpeta.alListar = { falla = carpeta.pedidos.isEmpty() && results.none { it.writtenAt == clock } } else carpeta.alBorrar = { falla = true }
+            s.unlock(masterA.toCharArray())
+            runCurrent()
+            assertTrue("$que: reached", veces > 0)
+            assertEquals("$que: it stops", borradas, carpeta.pedidos.size)
+            val despues = target(que, uno)
+            val enLaCarpeta = carpeta.copies().map { "doc:$it" }
+            assertEquals("$que: listed, what is there", enLaCarpeta.toSet(), despues.copies.toSet())
+            assertEquals(que, 4 - borradas, despues.copies.size)
+            assertEquals("$que: not forgotten", antes.importCopies, despues.importCopies)
+            assertTrue("$que: A6 pending", despues.replacePending)
+            assertEquals(que, pedidas.drop(borradas), despues.replaceTargets)
+            assertFalse(que, results.last().replaced)
         }
     }
 }

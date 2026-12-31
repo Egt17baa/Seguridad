@@ -1761,17 +1761,23 @@ class PlatformSourcesTest {
 
     /**
      * 3.3 bis (R84, R85): [app.seguridad.android.SafBackupTarget] never gives as whole a list the provider says it is not: any
-     * of the three notices throws, in `list` and in `delete`, which also throws when it does not see the id. Only the names,
-     * to write the copy, are taken as they come.
+     * of the three notices throws in `list`, and so does a row with no id or no name (R91). The names, to write the copy, are
+     * taken as they come; `delete` only needs to see the id, whole or not, and throws when it does not (R91-5).
      */
     @Test fun laListaDeLaCarpetaMiraLosTresAvisosYBorrarLaUsa() {
         val c = code("android/SafBackupTarget.kt")
         assertTrue(c, "override fun list(prefix: String): List<BackupEntry> = children(whole = true).filter { it.name.startsWith(prefix) }" in c)
         assertTrue(c, "override fun nombres(prefix: String): Set<String> = children(whole = false)" in c)
         val delete = c.substringAfter("override fun delete(id: String) {").substringBefore("\n    }\n")
-        val visto = delete.indexOf("if (children(whole = true).none { it.id == id }) throw IOException()")
+        val visto = delete.indexOf("if (children(whole = false).none { it.id == id }) throw IOException()")
         assertTrue(delete, visto >= 0 && delete.indexOf("DocumentsContract.deleteDocument(") > visto)
         assertTrue(c, "if (whole && c.extras.saysNotWhole()) throw IOException()" in c)
+        val filas = c.substringAfter("while (c.moveToNext()) {").substringBefore("add(BackupEntry(id, name))").lines().map { it.trim() }.filter { it.isNotEmpty() }
+        assertEquals(
+            listOf("val id = c.getString(0)", "val name = c.getString(1)", "if (id == null || name == null) {", "if (whole) throw IOException()", "continue", "}"),
+            filas,
+        )
+        assertEquals("only the list of what is there has to be whole", 1, c.split("children(whole = true)").size - 1)
         val avisos = c.substringAfter("private fun Bundle?.saysNotWhole(): Boolean =").substringBefore("\n\n").filterNot { it.isWhitespace() }
         assertEquals(
             "this!=null&&(getBoolean(DocumentsContract.EXTRA_LOADING)||containsKey(DocumentsContract.EXTRA_ERROR)||containsKey(DocumentsContract.EXTRA_INFO))",

@@ -1,19 +1,16 @@
 # Tarea 3.3 bis: una copia está borrada cuando ya no se ve (R84, R85, R89). Informe
 
-Rama `local/parte-3-k33bis`, sobre `67b34d1d`. Dos *commits*, sin subir. Rutas desde `app/src/main/java/app/seguridad/`.
+Rama `local/parte-3-k33bis`, sobre `67b34d1d`. Dos *commits* y la ronda de R91, sin subir. Rutas desde `app/src/main/java/app/seguridad/`.
 
 **Resultado:** hecha en la JVM. Ningún camino de `AutoBackup` borra, olvida una copia ni dice «se borraron» sin una lista de fiar. Si ha borrado algo, manda la lista de después. **Falta verlo en Android de verdad** (`listaAMedias`, 3.6 bis): `SafBackupTarget` no se ejecuta en la JVM y aquí solo se comprueba su fuente.
 
-## 1. Para decidir
+## 1. Lo que quedaba por decidir
 
-1. **Tres tests de antes chocan con la regla nueva.** He cambiado su preparación, no el valor esperado. Hay que confirmarlo:
-   - `AutoBackupTest.conLaCopiaEscritaNuncaDiceQueNoHay`, caso «normal»: esperaba el aviso con 3 copias de 5. Ahora guarda 3 (`:1002`).
-   - `InternoTest.copiasAutomaticas`: esperaba el aviso en la primera copia. Ahora hay 5 antes (`:915-924`), y la comprobación de la lista pasa de «el único archivo» a «todos, en su orden».
-   - `AutoBackupTest.upToDateCopyIsNotRepeatedAtUnlock`: la copia era 1 ms posterior al cambio, y con `last - last % 1000` ese caso se copia. Ahora es 1 s posterior (`:824`).
-2. **La política (`docs/privacidad.html:46`) no se ha tocado.** R84 pide cambiarla «en el mismo sentido», sin dar el texto, y `FinalLegalReviewTest` fija el de hoy.
-3. **`.maestro/semiautomaticas/p04-lo-que-no-se-lee.yaml:129`** espera «Archivo borrado…». Fallará con el texto nuevo. Está fuera del encargo.
-4. **Copia suelta fuera de la carpeta.** Si el proveedor enseña las copias nuevas y no una anterior, la lista es de fiar y esa se olvida: A6 termina. Si no enseña ninguna, A6 no termina, como dice el plan. Queda en el KDoc de `removed()`.
-5. **Fila sin nombre.** `SafBackupTarget` se salta los documentos sin id o sin nombre, como antes. Si un proveedor diera así una copia nuestra, contaría como borrada. Se cerraría tratando esa lista como no entera; el plan no lo dice.
+R91 lo resuelve: visto bueno a los tres tests con la preparación cambiada (`AutoBackupTest.conLaCopiaEscritaNuncaDiceQueNoHay`, caso «normal»; `InternoTest.copiasAutomaticas`; `AutoBackupTest.upToDateCopyIsNotRepeatedAtUnlock`), la política no se toca, y el flujo `p04` y la fila sin nombre se arreglan (abajo, «Tras la revisión»).
+
+Sigue como límite la copia suelta fuera de la carpeta: si el proveedor enseña las copias nuevas y no una anterior, la lista es de fiar y esa se olvida.
+
+Las líneas de las secciones 2 a 4 son las de `503b5651`; las de los arreglos, las de «Tras la revisión».
 
 ## 2. Qué cambia
 
@@ -21,7 +18,7 @@ Rama `local/parte-3-k33bis`, sobre `67b34d1d`. Dos *commits*, sin subir. Rutas d
 - **`rotate`** (`:1369`): el testigo es el id de la copia nueva. Tras borrar, todo sale de la última lista (`:1421`): lo que queda, los destinos, los temporales y las no apuntadas.
 - **Sin lista de fiar** (`:1016-1025`): siguen todas las apuntadas, la petición y sus destinos. Si se importó durante la espera, no se apunta nada de la bóveda anterior. Si se borra la bóveda, la espera se corta.
 - **Aviso** (`:971`, `:1023`, `:1221`): sin A6 y con menos copias apuntadas que las que se guardan, no se avisa.
-- **`removed()`** (`:1177`): la lista de después trae otro de los archivos de antes, si lo había. Vale cualquiera de Clavero, no solo del mismo tipo. La de antes se pide una vez.
+- **`removed()`** (`:1177`): la lista de después trae otro de los archivos de antes, si lo había. Vale cualquiera de Clavero, no solo del mismo tipo. (La de antes se pedía una vez; desde R91-2, también con testigo.)
 - **`nombres`** (`:71`, `:1293`; `android/SafBackupTarget.kt:109`) y los tres avisos (`SafBackupTarget.kt:123`, `:138`); `delete` lanza si no ve el id (`:113`).
 - **Horas y cifras:** `missed` (`:917`), los once `[0-9]` y `backupFileName` con `Locale.ROOT`.
 - **Textos:** `AUTO_BACKUP_REPLACED`, `_SEVERAL` (`:195`, `:205`) e `IMPORT_REMOVED` (`imports/ImportTexts.kt:438`).
@@ -85,6 +82,51 @@ En la JVM, los tres avisos llegan a `AutoBackup` como la misma `IOException`: al
 
 ## Textos para el Abogado Digital (revisión final)
 
-- `AUTO_BACKUP_REPLACED` y `_SEVERAL`: el final de R85 §5. `IMPORT_REMOVED`: el de R84 §7.
-- La política, línea 46: pendiente de texto.
+- `AUTO_BACKUP_REPLACED` y `_SEVERAL`: el final de R85 §5, con «copiado o movido» (R91-9). `IMPORT_REMOVED`: el de R84 §7.
+- La política no cambia (R91).
 - El aviso inexacto de §4.
+
+## Tras la revisión (R91)
+
+Líneas de `vault/AutoBackup.kt` si no se dice otra cosa.
+
+| Punto | Arreglo | Test | Rojo, antes del arreglo |
+|---|---|---|---|
+| R91-1 | `:1200` | `laUnicaCopiaDeLaMaestraDeAntesNoSeDaPorBorradaSiFallaElBorrado` | `listed expected:<[doc-1]> but was:<[]>` |
+| R91-2 | `:1193`, `:1195`; quien la llama, `:861` y `:1157` | `laDeLaMaestraDeAntesEsperaALaLista` | `import copy: false, imported in the wait: false: asked again` |
+| R91-3 | `:1014`, `:1393`, `:1436-1438` | `siSeQuitaLaCarpetaMientrasSeEsperaNoSeBorra` | `waiting, A6: null: nothing more is deleted expected:<0> but was:<7>` |
+| R91-3 | los mismos | `siLosAjustesNoSeLeenAMitadDeBorrarDecideLaLista` | `after 1 deleted: it stops expected:<1> but was:<5>` |
+| R91-4 | `:1415`, `:1421` | `unaCopiaApuntadaConNombreTemporalNoSeBorra` | `previous, A6: false: only what was asked for expected:<[]> but was:<[doc-2]>` |
+| R91-5, R91-6 | `android/SafBackupTarget.kt:114`, `:129-130` | `laListaDeLaCarpetaMiraLosTresAvisosYBorrarLaUsa` (fuente) | seguía `children(whole = true).none` |
+| R91-7 | ya se cumplía, `:1453` | `unTemporalQueNoSeBorraSeAvisa` | en verde desde el principio; rojo solo con la línea rota |
+| R91-9 | `:203`, `:213` y el anexo | `o2AndR6TheA6TextsAreTheProposedOnes`, `m1 the replacement's text…` | `copiado [o movido ]a otro sitio` |
+| Copia de antes de importar | ya se cumplía, `:1451` | `loQueSeDiceBorradoSeCompruebaTambienEnLaDeAntesDeImportar` | en verde desde el principio; rojo solo con la línea rota |
+
+- **Rojo:** 290 tests, 8 fallos, los de la tabla. Cada test recorre varios casos y se para en el primero que falla; los demás casos se ven en las mutaciones.
+- **M-3 con solo la copia nueva excluida: rojo.** No basta el arreglo de la revisión; hacen falta también las listas de copias y de antes de importar.
+- **Detalles:** el flujo `p04` y `.maestro/README.md:73`; `IMPORT_REMOVED` sin verde (`ui/screens/ImportScreen.kt:681`); los KDoc de `list` (`:67`) y de la clase, con L-3.3 (`:384`).
+- **El caso de antes de importar** es un test aparte, con el nombre de `loQueSeDiceBorradoSeComprueba` y un final, para que cada uno falle por lo suyo.
+- **Carpeta quitada mientras se escribe:** no se borra nada y sus listas vuelven enteras. La copia nueva queda en la carpeta sin apuntar (límite de R91-10), salvo que se vuelva a elegir antes de acabar.
+
+**Tests de antes tocados:** la espera de 4 s de `inFlightCopyNeverListedIsNotCountedAsDeleted` y los textos de R91-9 (R91-8); en `AutoBackupTargetsTest`, el doble tiene `nombres` propio y por eso un `failListFrom` pasa de 1 a 0. Ningún otro valor esperado cambia.
+
+**Con el código roto a propósito** (16 cambios, 219 tests cada vez, todos detectados y restaurados):
+
+| Cambio | Cae |
+|---|---|
+| R91-1: no contar el error de `delete` | `laUnicaCopiaDeLaMaestraDeAntes…` |
+| R91-2: pedir la lista de antes una vez; no mirar la bóveda antes de borrar; apuntar la automática; apuntar la de importar | `laDeLaMaestraDeAntesEsperaALaLista`, en los cuatro |
+| R91-3: valor por defecto en `rotate` | `siLosAjustesNoSeLeen…` |
+| R91-3: seguir borrando | `siLosAjustesNoSeLeen…`, `siSeQuitaLaCarpeta…` |
+| R91-3: valor por defecto si se quitó al escribir | `siSeQuitaLaCarpeta…` |
+| R91-3: leer ajustes tras el último borrado | `siYaSeBorraronLasViejasNoDiceQueNoSePudo`, `siLosAjustesNoSeLeen…` |
+| R91-4: excluir solo la nueva; todas menos las de importar; todas menos la nueva | `unaCopiaApuntadaConNombreTemporalNoSeBorra`, en los tres |
+| R91-5: `delete` pide la lista entera. R91-6: saltarse la fila en `list` | `laListaDeLaCarpetaMira…`, en los dos |
+| R91-7: no avisar del temporal | `unTemporalQueNoSeBorraSeAvisa` |
+| Olvidar la de antes de importar | `loQueSeDiceBorradoSeCompruebaTambien…`, `siLosAjustesNoSeLeen…` |
+
+**Verde:** 2415 tests, 0 omitidos, 1 fallo que no es de esta tarea. Entran `vault`, `imports` y `tools` enteros, `AutopruebaTest`, `InternoTest`, `PlatformSourcesTest`, `BorradosTest`, `AppContainerVaultsTest` y `AppNameTest`. `PublishedFilesNameNoModelTest`, aparte, con el informe puesto: 0 fallos. `check-cabeceras`: 748 archivos, bien.
+
+**El fallo:** `AutopruebaTest.siFallaNoSeCreaNiCambiaNingunArchivo`. Cae igual en `503b5651` y en `67b34d1d`, sin nada de la 3.3 bis. En el proceso hijo, sin núcleo, la importación lanza `CryptoFailure` desde `VaultStore.replace` (`vault/VaultStore.kt:2530`, `:2130`), y el test solo recoge `NucleoException` (`nucleo/AutopruebaTest.kt:217-222`, `:228`). No se ha tocado: hay que decidir si cambia el test o el código.
+
+**Sin ejecutar:** la batería entera, `lint`, `jvm-check`, Maestro y Android. R91-5 y R91-6 solo se comprueban en la fuente.

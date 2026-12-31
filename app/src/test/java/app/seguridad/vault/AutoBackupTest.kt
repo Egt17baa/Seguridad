@@ -72,6 +72,8 @@ private class MemoryTarget : BackupTarget {
     val pedidos = mutableListOf<String>()
     /** A provider that says it deleted a file and did not (R84), and one that deletes it and says it could not. */
     var callaYNoBorra = false
+    /** R91: a provider whose ids stay the same when a file is renamed. */
+    var idsEstables = false
     var borraYFalla = false
     /** What each file's flags say: a provider without FLAG_SUPPORTS_RENAME. */
     var renames = true
@@ -116,8 +118,8 @@ private class MemoryTarget : BackupTarget {
                 failRename?.let { throw it }
                 check(to !in files) { "Renombrar encima de $to" }
                 files[to] = files.remove(current) ?: throw FileNotFoundException()
-                ids.remove(current)
-                ids[to] = "doc-${nextId++}"
+                val antes = ids.remove(current)
+                ids[to] = if (idsEstables) antes!! else "doc-${nextId++}"
                 current = to
             }
 
@@ -203,6 +205,8 @@ class AutoBackupTest {
             replacePending = { replaceFlag },
             replaceTargets = { request.replaceTargets },
             replaceTold = { request.replaceTold },
+            importCopies = { request.importCopies },
+            onImportCopy = { _, id, _, _ -> request = request.copy(importCopies = (request.importCopies + id).distinct()) },
             onResult = { r ->
                 results += r
                 errors += r.error
@@ -2497,6 +2501,34 @@ class AutoBackupTest {
         }
     }
 
+    /** R91: the same with a copy of before importing that stays: its id is still listed and A6 pending, or no A6 would ever delete it. */
+    @Test fun loQueSeDiceBorradoSeCompruebaTambienEnLaDeAntesDeImportar() = runTest {
+        for (calla in listOf(true, false)) {
+            limpia()
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget()
+            val a = auto(s, target)
+            threeCopies(s, target)
+            assertTrue(a.copyBeforeImport() is CopyResult.Saved)
+            val importada = request.importCopies.single()
+            s.lock()
+            runCurrent()
+            a.replaceOldCopies()
+            if (calla) target.callaYNoBorra = true else target.undeletable = { it.startsWith(IMPORT_COPY_PREFIX) }
+            clock += 60_000
+            s.unlock(master.toCharArray())
+            runCurrent()
+            assertTrue("$calla: reached", importada in target.pedidos)
+            val r = results.last()
+            assertEquals("$calla", listOf(importada), r.importCopies)
+            assertEquals("$calla: still listed", listOf(importada), request.importCopies)
+            assertTrue("$calla: A6 pending", replaceFlag)
+            assertTrue("$calla", importada in request.replaceTargets.orEmpty())
+            assertFalse("$calla", r.replaced)
+            assertEquals("$calla", AUTO_BACKUP_OLD_NOT_DELETED, r.error)
+        }
+    }
+
     /** The list is whole at the third time: it rotates, and the vault can be used while it waits. */
     @Test fun laListaQueAcabaDeCargarseRota() = runTest {
         for (a6 in listOf(true, false)) {
@@ -2640,6 +2672,144 @@ class AutoBackupTest {
                 assertEquals("$caso: told to the dialog", target.pedidos.toList(), dichas)
             }
         }
+    }
+
+    /** The next copy (automatic, or before importing) is written while the master password changes. */
+    private suspend fun TestScope.copiaConLaMaestraCambiada(s: VaultStore, a: AutoBackup, target: MemoryTarget, deImportar: Boolean, espera: suspend () -> Unit): CopyResult? {
+        clock += 60_000
+        results.clear()
+        var cambiada = false
+        target.onWrite = {
+            kotlinx.coroutines.runBlocking { cambiada = s.changeMaster("otra-maestra-de-prueba".toCharArray()) }
+        }
+        var dicho: CopyResult? = null
+        if (deImportar) backgroundScope.launch { dicho = a.copyBeforeImport() } else a.requestOne(folder)
+        if (deImportar) runCurrent() else settle()
+        assertTrue("reached: the master changed", cambiada)
+        espera()
+        esperaLasListas()
+        return dicho
+    }
+
+    /** R91-1: with no other file to be a witness, an empty list says nothing if the delete failed. */
+    @Test fun laUnicaCopiaDeLaMaestraDeAntesNoSeDaPorBorradaSiFallaElBorrado() = runTest {
+        for (deImportar in listOf(false, true)) for (falla in listOf(true, false)) {
+            val que = "import copy: $deImportar, the delete fails: $falla"
+            limpia()
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget()
+            val dichas = ArrayList<String>()
+            val a = auto(s, target, onOldPasswordCopy = { _, id -> dichas += id })
+            if (falla) target.failDelete = IOException("no se ve")
+            target.alListar = { l -> if (target.pedidos.isEmpty()) l else emptyList() }
+            val dicho = copiaConLaMaestraCambiada(s, a, target, deImportar) {}
+            assertEquals("$que: reached", 1, target.pedidos.size)
+            val apuntadas = if (deImportar) request.importCopies else copies
+            assertEquals("$que: listed", if (falla) target.pedidos.toList() else emptyList(), apuntadas)
+            assertEquals("$que: told to the dialog", if (falla) target.pedidos.toList() else emptyList(), dichas)
+            if (deImportar) {
+                assertEquals(que, CopyResult.Failed(app.seguridad.imports.IMPORT_COPY_MASTER_CHANGED), dicho)
+            } else {
+                assertEquals(que, if (falla) clock else null, results.single().writtenAt)
+            }
+        }
+    }
+
+    /** R91-2: it waits for a list that shows the copy before deleting it; a vault imported meanwhile leaves it there, unlisted. */
+    @Test fun laDeLaMaestraDeAntesEsperaALaLista() = runTest {
+        for (deImportar in listOf(false, true)) for (importa in listOf(false, true)) {
+            val que = "import copy: $deImportar, imported in the wait: $importa"
+            limpia()
+            val s = opened(store(tmp.newFolder()))
+            val export = s.exportText()!!
+            val target = MemoryTarget()
+            val dichas = ArrayList<String>()
+            val a = auto(s, target, onOldPasswordCopy = { _, id -> dichas += id })
+            threeCopies(s, target)
+            val listadas = copies
+            var pedidas = 0
+            target.alListar = { l -> if (++pedidas == 1) throw IOException("cargando") else l }
+            val antes = target.files.keys.toSet()
+            val dicho = copiaConLaMaestraCambiada(s, a, target, deImportar) {
+                assertEquals("$que: reached, waiting", 1, pedidas)
+                assertTrue(que, target.pedidos.isEmpty())
+                if (importa) {
+                    s.unlock("otra-maestra-de-prueba".toCharArray()) // The change locked it.
+                    s.importReplace(export, master.toCharArray())
+                    target.failWrite = IOException("no more copies") // The import asks for one of its own: not of this test.
+                }
+            }
+            assertTrue("$que: asked again", pedidas >= 2)
+            assertEquals("$que: deleted, or never asked to", if (importa) 0 else 1, target.pedidos.size)
+            assertEquals(que, if (importa) 4 else 3, target.files.size)
+            assertTrue(que, target.files.keys.containsAll(antes))
+            assertEquals("$que: not listed", listadas, copies)
+            assertTrue("$que: not listed", request.importCopies.isEmpty())
+            assertTrue("$que: not told", dichas.isEmpty())
+            if (deImportar) {
+                val texto = if (importa) app.seguridad.imports.IMPORT_COPY_VAULT_CHANGED else app.seguridad.imports.IMPORT_COPY_MASTER_CHANGED
+                assertEquals(que, CopyResult.Failed(texto), dicho)
+            } else {
+                assertNull(que, results.first().copies)
+                assertEquals(que, if (importa) clock else null, results.first().writtenAt)
+            }
+        }
+    }
+
+    /** R91-4: a provider that keeps the ids and still shows the name of before the rename: a copy on a list is never a temporary one. */
+    @Test fun unaCopiaApuntadaConNombreTemporalNoSeBorra() = runTest {
+        for (a6 in listOf(false, true)) for (cual in listOf("previous", "import", "new")) {
+            val que = "$cual, A6: $a6"
+            limpia()
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget().apply { idsEstables = true }
+            val a = auto(s, target, shared = false) // With no other vault in the folder, a near temporary copy goes too.
+            threeCopies(s, target)
+            assertTrue(a.copyBeforeImport() is CopyResult.Saved)
+            val importada = request.importCopies.single()
+            val viejas = copies
+            clock += 60_000
+            var vista = 0
+            target.alListar = { l ->
+                l.map {
+                    val esa = when (cual) {
+                        "new" -> it.name == nueva
+                        "previous" -> it.id == viejas.last()
+                        else -> it.id == importada
+                    }
+                    if (esa) BackupEntry(it.id, it.name + ".tmp").also { vista++ } else it
+                }
+            }
+            if (a6) {
+                // Only the oldest is asked for: the others are under the password of now.
+                assertNull(que, a.replaceOldCopies(viejas.take(1)).error)
+            } else {
+                s.upsert(note("x"))
+                settle()
+            }
+            assertTrue("$que: reached", vista > 0)
+            assertEquals("$que: only what was asked for", if (a6) viejas.take(1) else emptyList(), target.pedidos)
+            assertTrue("$que: the new one is there", nueva in target.files)
+            assertEquals(que, if (a6) 3 else 4, copies.size)
+            assertEquals(que, listOf(importada), request.importCopies)
+            assertNull(que, results.last().error)
+            assertEquals(que, a6, results.last().replaced)
+        }
+    }
+
+    /** R91-7: a temporary copy the folder does not delete is told, with no A6 and no copy too many. */
+    @Test fun unTemporalQueNoSeBorraSeAvisa() = runTest {
+        val s = opened()
+        val target = MemoryTarget()
+        target.files["seguridad-auto-20200101-000000.sgbak.tmp"] = byteArrayOf(1)
+        target.callaYNoBorra = true
+        auto(s, target)
+        s.upsert(note("1"))
+        settle()
+        assertEquals("reached", 1, target.pedidos.size)
+        assertEquals(AUTO_BACKUP_OLD_NOT_DELETED, results.single().error)
+        assertEquals(clock, results.single().writtenAt)
+        assertEquals(1, copies.size)
     }
 
     /** The vault may be replaced while the list is waited for: nothing of the one before is deleted, listed nor said. */

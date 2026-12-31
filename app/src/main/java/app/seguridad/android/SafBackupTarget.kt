@@ -110,21 +110,26 @@ class SafBackupTarget(private val resolver: ContentResolver, private val tree: U
 
     /** Only a document in the folder ([children]): an id from the settings never reaches anything else. */
     override fun delete(id: String) {
-        if (children(whole = true).none { it.id == id }) throw IOException()
+        // Seeing it is enough: the whole list is only needed to say that something is not there (R91).
+        if (children(whole = false).none { it.id == id }) throw IOException()
         saf {
             if (!DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, id))) throw IOException()
         }
     }
 
-    /** Each file in the folder, with its document id. With [whole], IOException if the provider says they are not all ([saysNotWhole]). */
+    /** Each file in the folder, with its document id. With [whole], IOException if they are not all ([saysNotWhole], or a row with no id or no name). */
     private fun children(whole: Boolean): List<BackupEntry> = saf {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId())
         resolver.query(uri, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
             if (whole && c.extras.saysNotWhole()) throw IOException()
             buildList {
                 while (c.moveToNext()) {
-                    val id = c.getString(0) ?: continue
-                    val name = c.getString(1) ?: continue
+                    val id = c.getString(0)
+                    val name = c.getString(1)
+                    if (id == null || name == null) {
+                        if (whole) throw IOException()
+                        continue
+                    }
                     add(BackupEntry(id, name))
                 }
             }

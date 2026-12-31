@@ -180,13 +180,13 @@ class AutoBackupF3Test {
             // 3.0, task 3.7 (R46): the app makes no copies before 2.0 or 3.0, so the text names none.
             "Se hizo una copia nueva y se borraron las copias automáticas y las de antes de importar " +
                 "hechas antes del cambio de contraseña: las que la app tenía apuntadas en esta carpeta. Las que hayas " +
-                "cambiado de nombre, copiado a otro sitio (otra carpeta o la nube) o mandado a la papelera pueden seguir ahí.",
+                "cambiado de nombre, copiado o movido a otro sitio (otra carpeta o la nube) o mandado a la papelera pueden seguir ahí.",
             AUTO_BACKUP_REPLACED,
         )
         assertEquals(
             "Se hizo una copia nueva en cada carpeta y se borraron las copias automáticas y las de antes de importar " +
                 "hechas antes del cambio de contraseña: las que la app tenía apuntadas en cada carpeta. Las que hayas " +
-                "cambiado de nombre, copiado a otro sitio (otra carpeta o la nube) o mandado a la papelera pueden seguir ahí.",
+                "cambiado de nombre, copiado o movido a otro sitio (otra carpeta o la nube) o mandado a la papelera pueden seguir ahí.",
             AUTO_BACKUP_REPLACED_SEVERAL,
         )
     }
