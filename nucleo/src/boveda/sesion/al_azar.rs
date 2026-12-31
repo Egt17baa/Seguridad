@@ -523,8 +523,9 @@ impl Prueba {
         let (en_kotlin, descartado) = (b.en_kotlin.load(SeqCst), b.descartado.load(SeqCst));
         b.confirman.fetch_add(1, SeqCst);
         b.con_bytes.fetch_or(en_kotlin, SeqCst);
-        // Si aún no se sabe de quién es ese número, puede acabar siendo el de otra maestra.
-        let acaba = b.maestra.load(SeqCst) || !b.preparado.load(SeqCst);
+        // Si aún no se sabe de quién es ese número, puede acabar siendo el de otra maestra. En este orden: `maestra` se
+        // apunta antes que `preparado`.
+        let acaba = !b.preparado.load(SeqCst) || b.maestra.load(SeqCst);
         u.acaban.fetch_add(usize::from(acaba), SeqCst);
         let r = self.t.confirmar(id, n);
         if acaba && !(r.is_ok() && b.maestra.load(SeqCst)) {
@@ -569,7 +570,8 @@ impl Prueba {
     fn descartar(&self, id: i64, n: i64) {
         let (u, b) = (self.numero(id), self.papel(id, n));
         let habia = b.preparado.load(SeqCst) && u.metida.load(SeqCst);
-        let crea = n == 1 && u.creada.load(SeqCst);
+        // Ya confirmado, descartarlo no la acaba.
+        let crea = n == 1 && u.creada.load(SeqCst) && !b.confirmado.load(SeqCst);
         b.descartan.store(true, SeqCst);
         u.acaban.fetch_add(usize::from(crea), SeqCst);
         self.t.descartar(id, n);
