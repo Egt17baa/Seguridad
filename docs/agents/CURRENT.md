@@ -25,7 +25,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 ## Riesgos y dudas abiertas
 
 - **CI #218, `emulador-canario` en Android 13, en rojo:** la pantalla de la prueba no se dibuja en 60 s y no llega a medir. Hipótesis sin comprobar: si Android rehace la actividad, el hilo del recorrido pinta en la antigua. Se busca la causa; ni se sube el tiempo ni se repite hasta que salga verde.
-- **Importar copias v2 y v3 (3.10 y 3.11):** el plan pedía `ajustar`, que rechaza una entrada de más de 64 KiB; el oráculo usa `fitted`, que solo recorta. Lo decide el director (R87); la 3.11 no empieza sin ese Ruling.
+- **Importar copias v2 y v3 (R87, `director-r87-importar.md`):** se recorta con `pasar_a_version_4` y nunca se rechaza por un límite; `ajustar`, solo al guardar un cambio. Va en un *commit* propio de la 3.10, y la 3.11 no empieza sin él. Por aclarar antes de la 3.11: quién porta `sortedForShow`.
 - **R81:** la 2.x escribe copias con adjuntos dañadas en Android 13. El arreglo está hecho y revisado, sin unir.
 - **R79:** la prueba `java` pasa a obligatoria con 5 de 5 en las dos API; antes de la 3.13.
 - **R72:** el JDK, fijado en 21.0.13.1+2. Antes de la etiqueta, el informe final de Adoptium, la firma GPG y el APK idéntico con otro JDK.
