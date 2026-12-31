@@ -139,7 +139,13 @@ suspend fun checkBackup(
         throw CryptoFailure(COPY_NO_MEMORY) // 3.0, task 3.2: anywhere else too, the derivation among them. It only reads.
     } finally {
         key?.fill(0)
-        dir?.let { d -> withContext(NonCancellable) { withContext(io) { endRun(d) } } }
+        dir?.let { d ->
+            try {
+                withContext(NonCancellable) { withContext(io) { endRun(d) } }
+            } catch (e: OutOfMemoryError) {
+                // What the check found, or why it could not, is what counts; the folder goes at the next start ([removeBackupCheckLeftovers]).
+            }
+        }
     }
 }
 

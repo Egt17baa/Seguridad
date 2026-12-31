@@ -749,8 +749,12 @@ class AppContainer(
             made(store)
             if (leaves.get() != leavesAtStart) store.lock(LockReason.LEFT_APP)
         } catch (e: Throwable) {
-            withContext(NonCancellable) {
-                if (conserva && store.importada != Escrito.NO) quedaCerrada(store, previous, leavesAtStart) else dropVault(info.id, previous)
+            try {
+                withContext(NonCancellable) {
+                    if (conserva && store.importada != Escrito.NO) quedaCerrada(store, previous, leavesAtStart) else dropVault(info.id, previous)
+                }
+            } catch (otro: OutOfMemoryError) {
+                // No memory to undo it either: what is said is the first failure.
             }
             throw e
         }
@@ -762,13 +766,21 @@ class AppContainer(
      * the switch to it was not done, the one of before ([previous]) goes on as the active one.
      */
     private suspend fun quedaCerrada(store: VaultStore, previous: String, leavesAtStart: Int) {
-        store.lock(if (leaves.get() != leavesAtStart) LockReason.LEFT_APP else LockReason.MANUAL)
-        if (_activeVault.value !== store) {
-            try {
-                switchTo(previous)
-            } catch (e: Exception) {
-                // As in [dropVault].
-            }
+        alDeshacer { store.lock(if (leaves.get() != leavesAtStart) LockReason.LEFT_APP else LockReason.MANUAL) }
+        if (_activeVault.value !== store) alDeshacer { switchTo(previous) } // As in [dropVault].
+    }
+
+    /**
+     * 3.0, task 3.2: one step of undoing a new vault, best effort: its failure, running out of memory too, neither stops the
+     * next one nor hides the failure that is being undone.
+     */
+    private inline fun alDeshacer(paso: () -> Unit) {
+        try {
+            paso()
+        } catch (e: Exception) {
+            // The first failure is the one that counts.
+        } catch (e: OutOfMemoryError) {
+            // The same.
         }
     }
 
@@ -794,25 +806,21 @@ class AppContainer(
         }
     }
 
-    /** Undoes a new vault that could not be made: [previous] active again, and nothing of [id] left. Best effort. */
+    /**
+     * Undoes a new vault that could not be made: [previous] active again, and nothing of [id] left. Best effort. 3.0, task 3.2:
+     * the switch is tried twice, and if [id] is still the one shown it stays on the list, locked, to be deleted by hand: one
+     * shown and not on the list could be filled, and the next start deletes the folders that are not on it.
+     */
     private suspend fun dropVault(id: String, previous: String) {
-        try {
-            switchTo(previous)
-        } catch (e: Exception) {
-            // Already gone from the list: the first vault is shown instead (below).
+        repeat(2) { alDeshacer { switchTo(previous) } }
+        if (_activeVault.value.id == id) {
+            alDeshacer { _activeVault.value.lock() }
+            return
         }
-        synchronized(slots) { slots.remove(id) }?.let { it.store.lock(); it.scope.cancel() }
-        forgetClock(id)
-        try {
-            registry.remove(id)
-        } catch (e: Exception) {
-            // A folder no vault points at: nothing reads it again until the registry is rebuilt.
-        }
-        try {
-            settings.update { it.withoutVault(id) }
-        } catch (e: Exception) {
-            // Settings of a vault that is gone: never read.
-        }
+        alDeshacer { synchronized(slots) { slots.remove(id) }?.let { it.store.lock(); it.scope.cancel() } }
+        alDeshacer { forgetClock(id) }
+        alDeshacer { registry.remove(id) } // At worst, a folder no vault points at: nothing reads it again until the registry is rebuilt.
+        alDeshacer { settings.update { it.withoutVault(id) } } // At worst, settings of a vault that is gone: never read.
     }
 
     /**

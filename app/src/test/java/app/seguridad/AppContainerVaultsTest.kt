@@ -6,6 +6,9 @@ import app.seguridad.settings.oneTarget
 import app.seguridad.settings.autoBackupUri
 import app.seguridad.core.writeTextAtomically
 import app.seguridad.crypto.CryptoFailure
+import app.seguridad.crypto.FallaAlEntrar
+import app.seguridad.crypto.KDF_NO_MEMORY_NOW
+import app.seguridad.nucleo.Sabido
 import app.seguridad.vault.AutoBackupResult
 import app.seguridad.vault.BackupSchedule
 import app.seguridad.vault.BiometricRefusal
@@ -14,6 +17,7 @@ import app.seguridad.settings.vault
 import app.seguridad.settings.withAutoBackupResult
 import app.seguridad.settings.withTargetAdded
 import app.seguridad.vault.EntryType
+import app.seguridad.vault.LockReason
 import app.seguridad.vault.VaultDeletion
 import app.seguridad.vault.deletionText
 import app.seguridad.vault.VAULT_IMPORT_NEW_DONE
@@ -30,6 +34,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -935,6 +940,120 @@ class AppContainerVaultsTest {
             assertSoloLaPrimera(c)
             c.vault.unlock(masterA.toCharArray())
         }
+    }
+
+    /**
+     * 3.0, task 3.2 (A2 of its review): no memory to undo either: the text is the one of the first failure, not an [Error] that
+     * closes the app, and no empty vault is left over.
+     */
+    @Test fun crearSinMemoriaNiParaDeshacerDaElPrimerTexto() = runTest {
+        val c = AppContainer(
+            tmp.root, cache, appVersion = "test", appScope = backgroundScope,
+            vaultWriteFile = { f, text -> if (esDeUnaNueva(f)) throw OutOfMemoryError() else f.writeTextAtomically(text) },
+        )
+        conCopia(c)
+        val falla = FallaAlEntrar("switchTo", antes = 1) // The first is the switch to the new one.
+        val e = runCatching { withContext(falla) { c.createVault("Dos", masterB.toCharArray()) } }.exceptionOrNull()
+        assertTrue("the switch back failed", falla.fallo)
+        assertTrue("$e", e is CryptoFailure)
+        assertEquals(KDF_NO_MEMORY_NOW, e!!.message)
+        assertSoloLaPrimera(c)
+        assertEquals("the one shown is on the list", PRIMARY_VAULT_ID, c.vault.id)
+        c.vault.unlock(masterA.toCharArray())
+        assertTrue(c.vault.unlocked())
+    }
+
+    /** And if the switch back cannot be done at all, the vault shown is still on the list: one that is not could be filled and lost. */
+    @Test fun siNoSePuedeVolverALaDeAntesLaNuevaSigueEnLaLista() = runTest {
+        var falla = false
+        val c = AppContainer(
+            tmp.root, cache, appVersion = "test", appScope = backgroundScope,
+            vaultWriteFile = { f, text -> if (falla && esDeUnaNueva(f)) throw OutOfMemoryError() else f.writeTextAtomically(text) },
+        )
+        conCopia(c)
+        falla = true
+        val sinVolver = FallaAlEntrar("switchTo", antes = 1, veces = 2)
+        val e = runCatching { withContext(sinVolver) { c.createVault("Dos", masterB.toCharArray()) } }.exceptionOrNull()
+        assertTrue("both tries failed", sinVolver.fallo)
+        assertEquals(KDF_NO_MEMORY_NOW, (e as CryptoFailure).message)
+        assertNotEquals(PRIMARY_VAULT_ID, c.vault.id)
+        assertEquals(listOf(PRIMARY_VAULT_ID, c.vault.id), c.registry.vaults.value.map { it.id })
+        assertFalse(c.vault.unlocked())
+        // With memory again, it goes as any empty one.
+        assertEquals(VaultDeletion.DELETED, c.deleteVault(c.vault.id, charArrayOf(), ""))
+        assertSoloLaPrimera(c)
+    }
+
+    /** The same, importing: the vault may be written, so it stays, whichever step of leaving it locked fails. */
+    @Test fun importarSinMemoriaNiParaCerrarlaDaElPrimerTexto() = runTest {
+        for (paso in listOf("newVaultLocked", "switchTo")) {
+            val root = tmp.newFolder("cerrar-$paso")
+            val vaults = File(root, "vaults").absoluteFile
+            lateinit var c: AppContainer
+            c = AppContainer(
+                root, File(root, "cache"), appVersion = "test", appScope = backgroundScope,
+                vaultWriteFile = { f, text ->
+                    f.writeTextAtomically(text)
+                    if (f.absoluteFile.startsWith(vaults)) {
+                        // A switch cut half way, by hand: then leaving it locked has one to do.
+                        if (paso == "switchTo") {
+                            AppContainer::class.java.getDeclaredField("activeId").apply { isAccessible = true }.set(c, f.parentFile!!.name)
+                        }
+                        throw OutOfMemoryError()
+                    }
+                },
+            )
+            val copy = conCopia(c)
+            val falla = FallaAlEntrar(paso)
+            val e = runCatching { withContext(falla) { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "") } }.exceptionOrNull()
+            assertTrue("$paso: reached", falla.fallo)
+            assertTrue("$paso: $e", e is CryptoFailure)
+            assertEquals(paso, Sabido.NO_SE_SABE.frase, e!!.message)
+            assertEquals("$paso: on the list", 2, c.registry.vaults.value.size)
+        }
+    }
+
+    /** The app was left while the copy was imported, and then its name could not be saved: the vault says it locked for that. */
+    @Test fun importarComoNuevaSaliendoDeLaAppQuedaCerradaPorSalir() = runTest {
+        lateinit var c: AppContainer
+        c = AppContainer(
+            tmp.root, cache, appVersion = "test", appScope = backgroundScope,
+            vaultWriteFile = { f, text ->
+                if (esDeUnaNueva(f)) {
+                    if (c.activeVaultId == PRIMARY_VAULT_ID) c.lockOnLeave()
+                    if (c.activeVaultId != PRIMARY_VAULT_ID && c.vault.unlocked()) throw OutOfMemoryError()
+                }
+                f.writeTextAtomically(text)
+            },
+        )
+        val copy = conCopia(c)
+        assertFails<CryptoFailure> { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "Copia") }
+        assertEquals(2, c.registry.vaults.value.size)
+        assertNotEquals(PRIMARY_VAULT_ID, c.vault.id)
+        assertEquals(VaultState.Locked, c.vault.state.value)
+        assertEquals(LockReason.LEFT_APP, c.vault.lastLockReason)
+    }
+
+    /**
+     * A4 of the review: the file is written and what comes out is neither a full disk nor a refusal (coroutines give a failure on
+     * the way back as an [IllegalStateException]): it is not known that it is not there, so the vault stays, and opens.
+     */
+    @Test fun importarComoNuevaConElArchivoEscritoYOtroFalloSeQueda() = runTest {
+        val c = AppContainer(
+            tmp.root, cache, appVersion = "test", appScope = backgroundScope,
+            vaultWriteFile = { f, text ->
+                f.writeTextAtomically(text)
+                if (esDeUnaNueva(f)) throw IllegalStateException("test")
+            },
+        )
+        val copy = conCopia(c)
+        assertFails<IllegalStateException> { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "") }
+        assertEquals("on the list", 2, c.registry.vaults.value.size)
+        assertEquals(PRIMARY_VAULT_ID, c.activeVaultId)
+        assertTrue(c.vault.unlocked())
+        c.switchTo(c.registry.vaults.value.last().id)
+        c.vault.unlock(masterA.toCharArray())
+        assertTrue(c.vault.data().entries.any { it.id == "n1" })
     }
 
     private fun assertSoloLaPrimera(c: AppContainer) {

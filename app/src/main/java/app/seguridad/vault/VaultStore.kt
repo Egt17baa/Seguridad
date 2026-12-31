@@ -521,6 +521,17 @@ class VaultStore(
     private suspend fun <T> derive(block: () -> T): T = KdfLock.derive(compute, block)
 
     /**
+     * 3.0, task 3.2: [block], which takes [key]; if it fails, [key] is wiped unless the open vault has it. Around a
+     * `withContext(NonCancellable)`, which can run out of memory before its own block, and so its own clean-up, starts.
+     */
+    private inline fun <T> sinClaveSiFalla(key: ByteArray, block: () -> T): T = try {
+        block()
+    } catch (e: Throwable) {
+        synchronized(opening) { if (dek !== key) key.fill(0) }
+        throw e
+    }
+
+    /**
      * [empieza] runs right before the write and [written] right after it, still on [io]: a failure as this comes back does not
      * hide that the file is there (CR-3). 3.0, task 3.2: the text is made before [empieza], so running out of memory making it is
      * known to have written nothing.
@@ -593,7 +604,7 @@ class VaultStore(
      */
     private suspend fun commit(
         next: VaultFile, key: ByteArray, since: Int, mustSave: Boolean = true, read: VaultData?, aviso: (Escrito) -> Unit = {},
-    ) = withContext(NonCancellable) {
+    ) = sinClaveSiFalla(key) { withContext(NonCancellable) {
         var saved = false
         try {
             if (mustSave) {
@@ -622,7 +633,7 @@ class VaultStore(
             throw e
         }
         if (saved) collectGarbage()
-    }
+    } }
 
     /**
      * Shows [v] unlocked with [key], which the store now owns; if a [lock] happened since [since], it stays locked
@@ -814,7 +825,11 @@ class VaultStore(
     private fun tellCostKept(kept: Boolean) {
         if (!kept || costKeptTold || _state.value !is VaultState.Unlocked) return
         costKeptTold = true
-        onCostKept()
+        try {
+            onCostKept()
+        } catch (e: OutOfMemoryError) {
+            costKeptTold = false // 3.0, task 3.2: the vault is open, which is what counts; told at the next unlock.
+        }
     }
 
     val biometricAllowed: Boolean get() = biometricRefusal == null && vault != null
@@ -1548,7 +1563,8 @@ class VaultStore(
         // Re-review 2 of task 7 (M-A): the epoch before the document is read (it may take long): a lock meanwhile refuses
         // the save, also if the vault was opened again before the read ended.
         val sinceLock = epoch
-        val plain = withContext(io) { attachments.read(input) }
+        // 3.0, task 3.2: nothing is written yet, so without memory for the document the vault is as it was.
+        val plain = sinMemoria(SAVE_NO_MEMORY) { withContext(io) { attachments.read(input) } }
         try {
             // Branch review, C-1: the total counts the trash too (a copy holds it), so no copy the app writes is refused.
             return modifyData(sinceLock = sinceLock) { data ->
@@ -1614,17 +1630,17 @@ class VaultStore(
         } finally {
             key.fill(0)
         }
-        // As in [commit]: leaving the screen cannot cut the save and the switch to the new file in half.
-        withContext(NonCancellable) {
-            try {
+        try {
+            // As in [commit]: leaving the screen cannot cut the save and the switch to the new file in half.
+            withContext(NonCancellable) {
                 save(next, { escritura.escrito = Escrito.NO_SE_SABE }, { escritura.escrito = Escrito.SI })
                 changed()
-            } finally {
-                newKey.fill(0) // Never kept: the vault locks below, or stays on the old key if the save failed.
+                vault = next
+                _masterChanges += 1
+                lock()
             }
-            vault = next
-            _masterChanges += 1
-            lock()
+        } finally {
+            newKey.fill(0) // Never kept: the vault is locked, or stays on the old key if the save failed.
         }
         true
     } }
@@ -1825,7 +1841,7 @@ class VaultStore(
             key.fill(0)
             throw e
         }
-        withContext(NonCancellable) {
+        sinClaveSiFalla(key) { withContext(NonCancellable) {
             var prepared: ReplacePrepared? = null
             var moved = emptyList<Moved>()
             var written = false // The new file is on disk: set on [io], right after its write (CR-3).
@@ -1858,8 +1874,9 @@ class VaultStore(
                     )
                 } catch (e: Throwable) {
                     if (!written) { // Else it is saved: the import goes on (CR-3).
-                        // The rename is the last thing of the write that can fail with an [Exception] (AtomicFile.kt).
-                        if (e is Exception) importada = Escrito.NO
+                        // Only what the write itself throws (a full disk, a folder refused), whose rename is the last thing that can
+                        // fail (AtomicFile.kt). Anything else, as a failure on the way back from [io], does not say it is not there.
+                        if (e is IOException || e is SecurityException) importada = Escrito.NO
                         throw e
                     }
                 }
@@ -1885,7 +1902,7 @@ class VaultStore(
                 }
                 throw e
             }
-        }
+        } }
     } }
 
     /** [importada] from the start for [block], and what is known of its write when there is no memory. With the mutex held. */

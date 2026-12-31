@@ -6,7 +6,7 @@ Rama `local/parte-3-k`, sobre `1d78c0c3`. Dos *commits* de código, sin subir: `
 
 1. **`CryptoTest.outOfMemoryTextFollowsTheCost` sí cambia de valor.** El plan dice que no, porque usa la constante, pero sus líneas 73-78 llevaban la frase literal. Le he puesto la nueva: es, además, el «test del texto» que pide el paso 1. Falta el visto bueno del director.
 2. **`confirmMaster` no tiene fila en la tabla.** Usa `KDF_NO_MEMORY_NOW`, que ya existía: no guarda nada.
-3. **Sitios que aún pueden dejar salir `OutOfMemoryError`,** sin tocar porque la tabla no los nombra: `openAttachment` (`VaultStore.kt:1583`), la copia manual `exportBackup` (`:1655`), la lectura del documento en `addAttachment` (`:1547`) antes de guardar, y la tarjeta de un contacto en su ficha. ¿Entran en otra tarea?
+3. **Sitios que aún pueden dejar salir `OutOfMemoryError`,** sin tocar porque la tabla no los nombra: `openAttachment` (`VaultStore.kt:1583`) y la tarjeta de un contacto en su ficha. ¿Entran en otra tarea? La lista completa, con su reparto, está en el punto 3 de `tarea-3.2-revision.md`. La copia manual **no** cierra la app: `ui/screens/VaultBackup.kt:99` usa `runCatching`, dice «No se pudo guardar la copia» y borra el documento. La lectura del documento en `addAttachment` se ha arreglado tras la revisión (§7).
 4. **Guardado, y falla después.** Si falta memoria con el archivo ya escrito, sale `GUARDADO` y la bóveda sigue abierta con lo de antes: guardar otra vez lo pisaría. Es el estado que el plan deja hasta la 3.13 («Aquí la sesión no se bloquea todavía»). No se publica nada entre las dos.
 5. **La copia automática ya hecha.** Si falta memoria al listar o al borrar las viejas, salen los textos de hoy («se hizo, pero no se pudieron borrar las antiguas») y no el nuevo, que sería falso.
 6. **El borrado de la clave en `KdfLock.derive`** tiene una forma por defecto (`borraLaClave`). `CryptoInventarioTest` fija las llamadas literales y no está en la lista de tests que cambian.
@@ -67,13 +67,45 @@ Con el reloj o la apertura fallando tras la última comprobación de la maestra,
 
 ## 5. Tests de hoy que cambian
 
-Los de `InternoTest` de la lista aprobada, con el valor que dice la tabla; `importarSinMemoriaAlApartarElArchivo…` se llama ahora `importarSinMemoriaAlPasarAGuardarDeshaceLosAjustes`. `VaultFileWritesSourceTest` cambia en el primer *commit*, que ya necesita `empieza`. `KdfRustTest.checkSaneComoElOraculo` compara el código en el coste que no cabe. `BorradosTest` gana cuatro filas. `TextoDiferencialTest`, `SobreDiferencialTest` y `ErrorCleanupSourceTest` no han necesitado cambios. **Fuera de la lista:** `CryptoTest` (punto 1.1).
+Los de `InternoTest` de la lista aprobada, con el valor que dice la tabla; `importarSinMemoriaAlApartarElArchivo…` se llama ahora `importarSinMemoriaAlPasarAGuardarDeshaceLosAjustes`. `VaultFileWritesSourceTest` cambia en el primer *commit*, que ya necesita `empieza`. `KdfRustTest.checkSaneComoElOraculo` compara el código en el coste que no cabe. `BorradosTest` gana cuatro filas. `TextoDiferencialTest` y `SobreDiferencialTest` no cambian en su archivo, pero sí en la ayuda que usan: `Foto.igual` (`nucleo/formatos/CasosHostiles.kt`) empareja la frase vieja de `KDF_OUT_OF_MEMORY`, entera, con la nueva. `ErrorCleanupSourceTest` no ha necesitado cambios. **Fuera de la lista:** `CryptoTest` (punto 1.1) y `MatrizDeGuardadoTest`, que sin memoria al escribir exige ahora `NO_SE_SABE`. Los dos esperan el visto bueno del director.
 
 ## 6. Pruebas
 
-@PRUEBAS@
+Tras los arreglos de la revisión (§7), en la JVM, con `./gradlew -p jvm-check test --continue --tests …` (sin interfaz ni Android):
+
+```
+AppContainerVaultsTest 46, ErrorCleanupSourceTest 2, DialectTest 7, KdfLockTest 9, StreamingMemoryTest 2, BorradosTest 3,
+CryptoInventarioTest 13, InternoTest 31, NucleoFuenteTest 34, FlujoDiferencialTest 14, RedTeamSecondAttackTest 13,
+A6InFlightCopyTest 19, AutoBackupTest 66, BackupCheckSessionTest 8, BackupCheckTest 29, MatrizDeGuardadoTest 6,
+NoMemoryTest 25, UnlockErrorTextTest 10, VaultFileWritesSourceTest 3
+340 tests, 0 saltados, 0 fallos, 0 errores
+check-cabeceras: 745 files with the GPL-3.0-only header; 805 tracked files left out by name
+```
+
+La batería entera (`:app:testDebugUnitTest`) no se ha pasado con estos arreglos: se pasa al unir.
 
 No se ha probado en un móvil ni en un emulador, ni ha pasado la CI.
+
+## 7. Los arreglos de la revisión
+
+Las líneas de §2 son las de `1e12bdd4`. Los hallazgos, en `tarea-3.2-revision.md`.
+
+| Hallazgo | Arreglo | Test |
+|---|---|---|
+| A1 | `KdfLock.derive` apunta la clave con dos asignaciones, sin crear ningún objeto | `KdfLockTest.laClaveSeApuntaSinReservarNada`: lee el código, porque esa reserva no se puede hacer fallar a propósito |
+| A2 | Cada paso de deshacer va por `alDeshacer`, y sale el primer fallo | `AppContainerVaultsTest.crearSinMemoriaNiParaDeshacer…`, `importarSinMemoriaNiParaCerrarla…`, `siNoSePuedeVolverALaDeAntes…` |
+| A3 | `sinMemoria(SAVE_NO_MEMORY)` al leer el documento | `NoMemoryTest.sinMemoriaAlLeerElAdjunto…` |
+| A4 | `importada = NO` solo con `IOException` o `SecurityException` | `AppContainerVaultsTest.importarComoNuevaConElArchivoEscritoYOtroFalloSeQueda` |
+| T1 | `sinClaveSiFalla` alrededor de `commit` y `replace`; en `changeMaster`, el `finally` por fuera | `NoMemoryTest.sinMemoriaAlEntrar…`, los tres |
+| T2 | `deriveBlocking` recibe `borrar`, y `FileCrypto` suelta el flujo | `KdfLockTest.elFlujoQueNoSePuedeDevolverSeSuelta`, `NucleoFuenteTest.cadaManejadorSeSuelta` |
+| T4 | Sin memoria para el aviso del coste, la bóveda se abre y se avisa en el siguiente desbloqueo | `NoMemoryTest.sinMemoriaParaElAvisoDelCoste…` |
+| T5 | Sin memoria para borrar la carpeta, vale el resultado de la comprobación; la carpeta se borra al arrancar | `NoMemoryTest.sinMemoriaAlBorrarLaCarpetaDeLaComprobacion…` |
+
+**Añadido a A2, para el director.** `dropVault` intenta volver dos veces a la bóveda de antes. Si no puede, deja la nueva en la lista, cerrada. Con el arreglo literal, la app seguía con una bóveda en pantalla que ya no estaba en la lista: se podía rellenar, y `pruneOrphans` borra al arrancar las carpetas que no están en ella.
+
+**El rojo.** Antes de los arreglos cayeron los tests de A1 a A4, `changeMaster` de T1, T2, T4 y T5, y los de fuentes que fijan la forma nueva. El resto se vio en rojo quitando el comportamiento: `commit` y `replace` de T1, la guarda de `dropVault` y los de código que ya estaba bien, que son el motivo `LEFT_APP`, la cabecera de la copia, el `finally` de `importStream`, `checkMasterToDelete` y `removed` de la copia automática.
+
+**Límites.** El `OutOfMemoryError` de `switchTo` dentro de `quedaCerrada` lo recogen dos `catch`, el del paso y el de fuera: el test no distingue cuál.
 
 ## Revisión experto-seguridad-cripto
 

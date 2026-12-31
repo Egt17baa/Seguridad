@@ -4,7 +4,10 @@ package app.seguridad.crypto
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.ThreadContextElement
 import java.security.SecureRandom
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -29,6 +32,32 @@ internal class FallaAlVolver : CoroutineDispatcher() {
         block.run()
         if (en > 0 && --en == 0) throw OutOfMemoryError("test")
     }
+}
+
+/**
+ * 3.0, task 3.2: no memory as the function [en] of the app goes into a `withContext` that stays on the caller's dispatcher (the
+ * ones with NonCancellable), before its block runs; the first [antes] of them go well, and the next [veces] fail. The error comes out of that
+ * `withContext` as it is. Used as the context of the call: `withContext(FallaAlEntrar("commit")) { … }`.
+ */
+internal class FallaAlEntrar(private val en: String, private var antes: Int = 0, private var veces: Int = 1) : AbstractCoroutineContextElement(Clave), ThreadContextElement<Unit> {
+    private companion object Clave : CoroutineContext.Key<FallaAlEntrar>
+
+    private var propio: ContinuationInterceptor? = null
+
+    /** It did fail, every time: the place is still there. */
+    val fallo: Boolean get() = veces == 0
+
+    override fun updateThreadContext(context: CoroutineContext) {
+        val despachador = context[ContinuationInterceptor]
+        if (propio == null) propio = despachador
+        if (fallo || despachador !== propio) return
+        val quien = Thread.currentThread().stackTrace.first { it.className.startsWith("app.seguridad.") && "FallaAlEntrar" !in it.className }
+        if (quien.methodName != en || antes-- > 0) return
+        veces--
+        throw OutOfMemoryError("test")
+    }
+
+    override fun restoreThreadContext(context: CoroutineContext, oldState: Unit) = Unit
 }
 
 /** 3.0, task 3.2: [block], with every array the app's own generator fills meanwhile, as it is afterwards (a new key among them). */

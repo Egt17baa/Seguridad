@@ -5,6 +5,7 @@ package app.seguridad.vault
 import app.seguridad.AppContainer
 import app.seguridad.SETTINGS_FILE
 import app.seguridad.crypto.CryptoFailure
+import app.seguridad.crypto.FallaAlEntrar
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.crypto.KdfParams
 import app.seguridad.crypto.conLoQuePideAlAzar
@@ -19,6 +20,7 @@ import app.seguridad.nucleo.Sabido
 import app.seguridad.settings.withTargetAdded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -35,6 +37,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 
 /**
  * RT-21, part c (ruling of the director on the final attack): an [OutOfMemoryError] while a copy or the vault is read is
@@ -286,10 +289,12 @@ class NoMemoryTest {
         onClockReset: (Long) -> Unit = {},
         kdf: () -> KdfParams = { claro },
         kekDerive: KekDerive = EXISTING_DERIVE,
+        onCostKept: () -> Unit = {},
     ): Caso {
         val file = File(tmp.newFolder(), "vault.bin")
         val s = VaultStore(
             file, Dispatchers.Unconfined, Dispatchers.Unconfined, kdf = kdf, writeFile = writeFile, onClockSeen = onClockSeen, onClockReset = onClockReset, kekDerive = kekDerive,
+            onCostKept = onCostKept,
         )
         s.load()
         s.create(master.toCharArray())
@@ -436,5 +441,165 @@ class NoMemoryTest {
         assertArrayEquals(ByteArray(32), clave)
         assertTrue(temp.listFiles().isNullOrEmpty())
         assertEquals(listOf("1"), c.s.notas())
+    }
+
+    // ---- 3.0, the fixes of the review of task 3.2 ----
+
+    /** [f] with no memory as the function [en] goes into its [antes]-th step that is not cancelled; what it throws, if anything. */
+    private suspend fun sinMemoriaEn(en: String, antes: Int = 0, f: suspend () -> Unit): Throwable? {
+        val falla = FallaAlEntrar(en, antes)
+        val e = runCatching { withContext(falla) { f() } }.exceptionOrNull()
+        assertTrue("$en: the place is reached", falla.fallo)
+        return e
+    }
+
+    private fun assertDice(texto: String, e: Throwable?) {
+        assertTrue("$e", e is CryptoFailure)
+        assertEquals(texto, e!!.message)
+    }
+
+    /** A document that runs out of memory as it is read. */
+    private val sinSitio = object : InputStream() {
+        override fun read(): Int = throw OutOfMemoryError("test")
+        override fun read(b: ByteArray, off: Int, len: Int): Int = throw OutOfMemoryError("test")
+    }
+
+    /**
+     * An open vault whose key the test sees each time it is wrapped again: that is what [Observada.coste], once raised, makes an
+     * unlock or an import do.
+     */
+    private inner class Observada {
+        var coste = claro
+        var clave: ByteArray? = null
+        lateinit var c: Caso
+    }
+
+    private suspend fun observada() = Observada().also { o ->
+        o.c = abierta(kdf = { o.coste }, kekDerive = { m, use, sal, p, f, dek, n ->
+            o.clave = dek
+            EXISTING_DERIVE(m, use, sal, p, f, dek, n)
+        })
+    }
+
+    // T1: the step that saves and opens is not even entered: the key it was going to keep is wiped all the same.
+
+    @Test fun sinMemoriaAlEntrarAGuardarLaMaestraNuevaSeBorraSuClave() = runTest {
+        val c = abierta()
+        val antes = c.file.readBytes()
+        var e: Throwable? = null
+        val pedidos = conLoQuePideAlAzar { e = sinMemoriaEn("changeMaster") { c.s.changeMaster("otra-maestra-de-prueba".toCharArray()) } }
+        assertDice(SAVE_NO_MEMORY, e)
+        assertArrayEquals(ByteArray(32), pedidos.first { it.size == 32 })
+        assertEquals(listOf("1"), c.s.notas())
+        assertArrayEquals(antes, c.file.readBytes())
+    }
+
+    @Test fun sinMemoriaAlEntrarAImportarSeBorraLaClaveDeLaCopia() = runTest {
+        val o = observada()
+        val copia = ByteArrayOutputStream().also { assertTrue(o.c.s.exportBackup(it)) }.toByteArray()
+        val antes = o.c.file.readBytes()
+        val abiertaCon = o.c.s.dataKeyCopy()!!
+        o.coste = KdfParams(1024, 2, 1)
+        assertDice(COPY_NO_MEMORY, sinMemoriaEn("replace") { o.c.s.importReplace(ByteArrayInputStream(copia), master.toCharArray()) })
+        assertArrayEquals(ByteArray(32), o.clave)
+        assertEquals(listOf("1"), o.c.s.notas())
+        assertArrayEquals("the open vault keeps its key", abiertaCon, o.c.s.dataKeyCopy())
+        assertArrayEquals(antes, o.c.file.readBytes())
+    }
+
+    @Test fun sinMemoriaAlEntrarAAbrirSeBorraLaClave() = runTest {
+        val o = observada()
+        val antes = o.c.file.readBytes()
+        o.c.s.lock()
+        o.coste = KdfParams(1024, 2, 1)
+        assertDice(VAULT_NO_MEMORY, sinMemoriaEn("commit") { o.c.s.unlock(master.toCharArray()) })
+        assertArrayEquals(ByteArray(32), o.clave)
+        assertEquals(VaultState.Locked, o.c.s.state.value)
+        assertArrayEquals(antes, o.c.file.readBytes())
+        o.c.s.unlock(master.toCharArray())
+        assertEquals(listOf("1"), o.c.s.notas())
+    }
+
+    /** A3: the document of an attachment is read before anything is saved: the vault is as it was, and no file is added. */
+    @Test fun sinMemoriaAlLeerElAdjuntoDiceQueSigueComoEstaba() = runTest {
+        val c = abierta()
+        val antes = c.file.readBytes()
+        fun archivos() = c.file.parentFile!!.walkTopDown().map { it.path }.toSet()
+        val habia = archivos()
+        val e = runCatching { c.s.addAttachment("1", sinSitio, "a.bin") }.exceptionOrNull()
+        assertDice(SAVE_NO_MEMORY, e)
+        assertEquals("it reaches the screen", SAVE_NO_MEMORY, storeSaveErrorText(e!!, fallback = "No se pudo añadir el adjunto."))
+        assertEquals(habia, archivos())
+        assertArrayEquals(antes, c.file.readBytes())
+        assertTrue(c.s.addAttachment("1", ByteArrayInputStream(ByteArray(3)), "a.bin"))
+    }
+
+    /** T4: with the vault already open, no memory for the notice of the cost is not «it could not be opened»; it is said the next time. */
+    @Test fun sinMemoriaParaElAvisoDelCosteLaBovedaSeAbre() = runTest {
+        var coste = claro
+        var falla = true
+        var dichos = 0
+        val c = abierta(
+            kdf = { coste },
+            kekDerive = { _, _, _, _, _, _, _ -> throw CryptoFailure(KDF_NO_MEMORY_NOW) },
+            onCostKept = { if (falla) throw OutOfMemoryError("test") else dichos++ },
+        )
+        c.s.lock()
+        coste = KdfParams(1024, 2, 1)
+        c.s.unlock(master.toCharArray())
+        assertEquals(listOf("1"), c.s.notas())
+        assertEquals(0, dichos)
+        falla = false
+        repeat(2) {
+            c.s.lock()
+            c.s.unlock(master.toCharArray())
+        }
+        assertEquals("said once", 1, dichos)
+    }
+
+    /** T5: the check is done, or has its own failure: no memory to delete its folder changes neither. */
+    @Test fun sinMemoriaAlBorrarLaCarpetaDeLaComprobacionNoTapaElResultado() = runTest {
+        val c = abierta()
+        val copia = ByteArrayOutputStream().also { assertTrue(c.s.exportBackup(it)) }.toByteArray()
+        suspend fun comprueba(clave: String) =
+            checkBackup(ByteArrayInputStream(copia), clave.toCharArray(), File(tmp.root, "comprobar"), Dispatchers.Unconfined, Dispatchers.Unconfined)
+        var informe: BackupCheckReport? = null
+        val e = sinMemoriaEn("checkBackup", antes = 1) { informe = comprueba(master) }
+        assertEquals(null, e)
+        assertEquals(1, informe!!.entries.values.sum())
+        assertDice(CryptoFailure().message!!, sinMemoriaEn("checkBackup", antes = 1) { comprueba("no-es-la-maestra") })
+    }
+
+    /** Reading the head of the copy, before it is known what it is. */
+    @Test fun sinMemoriaAlLeerLaCabeceraDeLaCopiaNoCambiaNada() = runTest {
+        val c = abierta()
+        val antes = c.file.readBytes()
+        assertDice(COPY_NO_MEMORY, runCatching { c.s.importReplace(sinSitio, master.toCharArray()) }.exceptionOrNull())
+        assertArrayEquals(antes, c.file.readBytes())
+        assertEquals(listOf("1"), c.s.notas())
+    }
+
+    /** The import is done: no memory to delete its folder does not say otherwise; the folder goes at the next start. */
+    @Test fun sinMemoriaAlBorrarLaCarpetaDeLaImportacionQuedaImportada() = runTest {
+        val c = abierta()
+        val copia = ByteArrayOutputStream().also { assertTrue(c.s.exportBackup(it)) }.toByteArray()
+        c.s.upsert(note("2"))
+        assertEquals(null, sinMemoriaEn("importStream") { c.s.importReplace(ByteArrayInputStream(copia), master.toCharArray()) })
+        assertEquals("the copy's", listOf("1"), c.s.notas())
+        fun carpetas() = c.file.parentFile!!.list()!!.filter { it.startsWith("import-") }
+        assertEquals("left", 1, carpetas().size)
+        VaultStore(c.file, Dispatchers.Unconfined, Dispatchers.Unconfined).load()
+        assertEquals("gone at the next start", 0, carpetas().size)
+    }
+
+    /** The master checked to delete a locked vault: outside its reading too. */
+    @Test fun comprobarLaMaestraParaBorrarSinMemoriaNoCambiaNada() = runTest {
+        val c = abierta()
+        c.s.lock()
+        val antes = c.file.readBytes()
+        assertDice(VAULT_NO_MEMORY, sinMemoriaEn("checkMasterToDelete") { c.s.checkMasterToDelete(master.toCharArray()) })
+        assertEquals(VaultState.Locked, c.s.state.value)
+        assertArrayEquals(antes, c.file.readBytes())
+        assertEquals("", c.s.checkMasterToDelete(master.toCharArray()))
     }
 }

@@ -62,11 +62,23 @@ object KdfLock {
      * 3.0, task 3.2): the caller never gets it, so nobody else could.
      */
     suspend fun <T> derive(context: CoroutineContext, borrar: (T) -> Unit, block: () -> T): T {
-        var hecho: Result<T>? = null
+        // Two assignments and no object (a [Result] is one): without memory for it, what was just made would have no note.
+        var valor: T? = null
+        var hecho = false
         try {
-            return mutex.withLock { withContext(NonCancellable) { withContext(context) { block().also { hecho = Result.success(it) } } } }
+            return mutex.withLock {
+                withContext(NonCancellable) {
+                    withContext(context) {
+                        block().also {
+                            valor = it
+                            hecho = true
+                        }
+                    }
+                }
+            }
         } catch (e: Throwable) {
-            hecho?.onSuccess(borrar)
+            @Suppress("UNCHECKED_CAST")
+            if (hecho) borrar(valor as T)
             throw e
         }
     }
@@ -89,13 +101,18 @@ object KdfLock {
      * Waiting cannot be cancelled (as the derivation itself). Refused on Android's main thread
      * ([IllegalStateException]): waiting there for another derivation would freeze the screen. Never from inside a
      * [derive] block (the lock is not reentrant).
+     *
+     * [borrar], as in [derive]: a handle of the core is a number, which nothing here knows how to release, so who makes one says
+     * it. Only the tests give [isMainThread] (the JVM has no Android main thread) and [context] (to fail as the result comes back).
      */
-    fun <T> deriveBlocking(block: () -> T): T = deriveBlocking(::onAndroidMainThread, block)
-
-    /** [deriveBlocking] with the main-thread check given (the JVM tests have no Android main thread). */
-    internal fun <T> deriveBlocking(isMainThread: () -> Boolean, block: () -> T): T {
+    fun <T> deriveBlocking(
+        isMainThread: () -> Boolean = ::onAndroidMainThread,
+        context: CoroutineContext = EmptyCoroutineContext,
+        borrar: (T) -> Unit = ::borraLaClave,
+        block: () -> T,
+    ): T {
         check(!isMainThread()) { "A key derivation must not wait on the main thread" }
-        return runBlocking { derive(EmptyCoroutineContext, block) }
+        return runBlocking { derive(context, borrar, block) }
     }
 }
 

@@ -215,6 +215,7 @@ private val BORRADOS = """
     readJson | finally | json.fill(0)
     changeMaster | catch (e: Throwable) | newDek.fill(0)
     # vault/VaultStore.kt
+    sinClaveSiFalla | catch (e: Throwable) | synchronized(opening) { if (dek !== key) key.fill(0) }
     commit | if (mustSave || (e !is Exception && e !is OutOfMemoryError)) | key.fill(0)
     commit | if (_state.value !is VaultState.Unlocked) | key.fill(0)
     opened | if (data == null || epoch != since || !active()) | key.fill(0)
