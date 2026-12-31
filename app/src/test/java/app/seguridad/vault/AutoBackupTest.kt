@@ -57,12 +57,13 @@ private class MemoryTarget : BackupTarget {
     var failAfterBytes: Int? = null
     var failRename: Exception? = null
     var failList: Exception? = null
-    var failDelete: Exception? = null
+    var failDelete: Throwable? = null
     /** M3/M4: files that cannot be deleted, by name (a read-only document, a provider error on that one file). */
     var undeletable: (String) -> Boolean = { false }
     /** How many times [list] was called; at the call whose index is [failListAt], it throws (a folder gone mid-copy). */
     var listCount = 0
     var failListAt: Int? = null
+    var failListWith: () -> Throwable = { IOException("carpeta desaparecida") }
     /** What each file's flags say: a provider without FLAG_SUPPORTS_RENAME. */
     var renames = true
     var writes = 0
@@ -121,7 +122,7 @@ private class MemoryTarget : BackupTarget {
 
     override fun list(prefix: String): List<BackupEntry> {
         failList?.let { throw it }
-        if (listCount++ == failListAt) throw IOException("carpeta desaparecida")
+        if (listCount++ == failListAt) throw failListWith()
         return files.keys.filter { it.startsWith(prefix) }.map { BackupEntry(idOf(it), it) }
     }
 
@@ -896,6 +897,66 @@ class AutoBackupTest {
         assertEquals(own + "seguridad-auto-20261026-100400.sgbak", target.files.keys.toSet())
         assertEquals(4, copies.size) // The old ones are still ours (listed), never forgotten.
         assertFalse("CR-1: not a replacement while old copies are left", result.replaced)
+    }
+
+    /** 3.0, task 3.2: no memory to make the copy: its text, once, nothing deleted, no cut copy, and the request of A6 stays. */
+    @Test fun sinMemoriaParaLaCopiaLoDiceUnaVezYNoBorraNinguna() = runTest {
+        val s = opened()
+        val target = MemoryTarget()
+        val settings = SettingsStore(settingsFile(), Dispatchers.Unconfined).apply {
+            load()
+            updatePrincipal { it.oneTarget(autoBackupUri = FOLDER) }
+        }
+        val a = persistent(s, settings, target)
+        val own = threeCopiesInto(s, settings, target)
+        s.lock()
+        runCurrent()
+        a.replaceOldCopies()
+        VaultCrypto.beforeEncode = { throw OutOfMemoryError("test") }
+        try {
+            // The unlock's own save is bookkeeping: without memory the vault opens all the same.
+            s.unlock(master.toCharArray())
+            runCurrent()
+            assertEquals(AUTO_BACKUP_NO_MEMORY, a.replaceOutcome.value!!.error)
+            a.replaceOutcomeShown(a.replaceOutcome.value!!)
+            assertEquals(own, target.files.keys.toSet())
+            assertTrue(settings.settings.value.principal.autoBackupReplacePending)
+            assertEquals(listOf(AUTO_BACKUP_NO_MEMORY), settings.settings.value.principal.autoBackupReplaceTold)
+            clock += 60_000
+            s.lock()
+            s.unlock(master.toCharArray())
+            runCurrent()
+            assertNull("told once", a.replaceOutcome.value)
+        } finally {
+            VaultCrypto.beforeEncode = {}
+        }
+        assertEquals(own, target.files.keys.toSet())
+    }
+
+    /** 3.0, task 3.2: with the copy already made, no memory while the old ones go is as a folder that refuses: never «no copy». */
+    @Test fun sinMemoriaAlBorrarLasViejasLaCopiaNuevaEstaHecha() = runTest {
+        for (alListar in listOf(false, true)) {
+            clock = 1_793_008_800_000L
+            results.clear()
+            copies = emptyList()
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget()
+            val a = auto(s, target)
+            val own = threeCopies(s, target)
+            if (alListar) {
+                target.failListAt = target.listCount + 1 // The first gives the name; the second is the rotation's.
+                target.failListWith = { OutOfMemoryError("test") }
+            } else {
+                target.failDelete = OutOfMemoryError("test")
+            }
+            clock += 60_000
+            val result = a.replaceOldCopies()
+            assertEquals("$alListar", AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY, result.error)
+            assertEquals("$alListar", clock, result.writtenAt)
+            assertEquals("$alListar", own.size + 1, target.files.size)
+            assertEquals("$alListar", 4, copies.size)
+            assertFalse(result.replaced)
+        }
     }
 
     @Test fun replaceOldCopiesWhileLockedWaitsForTheNextUnlock() = runTest {

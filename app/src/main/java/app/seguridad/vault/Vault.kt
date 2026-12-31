@@ -6,6 +6,7 @@ import app.seguridad.crypto.KDF_PARAMS_INVALID
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.crypto.KDF_OUT_OF_MEMORY
 import app.seguridad.core.appJson
+import app.seguridad.crypto.ConClave
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KEY_BYTES
 import app.seguridad.crypto.KdfParams
@@ -384,7 +385,9 @@ object VaultCrypto {
     ): Pair<VaultFile, ByteArray> = createWithData(master, now, kdf, random, name).let { it.file to it.dek }
 
     /** [create], with the [data] the new file holds: [VaultStore] shows it without reading back what it has just saved. */
-    internal class NewVault(val file: VaultFile, val dek: ByteArray, val data: VaultData)
+    internal class NewVault(val file: VaultFile, val dek: ByteArray, val data: VaultData) : ConClave {
+        override val clave get() = dek
+    }
 
     internal fun createWithData(master: CharArray, now: Long, kdf: KdfParams, random: SecureRandom = secureRandom, name: String = ""): NewVault {
         // 2.0, task 2: the name goes inside the encrypted blob, with the rest of the vault's data.
@@ -658,7 +661,13 @@ object VaultCrypto {
 
     private fun encodeData(data: VaultData): ByteArray = appJson.encodeToString(VaultData.serializer(), data).toByteArray(Charsets.UTF_8)
 
-    fun encodeFile(file: VaultFile): String = appJson.encodeToString(VaultFile.serializer(), file)
+    fun encodeFile(file: VaultFile): String {
+        beforeEncode()
+        return appJson.encodeToString(VaultFile.serializer(), file)
+    }
+
+    /** 3.0, task 3.2: runs right before [encodeFile]; only tests change it (an [OutOfMemoryError] made by hand). */
+    @Volatile internal var beforeEncode: () -> Unit = {}
 
     fun decodeFile(text: String): VaultFile = try {
         appJson.decodeFromString(VaultFile.serializer(), text)

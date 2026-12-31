@@ -150,6 +150,9 @@ const val AUTO_BACKUP_VAULT_PROBLEM = "No se pudo hacer la copia automática: un
     "Exporta la bóveda a mano para ver el motivo."
 const val AUTO_BACKUP_FAILED = "No se pudo hacer la copia automática."
 
+/** 3.0, task 3.2: only when the copy was not made; without memory after it, the texts of what was not deleted. */
+const val AUTO_BACKUP_NO_MEMORY = "No hay memoria suficiente para hacer la copia automática."
+
 /**
  * R-6 (final review of the Abogado Digital): the next copy does try again, as the copies not deleted stay on the list (a
  * normal rotation) or as targets of the saved request (a replacement whose request is saved; it stays until every target
@@ -939,7 +942,8 @@ class AutoBackup(
                 val targets = replace?.let { it.targets ?: owned.filter { id -> id != written.id } }
                 val rotation = try {
                     rotate(uri, folder, owned, written, targets, generation)
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
+                    if (!e.esDeLaCarpeta()) throw e
                     // The copy is there all the same; nothing was deleted for sure, so every target is still one.
                     Rotation(AUTO_BACKUP_OLD_NOT_DELETED, owned + written.id, 0, targets, replaceDone = false, importsLeft = null)
                 }
@@ -1082,7 +1086,8 @@ class AutoBackup(
             if (folder.list(prefix).none { it.id == written.id }) return false
             folder.delete(written.id)
             folder.list(prefix).none { it.id == written.id }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            if (!e.esDeLaCarpeta()) throw e
             false
         }
     }
@@ -1277,7 +1282,8 @@ class AutoBackup(
             if (store.generation != generation) return Rotation(null, null, 0)
             try {
                 folder.delete(id)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                if (!e.esDeLaCarpeta()) throw e
                 failed = true
                 if (id in leftovers) leftoverFailed = true else notDeleted += id // Still ours: tried again next time.
             }
@@ -1330,7 +1336,11 @@ class AutoBackup(
         return abs(at - begun)
     }
 
+    /** 3.0, task 3.2: a failure while deleting that only leaves a copy more: any exception, or no memory. */
+    private fun Throwable.esDeLaCarpeta() = this is Exception || this is OutOfMemoryError
+
     private fun messageFor(e: Throwable): String = when (e) {
+        is OutOfMemoryError -> AUTO_BACKUP_NO_MEMORY
         is SecurityException -> AUTO_BACKUP_NO_PERMISSION
         is FileNotFoundException -> AUTO_BACKUP_NO_FOLDER
         is CryptoFailure -> AUTO_BACKUP_VAULT_PROBLEM

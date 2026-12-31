@@ -12,6 +12,8 @@ import app.seguridad.crypto.pk.decryptFileFor
 import app.seguridad.crypto.pk.encryptFileFor
 import app.seguridad.crypto.pk.parseCard
 import app.seguridad.crypto.secureRandom
+import app.seguridad.vault.SAVE_NO_MEMORY
+import app.seguridad.vault.COPY_NO_MEMORY
 import app.seguridad.vault.AttachmentStore
 import app.seguridad.vault.EntryType
 import app.seguridad.vault.ReplacePrepared
@@ -282,7 +284,7 @@ class InternoTest {
         val s = store(writeFile = { f, t -> if (falla) throw OutOfMemoryError("test") else f.writeText(t) }).also { it.load() }
         s.create(maestra)
         falla = true
-        assertTrue(runCatching { s.upsert(VaultEntry("a", EntryType.NOTE, "A", createdAt = 0, updatedAt = 0)) }.exceptionOrNull() is OutOfMemoryError)
+        assertDice(Sabido.NO_SE_SABE.frase, runCatching { s.upsert(VaultEntry("a", EntryType.NOTE, "A", createdAt = 0, updatedAt = 0)) })
         falla = false
         assertTrue((s.state.value as VaultState.Unlocked).entries.isEmpty())
         s.upsert(VaultEntry("b", EntryType.NOTE, "B", createdAt = 0, updatedAt = 0))
@@ -388,9 +390,16 @@ class InternoTest {
         return ByteArrayOutputStream().also { assertTrue(s.exportBackup(it)) }.toByteArray()
     }
 
-    /** The import fails with the same [OutOfMemoryError], and the open vault is as before it: open, its file and its attachment. */
-    private suspend fun assertImportarNoCambiaNada(i: Importa, copia: ByteArray, disco: ByteArray, antes: Map<String, List<Byte>>) {
-        assertTrue(runCatching { i.s.importReplace(ByteArrayInputStream(copia), maestra) }.exceptionOrNull() is OutOfMemoryError)
+    /** 3.0, task 3.2: running out of memory is a [CryptoFailure] with [texto], never an [Error]. */
+    private fun assertDice(texto: String, r: Result<*>) {
+        val e = r.exceptionOrNull()
+        assertTrue("$e", e is CryptoFailure)
+        assertEquals(texto, e!!.message)
+    }
+
+    /** The import fails saying [texto], and the open vault is as before it: open, its file and its attachment. */
+    private suspend fun assertImportarNoCambiaNada(i: Importa, copia: ByteArray, disco: ByteArray, antes: Map<String, List<Byte>>, texto: String) {
+        assertDice(texto, runCatching { i.s.importReplace(ByteArrayInputStream(copia), maestra) })
         assertClaveBorrada(i)
         assertEquals("the settings are put back once", 1, i.deshechos())
         assertArrayEquals(disco, boveda.readBytes())
@@ -404,14 +413,14 @@ class InternoTest {
         val io = SinMemoria(unaVez = true)
         val i = importa(io) { io.falla = true }
         val copia = copiaConAdjunto(i.s)
-        assertImportarNoCambiaNada(i, copia, boveda.readBytes(), adjuntos())
+        assertImportarNoCambiaNada(i, copia, boveda.readBytes(), adjuntos(), COPY_NO_MEMORY)
     }
 
     @Test fun importarSinMemoriaAlGuardarConAdjuntosDeshaceTodo() = runTest {
         var falla = false
         val i = importa(writeFile = { f, t -> if (falla) throw OutOfMemoryError("test") else f.writeText(t) }) { falla = true }
         val copia = copiaConAdjunto(i.s)
-        assertImportarNoCambiaNada(i, copia, boveda.readBytes(), adjuntos())
+        assertImportarNoCambiaNada(i, copia, boveda.readBytes(), adjuntos(), Sabido.NO_SE_SABE.frase)
     }
 
     @Test fun importarSinMemoriaAlGuardarSinAdjuntosDeshaceLosAjustes() = runTest {
@@ -420,15 +429,15 @@ class InternoTest {
         i.s.load()
         i.s.create(maestra)
         val export = boveda.readText()
-        assertTrue(runCatching { i.s.importReplace(export, maestra) }.exceptionOrNull() is OutOfMemoryError)
+        assertDice(Sabido.NO_SE_SABE.frase, runCatching { i.s.importReplace(export, maestra) })
         assertClaveBorrada(i)
         assertEquals(1, i.deshechos())
         assertEquals(export, boveda.readText())
         assertTrue(i.s.state.value is VaultState.Unlocked)
     }
 
-    /** With no vault, before anything is written: setting aside the file that is there. */
-    @Test fun importarSinMemoriaAlApartarElArchivoDeshaceLosAjustes() = runTest {
+    /** With no vault, before anything is written: going to save. Setting aside goes before the settings since task 3.1. */
+    @Test fun importarSinMemoriaAlPasarAGuardarDeshaceLosAjustes() = runTest {
         val origen = store().also { it.load(); it.create(maestra) }
         origen.lock()
         val export = boveda.readText()
@@ -436,7 +445,7 @@ class InternoTest {
         val io = SinMemoria()
         val i = importa(io) { io.falla = true }
         i.s.load()
-        assertTrue(runCatching { i.s.importReplace(export, maestra) }.exceptionOrNull() is OutOfMemoryError)
+        assertDice(COPY_NO_MEMORY, runCatching { i.s.importReplace(export, maestra) })
         assertClaveBorrada(i)
         assertEquals(1, i.deshechos())
         assertTrue(i.s.state.value is VaultState.NoVault)
@@ -449,7 +458,7 @@ class InternoTest {
         i.s.load()
         i.s.create(maestra)
         val export = boveda.readText()
-        assertTrue(runCatching { i.s.importReplace(export, maestra) }.exceptionOrNull() is OutOfMemoryError)
+        assertDice(COPY_NO_MEMORY, runCatching { i.s.importReplace(export, maestra) })
         assertClaveBorrada(i)
         assertEquals(0, i.deshechos())
         assertEquals(export, boveda.readText())
@@ -554,7 +563,7 @@ class InternoTest {
         var falla = false
         val i = importa(writeFile = { f, t -> if (falla) throw OutOfMemoryError("test") else f.writeText(t) }, alDeshacer = { throw StackOverflowError("undo") }) { falla = true }
         val copia = copiaConAdjunto(i.s)
-        assertImportarNoCambiaNada(i, copia, boveda.readBytes(), adjuntos())
+        assertImportarNoCambiaNada(i, copia, boveda.readBytes(), adjuntos(), Sabido.NO_SE_SABE.frase)
     }
 
     private fun movido(target: File, displaced: File?): Any =
@@ -596,7 +605,7 @@ class InternoTest {
             val copia = otraCopia(conAdjunto)
             val i = importa(onClockReset = { throw OutOfMemoryError("test") }) {}
             i.s.conSuNota()
-            assertTrue(runCatching { i.s.importReplace(ByteArrayInputStream(copia), otraMaestra) }.exceptionOrNull() is OutOfMemoryError)
+            assertDice(Sabido.GUARDADO.frase, runCatching { i.s.importReplace(ByteArrayInputStream(copia), otraMaestra) })
             assertEquals(0, i.deshechos())
             i.s.upsert(VaultEntry("d", EntryType.NOTE, "Después", createdAt = 0, updatedAt = 0))
             val otra = store().also { it.load(); it.unlock(otraMaestra) }
@@ -612,7 +621,7 @@ class InternoTest {
             var falla = false
             val i = importa(onClockSeen = { if (falla) throw OutOfMemoryError("test") }) { falla = true }
             if (conBoveda) i.s.conSuNota() else i.s.load()
-            assertTrue(runCatching { i.s.importReplace(ByteArrayInputStream(copia), otraMaestra) }.exceptionOrNull() is OutOfMemoryError)
+            assertDice(Sabido.GUARDADO.frase, runCatching { i.s.importReplace(ByteArrayInputStream(copia), otraMaestra) })
             assertClaveBorrada(i)
             assertEquals(0, i.deshechos())
             assertTrue("${i.s.state.value}", i.s.state.value is VaultState.Locked)
@@ -678,7 +687,7 @@ class InternoTest {
         val accept: suspend (VaultFile) -> Boolean = { true }
         return suspendCoroutineUninterceptedOrReturn { c ->
             try {
-                m.invoke(this, accept, false, lockEpoch, change, c)
+                m.invoke(this, accept, false, lockEpoch, SAVE_NO_MEMORY, change, c)
             } catch (e: java.lang.reflect.InvocationTargetException) {
                 throw e.targetException
             }
@@ -698,7 +707,7 @@ class InternoTest {
                     throw fallo
                 }
             }.exceptionOrNull()
-            assertEquals(fallo.javaClass, e?.javaClass)
+            if (fallo is OutOfMemoryError) assertDice(SAVE_NO_MEMORY, Result.failure<Unit>(e!!)) else assertEquals(fallo.javaClass, e?.javaClass)
             for (k in claves) assertArrayEquals("$fallo", ByteArray(32), k)
             assertArrayEquals("the open vault keeps its own", abierta, s.dataKeyCopy())
         }

@@ -343,17 +343,19 @@ sealed interface ReceivedOutcome {
  */
 fun openReceivedText(text: String, entries: List<VaultEntry>): ReceivedOutcome {
     try {
-        return when (val plan = planReceived(text)) {
-            is ReceivedPlan.CardFound -> ReceivedOutcome.CardFound(plan.card, plan.bytes)
-            is ReceivedPlan.Unrecognized -> ReceivedOutcome.Failed(plan.message)
-            is ReceivedPlan.Message -> {
-                val identity = entries.identity() ?: return ReceivedOutcome.Failed(NO_IDENTITY_TO_OPEN)
-                val opened = identity.openIdentity().use { decryptMessage(plan.token, it) }
-                opened(opened.text, opened.senderEd, entries, addressedToMe = true)
-            }
-            is ReceivedPlan.Signed -> {
-                val signed = verifySignedText(plan.block)
-                opened(signed.text, signed.signerEd, entries, addressedToMe = false)
+        return sinMemoria(PK_NOW_NOT) {
+            when (val plan = planReceived(text)) {
+                is ReceivedPlan.CardFound -> ReceivedOutcome.CardFound(plan.card, plan.bytes)
+                is ReceivedPlan.Unrecognized -> ReceivedOutcome.Failed(plan.message)
+                is ReceivedPlan.Message -> {
+                    val identity = entries.identity() ?: return ReceivedOutcome.Failed(NO_IDENTITY_TO_OPEN)
+                    val opened = identity.openIdentity().use { decryptMessage(plan.token, it) }
+                    opened(opened.text, opened.senderEd, entries, addressedToMe = true)
+                }
+                is ReceivedPlan.Signed -> {
+                    val signed = verifySignedText(plan.block)
+                    opened(signed.text, signed.signerEd, entries, addressedToMe = false)
+                }
             }
         }
     } catch (e: CancellationException) {
@@ -369,6 +371,8 @@ private fun opened(text: String, senderEd: ByteArray?, entries: List<VaultEntry>
 }
 
 // ---- Cifrar y firmar ----
+//
+// 3.0, tarea 3.2: sin memoria, o con los sitios del núcleo ocupados, lo de aquí da CryptoFailure con PK_NOW_NOT, nunca un Error.
 
 /** La identidad guardada, abierta durante [block] y cerrada después; [CryptoFailure] con [missing] si no hay. */
 private inline fun <T> withIdentity(entries: List<VaultEntry>, missing: String, block: (app.seguridad.crypto.pk.Identity) -> T): T {
@@ -381,9 +385,10 @@ private inline fun <T> withIdentity(entries: List<VaultEntry>, missing: String, 
  * identidad, [CryptoFailure] con [NO_IDENTITY_TO_SIGN]. Sin firmar no hace falta identidad.
  */
 fun encryptTextForContact(text: String, contact: VaultEntry, sign: Boolean, entries: List<VaultEntry>): String {
-    val card = contact.contactCard()
-    if (!sign) return encryptMessage(text, card, null)
-    return withIdentity(entries, NO_IDENTITY_TO_SIGN) { encryptMessage(text, card, it) }
+    return sinMemoria(PK_NOW_NOT) {
+        val card = contact.contactCard()
+        if (!sign) encryptMessage(text, card, null) else withIdentity(entries, NO_IDENTITY_TO_SIGN) { encryptMessage(text, card, it) }
+    }
 }
 
 /**
@@ -399,23 +404,26 @@ fun encryptFileForContact(
     entries: List<VaultEntry>,
     checkCancelled: () -> Unit = {},
 ) {
-    val card = contact.contactCard()
-    val checkedIn = CheckedInputStream(input, checkCancelled)
-    val checkedOut = CheckedOutputStream(output, checkCancelled)
-    if (!sign) return encryptFileFor(checkedIn, checkedOut, name, card, null)
-    withIdentity(entries, NO_IDENTITY_TO_SIGN) { encryptFileFor(checkedIn, checkedOut, name, card, it) }
+    sinMemoria(PK_NOW_NOT) {
+        val card = contact.contactCard()
+        val checkedIn = CheckedInputStream(input, checkCancelled)
+        val checkedOut = CheckedOutputStream(output, checkCancelled)
+        if (!sign) return encryptFileFor(checkedIn, checkedOut, name, card, null)
+        withIdentity(entries, NO_IDENTITY_TO_SIGN) { encryptFileFor(checkedIn, checkedOut, name, card, it) }
+    }
 }
 
 /** Firma [text] con mi identidad: el texto normalizado y la línea `SGS1:`. */
-fun signTextAs(text: String, entries: List<VaultEntry>): String = withIdentity(entries, NO_IDENTITY_TO_SIGN) { signText(text, it) }
+fun signTextAs(text: String, entries: List<VaultEntry>): String =
+    sinMemoria(PK_NOW_NOT) { withIdentity(entries, NO_IDENTITY_TO_SIGN) { signText(text, it) } }
 
 /** El `.sgsig` (101 bytes) de [input] con mi identidad; se lee en bloques de 64 KiB. [checkCancelled] se llama en cada lectura. */
 fun signFileAs(input: InputStream, entries: List<VaultEntry>, checkCancelled: () -> Unit = {}): ByteArray =
-    withIdentity(entries, NO_IDENTITY_TO_SIGN) { signFile(CheckedInputStream(input, checkCancelled), it) }
+    sinMemoria(PK_NOW_NOT) { withIdentity(entries, NO_IDENTITY_TO_SIGN) { signFile(CheckedInputStream(input, checkCancelled), it) } }
 
 /** Comprueba que [sig] (un `.sgsig`) es de [input] y de quién es (`senderOf`); [CryptoFailure] si no cuadra. */
 fun verifyFileAgainst(input: InputStream, sig: ByteArray, entries: List<VaultEntry>, checkCancelled: () -> Unit = {}): Sender =
-    senderOf(verifyFileSignature(CheckedInputStream(input, checkCancelled), sig), entries)
+    sinMemoria(PK_NOW_NOT) { senderOf(verifyFileSignature(CheckedInputStream(input, checkCancelled), sig), entries) }
 
 // ---- Qué archivo se ha elegido ----
 
@@ -573,7 +581,7 @@ fun decryptReceivedFileToTemp(root: File, input: InputStream, entries: List<Vaul
         return ReceivedFile(tmp, sanitizeReceivedName(opened.name), senderOf(opened.senderEd, entries), opDir)
     } catch (t: Throwable) {
         opDir.deleteRecursively()
-        throw t
+        throw if (t is OutOfMemoryError) CryptoFailure(PK_NOW_NOT) else t
     }
 }
 

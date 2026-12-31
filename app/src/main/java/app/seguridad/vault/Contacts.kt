@@ -29,6 +29,12 @@ private const val BAD_STORED_CARD = "La tarjeta guardada del contacto no se pued
 private const val CARD_MISMATCH = "La tarjeta no coincide con sus bytes"
 private const val QR = "qr"
 
+/**
+ * 3.0, tarea 3.2: abrir la identidad, o usarla, sin memoria o con los 64 sitios del núcleo ocupados. No nombra la memoria: el núcleo
+ * da el mismo código en los dos casos.
+ */
+const val PK_NOW_NOT = "Clavero no puede hacer esto ahora. Ciérralo del todo, vuelve a abrirlo e inténtalo otra vez."
+
 private val encoder = Base64.getEncoder()
 private val decoder = Base64.getDecoder()
 
@@ -39,7 +45,8 @@ fun List<VaultEntry>.identity(): VaultEntry? = firstOrNull { it.type == EntryTyp
  * Una [Identity] nueva con la semilla de esta entrada **en cada llamada**: quien llama la cierra (`openIdentity().use { }`),
  * y cerrada, usarla lanza [IllegalStateException]. Lanza [CryptoFailure] si la entrada no es una identidad o su semilla no
  * es Base64 de 32 bytes. El array con la semilla se pone a cero antes de volver; el `String` de la entrada no se puede
- * borrar de la memoria (como las contraseñas del resto de entradas).
+ * borrar de la memoria (como las contraseñas del resto de entradas). Sin memoria, o sin sitio en el núcleo, [CryptoFailure]
+ * con [PK_NOW_NOT].
  */
 fun VaultEntry.openIdentity(): Identity {
     if (type != EntryType.IDENTITY) throw CryptoFailure(BAD_IDENTITY)
@@ -49,7 +56,7 @@ fun VaultEntry.openIdentity(): Identity {
         throw CryptoFailure(BAD_IDENTITY)
     }
     try {
-        return Identity(seed) // Lanza CryptoFailure si no mide 32 bytes.
+        sinMemoria(PK_NOW_NOT) { return Identity(seed) } // Lanza CryptoFailure si no mide 32 bytes.
     } finally {
         seed.fill(0)
     }
@@ -238,9 +245,11 @@ sealed interface CardCheck {
  * y 5, como en la 2.1.2; en el 6, sí, si el nombre sin cambiar cabe en 64 bytes.
  * En cada paso gana la primera entrada de la lista. Una identidad rota se salta. **Límite con
  * nombre:** de un contacto cuya tarjeta no se lee solo se compara el título, nunca las claves: los pasos 1 a 3 no lo ven.
- * Toda la comparación de claves es con `contentEquals`: son públicas.
+ * Toda la comparación de claves es con `contentEquals`: son públicas. Sin memoria no hay veredicto: [CryptoFailure] con [PK_NOW_NOT].
  */
-fun checkIncomingCard(card: Card, entries: List<VaultEntry>): CardCheck {
+fun checkIncomingCard(card: Card, entries: List<VaultEntry>): CardCheck = sinMemoria(PK_NOW_NOT) { compara(card, entries) }
+
+private fun compara(card: Card, entries: List<VaultEntry>): CardCheck {
     val ownEntry = entries.identity()
     val own = ownKeys(entries)?.let { (ed, kem) -> Known(ownEntry!!, ed, kem, null) }
     val known = entries.mapNotNull { e ->
@@ -292,6 +301,7 @@ private fun ownKeys(entries: List<VaultEntry>): Pair<ByteArray, ByteArray>? {
     return try {
         entry.openIdentity().use { it.edPublic to it.kemPublic }
     } catch (e: CryptoFailure) {
+        if (e.message == PK_NOW_NOT) throw e // No es que no se lea: sin esto, lo mío saldría como de otra persona.
         null
     }
 }

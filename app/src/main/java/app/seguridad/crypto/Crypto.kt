@@ -88,8 +88,8 @@ const val KDF_PARAMS_INVALID = "Parámetros de cifrado no válidos"
  * other apps does not change, and nothing measured says it helps with the native memory Argon2id takes since 3.0.
  */
 const val KDF_OUT_OF_MEMORY =
-    "No hay memoria suficiente para este coste de Argon2id, más alto que «Estándar». Cierra Clavero del todo, vuelve a " +
-        "abrirlo e inténtalo otra vez; si sigue igual, este móvil no puede con ese coste."
+    "Este móvil no da a Clavero memoria suficiente para este coste de Argon2id, más alto que «Estándar». Cierra Clavero del " +
+        "todo, vuelve a abrirlo e inténtalo otra vez; si sigue igual, Clavero no puede usar ese coste en este móvil."
 
 /** Branch review, row 38: what running out of memory for the cost [p] says: a higher cost only when [p] is above the default. */
 fun kdfOutOfMemoryText(p: KdfParams): String = if (p.memoryKiB > DEFAULT_KDF_MEMORY_KIB) KDF_OUT_OF_MEMORY else KDF_NO_MEMORY_NOW

@@ -303,8 +303,8 @@ class CryptoInventarioTest {
         // The texts, whole in the core (task 2.4): encryptText and decryptText, listed below where they are called.
         Derivacion("crypto/Crypto.kt", "NucleoFormatos.textoCifrar(", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("crypto/Crypto.kt", "val plain = Nucleo.llamar(contexto) { NucleoFormatos.textoAbrir(token.toCharArray(), secret.tipo, secret.contrasena, secret.clave, heapKiB) }", Guarda.EN_QUIEN_LA_LLAMA),
-        Derivacion("crypto/FileCrypto.kt", flujoConCerrojo("Cifrar", "aad"), Guarda.AQUI, "KdfLock.deriveBlocking {"),
-        Derivacion("crypto/FileCrypto.kt", flujoConCerrojo("Abrir", "fixed"), Guarda.AQUI, "KdfLock.deriveBlocking {"),
+        Derivacion("crypto/FileCrypto.kt", flujoConCerrojo("Cifrar", "aad"), Guarda.AQUI, "KdfLock.deriveBlocking("),
+        Derivacion("crypto/FileCrypto.kt", flujoConCerrojo("Abrir", "fixed"), Guarda.AQUI, "KdfLock.deriveBlocking("),
         // With a key: the other branch of the same `if` (NucleoFuenteTest.cadaManejadorSeSuelta reads which one it is).
         Derivacion("crypto/FileCrypto.kt", flujoSinCerrojo("Cifrar", "aad"), Guarda.AQUI, "else"),
         Derivacion("crypto/FileCrypto.kt", flujoSinCerrojo("Abrir", "fixed"), Guarda.AQUI, "else"),
@@ -682,7 +682,7 @@ class CryptoInventarioTest {
         /** The two lines of crypto/FileCrypto.kt that make a flow, with a password and with a key. */
         fun flujoSinCerrojo(sentido: String, cabecera: String) =
             "Nucleo.llamar(context) { NucleoFormatos.flujoNuevo$sentido($cabecera, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) }"
-        fun flujoConCerrojo(sentido: String, cabecera: String) = "KdfLock.deriveBlocking { ${flujoSinCerrojo(sentido, cabecera)} }"
+        fun flujoConCerrojo(sentido: String, cabecera: String) = "KdfLock.deriveBlocking(borrar = { NucleoFormatos.flujoSoltar(it) }) { ${flujoSinCerrojo(sentido, cabecera)} }"
 
         /** The lines of crypto/FileCrypto.kt that use a flow: its key is already in it. */
         val DEL_FLUJO = listOf(

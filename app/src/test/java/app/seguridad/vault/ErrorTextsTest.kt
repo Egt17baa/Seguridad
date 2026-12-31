@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.vault
 
+import app.seguridad.crypto.CryptoFailure
+import app.seguridad.nucleo.Sabido
 import app.seguridad.tools.ForbiddenWords
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,6 +60,36 @@ class ErrorTextsTest {
             app.seguridad.imports.IMPORT_NO_MEMORY,
         )
         assertEquals(emptyList<String>(), ForbiddenWords.problems(app.seguridad.imports.IMPORT_NO_MEMORY))
+    }
+
+    /** 3.0, task 3.2: the new texts, word for word, and the sentences of what is known (R47). */
+    @Test fun losTextosDeQuedarseSinMemoria() {
+        val textos = mapOf(
+            SAVE_NO_MEMORY to "No hay memoria suficiente para guardar, y la bóveda sigue como estaba. Vuelve a intentarlo. Si sigue igual, " +
+                "cierra Clavero del todo y ábrelo otra vez: lo que no hayas guardado se perderá.",
+            AUTO_BACKUP_NO_MEMORY to "No hay memoria suficiente para hacer la copia automática.",
+            PK_NOW_NOT to "Clavero no puede hacer esto ahora. Ciérralo del todo, vuelve a abrirlo e inténtalo otra vez.",
+            Sabido.NADA_CAMBIADO.frase to "No se ha cambiado nada.",
+            Sabido.COPIA_HECHA_SIN_IMPORTAR.frase to "La copia de antes de importar sí está hecha, pero no se ha importado nada.",
+            Sabido.GUARDADO.frase to "Lo que has cambiado sí está guardado.",
+            Sabido.NO_SE_SABE.frase to "No se sabe si se ha guardado: abre la bóveda otra vez y compruébalo.",
+        )
+        for ((hay, dice) in textos) {
+            assertEquals(dice, hay)
+            assertEquals(hay, emptyList<String>(), ForbiddenWords.problems(hay))
+        }
+    }
+
+    /** 3.0, task 3.2: the screens say them; any other CryptoFailure of a save still gives the generic text. */
+    @Test fun elTextoDeGuardarSinMemoriaLlegaALaPantalla() {
+        for (t in listOf(SAVE_NO_MEMORY, Sabido.GUARDADO.frase, Sabido.NO_SE_SABE.frase)) {
+            assertEquals(t, storeSaveErrorText(CryptoFailure(t)))
+            assertEquals(t, storeSaveErrorText(CryptoFailure(t), fallback = "x"))
+            assertEquals("only of a CryptoFailure", "x", storeSaveErrorText(IllegalStateException(t), fallback = "x"))
+            assertEquals(t, copyFailureText(CryptoFailure(t)))
+        }
+        assertEquals("x", storeSaveErrorText(CryptoFailure(VAULT_NO_MEMORY), fallback = "x"))
+        assertEquals("x", storeSaveErrorText(CryptoFailure(), fallback = "x"))
     }
 
     /** RT-25, part a: the text of the list out of memory, word for word (ruling of round 2 of the fixes of the attack). */

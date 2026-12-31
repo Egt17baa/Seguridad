@@ -70,6 +70,49 @@ class PkActionsTest {
         return newContactEntry(parseCard(bytes), bytes, now, viaQr = verified).copy(title = title)
     }
 
+    /**
+     * 3.0, task 3.2: with the core's 64 places taken, each action says so and nothing changes: never an Error, and never a verdict
+     * (a card of mine as someone else's, a signature of mine as of an unknown key).
+     */
+    @Test fun las64IdentidadesOcupadasNoCierranLaApp() {
+        val entries = listOf(meEntry, anaContact)
+        val mia = me().use { it.cardBytes("Yo") }
+        val token = ana().use { encryptMessage("hola", parseCard(mia), it) }
+        val archivo = ana().use { fileFromAna(ByteArray(10)) }
+        val firmado = me().use { signText("hola", it) }
+        val firma = me().use { signFile(ByteArrayInputStream(ByteArray(10)), it) }
+        val dir = tempDir()
+        cleanUpIdentities()
+        try {
+            while (true) abiertas.add(Identity(ByteArray(32) { 1 }))
+        } catch (e: OutOfMemoryError) {
+            // Full.
+        }
+        fun dice(que: String, f: () -> Unit) = assertEquals(que, PK_NOW_NOT, assertThrows(que, CryptoFailure::class.java) { f() }.message)
+        dice("abrirla") { meEntry.openIdentity() }
+        dice("mi tarjeta") { meEntry.myCard() }
+        dice("firmar un texto") { signTextAs("hola", entries) }
+        dice("firmar un archivo") { signFileAs(ByteArrayInputStream(ByteArray(10)), entries) }
+        dice("cifrar y firmar") { encryptTextForContact("hola", anaContact, true, entries) }
+        dice("cifrar y firmar un archivo") {
+            encryptFileForContact(ByteArrayInputStream(ByteArray(10)), ByteArrayOutputStream(), "a", anaContact, true, entries)
+        }
+        dice("comprobar un archivo") { verifyFileAgainst(ByteArrayInputStream(ByteArray(10)), firma, entries) }
+        dice("abrir un archivo") { decryptReceivedFileToTemp(dir, ByteArrayInputStream(archivo), entries) }
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+        dice("una tarjeta") { checkIncomingCard(parseCard(mia), entries) }
+        dice("la huella de la mia") { savedFingerprint(CardCheck.SharedKem(meEntry, parseCard(mia))) }
+        for (t in listOf(token, firmado)) assertEquals(PK_NOW_NOT, (openReceivedText(t, entries) as ReceivedOutcome.Failed).message)
+        cleanUpIdentities()
+        assertEquals("hola", (openReceivedText(token, entries) as ReceivedOutcome.Opened).text)
+        assertEquals(Sender.Me, (openReceivedText(firmado, entries) as ReceivedOutcome.Opened).sender)
+    }
+
+    private fun cleanUpIdentities() {
+        abiertas.forEach { it.close() }
+        abiertas.clear()
+    }
+
     private fun myCard() = me().use { parseCard(it.cardBytes("Yo")) }
 
     private val anaContact = contactOf(ana(), "Ana", verified = true)
