@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.nucleo.formatos
 
+import app.seguridad.crypto.KDF_OUT_OF_MEMORY
+import app.seguridad.oraculo.crypto.KDF_OUT_OF_MEMORY as KDF_OUT_OF_MEMORY_212
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,9 +60,13 @@ fun ByteArray.con(en: Int, otros: ByteArray): ByteArray = copyOf().also { otros.
 class Foto(private val formato: String) {
     private val cuenta = TreeMap<String, Int>()
 
-    /** [f] en los dos lados: el mismo desenlace, que se devuelve. */
+    /**
+     * [f] en los dos lados: el mismo desenlace, que se devuelve. 3.0, tarea 3.2: el coste que no cabe en este móvil lleva hoy
+     * otra frase, y solo esa, entera, vale por la de la 2.1.2.
+     */
     fun igual(nombre: String, f: (Lado) -> Any?): Desenlace {
-        val oraculo = desenlace { f(DeLa212) }
+        val de212 = desenlace { f(DeLa212) }
+        val oraculo = if (de212 == Desenlace.Mal("CryptoFailure", KDF_OUT_OF_MEMORY_212)) Desenlace.Mal("CryptoFailure", KDF_OUT_OF_MEMORY) else de212
         val hoy = desenlace { f(Hoy) }
         if (oraculo != hoy) fail("$formato, $nombre: la 2.1.2 da ${corto(oraculo)} y hoy ${corto(hoy)}")
         cuenta.merge(if (oraculo is Desenlace.Mal) "${oraculo.clase}: ${oraculo.texto}" else BIEN, 1, Int::plus)
