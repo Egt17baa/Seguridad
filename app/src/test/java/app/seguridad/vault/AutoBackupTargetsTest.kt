@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.vault
 
+import app.seguridad.AppContainer
 import app.seguridad.crypto.KdfParams
+import app.seguridad.imports.IMPORT_COPY_MASTER_CHANGED
 import app.seguridad.settings.LegacyVaultSettings
 import app.seguridad.settings.SettingsStore
 import app.seguridad.settings.TargetRefusal
@@ -20,8 +22,14 @@ import app.seguridad.settings.withTarget
 import app.seguridad.settings.withTargetAdded
 import app.seguridad.settings.withTargetFolderChanged
 import app.seguridad.settings.withTargetRemoved
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -39,6 +47,7 @@ import java.io.File
 import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import kotlin.coroutines.CoroutineContext
 
 /**
  * 2.0, task 8 (design «Copias»): up to 3 targets per vault, each with its calendar and its own lists; A6, the rotation and
@@ -82,6 +91,8 @@ class AutoBackupTargetsTest {
         val created = mutableListOf<String>()
         /** Called at the first byte written (to cut the copy in the middle). */
         var onWrite: (() -> Unit)? = null
+        /** Called once a copy has its final name. */
+        var onRename: () -> Unit = {}
         /** Thrown by [create] (a folder that cannot be written); [tries] counts the attempts. */
         var failCreate: Exception? = null
         var tries = 0
@@ -113,6 +124,7 @@ class AutoBackupTargetsTest {
                     check(to !in files)
                     files[to] = files.remove(current)!!
                     current = to
+                    onRename()
                 }
 
                 override fun delete() {
@@ -135,7 +147,11 @@ class AutoBackupTargetsTest {
             lists = 0
         }
 
+        /** Thrown by [delete] (a folder that refuses). */
+        var failDelete: Exception? = null
+
         override fun delete(id: String) {
+            failDelete?.let { throw it }
             files.remove(id.removePrefix("doc:"))
         }
 
@@ -153,9 +169,14 @@ class AutoBackupTargetsTest {
         afterResult: suspend (AutoBackupResult) -> Unit = {},
         /** Round 5 (m-2): whether a write of the A6 request goes through (false: a full disk for that write). */
         a6Writes: (A6State) -> Boolean = { true },
+        /** Runs at each reading of the targets (3.0, task 3.3: settings that cannot be read). */
+        alLeer: () -> Unit = {},
     ) = AutoBackup(
         s,
-        targets = { settings.settings.value.vault(id).targets },
+        targets = {
+            alLeer()
+            settings.settings.value.vault(id).targets
+        },
         open = { folders[it] },
         scope = backgroundScope,
         now = { clock },
@@ -1904,5 +1925,241 @@ class AutoBackupTargetsTest {
         }
         assertTrue(settings.changeTargetFolder("a", "content://cuatro", "content://cinco"))
         assertTrue(settings.settings.value.vault("a").pastTargets.single { it.uri == "content://cuatro" }.replacePending)
+    }
+
+    /**
+     * R89-4: an import bumps the generation and then forgets the list of the vault it replaces. A copy begun in between reads the new
+     * generation with the old list, in whatever order. If the settings cannot be read after it, that old list is never
+     * written as the new vault's: a rotation of it would delete the copies of the vault of before.
+     */
+    @Test fun importarMientrasEmpiezaLaCopiaNoApuntaLasDeAntes() = runTest {
+        val uri = "content://uno"
+        for (fallo in listOf(OutOfMemoryError("test"), IllegalStateException("test"))) {
+            val que = fallo.javaClass.simpleName
+            var para = false
+            val parada = CompletableDeferred<Unit>()
+            val sigue = CompletableDeferred<Unit>()
+            settings.load()
+            val s = store("hueco-$que") {
+                if (para) {
+                    parada.complete(Unit)
+                    sigue.await()
+                }
+                settings.forgetAutoBackupCopiesForImport(que)
+            }
+            s.load()
+            s.create(masterA.toCharArray())
+            val folder = Folder()
+            var ilegibles = false
+            var alcanzado = 0
+            val a = auto(s, que, mapOf(uri to folder), alLeer = {
+                if (ilegibles) {
+                    alcanzado++
+                    throw fallo
+                }
+            })
+            settings.updateVault(que) { it.withTargetAdded(uri, BackupSchedule.ON_CHANGE, keep = 3) }
+            repeat(3) { i ->
+                clock += 60_000
+                s.upsert(note("$i"))
+                settle()
+            }
+            val deAntes = target(que, uri).copies
+            assertEquals(que, 3, deAntes.size)
+            val otra = opened("otra-$que", masterB)
+            val export = otra.exportText()!!
+            // The import stops between the two things, and the copy begins there.
+            para = true
+            val importa = backgroundScope.launch { s.importReplace(export, masterB.toCharArray()) }
+            runCurrent()
+            assertTrue(que, parada.isCompleted)
+            assertEquals("$que: not forgotten yet", deAntes, target(que, uri).copies)
+            clock += 60_000
+            a.request(uri)
+            settle()
+            assertEquals("$que: begun, and waiting for the vault", 3, folder.copies().size)
+            folder.onWrite = { ilegibles = true }
+            para = false
+            sigue.complete(Unit)
+            runCurrent()
+            ilegibles = false
+            assertTrue(que, importa.isCompleted)
+            assertTrue("$que: reached", alcanzado > 0)
+            val nueva = folder.copies().last()
+            assertEquals("$que: of the new vault", emptySet<String>(), titlesIn(folder.files.getValue(nueva), masterB))
+            assertEquals("$que: only the new one", listOf("doc:$nueva"), target(que, uri).copies)
+            // So the rotations of the new vault never delete them.
+            repeat(4) { i ->
+                clock += 60_000
+                s.upsert(note("n$i"))
+                settle()
+            }
+            assertTrue("$que: those of before stay", folder.copies().map { "doc:$it" }.containsAll(deAntes))
+        }
+    }
+
+    /**
+     * R89-6: as the one before, with an A6 request saved. Whatever reading of the settings fails, the request of the vault of before
+     * is never said to be done: nothing of it was deleted.
+     */
+    @Test fun importarMientrasEmpiezaLaCopiaNuncaDaPorHechaLaPeticionDeAntes() = runTest {
+        val uri = "content://uno"
+        var alcanzados = 0
+        for (n in 1..6) {
+            val id = "peticion-$n"
+            var para = false
+            val sigue = CompletableDeferred<Unit>()
+            settings.load()
+            val s = store(id) {
+                if (para) sigue.await()
+                settings.forgetAutoBackupCopiesForImport(id)
+            }
+            s.load()
+            s.create(masterA.toCharArray())
+            val folder = Folder()
+            var lecturas = -1
+            val resultados = ArrayList<AutoBackupResult>()
+            val a = auto(s, id, mapOf(uri to folder), afterResult = {
+                resultados += it
+                lecturas = -1 // Only the readings of the attempt.
+            }, alLeer = {
+                if (lecturas >= 0 && ++lecturas == n) {
+                    alcanzados++
+                    throw IllegalStateException("test")
+                }
+            })
+            settings.updateVault(id) { it.withTargetAdded(uri, BackupSchedule.ON_CHANGE, keep = 3) }
+            repeat(3) { i ->
+                clock += 60_000
+                s.upsert(note("$i"))
+                settle()
+            }
+            val deAntes = target(id, uri).copies
+            settings.updateVault(id) {
+                it.withAutoBackupResult(AutoBackupResult(uri, null, AUTO_BACKUP_REPLACE_WAITS, replaceRequested = true, replaceTargets = deAntes, request = "R"))
+            }
+            resultados.clear()
+            val export = opened("otra-$id", masterB).exportText()!!
+            para = true
+            backgroundScope.launch { s.importReplace(export, masterB.toCharArray()) }
+            runCurrent()
+            clock += 60_000
+            a.request(uri)
+            settle()
+            folder.onWrite = { lecturas = 0 }
+            para = false
+            sigue.complete(Unit)
+            runCurrent()
+            lecturas = -1
+            val r = resultados.first()
+            assertEquals("$n", clock, r.writtenAt)
+            assertFalse("$n: nothing was deleted", r.replaced)
+            assertEquals("$n", AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY, r.error)
+            assertTrue("$n", folder.copies().map { "doc:$it" }.containsAll(deAntes))
+            assertTrue("$n: none of before listed", target(id, uri).copies.none { it in deAntes })
+        }
+        assertTrue("reached: $alcanzados", alcanzados >= 4)
+    }
+
+    /** Runs in place; while [falla] is true, going to it runs out of memory. */
+    private class SinMemoria : CoroutineDispatcher() {
+        var falla = false
+        var veces = 0
+        override fun isDispatchNeeded(context: CoroutineContext): Boolean {
+            if (!falla) return false
+            veces++
+            throw OutOfMemoryError("test")
+        }
+        override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+    }
+
+    /**
+     * R89, M-1: no memory to save in the settings what was copied is as a full disk: the copy is there, the app is not closed,
+     * the copy before importing is good (one, whatever the folders), and the next one goes on.
+     */
+    @Test fun sinMemoriaAlApuntarEsComoElDiscoLleno() = runTest {
+        for (cuantas in 1..2) {
+            val fallos = ArrayList<Throwable>()
+            val io = SinMemoria()
+            val folders = (1..cuantas).associate { "content://f$it" to Folder() }
+            val c = AppContainer(
+                tmp.newFolder("app-$cuantas"), tmp.newFolder("cache-$cuantas"), appVersion = "test", backupFolder = { folders[it] },
+                appScope = CoroutineScope(backgroundScope.coroutineContext + CoroutineExceptionHandler { _, e -> fallos += e }),
+                settingsIo = io, vaultCompute = Dispatchers.Unconfined,
+            )
+            c.settings.load()
+            c.vault.load()
+            c.vault.create(masterA.toCharArray())
+            c.settings.updateVault(PRIMARY_VAULT_ID) { v -> folders.keys.fold(v) { acc, uri -> acc.withTargetAdded(uri, BackupSchedule.ON_CHANGE) } }
+            for (f in folders.values) f.onRename = { io.falla = true }
+            fun archivos(prefix: String) = folders.values.flatMap { it.files.keys }.filter { it.startsWith(prefix) }
+            val r = c.autoBackup.copyBeforeImport()
+            assertTrue("$cuantas: reached", io.veces > 0)
+            assertTrue("$cuantas: $r", r is CopyResult.Saved)
+            assertEquals("$cuantas: one copy", listOf((r as CopyResult.Saved).where), archivos(IMPORT_COPY_PREFIX))
+            // Each of the three that save.
+            fun alcanzado(que: String) {
+                assertTrue("$cuantas, $que: reached", io.veces > 0)
+                io.veces = 0
+            }
+            io.veces = 0
+            val antes = c.settings.settings.value
+            val uri = folders.keys.first()
+            c.recordAutoBackup(PRIMARY_VAULT_ID, c.vault, AutoBackupResult(uri, 1L, null, listOf("x")))
+            alcanzado("copy")
+            c.recordImportCopy(PRIMARY_VAULT_ID, c.vault, uri, "x", c.vault.generation)
+            alcanzado("import copy")
+            assertFalse("$cuantas: a request not saved is not made", c.recordA6(PRIMARY_VAULT_ID, A6State("R")))
+            alcanzado("request")
+            assertEquals(antes, c.settings.settings.value)
+            // The automatic ones, one change after another: each is made in every folder, and nothing gets out.
+            repeat(2) { n ->
+                val hechas = archivos(AUTO_BACKUP_PREFIX).size
+                io.falla = false
+                c.vault.upsert(note("$n"))
+                settle()
+                // The vault writes the copy on the real Dispatchers.IO.
+                val limite = System.nanoTime() + 20_000_000_000
+                while ((archivos(AUTO_BACKUP_PREFIX).count { !it.endsWith(".tmp") } < hechas + cuantas || io.veces == 0) && System.nanoTime() < limite) {
+                    Thread.sleep(5)
+                    runCurrent()
+                }
+                alcanzado("automatic $n")
+                assertTrue("$cuantas: $fallos", archivos(AUTO_BACKUP_PREFIX).size >= hechas + cuantas)
+            }
+            assertTrue("$cuantas: $fallos", fallos.isEmpty())
+        }
+    }
+
+    /** R89-1: whatever [AutoBackup]'s caller does, a copy before importing that cannot be listed for lack of memory is good. */
+    @Test fun sinMemoriaAlApuntarLaDeAntesDeImportar() = runTest {
+        for (cuantas in 1..2) for (caso in listOf("normal", "changed while listed", "changed while written")) {
+            val que = "$cuantas, $caso"
+            val s = opened("importar-$cuantas-${caso.replace(' ', '-')}", masterA)
+            val folders = (1..cuantas).associate { "content://f$it" to Folder() }
+            val dichas = ArrayList<String>()
+            var veces = 0
+            fun cambia() = kotlinx.coroutines.runBlocking { assertTrue(s.changeMaster(masterB.toCharArray())) }
+            if (caso == "changed while written") folders.values.forEach { it.onWrite = { cambia() }; it.failDelete = java.io.IOException("no") }
+            val a = AutoBackup(
+                s, targets = { folders.keys.map { BackupTargetSettings(it, 5, BackupSchedule.ON_CHANGE, lastAt = Long.MAX_VALUE) } }, open = { folders[it] },
+                scope = backgroundScope, now = { clock }, onResult = {}, zone = ZoneOffset.UTC,
+                onImportCopy = { _, _, _, _ ->
+                    if (veces++ == 0 && caso == "changed while listed") cambia()
+                    throw OutOfMemoryError("test")
+                },
+                onOldPasswordCopy = { _, id -> dichas += id },
+            )
+            val r = a.copyBeforeImport()
+            assertEquals("$que: reached", if (caso == "changed while listed") 2 else 1, veces)
+            assertEquals("$que: one copy", 1, folders.values.sumOf { it.files.size })
+            if (caso == "normal") {
+                assertEquals(que, CopyResult.Saved(folders.values.first().files.keys.single()), r)
+                assertTrue(que, dichas.isEmpty())
+            } else {
+                assertEquals(que, CopyResult.Failed(IMPORT_COPY_MASTER_CHANGED), r)
+                assertEquals("$que: told to the dialog", 1, dichas.size)
+            }
+        }
     }
 }

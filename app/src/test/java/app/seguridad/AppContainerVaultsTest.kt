@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad
 
+import app.seguridad.nucleo.Codigo
+import app.seguridad.nucleo.NucleoException
+import app.seguridad.nucleo.textoDeInterno
 import app.seguridad.settings.oneTarget
 import app.seguridad.settings.autoBackupUri
 import app.seguridad.core.writeTextAtomically
@@ -9,6 +12,7 @@ import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.FallaAlAvisar
 import app.seguridad.crypto.FallaAlEntrar
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
+import app.seguridad.crypto.KDF_OUT_OF_MEMORY
 import app.seguridad.nucleo.Sabido
 import app.seguridad.vault.AutoBackupResult
 import app.seguridad.vault.BackupSchedule
@@ -29,9 +33,11 @@ import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultState
 import app.seguridad.vault.VaultStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -59,6 +65,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import kotlin.coroutines.CoroutineContext
 
 /** 2.0, tarea 2: varias bóvedas en `AppContainer`, una abierta a la vez (foco de revisión 2). */
 class AppContainerVaultsTest {
@@ -1094,6 +1101,88 @@ class AppContainerVaultsTest {
             assertEquals("$fallo", VaultState.Locked, c.vault.state.value)
             assertEquals("$fallo: nobody left the app", LockReason.MANUAL, c.vault.lastLockReason)
         }
+    }
+
+    /**
+     * 3.0, task 3.3: imported and written, and then the core fails as it opens, or before its name is saved: what is said is that it
+     * is saved, never «No se ha cambiado nada».
+     */
+    @Test fun importarComoNuevaYaEscritaConUnFalloInternoDiceQueEstaGuardada() = runTest {
+        fun interno(): Nothing = throw NucleoException(Codigo.INTERNO)
+        for (paso in listOf("open", "name")) {
+            val root = tmp.newFolder("interno-$paso")
+            val c = AppContainer(root, File(root, "cache"), appVersion = "test", appScope = backgroundScope)
+            val copy = conCopia(c)
+            try {
+                if (paso == "open") {
+                    VaultCrypto.beforeDecode = { if (File(root, "vaults").walkTopDown().any { it.name == "vault.bin" }) interno() }
+                } else {
+                    VaultCrypto.beforeEncode = { if (c.activeVaultId != PRIMARY_VAULT_ID && c.vault.unlocked()) interno() }
+                }
+                val e = runCatching { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "Copia") }.exceptionOrNull()
+                assertTrue("$paso: $e", e is CryptoFailure)
+                assertEquals(paso, textoDeInterno(Sabido.GUARDADO), e!!.message)
+                assertEquals(paso, e.message, runCatching { copyRefusal { throw e } }.exceptionOrNull()!!.message)
+            } finally {
+                VaultCrypto.beforeDecode = {}
+                VaultCrypto.beforeEncode = {}
+            }
+            assertEquals(paso, 2, c.registry.vaults.value.size)
+        }
+    }
+
+    /**
+     * R89-3: imported and written, and its second derivation fails with a text of its own: it would invite to try again, which makes
+     * another vault, or blame the password. What is said is that it is saved. Only [VAULT_NO_MEMORY] stays: it says so already.
+     */
+    @Test fun importarComoNuevaYaEscritaNoInvitaARepetir() = runTest {
+        val casos = listOf(KDF_NO_MEMORY_NOW, KDF_OUT_OF_MEMORY, CryptoFailure().message!!).map { it to Sabido.GUARDADO.frase } + (VAULT_NO_MEMORY to VAULT_NO_MEMORY)
+        for ((n, caso) in casos.withIndex()) {
+            val (texto, dicho) = caso
+            val root = tmp.newFolder("derivacion-$n")
+            lateinit var c: AppContainer
+            var alcanzado = false
+            // The first thing that goes to compute once the new vault is the active one is that derivation.
+            val compute = object : CoroutineDispatcher() {
+                override fun isDispatchNeeded(context: CoroutineContext): Boolean {
+                    if (alcanzado || c.activeVaultId == PRIMARY_VAULT_ID) return false
+                    alcanzado = true
+                    throw CryptoFailure(texto)
+                }
+                override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+            }
+            c = AppContainer(root, File(root, "cache"), appVersion = "test", appScope = backgroundScope, vaultCompute = compute)
+            val copy = conCopia(c)
+            val e = runCatching { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "") }.exceptionOrNull()
+            assertTrue("$texto: reached", alcanzado)
+            assertTrue("$texto: $e", e is CryptoFailure)
+            assertEquals(texto, dicho, e!!.message)
+            assertEquals("$texto: only one new vault", 2, c.registry.vaults.value.size)
+            assertEquals(texto, VaultState.Locked, c.vault.state.value)
+            c.vault.unlock(masterA.toCharArray())
+            assertTrue(texto, c.vault.data().entries.any { it.id == "n1" })
+        }
+    }
+
+    /** 3.0, task 3.3: the core fails in the middle of the write: it is not known, so it stays on the list and that is what is said. */
+    @Test fun importarComoNuevaConUnFalloInternoEnLaDudaLoDice() = runTest {
+        var alcanzado = false
+        val c = AppContainer(
+            tmp.root, cache, appVersion = "test", appScope = backgroundScope,
+            vaultWriteFile = { f, text ->
+                if (esDeUnaNueva(f)) {
+                    alcanzado = true
+                    throw NucleoException(Codigo.INTERNO)
+                }
+                f.writeTextAtomically(text)
+            },
+        )
+        val copy = conCopia(c)
+        val e = runCatching { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "") }.exceptionOrNull()
+        assertTrue("reached", alcanzado)
+        assertTrue("$e", e is CryptoFailure)
+        assertEquals(textoDeInterno(Sabido.NO_SE_SABE), e!!.message)
+        assertEquals("on the list", 2, c.registry.vaults.value.size)
     }
 
     /** R88, C2: open already, the app was left, and there is no memory even to begin undoing: it is locked all the same. */

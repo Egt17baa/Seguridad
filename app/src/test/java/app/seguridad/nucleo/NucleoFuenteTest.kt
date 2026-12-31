@@ -917,6 +917,22 @@ class NucleoFuenteTest {
         assertTrue("the screen chooses its text from the load and this device's ABIs", "textoSinNucleo(Nucleo.estado(), Build.SUPPORTED_ABIS.toList())" in pantalla)
     }
 
+    /** Task 3.3 (N-3): the sentence of a failure of the core goes always with what is known, and only where that is known. */
+    @Test
+    fun nucleoInternoSoloEnSusSitios() {
+        val main = repoFile("app/src/main/java/app/seguridad")
+        fun usan(nombre: String) = main.walk().filter { it.isFile && it.extension == "kt" }
+            .filter { Regex("""\b$nombre\b""").containsMatchIn(CryptoInventarioTest.SinComentarios(it.readText()).leer()) }
+            .map { it.relativeTo(main).invariantSeparatorsPath }.toSet()
+        assertEquals("never alone", setOf("nucleo/NucleoTexts.kt"), usan("NUCLEO_INTERNO"))
+        assertEquals(setOf("nucleo/NucleoTexts.kt", "vault/VaultStore.kt", "imports/ImportFlow.kt", "AppContainer.kt"), usan("textoDeInterno"))
+        // The copy is known to be made only in the flow that made it.
+        assertEquals(setOf("nucleo/NucleoTexts.kt", "imports/ImportFlow.kt"), usan("COPIA_HECHA_SIN_IMPORTAR"))
+        for (s in Sabido.entries) {
+            assertEquals("Algo ha fallado dentro de la app y no se ha terminado lo que estabas haciendo. ${s.frase}", textoDeInterno(s))
+        }
+    }
+
     /**
      * §6 of abogado-1.8-textos.md: the texts are long warnings, so they are read whole on a small or turned screen and with
      * large letters: the text scrolls, inside the system's bars, and nothing cuts it.

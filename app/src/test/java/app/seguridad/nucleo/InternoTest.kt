@@ -2,6 +2,37 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.nucleo
 
+import java.time.ZoneOffset
+import java.io.OutputStream
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
+import app.seguridad.settings.withResult
+import app.seguridad.imports.planImport
+import app.seguridad.imports.importedEntry
+import app.seguridad.imports.MergePlan
+import app.seguridad.imports.ImportedItem
+import app.seguridad.imports.ImportRead
+import app.seguridad.imports.ImportOutcome
+import app.seguridad.imports.ImportFormat
+import app.seguridad.imports.ImportFlow
+import app.seguridad.imports.IMPORT_COPY_FAILED
+import app.seguridad.imports.DuplicateChoice
+import app.seguridad.vault.a6PartialText
+import app.seguridad.vault.BackupTargetSettings
+import app.seguridad.vault.BackupTarget
+import app.seguridad.vault.BackupSchedule
+import app.seguridad.vault.BackupFile
+import app.seguridad.vault.BackupEntry
+import app.seguridad.vault.AutoBackupResult
+import app.seguridad.vault.AutoBackup
+import app.seguridad.vault.AUTO_BACKUP_REPLACE_WAITS
+import app.seguridad.vault.AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY
+import app.seguridad.vault.AUTO_BACKUP_OLD_NOT_DELETED
+import app.seguridad.vault.AUTO_BACKUP_FAILED
+import app.seguridad.vault.AUTO_BACKUP_DEBOUNCE_MS
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.crypto.KdfParams
@@ -17,7 +48,9 @@ import app.seguridad.vault.COPY_NO_MEMORY
 import app.seguridad.vault.AttachmentStore
 import app.seguridad.vault.EntryType
 import app.seguridad.vault.ReplacePrepared
+import app.seguridad.vault.CopyReadStep
 import app.seguridad.vault.VaultCrypto
+import app.seguridad.vault.beforeCopyRead
 import app.seguridad.vault.VaultData
 import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultFile
@@ -54,6 +87,7 @@ import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
  * core ([Codigo.INTERNO]) is never told as data that is damaged, and it leaves no key and no state that is not true. The
  * core fails for real: with its state set to «not loaded», each call of the facade throws that code.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class InternoTest {
     @get:Rule val tmp = TemporaryFolder()
 
@@ -68,6 +102,7 @@ class InternoTest {
         // Not null: the load is one attempt per process (NucleoCargaTest), and rompe() has checked that it is this.
         if (Nucleo.estado() == EstadoDelNucleo.NO_CARGA) estado.set(null, EstadoDelNucleo.LISTO)
         VaultCrypto.beforeDecode = {}
+        beforeCopyRead = {}
     }
 
     private fun assertInterno(que: String, f: () -> Unit) =
@@ -720,6 +755,348 @@ class InternoTest {
             val capta = Capta { throw fallo }
             assertThrows(fallo.javaClass) { VaultCrypto.changeMaster(file, dek, "otra-maestra-de-prueba".toCharArray(), 0, KdfParams(1024, 1, 1), capta) }
             assertArrayEquals("$fallo", ByteArray(32), capta.clave)
+        }
+    }
+
+    // ---- Task 3.3 (N-3): what is said when the core fails half way through something of several steps ----
+
+    private fun interno(): Nothing = throw NucleoException(Codigo.INTERNO)
+
+    /** A folder in memory; the call number `en` of the step `falla` (create, write, half, list, delete) is a failure of the core. */
+    private class Carpeta : BackupTarget {
+        val archivos = LinkedHashMap<String, ByteArray>()
+        var falla: String? = null
+        var en = 1
+
+        /** Runs as the copy gets its name: it is complete from there on. */
+        var alAcabar: () -> Unit = {}
+
+        private fun paso(cual: String) {
+            if (cual == falla && --en == 0) throw NucleoException(Codigo.INTERNO)
+        }
+
+        override suspend fun create(name: String): BackupFile {
+            paso("create")
+            archivos[name] = ByteArray(0)
+            return object : BackupFile {
+                var nombre = name
+                override val id get() = nombre
+                override suspend fun write(writer: suspend (OutputStream) -> Unit) {
+                    paso("write")
+                    writer(object : OutputStream() {
+                        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+                        override fun write(b: ByteArray, off: Int, len: Int) {
+                            archivos[nombre] = archivos.getValue(nombre) + b.copyOfRange(off, off + len)
+                            paso("half")
+                        }
+                    })
+                }
+                override fun rename(to: String) {
+                    archivos[to] = archivos.remove(nombre)!!
+                    nombre = to
+                    alAcabar()
+                }
+                override fun delete() {
+                    archivos.remove(nombre)
+                }
+            }
+        }
+
+        override fun list(prefix: String): List<BackupEntry> {
+            paso("list")
+            return archivos.keys.filter { it.startsWith(prefix) }.map { BackupEntry(it, it) }
+        }
+
+        override fun delete(id: String) {
+            paso("delete")
+            archivos.remove(id)
+        }
+    }
+
+    /** The automatic copies of [s] to [carpetas], with what Ajustes keeps of each result. */
+    private class Copias(scope: CoroutineScope, s: VaultStore, private val carpetas: Map<String, Carpeta>) {
+        var reloj = System.currentTimeMillis() + 3_600_000
+
+        /** With a copy later than any change, so opening the vault makes none by itself. */
+        var destinos = carpetas.keys.map { BackupTargetSettings(it, 5, BackupSchedule.ON_CHANGE, lastAt = reloj) }
+        val dichos = ArrayList<AutoBackupResult>()
+
+        /** The next reading of Ajustes fails. */
+        var noSeLee = false
+        val auto = AutoBackup(
+            s,
+            targets = {
+                if (noSeLee) {
+                    noSeLee = false
+                    throw NucleoException(Codigo.INTERNO)
+                }
+                destinos
+            },
+            open = { carpetas[it] }, scope = scope, now = { reloj },
+            onResult = { r ->
+                dichos += r
+                destinos = destinos.map { if (it.uri == r.folder) it.withResult(r, s.generation) else it }
+            },
+            zone = ZoneOffset.UTC,
+        )
+    }
+
+    private suspend fun TestScope.unaCopia(c: Copias) {
+        runCurrent()
+        c.reloj += 60_000
+        for (t in c.destinos) c.auto.request(t.uri)
+        advanceTimeBy(AUTO_BACKUP_DEBOUNCE_MS + 1)
+        runCurrent()
+    }
+
+    private fun nota(id: String) = VaultEntry(id, EntryType.NOTE, "Nota $id", createdAt = 0, updatedAt = 0)
+
+    private suspend fun planDeOtraApp(s: VaultStore): MergePlan = s.planImport(
+        ImportRead(ImportFormat.OTPAUTH, listOf(ImportedItem(0, importedEntry(EntryType.NOTE, "Otra", notes = "u"), emptyList())), emptyList(), 0),
+    )!!
+
+    /** «Importar de otra app»: the copy before, and then the save. */
+    @Test fun copiaDeAntesDeImportar() = runTest {
+        val casos = mapOf(
+            "create" to null, "write" to null, "half" to null, "list" to null,
+            "the core, after the copy" to Sabido.COPIA_HECHA_SIN_IMPORTAR,
+            "writing the vault" to Sabido.NO_SE_SABE, "the vault written, on the way back" to Sabido.NO_SE_SABE,
+            "opening what was saved" to Sabido.GUARDADO,
+        )
+        for ((paso, sabido) in casos) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            var falla = ""
+            val s = store(
+                writeFile = { f, t ->
+                    if (falla == "writing the vault") interno()
+                    f.writeText(t)
+                    if (falla == "the vault written, on the way back") interno()
+                },
+                onClockSeen = { if (falla == "opening what was saved") interno() },
+            )
+            s.load()
+            s.create(maestra)
+            val plan = planDeOtraApp(s)
+            val antes = boveda.readBytes()
+            val carpeta = Carpeta().also { it.falla = paso }
+            val c = Copias(backgroundScope, s, mapOf("a" to carpeta))
+            val r = ImportFlow(
+                copy = { c.auto.copyBeforeImport()!! },
+                apply = {
+                    falla = paso
+                    if (paso == "the core, after the copy") rompe()
+                    s.applyImport(plan, DuplicateChoice.SKIP, emptyMap())
+                },
+            ).confirm()
+            falla = ""
+            arregla()
+            if (sabido == null) {
+                assertEquals(paso, ImportOutcome.CopyFailed(IMPORT_COPY_FAILED), r)
+                assertEquals("$paso: no cut copy", emptySet<String>(), carpeta.archivos.keys)
+            } else {
+                assertEquals(paso, ImportOutcome.SaveFailed(carpeta.archivos.keys.single(), textoDeInterno(sabido)), r)
+            }
+            if (sabido == null || sabido == Sabido.COPIA_HECHA_SIN_IMPORTAR) assertArrayEquals(paso, antes, boveda.readBytes())
+            // What it says is so: another start reads the vault, with the import or without it.
+            if (sabido != Sabido.NO_SE_SABE) {
+                val otra = store().also { it.load(); it.unlock(maestra) }
+                assertEquals(paso, if (sabido == Sabido.GUARDADO) 1 else 0, (otra.state.value as VaultState.Unlocked).entries.size)
+            }
+        }
+    }
+
+    /** An automatic copy: before it is whole there is none; after, it is on the list, with its time. */
+    @Test fun copiasAutomaticas() = runTest {
+        for ((paso, en) in listOf("create" to 1, "write" to 1, "half" to 1, "list" to 1, "list" to 2, "settings" to 1)) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val s = store().also { it.load(); it.create(maestra) }
+            val carpeta = Carpeta()
+            val c = Copias(backgroundScope, s, mapOf("a" to carpeta))
+            carpeta.falla = paso
+            carpeta.en = en
+            if (paso == "settings") carpeta.alAcabar = { c.noSeLee = true }
+            unaCopia(c)
+            val dicho = c.dichos.single()
+            if (en == 2 || paso == "settings") {
+                assertEquals("$paso $en", AUTO_BACKUP_OLD_NOT_DELETED, dicho.error)
+                assertEquals("$paso $en", c.reloj, c.destinos.single().lastAt)
+                assertEquals("$paso $en", listOf(carpeta.archivos.keys.single()), c.destinos.single().copies)
+            } else {
+                assertEquals("$paso $en", AUTO_BACKUP_FAILED, dicho.error)
+                assertEquals("$paso $en", null, dicho.writtenAt)
+                assertEquals("$paso $en", emptySet<String>(), carpeta.archivos.keys)
+            }
+        }
+    }
+
+    /** A6, with the texts of today: they already say what is left. */
+    @Test fun reemplazoTrasCambiarLaMaestra() = runTest {
+        for (guardada in listOf(true, false)) {
+            for (paso in listOf("create", "write", "half", "delete", "settings")) {
+                val caso = "$paso, request saved: $guardada"
+                tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+                val s = store().also { it.load(); it.create(maestra) }
+                val carpeta = Carpeta()
+                val c = Copias(backgroundScope, s, mapOf("a" to carpeta))
+                unaCopia(c)
+                val vieja = c.destinos.single().copies.single()
+                assertTrue(s.changeMaster(otraMaestra))
+                runCurrent()
+                c.reloj += 60_000
+                fun arma() {
+                    carpeta.falla = paso
+                    if (paso == "settings") carpeta.alAcabar = { c.noSeLee = true }
+                }
+                if (guardada) {
+                    assertEquals(AUTO_BACKUP_REPLACE_WAITS, c.auto.replaceOldCopies(listOf(vieja)).error)
+                    arma()
+                    s.unlock(otraMaestra)
+                    runCurrent()
+                } else {
+                    s.unlock(otraMaestra)
+                    runCurrent()
+                    arma()
+                    c.auto.replaceOldCopies(listOf(vieja))
+                }
+                val hecha = paso == "delete" || paso == "settings"
+                val texto = when {
+                    !hecha -> AUTO_BACKUP_FAILED
+                    guardada -> AUTO_BACKUP_OLD_NOT_DELETED
+                    else -> AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY
+                }
+                val dicho = c.dichos.last()
+                assertEquals(caso, texto, dicho.error)
+                assertFalse(caso, dicho.replaced)
+                assertTrue("$caso: the old one stays", vieja in carpeta.archivos)
+                val lista = c.destinos.single().copies
+                assertTrue("$caso: and on the list", vieja in lista)
+                assertEquals("$caso: a copy more, listed", if (hecha) 2 else 1, lista.size)
+                assertEquals(caso, lista.toSet(), carpeta.archivos.keys)
+                assertEquals(caso, guardada, c.destinos.single().replacePending)
+                if (guardada) assertTrue(caso, c.auto.replaceOutcome.value!!.text!!.startsWith(texto))
+            }
+        }
+    }
+
+    /** A6 with two folders: one replaced and the other not. */
+    @Test fun reemplazoEnVariasCarpetasConUnaHecha() = runTest {
+        val s = store().also { it.load(); it.create(maestra) }
+        val (una, otra) = Carpeta() to Carpeta()
+        val c = Copias(backgroundScope, s, mapOf("a" to una, "b" to otra))
+        unaCopia(c)
+        val viejas = c.destinos.flatMap { it.copies }.distinct()
+        assertTrue(s.changeMaster(otraMaestra))
+        runCurrent()
+        c.reloj += 60_000
+        assertEquals(AUTO_BACKUP_REPLACE_WAITS, c.auto.replaceOldCopies(viejas).error)
+        otra.falla = "delete"
+        s.unlock(otraMaestra)
+        runCurrent()
+        assertEquals(1, una.archivos.size)
+        assertEquals(2, otra.archivos.size)
+        val dicho = c.auto.replaceOutcome.value!!
+        assertFalse(dicho.replaced)
+        assertEquals(AUTO_BACKUP_OLD_NOT_DELETED + "\n" + a6PartialText(1, 2), dicho.text)
+    }
+
+    /** The Abogado, §5: the copy before importing is said to be made only when it ended, never when it only began. */
+    @Test fun unaCopiaAMediasNoEstaHecha() = runTest {
+        val s = store().also { it.load(); it.create(maestra) }
+        val plan = planDeOtraApp(s)
+        val antes = boveda.readBytes()
+        for (en in 1..3) { // Cut after each of its first pieces.
+            val carpeta = Carpeta().also { it.falla = "half"; it.en = en }
+            var guardados = 0
+            val r = ImportFlow(
+                copy = { Copias(backgroundScope, s, mapOf("a" to carpeta)).auto.copyBeforeImport()!! },
+                apply = { guardados++; s.applyImport(plan, DuplicateChoice.SKIP, emptyMap()) },
+            ).confirm()
+            assertEquals("the cut was reached", 0, carpeta.en)
+            val texto = (r as ImportOutcome.CopyFailed).message
+            assertFalse(texto, "está hecha" in texto)
+            assertEquals(0, guardados)
+            assertEquals(emptySet<String>(), carpeta.archivos.keys)
+        }
+        assertArrayEquals(antes, boveda.readBytes())
+        // And no copy, no «sí está hecha», whatever the copy itself said.
+        val r = ImportFlow(copy = { throw CryptoFailure(textoDeInterno(Sabido.NADA_CAMBIADO)) }, apply = { error("never") }).confirm()
+        assertEquals(ImportOutcome.CopyFailed(IMPORT_COPY_FAILED), r)
+    }
+
+    /** The Abogado, §5: «sí está guardado» only when the save was confirmed; in doubt, that it is not known. */
+    @Test fun sinConfirmarNoDiceGuardado() = runTest {
+        val copia = otraCopia()
+        val export = otraCopia(conAdjunto = false).decodeToString()
+        val cambios = mapOf<String, suspend (VaultStore) -> Unit>(
+            "upsert" to { it.upsert(nota("x")) },
+            "changeMaster" to { it.changeMaster(otraMaestra) },
+            "import a .sgbak" to { it.importReplace(ByteArrayInputStream(copia), otraMaestra) },
+            "import an export" to { it.importReplace(export, otraMaestra) },
+        )
+        for ((que, cambia) in cambios) {
+            for ((paso, sabido) in listOf(
+                "the core" to Sabido.NADA_CAMBIADO, "writing" to Sabido.NO_SE_SABE, "written" to Sabido.NO_SE_SABE, "opening" to Sabido.GUARDADO,
+            )) {
+                if (que == "changeMaster" && paso == "opening") continue // It locks: nothing opens after its save.
+                val caso = "$que, $paso"
+                tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+                var falla = ""
+                val s = store(
+                    writeFile = { f, t ->
+                        if (falla == "writing") interno()
+                        f.writeText(t)
+                        if (falla == "written") interno()
+                    },
+                    onClockSeen = { if (falla == "opening") interno() },
+                )
+                s.conSuNota()
+                val antes = boveda.readBytes()
+                falla = paso
+                if (paso == "the core") rompe()
+                val r = runCatching { cambia(s) }
+                falla = ""
+                arregla()
+                assertDice(textoDeInterno(sabido), Result.failure<Unit>(r.exceptionOrNull() ?: AssertionError(caso)))
+                if (paso == "the core" || paso == "writing") assertArrayEquals(caso, antes, boveda.readBytes())
+                if (sabido == Sabido.GUARDADO) assertFalse(caso, antes.contentEquals(boveda.readBytes()))
+            }
+        }
+    }
+
+    /** Only [Codigo.INTERNO] is a failure inside the core: any other code goes on as it is. */
+    @Test fun otroCodigoNoEsUnFalloInterno() = runTest {
+        var falla = false
+        val s = store(writeFile = { f, t -> if (falla) throw NucleoException(Codigo.DEMASIADO_GRANDE) else f.writeText(t) })
+        s.load()
+        s.create(maestra)
+        falla = true
+        val e = runCatching { s.upsert(nota("x")) }.exceptionOrNull()
+        assertEquals(Codigo.DEMASIADO_GRANDE, (e as? NucleoException)?.codigo)
+    }
+
+    /** R89, minor 1: the core fails while the copy is read, before anything of the vault is touched: nothing has changed. */
+    @Test fun importarConUnFalloInternoAlLeerLaCopiaNoCambiaNada() = runTest {
+        val copia = otraCopia()
+        val s = store()
+        s.conSuNota()
+        val disco = boveda.readBytes()
+        for (paso in listOf(CopyReadStep.READ, CopyReadStep.DECODE_FILE)) {
+            var alcanzado = false
+            beforeCopyRead = {
+                if (it == paso) {
+                    alcanzado = true
+                    throw NucleoException(Codigo.INTERNO)
+                }
+            }
+            assertDice(textoDeInterno(Sabido.NADA_CAMBIADO), runCatching { s.importReplace(ByteArrayInputStream(copia), otraMaestra) })
+            assertTrue("$paso: reached", alcanzado)
+            if (paso == CopyReadStep.DECODE_FILE) {
+                alcanzado = false
+                assertDice(textoDeInterno(Sabido.NADA_CAMBIADO), runCatching { s.importReplace(String(disco), maestra) })
+                assertTrue("text: reached", alcanzado)
+            }
+            assertArrayEquals(disco, boveda.readBytes())
+            assertTrue(s.state.value is VaultState.Unlocked)
         }
     }
 }
