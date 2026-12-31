@@ -155,3 +155,16 @@ Una pasada por API, con el APK de hoy y sin la propiedad de las reservas. Los se
 - **No es cosa de Android 16:** en Android 13 la copia de Java está en el mismo paso y desaparece después, antes del volcado final.
 - **El contenedor no vale por la CI:** en él, ese paso da 1 copia en Java, no 21. Las 30 pasadas sin reservas, de más arriba, se hicieron en el contenedor y no demuestran que en la CI no salga.
 - **La copia de «1 de cada 10»** pasa de «sin explicar» a «explicación probable, sin probar»: también le faltaba el principio.
+
+### R79: sin reservas en la app, y dos volcados de Java (27-12-2026)
+
+La propiedad está ya en `core/Json.kt`. Tres pasadas seguidas de `canario.sh … 3`, en Android 13, sin KVM y en el contenedor. **Aquí la copia de Java casi no salía ni con reservas: la prueba que cuenta es la de la CI.**
+
+| Volcado de Java | Nunca mostrado y claves | Lo demás, que no se juzga |
+|---|---|---|
+| Tras abrir y bloquear sin más | 0, 3 de 3 | 0 |
+| Al final, con la bóveda bloqueada | 0, 3 de 3 | 8 copias de lo mostrado |
+
+- `java` da BIEN 3 de 3, y también los seis exigidos. `bloqueada` sigue en rojo por la copia nativa de abrir y la clave de los datos en las pilas.
+- El volcado de más no cambia lo que se ve después: tras abrir hay de 23 a 46 copias nativas, dentro de lo de otras tandas (de 0 a 46). Sí se leen unos 14 MiB más en cada barrido.
+- **Tiempo:** De 302 a 388 s por pasada en el contenedor, con otras tareas compilando. En la CI, sin medir con el volcado de más.

@@ -4,6 +4,46 @@
 
 **Sobre la app de hoy, lo más importante:** abrir la bóveda deja una copia entera de ella, en UTF-16, en la memoria nativa. Tras abrir y bloquear sin más, sigue ahí en 5 de 10 pasadas (§4).
 
+## 0 quinquies. Sin las reservas del JSON, y cinco pasadas (R79, §3)
+
+| Qué | Dónde |
+|---|---|
+| La propiedad a `"0"`, antes de crear `appJson`. No borra nada: deja los búferes al recolector | `app/src/main/java/app/seguridad/core/Json.kt` |
+| El tope, en un cargador de clases aparte y con su control (sin `appJson`, la biblioteca sí guarda), y la guarda: solo `appJson` escribe JSON en `app/src/main` | `app/src/test/java/app/seguridad/core/JsonTest.kt` |
+| El recorrido falla si el tope no es 0, y el guion si no consta | `Juicio.kt`, `sinReservas`; `canario.sh` |
+| Un volcado más, tras el barrido de «abrir y bloquear sin más». `java` junta los dos | `Recorrido.kt`; `Juicio.kt`, `sobraEnJava` |
+| `canario.sh <apk> [pasadas]`: una por defecto y cinco en la CI. Las hace todas, instala en cada una y sale en rojo si alguna lo está | `scripts/emulador/canario.sh`, `.github/workflows/build-apk.yml` |
+| Fuera `SinReservas`, su proveedor, su test y `CANARIO_SIN_RESERVAS` | |
+
+- **`java` sigue informativo.** Pasa a `exige` en otro *commit*, cuando la CI dé 5 de 5 en las dos API. Al final, el guion dice en cuántas ha dado BIEN.
+- **La importación lee con el `Json` de la biblioteca,** no con `appJson` (`ImportJson.kt`, `ImportKdf.kt`). Solo lee, y la guarda no le deja escribir.
+- **Los dos volcados los juzgan `java` y `claves-java`** (B-1 de la revisión; en la primera versión, solo `java`).
+
+**En rojo:** el tope, sin la propiedad; la guarda, con un `Json` propio en `VaultLimits.kt`; `JuicioTest`, mirando solo el último volcado y aceptando cualquier tope; `WorkflowHardeningTest`, sin las cinco pasadas y con el guion que no se para en un fallo. El guion, además, con un `adb` de mentira: ocho casos, con un fallo en medio, sin poder instalar, con un volcado olvidado, sin la línea de las reservas y con un número que no vale.
+
+| Orden | Resultado |
+|---|---|
+| `:app:testCanarioUnitTest` | 15 tests, 0 fallos |
+| `:app:testDebugUnitTest`, dirigidos | 1 043 tests, 0 fallos |
+| `./gradlew -p jvm-check test`, entero | 3 339 tests, 0 fallos |
+| `:app:lintDebug`, `checkLicense`, `checkCrateLicenses`, `checkAssets`, `scripts/check-cabeceras.sh` | Bien |
+
+`nucleo/` no cambia. **Registro:** `r79-android13.txt`, con las tres pasadas.
+
+**Los arreglos de su revisión:**
+
+| Punto | Qué se ha hecho |
+|---|---|
+| B-1 | `claves-java` junta los dos volcados: `sobraEnJava`, con `CLAVES_EN_JAVA` |
+| B-2 | `canario.sh` ya no llama esperado a un `java` en MAL: avisa de que vuelve al director. Sigue informativo |
+| B-3 | La guarda de `JsonTest` reconoce textos y comentarios con una sola expresión y no vacía los que llevan `${`. Llega a un nivel de textos o llaves dentro de la plantilla |
+| I-1 | El guion falla si falta alguno de los dos volcados |
+| I-2 | Una pasada en rojo no cuenta en «BIEN en N de 5», y se dice |
+
+En rojo antes: el de `"image/*"` y el de la plantilla, cada uno por su lado, con la forma anterior de quitar textos y comentarios; `JuicioTest`, mirando solo el último volcado y sin mirar las claves; y `WorkflowHardeningTest`, con el volcado que falta solo dicho. El guion, otra vez con el `adb` de mentira, en cinco tandas. **No se ha repetido el emulador:** `Recorrido.kt` compila en el APK de la variante. Dirigidos: `:app:testCanarioUnitTest`, 15 tests, y `:app:testDebugUnitTest`, 831, 0 fallos en los dos; `check-cabeceras.sh`, bien.
+
+**Textos para el Abogado Digital:** ninguno nuevo.
+
 ## 0 quater. La copia del portapapeles (R76, punto 2)
 
 **Resultado:** en Android 13 el control pasa 3 de 3, y la copia real ha salido en la tercera pasada con su marca, también tras bloquear. Las cifras, en `medidas-parte-3.md`. **Falta Android 16,** que lo da la CI.

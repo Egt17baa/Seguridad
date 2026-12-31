@@ -15,7 +15,6 @@ Unidas y subidas: 3.1, 3.4, 3.5, 3.7, 3.8 y 3.9. En la pausa del 27-12-2026 qued
 
 | Tarea | Árbol y rama aquí | Copia | Qué falta |
 |---|---|---|---|
-| R79 y R81 (memoria del JSON y copias en Android 13) | `clavero-bloque`, `local/bloque-3` (`01d2f2e2`) | `pausa/android-13-y-memoria` | `jvm-check` entero y los tests de `canario` y `pruebaAbort`; unir, subir y CI #219 |
 | 3.2 (sin memoria, un texto y no un cierre) | `clavero-parte-3`, `local/parte-3-k` (`1e12bdd4`, y el informe sin *commit*) | `pausa/3.2` | Repetir su `jvm-check` y su revisión; luego 3.3 y 3.3 bis (R84, R85) |
 | 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` (`9bb8794f`, y cuatro archivos) | `pausa/3.6` | Las cuatro copias en Android 16, la rota con tres adjuntos, el paso 2 bis y las medidas; luego 3.6 bis (R82, R83, R85) |
 | 3.10 (límites, historial y papelera) | `clavero-parte-3r`, `local/parte-3-r` (`63556bec`, y cinco archivos) | `pausa/3.10` | Acabar B-1 y B-2 de `tarea-3.10-revision.md`, y R86; luego 3.11, 3.12 y 3.13 |
@@ -26,8 +25,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 - **CI #218, `emulador-canario` en Android 13, en rojo:** la pantalla de la prueba no se dibuja en 60 s y no llega a medir. Hipótesis sin comprobar: si Android rehace la actividad, el hilo del recorrido pinta en la antigua. Se busca la causa; ni se sube el tiempo ni se repite hasta que salga verde.
 - **Importar copias v2 y v3 (R87, `director-r87-importar.md`):** se recorta con `pasar_a_version_4` y nunca se rechaza por un límite; `ajustar`, solo al guardar un cambio. Va en un *commit* propio de la 3.10, y la 3.11 no empieza sin él. Por aclarar antes de la 3.11: quién porta `sortedForShow`.
-- **R81:** la 2.x escribe copias con adjuntos dañadas en Android 13. El arreglo está hecho y revisado, sin unir.
-- **R79:** la prueba `java` pasa a obligatoria con 5 de 5 en las dos API; antes de la 3.13.
+- **R79 y R81, unidos el 31-12-2026:** falta verlos en los emuladores de la CI #219. La prueba `java`, obligatoria con 5 de 5 en las dos API antes de la 3.13.
 - **R72:** el JDK, fijado en 21.0.13.1+2. Antes de la etiqueta, el informe final de Adoptium, la firma GPG y el APK idéntico con otro JDK.
 - Los riesgos con nombre, en el plan general, «Pendientes para la parte …», y en el registro.
 
@@ -47,7 +45,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 ## Cómo se trabaja en la 3.0
 
 - Nada se une sin `./gradlew -p jvm-check test` entero en verde sobre el árbol unido (R42-5) y, si toca Rust, las comprobaciones de `nucleo-rust.md`.
-- La CI se lanza a mano y cada número se apunta en el registro (la última, #218).
+- La CI se lanza a mano y cada número se apunta en el registro (la última, #219).
 - Un arreglo urgente sale de la etiqueta `v2.1.3`; ese nombre no admite otra *release*. Si `main` lo recibe, se fusiona `main` en la rama el mismo día.
 - «Pendientes para la parte …», del plan general, es puerta del cierre de cada parte.
 - Los hashes de documentos anteriores al 10-11-2026 son del historial previo a la reescritura.
@@ -57,7 +55,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 ## Siguientes pasos
 
 1. La causa del rojo del canario en Android 13.
-2. La batería de `local/bloque-3`; unir, subir y CI #219.
+2. Leer la CI #219.
 3. Los arreglos de la 3.10 y unirla; empezar la 3.11.
 4. Acabar la 3.2 y la 3.6, y revisarlas.
 

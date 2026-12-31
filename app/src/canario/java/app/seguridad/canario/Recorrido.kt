@@ -82,6 +82,9 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         bloqueada += sobraBloqueada("tras añadir", paso("bloquear") { runBlocking { bloquear() } })
         // Lo siguiente reutiliza la memoria que deja abrir, y lo taparía: aquí no hay nada en medio, ni un barrido.
         bloqueada += sobraBloqueada("tras solo abrir", paso("abrir y bloquear sin más") { runBlocking { abrir(); bloquear() } })
+        // Y se mira aquí también el montón de Java: el volcado del final puede perdérselo (R79 del director).
+        val javaAlAbrir = volcado()
+        salida += lineas("El volcado de Java, tras abrir y bloquear sin más", javaAlAbrir)
         paso("abrir") { runBlocking { abrir() } }
         paso("buscar") { runBlocking { buscar() } }
         paso("abrir la ficha") { runBlocking { ficha() } }
@@ -94,12 +97,14 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         bloqueada += testigosSinRastro(ultimo)
         val java = volcado()
         salida += lineas("El volcado de Java, con la bóveda bloqueada", java)
-        controles(java, bloqueada)
+        // Con la app ya usada, la biblioteca ha leído el tope hace rato.
+        salida += sinReservas(topeDeLasReservas())
+        controles(javaAlAbrir, java, bloqueada)
         return salida
     }
 
     /** Los veredictos. Primero los que hacen que los demás valgan: que estén todas las agujas, y que se vean las copias de control. */
-    private fun controles(java: Informe, bloqueada: List<String>) {
+    private fun controles(javaAlAbrir: Informe, java: Informe, bloqueada: List<String>) {
         val patrones = parejas(nativo { NucleoCanario.patrones() })
         val faltan = agujasQueFaltan(patrones).map { it.nombre }
         val sinVer = mutableListOf<String>()
@@ -137,9 +142,10 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         salida += veredicto("controles", sinVer)
         salida += veredicto("portapapeles", controlDelParcel(enParcel))
         salida += veredicto("cobertura", sinCubrir)
-        salida += veredicto("claves-java", listOfNotNull(contadas("en el volcado", java, "h") { it in CLAVES_EN_JAVA }))
+        val volcados = listOf("tras solo abrir" to javaAlAbrir, "al final" to java)
+        salida += veredicto("claves-java", sobraEnJava(volcados) { it in CLAVES_EN_JAVA })
         salida += veredicto("bloqueada", bloqueada)
-        salida += veredicto("java", listOfNotNull(contadas("en el volcado", java, "h", cuales = ::esDelVeredictoJava)))
+        salida += veredicto("java", sobraEnJava(volcados))
         // Lo que no se juzga (tarea 3.4, mira 3), dicho aparte.
         salida += "En el volcado de Java, de lo demás: ${java.fugas("h") { it !in CLAVES_EN_JAVA && !esDelVeredictoJava(it) }} copias."
     }
