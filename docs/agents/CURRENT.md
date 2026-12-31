@@ -17,7 +17,8 @@ Unidas y subidas: 3.1, 3.4, 3.5, 3.7, 3.8 y 3.9. En la pausa del 27-12-2026 qued
 |---|---|---|---|
 | 3.2 (sin memoria, un texto y no un cierre) | `clavero-parte-3`, `local/parte-3-k` (`924a2477`) | `pausa/3.2` | C1 a C5 de `director-r88-sin-memoria.md`, su repaso y unirla en `local/bloque-4`; luego 3.3 y 3.3 bis (R84, R85) |
 | 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` (`9bb8794f`, y cuatro archivos) | `pausa/3.6` | Las cuatro copias en Android 16, la rota con tres adjuntos, el paso 2 bis y las medidas; luego 3.6 bis (R82, R83, R85) |
-| 3.10 (límites, historial y papelera) | `clavero-parte-3r`, `local/parte-3-r` (`0c7babb4`) | `pausa/3.10` | Acabada y revisada, con R87. Unida en `local/bloque-4` (`clavero-bloque`); falta la batería entera; luego 3.11, 3.12 y 3.13 |
+| 3.10 (límites, historial y papelera) | `local/parte-3-r` (`0c7babb4`) | `pausa/3.10` | Acabada y revisada, con R87. Unida en `local/bloque-4` (`clavero-bloque`); falta la batería entera |
+| 3.11 (la sesión) | `clavero-parte-3r`, `local/parte-3-s` | no | En marcha; luego 3.12 y 3.13, solas |
 
 El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`: tras la 3.13, la puerta 1, la 3.13 bis y de la 3.14 a la 3.26. La 3.12 y la 3.13 van solas, y las que tocan `VaultStore.kt`, nunca a la vez.
 
@@ -56,7 +57,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 1. C1 a C5 de la 3.2, su repaso y unirla.
 2. La batería entera sobre `local/bloque-4`, subir y la CI #220.
-3. Empezar la 3.11.
+3. Acabar la 3.11 y su revisión, completa y con la lente de concurrencia.
 4. La 3.3 y la 3.3 bis; acabar la 3.6 y la 3.6 bis.
 
 ## Dónde está cada cosa
