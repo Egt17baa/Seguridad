@@ -176,22 +176,7 @@ pub(crate) fn pasar_a_version_4_a(datos: &mut Datos, tope: usize) -> Result<(), 
         let hueco = hueco.and_then(|i| datos.almacen.get_mut(i));
         let e = hueco.and_then(|h| h.0.as_mut()).ok_or(Codigo::Interno)?;
         let Some(antiguas) = sin_pasar(e) else {
-            let habia = e.historial.len();
-            let quedan = (0..habia).filter(|n| recorte.queda(sitio, *n)).count();
-            if quedan < habia {
-                // A otra lista: `retain` dejaría reservado el sitio de todas, y en una copia hecha a mano pueden ser miles por entrada.
-                let mut historial = Vec::new();
-                if quedan > 0 {
-                    reservar(&mut historial, quedan)?;
-                }
-                let todas = (0..).zip(core::mem::take(&mut e.historial));
-                historial.extend(
-                    todas
-                        .filter(|(n, _)| recorte.queda(sitio, *n))
-                        .map(|(_, v)| v),
-                );
-                e.historial = historial;
-            }
+            dejar(&mut e.historial, |n| recorte.queda(sitio, n))?;
             continue;
         };
         let quedan = || {
@@ -304,9 +289,23 @@ impl Recorte {
 pub(super) fn recortar_historial(e: &mut Entrada) -> Result<(), Codigo> {
     let mut versiones = Versiones::nuevas(e.historial.len())?;
     versiones.anadir_historial(&e.historial)?;
-    let mut medidas = versiones.medidas.iter();
-    e.historial
-        .retain(|_| medidas.next().is_some_and(|m| m.tamano > 0));
+    dejar(&mut e.historial, |n| versiones.medidas[n].tamano > 0)
+}
+
+/// Deja en `historial` las versiones que diga `queda`. Si quita alguna, en otra lista del tamaño justo: `retain` dejaría reservado el
+/// sitio de todas, y en una copia hecha a mano pueden ser miles por entrada.
+fn dejar(historial: &mut Vec<Version>, queda: impl Fn(usize) -> bool) -> Result<(), Codigo> {
+    let quedan = (0..historial.len()).filter(|n| queda(*n)).count();
+    if quedan == historial.len() {
+        return Ok(());
+    }
+    let mut otra = Vec::new();
+    if quedan > 0 {
+        reservar(&mut otra, quedan)?;
+    }
+    let todas = (0..).zip(core::mem::take(historial));
+    otra.extend(todas.filter(|(n, _)| queda(*n)).map(|(_, v)| v));
+    *historial = otra;
     Ok(())
 }
 
