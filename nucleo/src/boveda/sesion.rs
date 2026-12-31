@@ -1,0 +1,1506 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
+//! La bóveda abierta (3.0, parte 3, §3.1 y §3.3 del plan): lo que hay en el disco y, como mucho, un borrador con lo que se va a
+//! escribir.
+//!
+//! Guardar son cuatro pasos: [`Sesion::preparar`] sella el borrador, [`Sesion::entregar`] da sus bytes una sola vez, Kotlin los escribe y
+//! [`Sesion::confirmar`] lo pone en lugar de lo que había; si no se escribieron, [`Sesion::descartar`]. Todo lo que puede fallar por
+//! memoria está en el primero. Hasta que se confirma, las lecturas no ven el borrador.
+
+use zeroize::Zeroizing;
+
+use super::cambios::{Cambio, Maestra, Nuevo, hacer};
+use super::forma::comprobar_forma;
+use super::json_escribir::{escribir_archivo, escribir_datos};
+use super::json_leer::{leer_archivo, leer_datos};
+use super::limites::{
+    NoAjusta, comprobar_copia, comprobar_organizacion, pasar_a_version_4, vaciar_caducadas,
+};
+use super::modelo::{
+    Adjunto, Archivo, Datos, DatosRef, Estado, FORMATO, Hueco, Organizacion, Sobre, VERSION,
+};
+use super::texto::Texto;
+use crate::azar;
+use crate::error::Codigo;
+use crate::formato::base64::{escribir_con_relleno, largo_con_relleno};
+use crate::formato::sobre::{Campos, abrir_clave, abrir_datos, envolver_clave, sellar_datos};
+use crate::prim::contrasena::Uso;
+use crate::prim::kdf::{self, Coste, LARGO_SAL};
+use crate::prim::reservar;
+use crate::prim::resumen::{Resumen, resumir};
+use crate::secreto::Secreto;
+
+/// De quién es cada hueco: del disco, del borrador, de los dos o de ninguno.
+const DEL_DISCO: u8 = 1;
+const DEL_BORRADOR: u8 = 2;
+
+/// Las versiones que se importan (`READ_VERSIONS`); 0, la de un archivo que no la dice. Suelta, solo se abre la [`VERSION`] (R46).
+const DE_UNA_COPIA: &[i32] = &[0, 2, 3, VERSION];
+
+/// Una bóveda abierta. Sin `Debug` ni `Clone`: tiene la clave. Al soltarse, todo se pone a cero.
+pub(crate) struct Sesion {
+    /// La de `disco`.
+    dek: Secreto<[u8; 32]>,
+    /// Las entradas de los dos estados. Una entrada no se modifica: un cambio ocupa otro hueco. Sin borrador, las que hay son
+    /// exactamente las de `disco`.
+    almacen: Vec<Hueco>,
+    /// Lo confirmado: es lo que se lee.
+    disco: Estado,
+    /// Si `disco` ya es algo. Al crear y al importar está vacío hasta el primer `confirmar` (R5).
+    guardada: bool,
+    borrador: Option<Borrador>,
+    /// El SHA-256 del archivo de `disco`.
+    huella: [u8; 32],
+    /// El número del último borrador.
+    ultimo: i64,
+    /// El borrador cuyos bytes ha dado la llamada que tiene el turno.
+    pub(super) entregado: Option<i64>,
+    /// Ya no sirve: se ha confirmado otra maestra, o descartado lo que se creaba o importaba.
+    pub(super) acabada: bool,
+}
+
+/// Lo que se va a escribir, ya sellado.
+struct Borrador {
+    numero: i64,
+    estado: Estado,
+    huella: [u8; 32],
+    /// Los bytes del archivo, hasta que se entregan.
+    sellado: Option<Vec<u8>>,
+    termina: bool,
+    /// [`DEL_DISCO`] y [`DEL_BORRADOR`], por hueco. Se hace al preparar: vaciar los que sobran no reserva nada.
+    de_quien: Vec<u8>,
+}
+
+/// Lo que ha pasado al abrir o importar, y se le dice a Kotlin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Sucesos {
+    /// No había memoria para envolver la clave con el coste pedido, y sigue con el del archivo (`onCostKept`).
+    pub(crate) coste_mantenido: bool,
+    /// Cuántas entradas han salido de la papelera para siempre.
+    pub(crate) vaciadas: usize,
+    /// La papelera no se ha vaciado: el reloj parece adelantado.
+    pub(crate) saltada: bool,
+    /// La clave se ha envuelto otra vez con un coste más alto (A8).
+    pub(crate) subida: bool,
+}
+
+impl Sesion {
+    /// Con los `datos` como lo que hay en el disco, o sin nada en él si `en_disco` es `None`.
+    fn nueva(
+        dek: &Zeroizing<[u8; 32]>,
+        almacen: Vec<Hueco>,
+        en_disco: Option<(Estado, [u8; 32])>,
+    ) -> Self {
+        let guardada = en_disco.is_some();
+        let (disco, huella) = en_disco.unwrap_or_else(|| {
+            let vacio = Estado::nuevo(Vec::new(), Organizacion::vacia());
+            (vacio, [0; 32])
+        });
+        Self {
+            dek: Secreto::new(**dek),
+            almacen,
+            disco,
+            guardada,
+            borrador: None,
+            huella,
+            ultimo: 0,
+            entregado: None,
+            acabada: false,
+        }
+    }
+
+    /// Hace el cambio en un borrador, lo sella y da su número; `None` si no hay nada que cambiar. Si falla, todo queda como estaba.
+    ///
+    /// `detalle` solo vale con [`Codigo::NoCabe`]: es el [`super::limites::Limite`] que no se cumple.
+    pub(crate) fn preparar(
+        &mut self,
+        c: Cambio,
+        ahora: i64,
+        detalle: &mut i64,
+    ) -> Result<Option<i64>, Codigo> {
+        if !self.guardada {
+            return Err(Codigo::CambioMientras);
+        }
+        self.con_borrador(|almacen, disco| hacer(c, almacen, disco, ahora, detalle))
+    }
+
+    /// Sella como borrador lo que da `f`. Si falla, o no da nada, los huecos que haya ocupado quedan libres.
+    fn con_borrador(
+        &mut self,
+        f: impl FnOnce(&mut Vec<Hueco>, &Estado) -> Result<Option<Nuevo>, Codigo>,
+    ) -> Result<Option<i64>, Codigo> {
+        if self.borrador.is_some() {
+            return Err(Codigo::CambioMientras);
+        }
+        let numero = self.ultimo.checked_add(1).ok_or(Codigo::Interno)?;
+        let mut de_quien = Vec::new();
+        apuntar(&mut de_quien, self.almacen.len(), &self.disco, DEL_DISCO)?;
+        let r = f(&mut self.almacen, &self.disco).and_then(|nuevo| {
+            let Some(nuevo) = nuevo else {
+                return Ok(None);
+            };
+            apuntar(
+                &mut de_quien,
+                self.almacen.len(),
+                &nuevo.estado,
+                DEL_BORRADOR,
+            )?;
+            let dek = nuevo.clave.as_ref().unwrap_or(&self.dek);
+            let sellado = sellar(dek, &self.almacen, &nuevo.estado, || Ok(()))?;
+            let huella = huella(&sellado)?;
+            Ok(Some((nuevo.estado, nuevo.termina, sellado, huella)))
+        });
+        // De aquí en adelante, nada falla.
+        let Ok(Some((estado, termina, sellado, huella))) = r else {
+            vaciar(&mut self.almacen, &de_quien, DEL_DISCO);
+            return r.map(|_| None);
+        };
+        self.ultimo = numero;
+        self.borrador = Some(Borrador {
+            numero,
+            estado,
+            huella,
+            sellado: Some(sellado),
+            termina,
+            de_quien,
+        });
+        Ok(Some(numero))
+    }
+
+    /// El número del borrador, o 0 si no hay.
+    pub(crate) fn borrador(&self) -> i64 {
+        self.borrador.as_ref().map_or(0, |b| b.numero)
+    }
+
+    /// Los bytes del borrador, una sola vez: la segunda es [`Codigo::ArgumentoInvalido`]. Con otro número,
+    /// [`Codigo::CambioMientras`].
+    pub(crate) fn entregar(&mut self, borrador: i64) -> Result<Vec<u8>, Codigo> {
+        let b = self.borrador.as_mut().filter(|b| b.numero == borrador);
+        let b = b.ok_or(Codigo::CambioMientras)?;
+        let sellado = b.sellado.take().ok_or(Codigo::ArgumentoInvalido)?;
+        self.entregado = Some(borrador);
+        Ok(sellado)
+    }
+
+    /// Lo escrito pasa a ser lo que hay. No reserva. Con otro número, [`Codigo::CambioMientras`]; sin haber entregado sus bytes,
+    /// [`Codigo::ArgumentoInvalido`].
+    pub(crate) fn confirmar(&mut self, borrador: i64) -> Result<(), Codigo> {
+        let b = self.borrador.take_if(|b| b.numero == borrador);
+        let b = b.ok_or(Codigo::CambioMientras)?;
+        if b.sellado.is_some() {
+            self.borrador = Some(b);
+            return Err(Codigo::ArgumentoInvalido);
+        }
+        vaciar(&mut self.almacen, &b.de_quien, DEL_BORRADOR);
+        self.disco = b.estado;
+        self.huella = b.huella;
+        self.guardada = true;
+        self.acabada |= b.termina;
+        Ok(())
+    }
+
+    /// Deja la bóveda como estaba antes de prepararlo. Con otro número no hace nada.
+    pub(crate) fn descartar(&mut self, borrador: i64) {
+        if let Some(b) = self.borrador.take_if(|b| b.numero == borrador) {
+            vaciar(&mut self.almacen, &b.de_quien, DEL_DISCO);
+            self.acabada |= !self.guardada;
+        }
+    }
+
+    /// Lo confirmado, para leerlo. Al crear y al importar, [`Codigo::CambioMientras`] hasta que se confirme.
+    pub(crate) fn confirmado(&self) -> Result<DatosRef<'_>, Codigo> {
+        if self.guardada {
+            Ok(prestado(&self.almacen, &self.disco))
+        } else {
+            Err(Codigo::CambioMientras)
+        }
+    }
+
+    /// La revisión de lo confirmado.
+    pub(crate) fn revision(&self) -> i64 {
+        self.disco.revision
+    }
+
+    /// Los adjuntos de lo confirmado y los del borrador (R6). Uno que está en los dos puede salir dos veces.
+    pub(crate) fn adjuntos(&self) -> impl Iterator<Item = &Adjunto> {
+        // Los huecos llenos son los de los dos estados, ni uno más.
+        let entradas = self.almacen.iter().filter_map(|h| h.0.as_ref());
+        entradas.flat_map(|e| &e.adjuntos)
+    }
+
+    /// Si `archivo` es, byte a byte, lo confirmado (R4).
+    pub(crate) fn es_lo_guardado(&self, archivo: &[u8]) -> Result<bool, Codigo> {
+        if !self.guardada {
+            return Err(Codigo::CambioMientras);
+        }
+        Ok(huella(archivo)? == self.huella)
+    }
+
+    /// Otro archivo con lo confirmado, para una copia cuando el del disco está dañado (R4). `sigue` se pregunta en cada tramo largo.
+    pub(crate) fn sellar(&self, sigue: impl Fn() -> Result<(), Codigo>) -> Result<Vec<u8>, Codigo> {
+        if !self.guardada {
+            return Err(Codigo::CambioMientras);
+        }
+        sellar(&self.dek, &self.almacen, &self.disco, sigue)
+    }
+}
+
+fn prestado<'a>(almacen: &'a [Hueco], e: &'a Estado) -> DatosRef<'a> {
+    DatosRef {
+        almacen,
+        orden: &e.orden,
+        organizacion: &e.organizacion,
+    }
+}
+
+/// Apunta en `de_quien`, que pasa a tener `huecos`, los de `e`.
+fn apuntar(de_quien: &mut Vec<u8>, huecos: usize, e: &Estado, cual: u8) -> Result<(), Codigo> {
+    if huecos > de_quien.len() {
+        reservar(de_quien, huecos - de_quien.len())?;
+        de_quien.resize(huecos, 0);
+    }
+    for i in &e.orden {
+        let i = usize::try_from(*i).map_err(|_| Codigo::Interno)?;
+        *de_quien.get_mut(i).ok_or(Codigo::Interno)? |= cual;
+    }
+    Ok(())
+}
+
+/// Vacía los huecos que no son de `cual`; los de después de `de_quien`, tampoco lo son. No reserva.
+fn vaciar(almacen: &mut [Hueco], de_quien: &[u8], cual: u8) {
+    let de_quien = de_quien.iter().copied().chain(core::iter::repeat(0));
+    for (hueco, de) in almacen.iter_mut().zip(de_quien) {
+        if de & cual == 0 {
+            hueco.0 = None;
+        }
+    }
+}
+
+/// El archivo de `e`, sellado con `dek`. El JSON en claro se cifra en su sitio.
+fn sellar(
+    dek: &Secreto<[u8; 32]>,
+    almacen: &[Hueco],
+    e: &Estado,
+    sigue: impl Fn() -> Result<(), Codigo>,
+) -> Result<Vec<u8>, Codigo> {
+    sigue()?;
+    let claro = escribir_datos(&prestado(almacen, e))?;
+    let mut nonce = [0; 12];
+    azar::llenar(&mut nonce)?;
+    let campos = e.sobre.campos(e.revision);
+    sigue()?;
+    let sellado = {
+        let dek = Zeroizing::new(*dek.exponer());
+        sellar_datos(&dek, &campos, claro, &nonce)?
+    };
+    sigue()?;
+    escribir_archivo(&campos, &e.sobre.envuelta_texto, &sellado)
+}
+
+fn huella(archivo: &[u8]) -> Result<[u8; 32], Codigo> {
+    let resumen = resumir(Resumen::Sha256, archivo)?;
+    <[u8; 32]>::try_from(resumen.as_slice()).map_err(|_| Codigo::Interno)
+}
+
+/// Lee la cabecera de un archivo de una de las `versiones`.
+fn cabecera<'a>(archivo: &'a [u8], versiones: &[i32]) -> Result<Archivo<'a>, Codigo> {
+    let a = leer_archivo(archivo)?;
+    if a.formato == FORMATO && versiones.contains(&a.version) {
+        Ok(a)
+    } else {
+        Err(Codigo::FormatoNoCompatible)
+    }
+}
+
+/// La clave de los datos, con la maestra. El orden es el de la 2.1.2: el coste, la sal, derivar y la clave envuelta, y con esta mala se
+/// deriva igual (R73). Una sal que no mide 16 bytes no es una maestra mala: es [`Codigo::ArgumentoInvalido`].
+fn clave_de(a: &Archivo<'_>, maestra: &[u16], monton: u64) -> Result<Zeroizing<[u8; 32]>, Codigo> {
+    let (memoria, pasadas, carriles) = a.kdf;
+    kdf::comprobar(&Coste::del_puente(memoria, pasadas, carriles)?, monton)?;
+    let sal = a.sal()?;
+    let sal =
+        <&[u8; LARGO_SAL]>::try_from(sal.as_slice()).map_err(|_| Codigo::ArgumentoInvalido)?;
+    let envuelta = match a.envuelta() {
+        Err(Codigo::Autenticacion) => Zeroizing::new(Vec::new()),
+        r => r?,
+    };
+    let abierta = abrir_clave(maestra, sal, monton, &a.campos(), envuelta)?;
+    let mut dek = Zeroizing::new([0; 32]);
+    if abierta.len() != dek.len() {
+        return Err(Codigo::Interno);
+    }
+    dek.copy_from_slice(&abierta);
+    Ok(dek)
+}
+
+/// Envuelve `dek` con la maestra y una sal nueva.
+fn envolver(
+    dek: &[u8; 32],
+    maestra: &[u16],
+    uso: Uso,
+    monton: u64,
+    coste: Coste,
+    ahora: i64,
+) -> Result<Sobre, Codigo> {
+    let entero = |n: u32| i32::try_from(n).map_err(|_| Codigo::KdfParametrosInvalidos);
+    let mut sal = [0; LARGO_SAL];
+    azar::llenar(&mut sal)?;
+    let mut sobre = Sobre {
+        kdf: (
+            entero(coste.memoria_kib)?,
+            entero(coste.iteraciones)?,
+            entero(coste.paralelismo)?,
+        ),
+        sal_texto: base64(&sal)?,
+        envuelta_texto: Vec::new(),
+        revisada: ahora,
+    };
+    let mut nonce = [0; 12];
+    azar::llenar(&mut nonce)?;
+    // La revisión no va en los datos asociados de la clave.
+    let campos: Campos<'_> = sobre.campos(0);
+    let envuelta = envolver_clave(maestra, uso, &sal, monton, &campos, dek, &nonce)?;
+    sobre.envuelta_texto = base64(&envuelta)?;
+    Ok(sobre)
+}
+
+fn base64(bytes: &[u8]) -> Result<Vec<u8>, Codigo> {
+    let mut v = Vec::new();
+    reservar(
+        &mut v,
+        largo_con_relleno(bytes.len()).ok_or(Codigo::SinMemoria)?,
+    )?;
+    escribir_con_relleno(bytes, &mut v);
+    Ok(v)
+}
+
+/// Una etiqueta de bóveda nueva (`newVaultTag`): 16 bytes al azar, en hexadecimal.
+fn etiqueta() -> Result<Texto, Codigo> {
+    let mut bytes = [0u8; 16];
+    azar::llenar(&mut bytes)?;
+    let cifras = bytes.into_iter().flat_map(|b| [b >> 4, b & 15]);
+    Texto::de(cifras.map(|c| u16::from(if c < 10 { b'0' + c } else { b'a' + c - 10 })))
+}
+
+/// Abre los datos de `a` y los lee: con qué versión abren y lo que hay. El JSON en claro no sale de aquí. Si `copia`, se mira su forma
+/// antes de construir nada.
+fn datos_de(
+    a: &Archivo<'_>,
+    dek: &Zeroizing<[u8; 32]>,
+    copia: bool,
+) -> Result<(Datos, i32), Codigo> {
+    let (json, version) = abrir_datos(dek, &a.campos(), a.datos()?)?;
+    if copia {
+        comprobar_forma(&json)?;
+    }
+    Ok((leer_datos(&json, version)?, version))
+}
+
+/// El coste con el que se envuelve otra vez, el mayor de los dos en cada cosa (A8), y si hace falta: solo si al del archivo le faltan
+/// memoria o pasadas.
+fn mas_alto(del_archivo: Coste, pedido: Coste) -> (Coste, bool) {
+    let sube = del_archivo.memoria_kib < pedido.memoria_kib
+        || del_archivo.iteraciones < pedido.iteraciones;
+    let mayor = Coste {
+        memoria_kib: del_archivo.memoria_kib.max(pedido.memoria_kib),
+        iteraciones: del_archivo.iteraciones.max(pedido.iteraciones),
+        paralelismo: del_archivo.paralelismo.max(pedido.paralelismo),
+    };
+    (mayor, sube)
+}
+
+/// Lo que hace falta para envolver otra vez la clave que se acaba de abrir.
+struct Reenvoltura<'a> {
+    maestra: &'a [u16],
+    monton: u64,
+    pedido: Coste,
+    ahora: i64,
+}
+
+impl Reenvoltura<'_> {
+    /// Pone en `sobre` la hora de la maestra y, si `obliga` o el coste pedido es más alto, la clave envuelta otra vez. Si subirlo no cabe
+    /// en memoria, se queda el del archivo, que acaba de abrirse.
+    fn hacer(
+        &self,
+        dek: &[u8; 32],
+        sobre: &mut Sobre,
+        obliga: bool,
+        sucesos: &mut Sucesos,
+        sigue: impl Fn() -> Result<(), Codigo>,
+    ) -> Result<(), Codigo> {
+        let (memoria, pasadas, carriles) = sobre.kdf;
+        let del_archivo = Coste::del_puente(memoria, pasadas, carriles)?;
+        let (mayor, sube) = mas_alto(del_archivo, self.pedido);
+        sobre.revisada = self.ahora;
+        if !sube && !obliga {
+            return Ok(());
+        }
+        let con = |coste| {
+            sigue()?;
+            let uso = Uso::Existente;
+            envolver(dek, self.maestra, uso, self.monton, coste, self.ahora)
+        };
+        match con(mayor) {
+            Ok(otro) => {
+                *sobre = otro;
+                sucesos.subida = sube;
+            }
+            Err(Codigo::KdfNoCabe) if sube => {
+                if obliga {
+                    *sobre = con(del_archivo)?;
+                }
+                sucesos.coste_mantenido = true;
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    }
+}
+
+/// Abre el archivo de una bóveda con la maestra. Deja un borrador con lo que cambia al abrirla: la hora de la maestra, la papelera sin lo
+/// caducado, la etiqueta si le falta y, si el coste pedido es más alto, la clave envuelta con él. Si no se escribe, la bóveda sigue
+/// abierta con lo que hay en el disco.
+///
+/// `sigue` dice si se ha bloqueado mientras tanto. `marca` es la de la papelera, nunca la de la huella ([`vaciar_caducadas`]).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "son los de la entrada del puente"
+)]
+pub(crate) fn abrir_con_maestra_si(
+    sigue: impl Fn() -> Result<(), Codigo>,
+    archivo: &[u8],
+    maestra: &[u16],
+    monton: u64,
+    coste: Coste,
+    ahora: i64,
+    marca: i64,
+    maestra_buena: &mut bool,
+) -> Result<(Sesion, Sucesos), Codigo> {
+    let a = cabecera(archivo, &[VERSION])?;
+    let dek = clave_de(&a, maestra, monton)?;
+    *maestra_buena = true;
+    let reenvoltura = Reenvoltura {
+        maestra,
+        monton,
+        pedido: coste,
+        ahora,
+    };
+    abrir(&sigue, archivo, a, &dek, marca, ahora, |estado, sucesos| {
+        if estado.organizacion.etiqueta.es_vacio() {
+            estado.organizacion.etiqueta = etiqueta()?;
+        }
+        reenvoltura.hacer(&dek, &mut estado.sobre, false, sucesos, &sigue)
+    })
+}
+
+/// Como [`abrir_con_maestra_si`], con la clave que guarda la huella: ni la hora de la maestra, ni la etiqueta, ni el coste cambian. La
+/// clave envuelta no se mira (R73).
+pub(crate) fn abrir_con_clave_si(
+    sigue: impl Fn() -> Result<(), Codigo>,
+    archivo: &[u8],
+    clave: &[u8; 32],
+    ahora: i64,
+    marca: i64,
+) -> Result<(Sesion, Sucesos), Codigo> {
+    let a = cabecera(archivo, &[VERSION])?;
+    let dek = Zeroizing::new(*clave);
+    abrir(&sigue, archivo, a, &dek, marca, ahora, |_, _| Ok(()))
+}
+
+/// Lo que tienen en común las dos maneras de abrir; `mantener` cambia lo que cada una pone además en el borrador.
+fn abrir(
+    sigue: impl Fn() -> Result<(), Codigo>,
+    archivo: &[u8],
+    a: Archivo<'_>,
+    dek: &Zeroizing<[u8; 32]>,
+    marca: i64,
+    ahora: i64,
+    mantener: impl FnOnce(&mut Estado, &mut Sucesos) -> Result<(), Codigo>,
+) -> Result<(Sesion, Sucesos), Codigo> {
+    sigue()?;
+    let (datos, _) = datos_de(&a, dek, false)?;
+    let disco = Estado {
+        orden: datos.orden,
+        organizacion: datos.organizacion,
+        revision: a.revision,
+        sobre: sobre_de(a),
+    };
+    let mut s = Sesion::nueva(dek, datos.almacen, Some((disco, huella(archivo)?)));
+    let mut sucesos = Sucesos::default();
+    s.con_borrador(|almacen, disco| {
+        let mut estado = disco.siguiente()?;
+        let v = vaciar_caducadas(almacen, &mut estado, ahora, marca)?;
+        (sucesos.vaciadas, sucesos.saltada) = (v.quitadas, v.saltada);
+        mantener(&mut estado, &mut sucesos)?;
+        Ok(Some(Nuevo::con(estado)))
+    })?;
+    Ok((s, sucesos))
+}
+
+fn sobre_de(a: Archivo<'_>) -> Sobre {
+    Sobre {
+        kdf: a.kdf,
+        sal_texto: a.sal_texto,
+        envuelta_texto: a.envuelta_texto,
+        revisada: a.revisada,
+    }
+}
+
+/// Lee una copia y la deja en un borrador, sin nada confirmado (R5): la versión 4 o una de las de antes, que pasa a la 4. Su clave de los
+/// datos sigue siendo la misma. No vacía la papelera ni ajusta (R87).
+///
+/// Lo que la copia trae mal es [`Codigo::CopiaConMalaForma`], y `detalle`, su [`super::limites::MalaCopia`]; se mira antes de derivar por
+/// segunda vez. Con `etiqueta_nueva` es otra bóveda: ni su etiqueta ni la fecha en la que se comprobó su última copia son las de aquella.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "son los de la entrada del puente"
+)]
+pub(crate) fn importar_si(
+    sigue: impl Fn() -> Result<(), Codigo>,
+    archivo: &[u8],
+    maestra: &[u16],
+    monton: u64,
+    coste: Coste,
+    ahora: i64,
+    etiqueta_nueva: bool,
+    con_adjuntos: bool,
+    detalle: &mut i64,
+) -> Result<(Sesion, Sucesos), Codigo> {
+    let a = cabecera(archivo, DE_UNA_COPIA)?;
+    let dek = clave_de(&a, maestra, monton)?;
+    sigue()?;
+    let (mut datos, version) = datos_de(&a, &dek, true)?;
+    if datos.organizacion.etiqueta.es_vacio() {
+        // Antes de medir nada: cuenta en el tamaño.
+        datos.organizacion.etiqueta = etiqueta()?;
+    }
+    if version != VERSION {
+        pasar_a_version_4(&mut datos)?;
+    }
+    if let Some(mala) = comprobar_copia(&datos, con_adjuntos)? {
+        *detalle = mala as i64;
+        return Err(Codigo::CopiaConMalaForma);
+    }
+    if etiqueta_nueva {
+        datos.organizacion.etiqueta = etiqueta()?;
+        datos.organizacion.copia_comprobada = 0;
+    }
+    let mut estado = Estado {
+        orden: datos.orden,
+        organizacion: datos.organizacion,
+        revision: a.revision.wrapping_add(1),
+        sobre: sobre_de(a),
+    };
+    let mut sucesos = Sucesos::default();
+    Reenvoltura {
+        maestra,
+        monton,
+        pedido: coste,
+        ahora,
+    }
+    .hacer(
+        &dek,
+        &mut estado.sobre,
+        version != VERSION,
+        &mut sucesos,
+        &sigue,
+    )?;
+    let mut s = Sesion::nueva(&dek, datos.almacen, None);
+    s.con_borrador(|_, _| Ok(Some(Nuevo::con(estado))))?;
+    Ok((s, sucesos))
+}
+
+/// Una bóveda nueva y vacía, con ese `nombre`, en un borrador y sin nada confirmado (R5). Del nombre solo se mira el largo
+/// ([`Codigo::NoCabe`], con su `detalle`).
+pub(crate) fn crear(
+    maestra: &[u16],
+    monton: u64,
+    coste: Coste,
+    ahora: i64,
+    nombre: Texto,
+    detalle: &mut i64,
+) -> Result<Sesion, Codigo> {
+    let mut organizacion = Organizacion::vacia();
+    organizacion.nombre = nombre;
+    match comprobar_organizacion(&organizacion) {
+        Ok(()) => {}
+        Err(NoAjusta::NoCabe(limite)) => {
+            *detalle = limite as i64;
+            return Err(Codigo::NoCabe);
+        }
+        Err(NoAjusta::SinMemoria) => return Err(Codigo::SinMemoria),
+        Err(NoAjusta::Interno) => return Err(Codigo::Interno),
+    }
+    let mut dek = Zeroizing::new([0; 32]);
+    azar::llenar(&mut dek[..])?;
+    organizacion.etiqueta = etiqueta()?;
+    let mut estado = Estado::nuevo(Vec::new(), organizacion);
+    estado.sobre = envolver(&dek, maestra, Uso::Nueva, monton, coste, ahora)?;
+    let mut s = Sesion::nueva(&dek, Vec::new(), None);
+    s.con_borrador(|_, _| Ok(Some(Nuevo::con(estado))))?;
+    Ok(s)
+}
+
+impl Maestra {
+    /// Una clave de los datos nueva, envuelta con la maestra nueva. Deriva: se llama sin el turno de ninguna sesión.
+    pub(crate) fn nueva(
+        maestra: &[u16],
+        monton: u64,
+        coste: Coste,
+        ahora: i64,
+    ) -> Result<Self, Codigo> {
+        let mut dek = Secreto::new([0; 32]);
+        azar::llenar(dek.exponer_mut())?;
+        let sobre = envolver(dek.exponer(), maestra, Uso::Nueva, monton, coste, ahora)?;
+        Ok(Self { dek, sobre })
+    }
+}
+
+#[cfg(test)]
+pub(super) mod pruebas {
+    //! Archivos y sesiones para los tests, con una clave fija y sin derivar.
+
+    use zeroize::Zeroizing;
+
+    use super::{Sesion, abrir_con_clave_si, base64};
+    use crate::boveda::json_escribir::{escribir_archivo, escribir_datos};
+    use crate::boveda::json_leer::leer_datos;
+    use crate::boveda::modelo::{Entrada, FORMATO, VERSION};
+    use crate::formato::sobre::{Campos, SITIO, envolver_clave, sellar_datos};
+    use crate::prim::contrasena::Uso;
+    use crate::prim::kdf::Coste;
+
+    pub(crate) const DEK: [u8; 32] = [7; 32];
+    pub(crate) const MAESTRA: &str = "maestra-de-prueba";
+    pub(crate) const MONTON: u64 = 1024 * 1024;
+    pub(crate) const MINIMO: Coste = Coste {
+        memoria_kib: 8,
+        iteraciones: 1,
+        paralelismo: 1,
+    };
+
+    pub(crate) fn utf16(t: &str) -> Vec<u16> {
+        t.encode_utf16().collect()
+    }
+
+    /// El archivo con esos datos, sellado con [`DEK`]. Sin `maestra`, su clave envuelta no es ni Base64.
+    pub(crate) fn archivo(json: &str, version: i32, maestra: Option<&str>) -> Vec<u8> {
+        let sal = base64(&[3; 16]).expect("cabe");
+        let campos = Campos {
+            formato: FORMATO,
+            version,
+            kdf: (8, 1, 1),
+            sal: &sal,
+            revision: 5,
+            revisada: 1000,
+        };
+        let envuelta = maestra.map_or(b"\"no es\" Base64".to_vec(), |m| {
+            let m = utf16(m);
+            let uso = Uso::Existente;
+            let e = envolver_clave(&m, uso, &[3; 16], MONTON, &campos, &DEK, &[4; 12]);
+            base64(&e.expect("se envuelve")).expect("cabe")
+        });
+        let mut claro = Zeroizing::new(Vec::with_capacity(json.len() + SITIO));
+        claro.extend_from_slice(json.as_bytes());
+        let sellado = sellar_datos(&Zeroizing::new(DEK), &campos, claro, &[5; 12]);
+        escribir_archivo(&campos, &envuelta, &sellado.expect("se sella")).expect("cabe")
+    }
+
+    /// La sesión de una bóveda con esos datos, sin borrador.
+    pub(crate) fn abierta(json: &str) -> Sesion {
+        let archivo = archivo(json, VERSION, None);
+        let r = abrir_con_clave_si(|| Ok(()), &archivo, &DEK, 2000, 2000);
+        let (mut s, _) = r.expect("se abre");
+        s.descartar(s.borrador());
+        s
+    }
+
+    /// El JSON de lo que está confirmado.
+    pub(crate) fn json(s: &Sesion) -> String {
+        let bytes = escribir_datos(&s.confirmado().expect("hay algo")).expect("se escribe");
+        String::from_utf8(bytes.to_vec()).expect("es UTF-8")
+    }
+
+    pub(crate) fn entrada(json: &str) -> Entrada {
+        let mut d = leer_datos(format!(r#"{{"entries":[{json}]}}"#).as_bytes(), 4).expect("se lee");
+        d.almacen.remove(0).0.expect("está")
+    }
+
+    pub(crate) fn nota(id: &str, mas: &str) -> String {
+        format!(r#"{{"id":"{id}","type":"NOTE","title":"t","createdAt":1,"updatedAt":1{mas}}}"#)
+    }
+
+    /// Los datos con esas entradas, tal como se escriben.
+    pub(crate) fn boveda(entradas: &[String]) -> String {
+        escrita(&format!(r#"{{"entries":[{}]}}"#, entradas.join(",")))
+    }
+
+    /// `json`, con sus campos en el orden en el que se escriben.
+    pub(crate) fn escrita(json: &str) -> String {
+        let d = leer_datos(json.as_bytes(), VERSION).expect("se lee");
+        let bytes = escribir_datos(&d.prestados()).expect("se escribe");
+        String::from_utf8(bytes.to_vec()).expect("es UTF-8")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zeroize::Zeroizing;
+
+    use super::pruebas::{
+        DEK, MAESTRA, MINIMO, MONTON, abierta, archivo, boveda, entrada, json, nota, utf16,
+    };
+    use super::{
+        Sesion, Sucesos, VERSION, abrir_con_clave_si, abrir_con_maestra_si, crear, huella,
+        importar_si,
+    };
+    use crate::asignador::pruebas::{borrados, fallando_la, pico_de, sin_borrar};
+    use crate::boveda::cambios::{Cambio, Maestra};
+    use crate::boveda::json_leer::{leer_archivo, leer_datos};
+    use crate::boveda::limites::{BOVEDA, Limite, MalaCopia};
+    use crate::boveda::modelo::Hueco;
+    use crate::boveda::texto::Texto;
+    use crate::error::Codigo;
+    use crate::formato::sobre::abrir_datos;
+    use crate::prim::kdf::Coste;
+
+    static_assertions::assert_not_impl_any!(Sesion: core::fmt::Debug, Clone);
+
+    fn texto(t: &str) -> Texto {
+        Texto::de(t.encode_utf16()).expect("cabe")
+    }
+
+    fn preparar(s: &mut Sesion, c: Cambio) -> Result<Option<i64>, Codigo> {
+        s.preparar(c, 100_000, &mut 0)
+    }
+
+    /// Prepara, entrega y confirma: el archivo que se ha escrito.
+    fn guardar(s: &mut Sesion, c: Cambio) -> Vec<u8> {
+        let n = preparar(s, c).expect("se prepara").expect("cambia algo");
+        let bytes = s.entregar(n).expect("se entrega");
+        s.confirmar(n).expect("se confirma");
+        bytes
+    }
+
+    fn llenos(s: &Sesion) -> usize {
+        s.almacen.iter().filter(|h| h.0.is_some()).count()
+    }
+
+    fn tres() -> String {
+        boveda(&[
+            nota("a", r#","notes":"uno""#),
+            nota("b", r#","notes":"dos""#),
+            nota("c", ""),
+        ])
+    }
+
+    fn reemplazar(json: &str) -> Cambio {
+        Cambio::Reemplazar {
+            datos: leer_datos(json.as_bytes(), VERSION).expect("se lee"),
+            revision: 5,
+        }
+    }
+
+    /// Los datos que hay en un archivo sellado con [`DEK`].
+    fn leido(bytes: &[u8]) -> String {
+        let a = leer_archivo(bytes).expect("se lee");
+        let claro = abrir_datos(&Zeroizing::new(DEK), &a.campos(), a.datos().expect("vale"));
+        String::from_utf8(claro.expect("se abre").0.to_vec()).expect("es UTF-8")
+    }
+
+    type UnCambio = (&'static str, fn() -> Cambio);
+
+    /// Los cambios que se hacen sobre [`tres`], cada uno nuevo cada vez.
+    fn cambios() -> [UnCambio; 6] {
+        [
+            ("guardar", || {
+                Cambio::Guardar(entrada(&nota("b", r#","notes":"otra""#)))
+            }),
+            ("añadir", || Cambio::Guardar(entrada(&nota("z", "")))),
+            ("usada", || Cambio::Usada(texto("a"))),
+            ("papelera", || {
+                Cambio::Papelera(vec![texto("c"), texto("a")])
+            }),
+            ("reemplazar", || {
+                reemplazar(&boveda(&[nota("a", ""), nota("n", "")]))
+            }),
+            ("maestra", || {
+                Cambio::Maestra(Maestra {
+                    dek: super::Secreto::new([9; 32]),
+                    sobre: super::Sobre::vacio(),
+                })
+            }),
+        ]
+    }
+
+    /// Falle la reserva que falle, también la que no pasa por `reservar`: sale `SinMemoria`, lo confirmado es lo mismo, no hay borrador,
+    /// no queda reservado ni un byte de más y todo lo soltado está a cero.
+    #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
+    fn guardar_sin_memoria_en_cada_reserva() {
+        for (cual, cambio) in cambios() {
+            let mut s = abierta(&tres());
+            // Los huecos que harán falta ya están: la tabla no crece, y la cuenta sale exacta.
+            s.almacen.reserve_exact(3);
+            s.almacen.extend([const { Hueco(None) }; 3]);
+            let habia = json(&s);
+            for n in 1.. {
+                let antes = sin_borrar();
+                let c = cambio();
+                let (r, ha_fallado) = fallando_la(n, || preparar(&mut s, c));
+                if !ha_fallado {
+                    assert!(matches!(r, Ok(Some(_))), "{cual}");
+                    assert!(n > 5, "{cual}");
+                    break;
+                }
+                assert_eq!(r, Err(Codigo::SinMemoria), "{cual}, la {n}");
+                assert_eq!(sin_borrar(), antes, "{cual}, la {n}");
+                assert_eq!((s.borrador(), llenos(&s)), (0, 3), "{cual}, la {n}");
+                assert_eq!(json(&s), habia, "{cual}, la {n}");
+            }
+        }
+    }
+
+    /// Un cambio que no cabe, que se rechaza después de ocupar huecos, tampoco deja nada.
+    #[test]
+    fn lo_que_no_cabe_no_deja_nada() {
+        let mut s = abierta(&tres());
+        let grande = Cambio::Guardar(entrada(&nota(
+            "b",
+            &format!(r#","notes":"{}""#, "x".repeat(70_000)),
+        )));
+        let mut detalle = 0;
+        assert_eq!(s.preparar(grande, 1, &mut detalle), Err(Codigo::NoCabe));
+        assert_eq!(detalle, Limite::Entrada as i64);
+        assert_eq!((s.borrador(), llenos(&s)), (0, 3));
+        assert_eq!(json(&s), tres());
+    }
+
+    #[test]
+    fn descartar_deja_el_almacen_como_estaba() {
+        for (cual, cambio) in cambios() {
+            let mut s = abierta(&tres());
+            let n = preparar(&mut s, cambio()).expect("cabe").expect("cambia");
+            s.descartar(n + 1);
+            assert_eq!(s.borrador(), n, "con otro número no hace nada");
+            s.descartar(n);
+            assert_eq!((s.borrador(), llenos(&s)), (0, 3), "{cual}");
+            assert_eq!((json(&s), s.revision()), (tres(), 5), "{cual}");
+            let primeros: Vec<_> = s.almacen.iter().map(|h| h.0.is_some()).take(3).collect();
+            assert_eq!(primeros, [true; 3], "{cual}");
+            // Y se puede volver a empezar, con otro número.
+            assert_eq!(preparar(&mut s, cambio()), Ok(Some(n + 1)), "{cual}");
+        }
+    }
+
+    #[test]
+    fn un_borrador_como_mucho() {
+        let mut s = abierta(&tres());
+        let n = preparar(&mut s, Cambio::Usada(texto("a"))).expect("cabe");
+        for (cual, cambio) in cambios() {
+            assert_eq!(
+                preparar(&mut s, cambio()),
+                Err(Codigo::CambioMientras),
+                "{cual}"
+            );
+        }
+        assert_eq!(Some(s.borrador()), n);
+    }
+
+    #[test]
+    fn las_lecturas_no_ven_el_borrador() {
+        let mut s = abierta(&tres());
+        let bytes = guardar(&mut s, Cambio::Usada(texto("a")));
+        let habia = json(&s);
+        let nueva = nota(
+            "b",
+            r#","attachments":[{"id":"x","name":"n","size":1,"sha256":"s","key":"k"}]"#,
+        );
+        let datos = leer_datos(boveda(&[nueva]).as_bytes(), 4).expect("se lee");
+        let revision = s.revision();
+        let n = preparar(&mut s, Cambio::Reemplazar { datos, revision });
+        assert!(matches!(n, Ok(Some(_))));
+        assert_eq!((json(&s), s.revision()), (habia.clone(), revision));
+        assert_eq!(s.es_lo_guardado(&bytes), Ok(true));
+        assert_eq!(leido(&s.sellar(|| Ok(())).expect("se sella")), habia);
+        // Menos los adjuntos, que salen de los dos: nadie borra el archivo de uno que está en el borrador (R6).
+        assert_eq!(s.adjuntos().count(), 1);
+        s.descartar(n.expect("cabe").expect("cambia"));
+        assert_eq!(s.adjuntos().count(), 0);
+    }
+
+    /// Guardar una entrada en una bóveda de 24 MiB no pide más que el JSON, el archivo y la entrada.
+    #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
+    fn una_entrada_no_duplica_la_boveda() {
+        let notas = format!(r#","notes":"{}""#, "x".repeat(60_000));
+        let entradas: Vec<_> = (0..410).map(|i| nota(&format!("e{i}"), &notas)).collect();
+        let datos = boveda(&entradas);
+        assert!(datos.len() > BOVEDA - 1024 * 1024 && datos.len() < BOVEDA);
+        let mut s = abierta(&datos);
+        let c = Cambio::Guardar(entrada(&nota("e7", r#","notes":"y""#)));
+        let (n, pico) = pico_de(|| preparar(&mut s, c));
+        let n = n.expect("cabe").expect("cambia");
+        let archivo = s.entregar(n).expect("se entrega").len();
+        assert!(pico < datos.len() + archivo + 256 * 1024, "{pico}");
+        assert!(
+            pico > datos.len() + archivo - 256 * 1024,
+            "{pico}: no se ha medido"
+        );
+    }
+
+    #[test]
+    fn confirmar_otro_borrador() {
+        let mut s = abierta(&tres());
+        assert_eq!(s.confirmar(1), Err(Codigo::CambioMientras), "no hay");
+        let n = preparar(&mut s, Cambio::Usada(texto("a")));
+        let n = n.expect("cabe").expect("cambia");
+        assert_eq!(s.entregar(n + 1), Err(Codigo::CambioMientras));
+        s.entregar(n).expect("se entrega");
+        for otro in [0, n - 1, n + 1, -1] {
+            assert_eq!(s.confirmar(otro), Err(Codigo::CambioMientras));
+        }
+        assert_eq!(json(&s), tres());
+        assert_eq!(s.confirmar(n), Ok(()));
+        assert_eq!(s.confirmar(n), Err(Codigo::CambioMientras));
+    }
+
+    /// Ni confirmar ni descartar piden memoria.
+    #[test]
+    fn confirmar_no_reserva() {
+        for (cual, cambio) in cambios() {
+            let mut s = abierta(&tres());
+            let mut hazlo = |confirma: bool| {
+                let n = preparar(&mut s, cambio()).expect("cabe").expect("cambia");
+                s.entregar(n).expect("se entrega");
+                let (r, ha_reservado) = fallando_la(1, || {
+                    if confirma {
+                        s.confirmar(n)
+                    } else {
+                        s.descartar(n);
+                        Ok(())
+                    }
+                });
+                assert_eq!((r, ha_reservado), (Ok(()), false), "{cual}");
+            };
+            hazlo(false);
+            hazlo(true);
+        }
+    }
+
+    #[test]
+    fn los_bytes_se_entregan_una_vez() {
+        let mut s = abierta(&tres());
+        assert_eq!(s.entregar(1), Err(Codigo::CambioMientras));
+        let n = preparar(&mut s, Cambio::Usada(texto("a")));
+        let n = n.expect("cabe").expect("cambia");
+        assert!(s.entregar(n).is_ok());
+        assert_eq!(s.entregar(n), Err(Codigo::ArgumentoInvalido));
+        assert_eq!(s.confirmar(n), Ok(()));
+    }
+
+    #[test]
+    fn confirmar_sin_entregar() {
+        let mut s = abierta(&tres());
+        let n = preparar(&mut s, Cambio::Usada(texto("a")));
+        let n = n.expect("cabe").expect("cambia");
+        assert_eq!(s.confirmar(n), Err(Codigo::ArgumentoInvalido));
+        assert_eq!((json(&s), s.borrador()), (tres(), n), "sigue como estaba");
+        s.entregar(n).expect("todavía se puede");
+        assert_eq!(s.confirmar(n), Ok(()));
+    }
+
+    /// Lo que se entrega sale sin copia: al soltarlo, en Rust queda lo mismo que si nunca se hubiera sellado.
+    #[test]
+    fn lo_entregado_no_queda_en_rust() {
+        let mut s = abierta(&tres());
+        let n = preparar(&mut s, Cambio::Usada(texto("a")));
+        let n = n.expect("cabe").expect("cambia");
+        let antes = sin_borrar();
+        let bytes = s.entregar(n).expect("se entrega");
+        assert_eq!(sin_borrar(), antes, "no se copia");
+        let largo = bytes.capacity();
+        drop(bytes);
+        assert_eq!(antes.wrapping_sub(sin_borrar()), largo);
+    }
+
+    /// Lo que sobra al confirmar se borra ahí mismo, no cuando se cierre la bóveda.
+    #[test]
+    fn lo_borrado_no_queda_en_el_almacen() {
+        let secreto = nota("a", &format!(r#","notes":"{}""#, "secreto".repeat(1000)));
+        let mut s = abierta(&boveda(&[secreto, nota("b", "")]));
+        let c = reemplazar(&boveda(&[nota("b", "")]));
+        let n = preparar(&mut s, c).expect("cabe").expect("cambia");
+        s.entregar(n).expect("se entrega");
+        assert_eq!(llenos(&s), 2, "hasta confirmar, sigue");
+        let antes = borrados();
+        s.confirmar(n).expect("se confirma");
+        assert!(borrados() - antes >= 14_000);
+        assert_eq!((llenos(&s), json(&s)), (1, boveda(&[nota("b", "")])));
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
+    fn mil_guardados_no_crecen() {
+        let mut s = abierta(&tres());
+        let mut uno = |i: i64| {
+            let mut e = entrada(&nota("b", r#","notes":"igual de larga""#));
+            e.ficha.cambiada = 1000 + i;
+            guardar(&mut s, Cambio::Guardar(e));
+            let otro = if i % 2 == 0 { "a" } else { "c" };
+            let c = Cambio::Usada(texto(otro));
+            let n = s.preparar(c, 1_000_000 * i, &mut 0);
+            s.descartar(n.expect("cabe").expect("cambia"));
+            (s.almacen.len(), llenos(&s))
+        };
+        uno(1);
+        uno(2);
+        let habia = sin_borrar();
+        for i in 3..1000 {
+            assert_eq!(uno(i), (4, 3));
+        }
+        assert_eq!(sin_borrar(), habia);
+    }
+
+    /// Lo que se escribe es lo que se confirma, y se vuelve a abrir.
+    #[test]
+    fn lo_escrito_es_lo_confirmado() {
+        for (cual, cambio) in cambios() {
+            if cual == "maestra" {
+                continue;
+            }
+            let mut s = abierta(&tres());
+            let bytes = guardar(&mut s, cambio());
+            assert_eq!(leido(&bytes), json(&s), "{cual}");
+            assert_eq!(s.revision(), 6);
+            assert_eq!(s.es_lo_guardado(&bytes), Ok(true));
+            assert_eq!(s.es_lo_guardado(&bytes[1..]), Ok(false));
+            // La clave envuelta, que ni siquiera es Base64, sigue como vino (R73).
+            let r = abrir_con_clave_si(|| Ok(()), &bytes, &DEK, 2000, 2000);
+            assert_eq!(json(&r.expect("se abre").0), json(&s), "{cual}");
+            let a = leer_archivo(&bytes).expect("se lee");
+            assert_eq!(a.envuelta_texto, b"\"no es\" Base64");
+        }
+    }
+
+    /// R88: se guarda el orden que llega, pero si es lo único que cambia no hay nada que guardar.
+    #[test]
+    fn el_orden_recibido_se_conserva() {
+        let mut s = abierta(&tres());
+        let (a, b, c) = (
+            nota("a", r#","notes":"uno""#),
+            nota("b", r#","notes":"dos""#),
+            nota("c", ""),
+        );
+        for mismo in [
+            tres(),
+            boveda(&[c.clone(), a.clone(), b.clone()]),
+            boveda(&[b.clone(), a.clone(), c.clone()]),
+        ] {
+            assert_eq!(preparar(&mut s, reemplazar(&mismo)), Ok(None));
+            assert_eq!((s.borrador(), llenos(&s)), (0, 3));
+        }
+        let otro = boveda(&[c.clone(), nota("n", ""), a.clone(), b.clone()]);
+        let bytes = guardar(&mut s, reemplazar(&otro));
+        assert_eq!((leido(&bytes), json(&s)), (otro.clone(), otro));
+        assert_eq!(llenos(&s), 4, "las que no cambian no se copian");
+        // Abrir y cambiar la maestra tampoco lo tocan.
+        let des = boveda(&[c, b, a]);
+        assert_eq!(json(&abierta(&des)), des);
+    }
+
+    /// Con un id repetido, que solo trae un archivo hecho a mano, ningún hueco sale dos veces.
+    #[test]
+    fn reemplazar_con_ids_repetidos() {
+        let (x, y) = (nota("a", r#","notes":"x""#), nota("a", r#","notes":"y""#));
+        let dos = boveda(&[x.clone(), y.clone()]);
+        let mut s = abierta(&dos);
+        assert_eq!(preparar(&mut s, reemplazar(&dos)), Ok(None));
+        for otras in [vec![y.clone(), x.clone()], vec![x.clone(); 3], vec![y]] {
+            let otras = boveda(&otras);
+            let mut s = abierta(&dos);
+            guardar(&mut s, reemplazar(&otras));
+            assert_eq!(json(&s), otras);
+            let mut orden = s.disco.orden.clone();
+            orden.sort_unstable();
+            orden.dedup();
+            assert_eq!(orden.len(), s.disco.orden.len());
+        }
+        // Quitar una de dos iguales sí es un cambio, y añadir otra también.
+        let mut s = abierta(&boveda(&[x.clone(), x.clone()]));
+        guardar(&mut s, reemplazar(&boveda(core::slice::from_ref(&x))));
+        assert_eq!(json(&s), boveda(&[x]));
+    }
+
+    #[test]
+    fn reemplazar_otra_revision() {
+        let mut s = abierta(&tres());
+        guardar(&mut s, Cambio::Usada(texto("a")));
+        let c = reemplazar(&boveda(&[]));
+        assert_eq!(preparar(&mut s, c), Err(Codigo::CambioMientras));
+        assert_eq!(s.borrador(), 0);
+    }
+
+    /// Con una clave que no es, `Autenticacion`; con datos que autentican y no se leen, `Danado`: la huella no se desactiva.
+    #[test]
+    fn los_errores_de_abrir_con_la_huella() {
+        let abre = |archivo: &[u8], clave: &[u8; 32]| {
+            abrir_con_clave_si(|| Ok(()), archivo, clave, 1, 1).map(|_| ())
+        };
+        let bueno = archivo(&tres(), VERSION, None);
+        assert_eq!(abre(&bueno, &DEK), Ok(()));
+        assert_eq!(abre(&bueno, &[8; 32]), Err(Codigo::Autenticacion));
+        let malo = archivo(r#"{"entries":[{}]}"#, VERSION, None);
+        assert_eq!(abre(&malo, &DEK), Err(Codigo::Danado));
+        for version in [0, 2, 3, 5] {
+            let otro = archivo("[]", version, None);
+            assert_eq!(abre(&otro, &DEK), Err(Codigo::FormatoNoCompatible));
+        }
+        let bloqueada = abrir_con_clave_si(|| Err(Codigo::Bloqueada), &bueno, &DEK, 1, 1);
+        assert_eq!(bloqueada.err(), Some(Codigo::Bloqueada));
+    }
+
+    /// La papelera se vacía con su marca. Con la de la huella, que el arranque ya ha subido a la hora de ahora, el reloj adelantado no
+    /// se notaría. Se abre con la maestra y con la clave.
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn la_marca_es_la_de_la_papelera() {
+        const DIA: i64 = 24 * 60 * 60 * 1000;
+        let ahora = 100 * DIA;
+        let datos = format!(
+            r#"{{"entries":[{}],"lastUnlockAt":{}}}"#,
+            nota("a", r#","deletedAt":1"#),
+            10 * DIA
+        );
+        let bytes = archivo(&datos, VERSION, Some(MAESTRA));
+        for (marca, vaciadas, saltada) in [(10 * DIA, 0, true), (ahora, 1, false)] {
+            let espera = Sucesos {
+                vaciadas,
+                saltada,
+                ..Sucesos::default()
+            };
+            let con_clave = abrir_con_clave_si(|| Ok(()), &bytes, &DEK, ahora, marca);
+            let con_maestra = abrir_con_maestra_si(
+                || Ok(()),
+                &bytes,
+                &utf16(MAESTRA),
+                MONTON,
+                MINIMO,
+                ahora,
+                marca,
+                &mut false,
+            );
+            for r in [con_clave, con_maestra] {
+                let (mut s, sucesos) = r.expect("se abre");
+                assert_eq!(sucesos, espera);
+                // Diferencia 6: hasta que se escribe, está como en el disco.
+                assert_eq!(json(&s), datos);
+                let n = s.borrador();
+                s.entregar(n).expect("se entrega");
+                s.confirmar(n).expect("se confirma");
+                assert_eq!(s.confirmado().expect("hay").orden.len(), 1 - vaciadas);
+                assert_eq!(llenos(&s), 1 - vaciadas);
+            }
+        }
+    }
+
+    /// Lo que cambia al abrir con la maestra y no con la huella: la etiqueta, la hora y el coste.
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn abrir_con_la_maestra_la_pone_al_dia() {
+        let bytes = archivo(&tres(), VERSION, Some(MAESTRA));
+        let abre = |coste: Coste, monton| {
+            let mut buena = false;
+            let maestra = utf16(MAESTRA);
+            let r =
+                abrir_con_maestra_si(|| Ok(()), &bytes, &maestra, monton, coste, 9, 9, &mut buena);
+            assert!(buena);
+            r
+        };
+        let mas = Coste {
+            memoria_kib: 16,
+            ..MINIMO
+        };
+        let carriles = Coste {
+            paralelismo: 2,
+            memoria_kib: 16,
+            ..MINIMO
+        };
+        // Un coste que no cabe en la memoria de la app.
+        let enorme = Coste {
+            memoria_kib: 100 * 1024,
+            ..MINIMO
+        };
+        for (coste, kdf, subida, mantenido) in [
+            (MINIMO, (8, 1, 1), false, false),
+            (mas, (16, 1, 1), true, false),
+            (carriles, (16, 1, 2), true, false),
+            (enorme, (8, 1, 1), false, true),
+        ] {
+            let (mut s, sucesos) = abre(coste, 64 * 1024).expect("se abre");
+            assert_eq!(
+                (sucesos.subida, sucesos.coste_mantenido),
+                (subida, mantenido)
+            );
+            assert_eq!(s.disco.sobre.kdf, (8, 1, 1));
+            let n = s.borrador();
+            let escrito = s.entregar(n).expect("se entrega");
+            let a = leer_archivo(&escrito).expect("se lee");
+            assert_eq!((a.kdf, a.revisada, a.revision), (kdf, 9, 6));
+            s.confirmar(n).expect("se confirma");
+            let o = s.confirmado().expect("hay").organizacion;
+            assert_eq!(o.etiqueta.unidades().len(), 32);
+            // Lo escrito abre con la misma maestra y con la misma clave.
+            let maestra = utf16(MAESTRA);
+            let otra = abrir_con_maestra_si(
+                || Ok(()),
+                &escrito,
+                &maestra,
+                MONTON,
+                MINIMO,
+                9,
+                9,
+                &mut false,
+            );
+            assert_eq!(json(&otra.expect("se abre").0), json(&s));
+            assert!(abrir_con_clave_si(|| Ok(()), &escrito, &DEK, 9, 9).is_ok());
+        }
+        // Con la huella, ni etiqueta ni hora.
+        let (mut s, _) = abrir_con_clave_si(|| Ok(()), &bytes, &DEK, 9, 9).expect("se abre");
+        let escrito = s.entregar(s.borrador()).expect("se entrega");
+        let a = leer_archivo(&escrito).expect("se lee");
+        assert_eq!((a.revisada, a.revision), (1000, 6));
+        assert!(!leido(&escrito).contains("vaultTag"));
+        // Un coste que no vale no se confunde con uno que no cabe.
+        let malo = Coste {
+            iteraciones: 11,
+            ..MINIMO
+        };
+        assert_eq!(
+            abre(malo, MONTON).err(),
+            Some(Codigo::KdfParametrosInvalidos)
+        );
+    }
+
+    /// Una bóveda nueva no se lee hasta que se confirma, y descartarla la acaba (R5).
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn crear_no_tiene_nada_hasta_confirmar() {
+        let crea = |nombre: &str, detalle: &mut i64| {
+            let m = utf16(MAESTRA);
+            crear(&m, MONTON, MINIMO, 7, texto(nombre), detalle)
+        };
+        let mut detalle = 0;
+        assert_eq!(
+            crea(&"n".repeat(101), &mut detalle).err(),
+            Some(Codigo::NoCabe)
+        );
+        assert_eq!(detalle, Limite::Nombre as i64);
+        let mut s = crea("Casa", &mut 0).expect("se crea");
+        let no = Some(Codigo::CambioMientras);
+        assert_eq!(s.confirmado().err(), no);
+        assert_eq!(s.sellar(|| Ok(())).err(), no);
+        assert_eq!(s.es_lo_guardado(&[]).err(), no);
+        assert_eq!(preparar(&mut s, Cambio::Usada(texto("a"))).err(), no);
+        let n = s.borrador();
+        let bytes = s.entregar(n).expect("se entrega");
+        s.confirmar(n).expect("se confirma");
+        assert!(!s.acabada);
+        assert!(json(&s).ends_with(r#","name":"Casa"}"#));
+        let m = utf16(MAESTRA);
+        let otra = abrir_con_maestra_si(|| Ok(()), &bytes, &m, MONTON, MINIMO, 9, 9, &mut false);
+        assert_eq!(json(&otra.expect("se abre").0), json(&s));
+
+        let mut s = crea("", &mut 0).expect("se crea");
+        s.descartar(s.borrador());
+        assert!(s.acabada);
+    }
+
+    /// Con la maestra nueva, la clave de los datos es otra: la vieja no abre nada de lo que se guarde después.
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn la_clave_vieja_no_abre_lo_guardado_despues() {
+        let mut s = abierta(&tres());
+        let nueva = utf16("otra");
+        let m = Maestra::nueva(&nueva, MONTON, MINIMO, 77).expect("deriva");
+        let antes = s.preparar(Cambio::Maestra(m), 77, &mut 0);
+        let n = antes.expect("cabe").expect("cambia");
+        assert!(!s.acabada);
+        let bytes = s.entregar(n).expect("se entrega");
+        assert_eq!(json(&s), tres(), "hasta confirmar, la de antes");
+        s.confirmar(n).expect("se confirma");
+        assert!(s.acabada, "confirmarla destruye la sesión");
+        let vieja = abrir_con_clave_si(|| Ok(()), &bytes, &DEK, 9, 9);
+        assert_eq!(vieja.err(), Some(Codigo::Autenticacion));
+        let abre = |m: &str| {
+            let m = utf16(m);
+            abrir_con_maestra_si(|| Ok(()), &bytes, &m, MONTON, MINIMO, 9, 9, &mut false)
+        };
+        assert_eq!(abre(MAESTRA).err(), Some(Codigo::Autenticacion));
+        let (s, _) = abre("otra").expect("se abre");
+        assert_eq!(json(&s), tres(), "ni la etiqueta que falta");
+        assert_eq!((s.disco.sobre.revisada, s.revision()), (77, 6));
+    }
+
+    fn importa(bytes: &[u8], nueva: bool, detalle: &mut i64) -> Result<(Sesion, Sucesos), Codigo> {
+        let m = utf16(MAESTRA);
+        importar_si(
+            || Ok(()),
+            bytes,
+            &m,
+            MONTON,
+            MINIMO,
+            50,
+            nueva,
+            false,
+            detalle,
+        )
+    }
+
+    /// Importar no toca nada de la sesión que esté abierta, y lo que rechaza lleva su detalle.
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn el_detalle_de_una_copia_mala() {
+        let adjunto = |n: i64| {
+            nota(
+                "a",
+                &format!(
+                    r#","attachments":[{}]"#,
+                    [r#"{"id":"x","name":"n","size":5242880,"sha256":"s","key":"k"}"#]
+                        .repeat(usize::try_from(n).expect("cabe"))
+                        .join(",")
+                ),
+            )
+        };
+        let identidad = |id: &str| nota(id, "").replace("NOTE", "IDENTITY");
+        for (datos, espera) in [
+            (boveda(&[nota("a", ""), nota("a", "")]), MalaCopia::Danada),
+            (
+                boveda(&[identidad("a"), identidad("b")]),
+                MalaCopia::Identidades,
+            ),
+            (boveda(&[adjunto(11)]), MalaCopia::Adjuntos),
+            (boveda(&[adjunto(10)]), MalaCopia::SinArchivos),
+        ] {
+            let mut detalle = -1;
+            let r = importa(
+                &archivo(&datos, VERSION, Some(MAESTRA)),
+                false,
+                &mut detalle,
+            );
+            assert_eq!(r.err(), Some(Codigo::CopiaConMalaForma));
+            assert_eq!(detalle, espera as i64);
+        }
+        let borrada = identidad("b").replace(r#""title""#, r#""deletedAt":1,"title""#);
+        let bien = boveda(&[identidad("a"), borrada]);
+        let (s, _) = importa(&archivo(&bien, VERSION, Some(MAESTRA)), false, &mut 0).expect("vale");
+        assert_eq!(s.confirmado().err(), Some(Codigo::CambioMientras));
+        assert_eq!(s.borrador(), 1);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn importar_como_nueva_borra_la_fecha_de_comprobacion() {
+        let etiqueta = "0123456789abcdef".repeat(2);
+        let datos = format!(r#"{{"lastCheckedBackupAt":9,"vaultTag":"{etiqueta}"}}"#);
+        let bytes = archivo(&datos, VERSION, Some(MAESTRA));
+        for nueva in [false, true] {
+            let (mut s, _) = importa(&bytes, nueva, &mut 0).expect("vale");
+            let escrito = leido(&s.entregar(1).expect("se entrega"));
+            assert_eq!(escrito == datos, !nueva);
+            assert_eq!(escrito.contains("lastChecked"), !nueva);
+            assert_eq!(escrito.contains(&etiqueta), !nueva);
+            assert!(escrito.contains("vaultTag"));
+        }
+    }
+
+    /// Una versión 2 o 3 se envuelve otra vez aunque no suba el coste, porque la versión va en los datos asociados.
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn importar_una_de_antes() {
+        for version in [2, 3] {
+            let bytes = archivo(&format!("[{}]", nota("a", "")), version, Some(MAESTRA));
+            let (mut s, sucesos) = importa(&bytes, false, &mut 0).expect("vale");
+            assert_eq!(sucesos, Sucesos::default());
+            let escrito = s.entregar(1).expect("se entrega");
+            let m = utf16(MAESTRA);
+            let r = abrir_con_maestra_si(|| Ok(()), &escrito, &m, MONTON, MINIMO, 9, 9, &mut false);
+            assert_eq!(r.expect("se abre").0.revision(), 6);
+            assert_eq!(leer_archivo(&escrito).expect("se lee").version, VERSION);
+        }
+    }
+
+    /// La clave, el JSON y lo demás se sueltan, y a cero: al acabar no queda más que la sesión.
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn abrir_no_deja_nada_mas_que_la_sesion() {
+        let bytes = archivo(&tres(), VERSION, Some(MAESTRA));
+        let m = utf16(MAESTRA);
+        let antes = sin_borrar();
+        for _ in 0..2 {
+            let r = abrir_con_maestra_si(|| Ok(()), &bytes, &m, MONTON, MINIMO, 9, 9, &mut false);
+            drop(r.expect("se abre"));
+            assert_eq!(sin_borrar(), antes);
+            let r = importa(&bytes, true, &mut 0);
+            drop(r.expect("se importa"));
+            assert_eq!(sin_borrar(), antes);
+        }
+    }
+
+    /// Falle la reserva que falle al abrir o al importar, sale `SinMemoria` y no queda nada.
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva, y tardaría demasiado")]
+    fn abrir_sin_memoria_en_cada_reserva() {
+        let de_la_4 = archivo(&tres(), VERSION, Some(MAESTRA));
+        let de_la_3 = archivo(&format!("[{}]", nota("a", "")), 3, Some(MAESTRA));
+        let m = utf16(MAESTRA);
+        for (cual, bytes) in [(0, &de_la_4), (1, &de_la_4), (2, &de_la_4), (3, &de_la_3)] {
+            for n in 1.. {
+                let antes = sin_borrar();
+                let (r, ha_fallado) = fallando_la(n, || {
+                    let r = match cual {
+                        0 => abrir_con_clave_si(|| Ok(()), bytes, &DEK, 9, 9),
+                        1 => abrir_con_maestra_si(
+                            || Ok(()),
+                            bytes,
+                            &m,
+                            MONTON,
+                            MINIMO,
+                            9,
+                            9,
+                            &mut false,
+                        ),
+                        _ => importar_si(
+                            || Ok(()),
+                            bytes,
+                            &m,
+                            MONTON,
+                            MINIMO,
+                            9,
+                            true,
+                            false,
+                            &mut 0,
+                        ),
+                    };
+                    r.map(drop)
+                });
+                assert_eq!(sin_borrar(), antes, "{cual}, la {n}");
+                if !ha_fallado {
+                    assert_eq!(r, Ok(()), "{cual}");
+                    assert!(n > 20, "{cual}");
+                    break;
+                }
+                // La que falla dentro del KDF dice que no cabe su memoria.
+                let no_cabe = matches!(r, Err(Codigo::SinMemoria | Codigo::KdfNoCabe));
+                assert!(no_cabe, "{cual}, la {n}: {r:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn la_huella_es_sha256() {
+        let espera =
+            crate::prim::hex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(huella(b"abc").map(Vec::from), Ok(espera));
+    }
+}

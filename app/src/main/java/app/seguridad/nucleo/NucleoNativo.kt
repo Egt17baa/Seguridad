@@ -185,7 +185,7 @@ internal object NucleoNativo {
      * One rule of the vault, for the differential test with the oracle (task 3.10): the limits, the version of an entry, the
      * trash or a copy of before 2.0 taken to version 4. [bloque] is a [Bloque] of three parts, some numbers and the data of before
      * and the new ones, and it gives one of two, its numbers and the data that are left (`nucleo/src/jni/mod.rs` says which
-     * numbers). Only with test-rng.
+     * numbers). Also one operation of the session (task 3.11): the file, and the data as another [Bloque]. Only with test-rng.
      */
     @JvmStatic external fun probarReglas(bloque: ByteArray): ByteArray
 

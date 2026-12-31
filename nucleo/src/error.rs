@@ -73,6 +73,12 @@ pub enum Codigo {
     TextoTrasLaFirma = 27,
     /// Los datos de una copia pasan de sus topes o tienen una forma que ninguna versión escribe.
     CopiaConMalaForma = 28,
+    /// Lo que se iba a guardar pasa de un límite de la bóveda; cuál, lo dice el detalle (`boveda::limites::Limite`).
+    NoCabe = 29,
+    /// La entrada, el adjunto o la carpeta ya no está en la bóveda.
+    YaNoEsta = 30,
+    /// Hay otro borrador, el borrador no es el que se dice o la revisión no es la esperada.
+    CambioMientras = 31,
 }
 
 impl Codigo {
@@ -117,5 +123,8 @@ mod tests {
         assert_eq!(Codigo::ClavePublicaNoValida as i32, 26);
         assert_eq!(Codigo::TextoTrasLaFirma as i32, 27);
         assert_eq!(Codigo::CopiaConMalaForma as i32, 28);
+        assert_eq!(Codigo::NoCabe as i32, 29);
+        assert_eq!(Codigo::YaNoEsta as i32, 30);
+        assert_eq!(Codigo::CambioMientras as i32, 31);
     }
 }

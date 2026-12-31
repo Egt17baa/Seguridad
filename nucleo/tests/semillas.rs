@@ -16,6 +16,8 @@ mod asignador;
 mod canario {
     pub(crate) fn apuntar_claves(_: &[u8; 32], _: &[u8]) {}
 }
+#[path = "../src/azar.rs"]
+mod azar;
 #[path = "../src/bloque.rs"]
 mod bloque;
 #[path = "../src/boveda/mod.rs"]
@@ -32,6 +34,8 @@ mod pk;
 mod prim;
 #[path = "../fuzz/src/reservas.rs"]
 mod reservas;
+#[path = "../src/secreto.rs"]
+mod secreto;
 
 use std::path::Path;
 

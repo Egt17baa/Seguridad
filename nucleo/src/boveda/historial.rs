@@ -40,7 +40,7 @@ pub(crate) fn con_version(
 }
 
 /// La contraseña de una ficha que tiene fecha y se mira en «Salud» (`passwordForHealth`); `None`, ninguna o vacía.
-fn contrasena(f: &Ficha) -> Option<&Texto> {
+pub(super) fn contrasena(f: &Ficha) -> Option<&Texto> {
     let contrasena = match f.tipo {
         Tipo::Acceso => Some(&f.contrasena),
         Tipo::Wifi => {
@@ -60,7 +60,7 @@ fn misma_contrasena(a: &Ficha, b: &Ficha) -> bool {
 }
 
 /// La fecha de la contraseña de `antes`, para que un cambio que no la toca no la pierda (`frozenPasswordMark`).
-fn fecha_que_queda(antes: &Entrada) -> Option<i64> {
+pub(super) fn fecha_que_queda(antes: &Entrada) -> Option<i64> {
     let f = &antes.ficha;
     f.contrasena_cambiada
         .or_else(|| contrasena(f).map(|_| ultimo_cambio(antes)))

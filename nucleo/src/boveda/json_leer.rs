@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 
 use super::modelo::{
     Adjunto, Archivo, Campo, Carpeta, ClaseCampo, Color, ContrasenaAntigua, Datos, Entrada, Ficha,
-    Filtro, FormatoNotas, Hueco, Orden, Organizacion, Tipo, Totp, Version, Vista,
+    Filtro, FormatoNotas, Hueco, Orden, Organizacion, Tipo, Totp, VERSION, Version, Vista,
 };
 use super::poner;
 use super::texto::Texto;
@@ -25,9 +25,6 @@ use crate::prim::reservar;
 
 /// Lo que da el lector ante un JSON que no se lee. [`leer_archivo`] lo cambia por el suyo.
 const MAL: Codigo = Codigo::Danado;
-
-/// La versión cuyos datos son un `VaultData` (`VaultFile.VERSION`); los de las anteriores son la lista de entradas.
-const VERSION: i32 = 4;
 
 /// Cuántos `{` y `[` pueden estar abiertos a la vez en unos datos (`JSON_MAX_DEPTH`).
 pub(super) const PROFUNDIDAD: usize = 16;
