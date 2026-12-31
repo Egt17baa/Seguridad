@@ -1048,3 +1048,5 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **Repaso de las dos rondas (31-12-2026, `tarea-3.2-y-3.10-repaso.md`):** la 3.10 se une. La 3.2, con C1 a C5 y un añadido a C1: si `switchTo` falla a mitad, `activeId` vuelve a la bóveda visible.
 - **CI #219** (`48a712a6`): `emulador (4k33)` en verde, así que R79/R81 quedan confirmados; `emulador-canario (4k33)`, en rojo en la misma línea que en la #218, sin el arreglo `f63c0f64`. Quedaban tres trabajos de emulador en marcha.
 - **Empieza la 3.11** (31-12-2026) en `local/parte-3-s`, desde `local/bloque-4` con R87 y R88. La batería de Android sobre `225c2263` se paró a medias: se pasa entera cuando entren C1 a C5.
+- **Rust sobre `local/bloque-4` (`225c2263`):** `fmt`, clippy en sus dos formas y los tests en los cinco modos, en verde.
+- **3.2, C1 a C5 hechos** (`9df9fb3e`, 387 tests en verde, 8 en rojo antes). En revisión ese diff; unida en `local/bloque-4` (`3ff8c792`) para la batería entera. Por decidir: si falta memoria justo al entrar en `runMarked`, el error sale.
