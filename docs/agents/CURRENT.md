@@ -15,7 +15,7 @@ Unidas y subidas: de la 3.1 a la 3.5, la 3.3 bis y de la 3.7 a la 3.11. En march
 
 | Tarea | Árbol y rama aquí | Copia | Qué falta |
 |---|---|---|---|
-| 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` (`9bb8794f`, y cuatro archivos) | `pausa/3.6` | Las cuatro copias en Android 16, la rota con tres adjuntos, el paso 2 bis y las medidas; luego 3.6 bis (R82, R83, R85) |
+| 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` (`9bb8794f`, y cuatro archivos) | `pausa/3.6` | En marcha: las cuatro copias en Android 16, la rota con tres adjuntos, el paso 2 bis y las medidas; luego 3.6 bis (R82, R83, R85) |
 | 3.11 bis (el Base64 de la bóveda, más deprisa; R90) | `clavero-parte-3`, `local/parte-3-s11b` | no | En marcha. Tras ella, la 3.12 y la 3.13, solas |
 
 El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`: tras la 3.13, la puerta 1, la 3.13 bis y de la 3.14 a la 3.26. La 3.12 y la 3.13 van solas, y las que tocan `VaultStore.kt`, nunca a la vez.
