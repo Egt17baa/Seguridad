@@ -63,9 +63,9 @@ internal class FallaAlEntrar(private val en: String, private var antes: Int = 0,
 
 /**
  * 3.0, task 3.2: no memory for whoever changes a flow that is being collected with this as its context: once [falla] is set,
- * resuming the collector throws, once, out of the line that gives the flow its new value (the value is already there).
+ * resuming the collector throws, once, out of the line that gives the flow its new value (the value is already there), after [antes].
  */
-internal class FallaAlAvisar : AbstractCoroutineContextElement(ContinuationInterceptor), ContinuationInterceptor {
+internal class FallaAlAvisar(private val antes: () -> Unit = {}) : AbstractCoroutineContextElement(ContinuationInterceptor), ContinuationInterceptor {
     @Volatile var falla = false
 
     /** It did fail. */
@@ -78,6 +78,7 @@ internal class FallaAlAvisar : AbstractCoroutineContextElement(ContinuationInter
             if (falla) {
                 falla = false
                 fallo = true
+                antes()
                 throw OutOfMemoryError("test")
             }
             continuation.resumeWith(result)

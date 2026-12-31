@@ -1092,6 +1092,7 @@ class AppContainerVaultsTest {
             }
             assertEquals("$fallo", 2, c.registry.vaults.value.size)
             assertEquals("$fallo", VaultState.Locked, c.vault.state.value)
+            assertEquals("$fallo: nobody left the app", LockReason.MANUAL, c.vault.lastLockReason)
         }
     }
 
@@ -1176,6 +1177,66 @@ class AppContainerVaultsTest {
         assertTrue(c.vault.unlocked())
         assertEquals(KDF_NO_MEMORY_NOW, dicho.getOrThrow())
         mira.cancel()
+    }
+
+    /**
+     * R88: while a switch goes on, the gate lets the new one open. If the switch then fails, it is not left open out of sight, where
+     * neither leaving the app nor the time without use would lock it.
+     */
+    @Test fun laQueSeAbreDuranteUnCambioQueFallaSeCierra() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        val (a, idB) = twoVaults(c)
+        var abierta = false
+        val aviso = FallaAlAvisar(antes = {
+            runBlocking { a.unlock(masterA.toCharArray()) }
+            abierta = a.unlocked()
+        })
+        val mira = CoroutineScope(Job() + aviso)
+        mira.launch { c.vault.state.collect { } }
+        val antes = c.lockEpoch
+        aviso.falla = true
+        assertFails<OutOfMemoryError> { c.switchTo(PRIMARY_VAULT_ID) }
+        assertTrue("it did open meanwhile", abierta)
+        assertEquals(idB, c.vault.id)
+        assertEquals(idB, c.activeVaultId)
+        assertEquals(VaultState.Locked, a.state.value)
+        assertEquals("no key left", null, a.dataKeyCopy())
+        assertTrue(c.lockEpoch > antes)
+        val tras = c.lockEpoch
+        c.switchTo(PRIMARY_VAULT_ID)
+        assertTrue(c.lockEpoch > tras)
+        mira.cancel()
+    }
+
+    /** R88: the switch fails as the new vault is already the one shown: it is the active one too. */
+    @Test fun unCambioQueFallaYaALaVistaDejaActivaLaQueSeVe() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        twoVaults(c)
+        val aviso = FallaAlAvisar()
+        val mira = CoroutineScope(Job() + aviso)
+        mira.launch { c.activeVault.collect { } }
+        aviso.falla = true
+        assertFails<OutOfMemoryError> { c.switchTo(PRIMARY_VAULT_ID) }
+        assertEquals(PRIMARY_VAULT_ID, c.vault.id)
+        assertEquals(c.vault.id, c.activeVaultId)
+        c.vault.unlock(masterA.toCharArray())
+        assertTrue(c.vault.unlocked())
+        mira.cancel()
+    }
+
+    /** R88, C3: imported, and no memory to switch to it: it is saved, and the one of before goes on, open. */
+    @Test fun importarComoNuevaSinMemoriaParaCambiarDiceQueEstaGuardada() = runTest {
+        val c = AppContainer(tmp.root, cache, appVersion = "test", appScope = backgroundScope)
+        val copy = conCopia(c)
+        val falla = FallaAlEntrar("switchTo")
+        val e = runCatching { withContext(falla) { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "") } }.exceptionOrNull()
+        assertTrue("reached", falla.fallo)
+        assertTrue("$e", e is CryptoFailure)
+        assertEquals(Sabido.GUARDADO.frase, e!!.message)
+        assertEquals(2, c.registry.vaults.value.size)
+        assertEquals(PRIMARY_VAULT_ID, c.activeVaultId)
+        assertEquals(PRIMARY_VAULT_ID, c.vault.id)
+        assertTrue(c.vault.unlocked())
     }
 
     /** R88, C4: an action of «Bóvedas» without memory says it, and the next one can run. */

@@ -71,15 +71,15 @@ Los de `InternoTest` de la lista aprobada, con el valor que dice la tabla; `impo
 
 ## 6. Pruebas
 
-Tras los arreglos de §7 y §8, en la JVM, con `./gradlew -p jvm-check test --continue --tests …` (sin interfaz ni Android):
+Tras los arreglos de §7, §8 y §9, en la JVM, con `./gradlew -p jvm-check test --continue --tests …` (sin interfaz ni Android):
 
 ```
-AppContainerVaultsTest 51, ErrorCleanupSourceTest 2, LastVaultTest 6, LeaveDuringNewVaultTest 6, DialectTest 7, KdfLockTest 9,
+AppContainerVaultsTest 54, ErrorCleanupSourceTest 2, LastVaultTest 6, LeaveDuringNewVaultTest 6, DialectTest 7, KdfLockTest 9,
 StreamingMemoryTest 2, BorradosTest 3, CryptoInventarioTest 13, InternoTest 31, NucleoFuenteTest 34, FlujoDiferencialTest 14,
 RedTeam20VaultsTest 4, RedTeamSecondAttackTest 13, A6InFlightCopyTest 19, ActiveGateTest 8, AutoBackupTest 66,
 BackupCheckSessionTest 8, BackupCheckTest 29, MatrizDeGuardadoTest 6, NoMemoryTest 26, UnlockErrorTextTest 10,
-VaultFileWritesSourceTest 3
-370 tests, 0 saltados, 0 fallos, 0 errores
+VaultFileWritesSourceTest 3, PublishedFilesNameNoModelTest 2, SourceTextsTest 15
+390 tests, 0 saltados, 0 fallos, 0 errores
 check-cabeceras: 745 files with the GPL-3.0-only header; 805 tracked files left out by name
 ```
 
@@ -120,6 +120,19 @@ Las líneas de §2 son las de `1e12bdd4`. Los hallazgos, en `tarea-3.2-revision.
 | C5 | `addAttachment` apunta lo leído antes de volver, y lo borra | `NoMemoryTest.elAdjuntoLeidoSeBorraSiSeCancelaAlVolver`, `BorradosTest` |
 
 El rojo: `370 tests completed, 8 failed`, los siete de la tabla y la fila de `BorradosTest`. El segundo intento de `quedaCerrada` se vio en rojo aparte, dejando uno solo.
+
+## 9. El cierre
+
+Los cuatro tests, en `AppContainerVaultsTest`, cada uno en rojo con su mutación: `54 tests completed, 4 failed`.
+
+| Punto | Cambio | Test |
+|---|---|---|
+| V-1 | Si un cambio de bóveda falla, la nueva se cierra: mientras duraba, su puerta dejaba abrirla | `laQueSeAbreDuranteUnCambioQueFallaSeCierra` |
+| T-1 | Solo test: la falta de memoria de C3 | `importarComoNuevaSinMemoriaParaCambiarDiceQueEstaGuardada` |
+| T-2 | Solo test: el motivo `MANUAL`, y que la activa es la que se ve | `importarComoNuevaYaEscritaDiceQueEstaGuardada`, `unCambioQueFallaYaALaVistaDejaActivaLaQueSeVe` |
+| D-1 | El KDoc de `runVaultsAction` nombra `KDF_NO_MEMORY_NOW` y el límite | Ninguno |
+
+**Límite con nombre, aceptado: la entrada de `runMarked`.** Si falta memoria al entrar en su `withContext`, antes de empezar la acción, la app se cierra, como antes de C4.
 
 ## Revisión experto-seguridad-cripto
 
