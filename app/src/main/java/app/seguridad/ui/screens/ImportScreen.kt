@@ -144,7 +144,6 @@ import app.seguridad.ui.theme.CautionColor
 import app.seguridad.ui.theme.NegativeColor
 import app.seguridad.ui.theme.NoCopy
 import app.seguridad.ui.theme.PasswordField
-import app.seguridad.ui.theme.PositiveColor
 import app.seguridad.ui.theme.SectionCard
 import app.seguridad.vault.CopyResult
 import app.seguridad.vault.PASSWORD_FIELD_MAX_CHARS
@@ -679,7 +678,7 @@ private fun LazyListScope.done(vm: ImportViewModel, step: ImportStep.Done, launc
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Text(IMPORT_REMOVING)
                     }
-                    RemoveState.REMOVED -> Text(IMPORT_REMOVED, color = PositiveColor)
+                    RemoveState.REMOVED -> Text(IMPORT_REMOVED) // Not green: it is not known to be gone.
                     RemoveState.FAILED -> Text(IMPORT_REMOVE_FAILED, color = NegativeColor)
                     RemoveState.UNSUPPORTED -> Text(IMPORT_REMOVE_UNSUPPORTED, color = NegativeColor)
                     RemoveState.DECLINED -> Text(IMPORT_REMOVE_DECLINED)

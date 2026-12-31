@@ -3,9 +3,12 @@
 //! Lo que cabe en una bóveda y lo que se quita para que quepa: `vault/VaultLimits.kt` y `purgedTrash` de `vault/Trash.kt` de la
 //! 2.1.2. Los tamaños son los del JSON que se escribe, y los largos de los textos, en puntos de código.
 
-use super::json_escribir::{medir_lista, medir_organizacion, medir_sin_historial, medir_version};
+use super::forma::{ETIQUETAS, LISTA};
+use super::json_escribir::{
+    medir_datos, medir_lista, medir_organizacion, medir_sin_historial, medir_version,
+};
 use super::modelo::{
-    ContrasenaAntigua, Datos, DatosRef, Entrada, Estado, Ficha, Hueco, Organizacion, Version,
+    ContrasenaAntigua, Datos, DatosRef, Entrada, Estado, Ficha, Hueco, Organizacion, Tipo, Version,
 };
 use super::poner;
 use super::texto::{Texto, caracteres};
@@ -37,11 +40,35 @@ const COLORES: usize = 200;
 /// `VAULT_NAME_MAX`.
 const NOMBRE: usize = 100;
 
+/// Lo que los datos de una copia pueden pasar de [`BOVEDA`] (`COPY_DATA_MARGIN_BYTES`): lo que añade abrir una bóveda que está justa.
+const MARGEN: usize = 4 * 1024;
+/// El nombre de una carpeta o de una vista (`ORGANIZE_NAME_MAX`). En lo que ya está en la bóveda no se mira.
+const NOMBRE_DE_CARPETA: usize = 60;
+/// El id de una entrada, en unidades UTF-16 (`MAX_ENTRY_ID_CHARS`).
+const ID: usize = 1024;
+/// Un adjunto, sin cifrar (`MAX_ATTACHMENT_BYTES`).
+const ADJUNTO: i64 = 5 * 1024 * 1024;
+/// Todos los de una bóveda (`MAX_ATTACHMENTS_TOTAL_BYTES`).
+const ADJUNTOS: i64 = 50 * 1024 * 1024;
+
 const DIA: i64 = 24 * 60 * 60 * 1000;
 /// Lo que está una entrada en la papelera (`TRASH_MS`).
 const PAPELERA: i64 = 30 * DIA;
 /// `TRASH_CLOCK_JUMP_MS`: un salto del reloj así se toma por un reloj adelantado.
 const SALTO: i64 = 2 * DIA;
+
+/// Por qué no se importa una copia: el detalle de [`Codigo::CopiaConMalaForma`], que cruza el puente y no cambia.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MalaCopia {
+    /// `COPY_DAMAGED`.
+    Danada = 0,
+    /// `SEVERAL_IDENTITIES`.
+    Identidades = 1,
+    /// `ATTACHMENTS_TOTAL_TOO_BIG`.
+    Adjuntos = 2,
+    /// `JSON_HAS_ATTACHMENTS`.
+    SinArchivos = 3,
+}
 
 /// El límite que no se cumple. Su número es el detalle que cruza el puente, y no cambia; al lado, su texto de la 2.1.2.
 ///
@@ -176,22 +203,7 @@ pub(crate) fn pasar_a_version_4_a(datos: &mut Datos, tope: usize) -> Result<(), 
         let hueco = hueco.and_then(|i| datos.almacen.get_mut(i));
         let e = hueco.and_then(|h| h.0.as_mut()).ok_or(Codigo::Interno)?;
         let Some(antiguas) = sin_pasar(e) else {
-            let habia = e.historial.len();
-            let quedan = (0..habia).filter(|n| recorte.queda(sitio, *n)).count();
-            if quedan < habia {
-                // A otra lista: `retain` dejaría reservado el sitio de todas, y en una copia hecha a mano pueden ser miles por entrada.
-                let mut historial = Vec::new();
-                if quedan > 0 {
-                    reservar(&mut historial, quedan)?;
-                }
-                let todas = (0..).zip(core::mem::take(&mut e.historial));
-                historial.extend(
-                    todas
-                        .filter(|(n, _)| recorte.queda(sitio, *n))
-                        .map(|(_, v)| v),
-                );
-                e.historial = historial;
-            }
+            dejar(&mut e.historial, |n| recorte.queda(sitio, n))?;
             continue;
         };
         let quedan = || {
@@ -304,9 +316,23 @@ impl Recorte {
 pub(super) fn recortar_historial(e: &mut Entrada) -> Result<(), Codigo> {
     let mut versiones = Versiones::nuevas(e.historial.len())?;
     versiones.anadir_historial(&e.historial)?;
-    let mut medidas = versiones.medidas.iter();
-    e.historial
-        .retain(|_| medidas.next().is_some_and(|m| m.tamano > 0));
+    dejar(&mut e.historial, |n| versiones.medidas[n].tamano > 0)
+}
+
+/// Deja en `historial` las versiones que diga `queda`. Si quita alguna, en otra lista del tamaño justo: `retain` dejaría reservado el
+/// sitio de todas, y en una copia hecha a mano pueden ser miles por entrada.
+fn dejar(historial: &mut Vec<Version>, queda: impl Fn(usize) -> bool) -> Result<(), Codigo> {
+    let quedan = (0..historial.len()).filter(|n| queda(*n)).count();
+    if quedan == historial.len() {
+        return Ok(());
+    }
+    let mut otra = Vec::new();
+    if quedan > 0 {
+        reservar(&mut otra, quedan)?;
+    }
+    let todas = (0..).zip(core::mem::take(historial));
+    otra.extend(todas.filter(|(n, _)| queda(*n)).map(|(_, v)| v));
+    *historial = otra;
     Ok(())
 }
 
@@ -414,14 +440,14 @@ impl Versiones {
 }
 
 /// La entrada del hueco `i`.
-fn en(almacen: &[Hueco], i: u32) -> Result<&Entrada, Codigo> {
+pub(super) fn en(almacen: &[Hueco], i: u32) -> Result<&Entrada, Codigo> {
     let hueco = usize::try_from(i).ok().and_then(|i| almacen.get(i));
     hueco.and_then(|h| h.0.as_ref()).ok_or(Codigo::Interno)
 }
 
 /// Pone en `orden` lo que `copia` dé de cada entrada, en huecos del almacén que no son de ninguna, sin tocar las que había: son
 /// `cuantas`. Todo se reserva antes de cambiar `orden`; si algo falla, los huecos ocupados quedan libres otra vez.
-fn sustituir(
+pub(super) fn sustituir(
     almacen: &mut Vec<Hueco>,
     orden: &mut [u32],
     cuantas: usize,
@@ -549,9 +575,128 @@ fn limite_de_ficha(f: &Ficha, tamano: usize) -> Option<Limite> {
     }
 }
 
+/// Todo lo que se mira de los datos de una copia ya pasados a la versión 4 (`checkCopyData`), en su orden: la estructura, el tamaño y
+/// las entradas. No es lo que mira [`ajustar`] (R87): aquí no se recorta nada ni se miran los 64 KiB de una entrada.
+///
+/// Solo falla sin memoria; si la copia no vale, da por qué.
+pub(crate) fn comprobar_copia(
+    datos: &Datos,
+    con_adjuntos: bool,
+) -> Result<Option<MalaCopia>, Codigo> {
+    let d = datos.prestados();
+    let o = d.organizacion;
+    match comprobar_organizacion(o) {
+        Ok(()) => {}
+        Err(NoAjusta::NoCabe(_)) => return Ok(Some(MalaCopia::Danada)),
+        Err(NoAjusta::SinMemoria) => return Err(Codigo::SinMemoria),
+        Err(NoAjusta::Interno) => return Err(Codigo::Interno),
+    }
+    let mut nombres = o.carpetas.iter().map(|c| &c.nombre);
+    let mut de_vistas = o.vistas.iter().map(|v| &v.nombre);
+    let largo_de_mas = |n: &Texto| largo(n) > NOMBRE_DE_CARPETA;
+    if nombres.any(largo_de_mas)
+        || de_vistas.any(largo_de_mas)
+        || !(o.etiqueta.es_vacio() || es_etiqueta(&o.etiqueta))
+        || medir_datos(&d)? > BOVEDA + MARGEN
+    {
+        return Ok(Some(MalaCopia::Danada));
+    }
+    let entradas = || d.orden.iter().map(|i| en(d.almacen, *i));
+    // Las etiquetas que sobran se suman otra vez (R80): `comprobar_forma` no cuenta las del historial de una versión 3.
+    let (mut sobran, mut identidades) = (0u64, 0usize);
+    for e in entradas() {
+        let e = e?;
+        let fichas = core::iter::once(&e.ficha).chain(e.historial.iter().map(|v| &v.ficha));
+        for f in fichas {
+            sobran = sobran.saturating_add((f.etiquetas.len() as u64).saturating_sub(ETIQUETAS));
+        }
+        identidades += usize::from(e.ficha.tipo == Tipo::Identidad && e.ficha.borrada.is_none());
+    }
+    if sobran > LISTA {
+        return Ok(Some(MalaCopia::Danada));
+    }
+    if identidades > 1 {
+        return Ok(Some(MalaCopia::Identidades));
+    }
+    if entradas_danadas(&d)? {
+        return Ok(Some(MalaCopia::Danada));
+    }
+    let mut suma = 0i64;
+    let mut hay = false;
+    for e in entradas() {
+        for a in &e?.adjuntos {
+            if !(0..=ADJUNTO).contains(&a.tamano) {
+                return Ok(Some(MalaCopia::Danada));
+            }
+            suma = suma.saturating_add(a.tamano);
+            hay = true;
+        }
+    }
+    Ok(if suma > ADJUNTOS {
+        Some(MalaCopia::Adjuntos)
+    } else if hay && !con_adjuntos {
+        Some(MalaCopia::SinArchivos)
+    } else {
+        None
+    })
+}
+
+/// Si alguna entrada trae un id malo o repetido, algo que su tipo no lleva o unos campos que no valen.
+fn entradas_danadas(d: &DatosRef<'_>) -> Result<bool, Codigo> {
+    let mut ids = Vec::new();
+    if !d.orden.is_empty() {
+        reservar(&mut ids, d.orden.len())?;
+    }
+    for i in d.orden {
+        let e = en(d.almacen, *i)?;
+        let id = &e.ficha.id;
+        let de_control = |u: u16| matches!(u, 0..=0x1F | 0x7F..=0x9F);
+        if id.es_vacio() || id.unidades().len() > ID || id.unidades().any(de_control) {
+            return Ok(true);
+        }
+        if e.ficha.tipo.es_personal() && !(e.adjuntos.is_empty() && e.ficha.contrasenas.is_empty())
+        {
+            return Ok(true);
+        }
+        if campos_danados(&e.ficha)? {
+            return Ok(true);
+        }
+        for v in &e.historial {
+            if campos_danados(&v.ficha)? {
+                return Ok(true);
+            }
+        }
+        ids.push(id);
+    }
+    ids.sort_unstable_by(|a, b| a.comparar(b));
+    Ok(ids.windows(2).any(|p| p[0].comparar(p[1]).is_eq()))
+}
+
+/// Los topes de los campos y ningún id repetido (`fieldsDamaged`).
+fn campos_danados(f: &Ficha) -> Result<bool, Codigo> {
+    if f.campos.is_empty() {
+        return Ok(false);
+    }
+    if limite_de_ficha(f, 0).is_some() {
+        return Ok(true);
+    }
+    match por_id(f.campos.iter().map(|c| &c.id)) {
+        Ok(_) => Ok(false),
+        Err(NoAjusta::NoCabe(_)) => Ok(true),
+        Err(NoAjusta::SinMemoria) => Err(Codigo::SinMemoria),
+        Err(NoAjusta::Interno) => Err(Codigo::Interno),
+    }
+}
+
+/// Si es una etiqueta de bóveda como las que escribe la app (`isVaultTag`): 32 cifras hexadecimales en minúsculas, de ASCII.
+fn es_etiqueta(t: &Texto) -> bool {
+    let cifra = |u: u16| matches!(u8::try_from(u), Ok(b'0'..=b'9' | b'a'..=b'f'));
+    t.unidades().len() == 32 && t.unidades().all(cifra)
+}
+
 /// Los límites de las carpetas, las vistas, los colores y el nombre (`checkStructure`). Una carpeta cuya madre no está es de las
 /// de arriba.
-fn comprobar_organizacion(o: &Organizacion) -> Result<(), NoAjusta> {
+pub(super) fn comprobar_organizacion(o: &Organizacion) -> Result<(), NoAjusta> {
     for (cuantos, tope, limite) in [
         (o.carpetas.len(), CARPETAS, Limite::Carpetas),
         (o.vistas.len(), VISTAS, Limite::Vistas),
@@ -679,10 +824,7 @@ mod tests {
         let d = leer_datos(json.as_bytes(), 4).expect("se lee");
         Caso {
             almacen: d.almacen,
-            estado: Estado {
-                orden: d.orden,
-                organizacion: d.organizacion,
-            },
+            estado: Estado::nuevo(d.orden, d.organizacion),
         }
     }
 
@@ -1085,10 +1227,10 @@ mod tests {
             "sin nada antes"
         );
         // El mismo hueco.
-        let mut igual = Estado {
-            orden: c.estado.orden.clone(),
-            organizacion: crate::boveda::modelo::Organizacion::vacia(),
-        };
+        let mut igual = Estado::nuevo(
+            c.estado.orden.clone(),
+            crate::boveda::modelo::Organizacion::vacia(),
+        );
         assert_eq!(ajustar(&mut c.almacen, &mut igual, Some(&c.estado)), Ok(()));
         let mut prueba = |entradas: &[String]| {
             let mut otro = c.otro(&boveda(entradas));
@@ -1163,10 +1305,7 @@ mod tests {
     fn el_mismo_hueco_con_el_id_repetido() {
         let grande = nota("a", &notas(70_000));
         let c = &mut leer(&boveda(&[grande.clone(), grande.replace('x', "y")]));
-        let mut una = Estado {
-            orden: vec![0],
-            organizacion: crate::boveda::modelo::Organizacion::vacia(),
-        };
+        let mut una = Estado::nuevo(vec![0], crate::boveda::modelo::Organizacion::vacia());
         assert_eq!(ajustar(&mut c.almacen, &mut una, Some(&c.estado)), Ok(()));
     }
 
@@ -1176,10 +1315,10 @@ mod tests {
     fn la_que_se_conserva_se_recorta() {
         let vieja = nota("a", &(notas(70_000) + &historial(0..30, 10)));
         let mut c = leer(&boveda(&[vieja]));
-        let mut mismo = Estado {
-            orden: c.estado.orden.clone(),
-            organizacion: crate::boveda::modelo::Organizacion::vacia(),
-        };
+        let mut mismo = Estado::nuevo(
+            c.estado.orden.clone(),
+            crate::boveda::modelo::Organizacion::vacia(),
+        );
         let r = ajustar_a(&mut c.almacen, &mut mismo, Some(&c.estado), 60_000);
         assert_eq!(r, Err(NoAjusta::NoCabe(Limite::Boveda)));
         assert_eq!(ajustar(&mut c.almacen, &mut mismo, Some(&c.estado)), Ok(()));

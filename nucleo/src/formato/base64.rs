@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
-//! Base64url (RFC 4648, §5) de los formatos de texto. Es codificación, no cifrado: lo que pasa por aquí es público.
+//! Base64url (RFC 4648, §5) de los formatos de texto, y el de siempre (§4) para el archivo de la bóveda. Es
+//! codificación, no cifrado: lo que pasa por aquí es público.
 //!
 //! Hay dos lecturas, y no son intercambiables. [`leer_como_el_jdk`] acepta lo mismo que `Base64.getUrlDecoder()` de
 //! Java, que es con lo que se han abierto siempre los `SG1:`. [`leer_canonico`] solo acepta la forma única de cada dato,
@@ -10,6 +11,9 @@ use crate::error::Codigo;
 use crate::prim::reservar;
 
 const ALFABETO: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+/// El de siempre, para [`escribir_con_relleno`].
+const ALFABETO_DE_SIEMPRE: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const RELLENO: u16 = b'=' as u16;
 
 /// Cuántos caracteres ocupan `n` bytes, sin relleno. `None` si no cabe en un `usize`.
@@ -42,6 +46,28 @@ fn caracteres(grupo: u32, n: u32, salida: &mut Vec<u8>) {
     for i in 0..n {
         salida.push(ALFABETO[(grupo >> (18 - 6 * i)) as usize & 63]);
     }
+}
+
+/// Cuántos caracteres ocupan `n` bytes con relleno.
+pub(crate) fn largo_con_relleno(n: usize) -> Option<usize> {
+    n.div_ceil(3).checked_mul(4)
+}
+
+/// Añade `bytes` a `salida` en Base64 con relleno, como `Base64.getEncoder()` de Java: el de la bóveda. No reserva: el sitio
+/// ([`largo_con_relleno`]) lo pone quien llama.
+pub(crate) fn escribir_con_relleno(bytes: &[u8], salida: &mut Vec<u8>) {
+    let letra = |grupo: u32, i: u32| ALFABETO_DE_SIEMPRE[(grupo >> (18 - 6 * i)) as usize & 63];
+    let (grupos, resto) = bytes.as_chunks::<3>();
+    salida.extend(grupos.iter().flat_map(|&[a, b, c]| {
+        let grupo = u32::from_be_bytes([0, a, b, c]);
+        [0, 1, 2, 3].map(|i| letra(grupo, i))
+    }));
+    let (grupo, cuantos) = match *resto {
+        [a] => (u32::from_be_bytes([0, a, 0, 0]), 2),
+        [a, b] => (u32::from_be_bytes([0, a, b, 0]), 3),
+        _ => return,
+    };
+    salida.extend([0, 1, 2, 3].map(|i| if i < cuantos { letra(grupo, i) } else { b'=' }));
 }
 
 fn valor(unidad: u16) -> Option<u32> {
@@ -124,7 +150,9 @@ fn leer(
 
 #[cfg(test)]
 mod tests {
-    use super::{escribir, largo, leer_canonico, leer_como_el_jdk};
+    use super::{
+        escribir, escribir_con_relleno, largo, largo_con_relleno, leer_canonico, leer_como_el_jdk,
+    };
     use crate::error::Codigo;
 
     fn texto(partes: &[&[u8]]) -> String {
@@ -141,6 +169,28 @@ mod tests {
     fn canonico(t: &str) -> Result<Vec<u8>, Codigo> {
         let mut v = Vec::new();
         leer_canonico(t.encode_utf16(), t.len(), &mut v).map(|()| v)
+    }
+
+    /// Los de la RFC 4648 (§10), con relleno, y los dos caracteres que cambian en Base64url.
+    #[test]
+    fn con_relleno_vectores() {
+        for (bytes, t) in [
+            (&b""[..], ""),
+            (b"f", "Zg=="),
+            (b"fo", "Zm8="),
+            (b"foo", "Zm9v"),
+            (b"foob", "Zm9vYg=="),
+            (b"fooba", "Zm9vYmE="),
+            (b"foobar", "Zm9vYmFy"),
+            (&[0xfb, 0xff, 0xbf], "+/+/"),
+            (&[0xff], "/w=="),
+        ] {
+            let mut v = Vec::new();
+            escribir_con_relleno(bytes, &mut v);
+            assert_eq!(v, t.as_bytes());
+            assert_eq!(largo_con_relleno(bytes.len()), Some(t.len()));
+        }
+        assert_eq!(largo_con_relleno(usize::MAX), None);
     }
 
     /// Los de la RFC 4648 (§10), sin relleno, y los dos caracteres que cambian en Base64url.

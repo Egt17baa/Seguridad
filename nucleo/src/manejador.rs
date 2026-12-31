@@ -12,9 +12,9 @@
 //! tomar su turno y ver que se está soltando es un solo paso, y no hay un orden de cerrojos que respetar. Con el cerrojo
 //! tomado no corre nunca código de quien usa la tabla, ni el `Drop` de un elemento.
 //!
-//! Un hilo tiene como mucho un turno, de cualquier tabla: un `con` dentro de otro es [`Codigo::Interno`] en vez de un
-//! bloqueo mutuo. Quien necesite dos elementos (un resumen y una identidad) saca del primero lo que haga falta, termina
-//! ese `con` y entra en el segundo.
+//! Un hilo tiene como mucho un turno, de cualquier tabla y también de una bóveda ([`Dentro`]): un `con` dentro de otro
+//! es [`Codigo::Interno`] en vez de un bloqueo mutuo. Quien necesite dos elementos (un resumen y una identidad) saca del
+//! primero lo que haga falta, termina ese `con` y entra en el segundo.
 
 use core::cell::Cell;
 use core::mem::take;
@@ -27,12 +27,29 @@ use crate::prim::reservar;
 pub(crate) const MAXIMO: usize = 64;
 
 thread_local! {
-    /// Si este hilo está dentro de un [`Tabla::con`], de la tabla que sea.
+    /// Si este hilo tiene un turno, de la tabla que sea.
     static DENTRO: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Al soltarse, el hilo ya no está dentro de un `con`.
-struct Dentro;
+/// La marca de que este hilo tiene un turno: una sola para estas tablas y la de las bóvedas ([`crate::boveda::sesion`]), porque dos hilos
+/// que anidaran los dos en órdenes contrarios se esperarían para siempre. Se quita al soltarse, también con un error o un *panic*.
+pub(crate) struct Dentro(());
+
+impl Dentro {
+    /// Marca el hilo; si ya lo estaba, [`Codigo::Interno`].
+    pub(crate) fn entrar() -> Result<Self, Codigo> {
+        if DENTRO.replace(true) {
+            Err(Codigo::Interno)
+        } else {
+            Ok(Self(()))
+        }
+    }
+
+    /// Si este hilo ya tiene un turno: no puede esperar otro.
+    pub(crate) fn hay() -> bool {
+        DENTRO.get()
+    }
+}
 
 impl Drop for Dentro {
     fn drop(&mut self) {
@@ -178,10 +195,7 @@ impl<T> Tabla<T> {
         id: i64,
         f: impl FnOnce(&mut T) -> Result<R, Codigo>,
     ) -> Result<R, Codigo> {
-        if DENTRO.replace(true) {
-            return Err(Codigo::Interno);
-        }
-        let _dentro = Dentro;
+        let _dentro = Dentro::entrar()?;
         let mut turno = {
             let mut t = self.tomar();
             loop {
@@ -219,7 +233,7 @@ impl<T> Tabla<T> {
             drop(turno);
             return;
         }
-        if DENTRO.get() {
+        if Dentro::hay() {
             return;
         }
         while busca(&t).is_some() {
@@ -229,14 +243,32 @@ impl<T> Tabla<T> {
 }
 
 #[cfg(test)]
+pub(crate) mod pruebas {
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::time::Duration;
+
+    /// Corre `f` en otro hilo y falla si no termina: un bloqueo mutuo es un test rojo, no una suite parada.
+    pub(crate) fn sin_bloqueo<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || tx.send(f()));
+        rx.recv_timeout(Duration::from_secs(if cfg!(miri) { 3600 } else { 60 }))
+            .unwrap_or_else(|e| match e {
+                RecvTimeoutError::Timeout => panic!("bloqueado"),
+                RecvTimeoutError::Disconnected => panic!("el hilo ha fallado"),
+            })
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::sync::mpsc::channel;
     use std::sync::{Arc, Barrier};
     use std::thread::{sleep, spawn};
     use std::time::Duration;
 
+    use super::pruebas::sin_bloqueo;
     use super::{MAXIMO, Tabla};
     use crate::asignador::pruebas::borrados;
     use crate::error::Codigo;
@@ -268,17 +300,6 @@ mod tests {
 
     fn cuantas(s: &AtomicUsize) -> usize {
         s.load(Ordering::SeqCst)
-    }
-
-    /// Corre `f` en otro hilo y falla si no termina: un bloqueo mutuo es un test rojo, no una suite parada.
-    fn sin_bloqueo<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
-        let (tx, rx) = channel();
-        std::thread::spawn(move || tx.send(f()));
-        rx.recv_timeout(Duration::from_secs(60))
-            .unwrap_or_else(|e| match e {
-                RecvTimeoutError::Timeout => panic!("bloqueado"),
-                RecvTimeoutError::Disconnected => panic!("el hilo ha fallado"),
-            })
     }
 
     #[test]
