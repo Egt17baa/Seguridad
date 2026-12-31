@@ -3,8 +3,11 @@
 //! Cuatro hilos con órdenes al azar sobre una sola [`Sesiones`] (R90-13), y los casos que sus tests dejaban pasar.
 //!
 //! Lo que se exige sale de lo que cada hilo apunta **antes** de llamar (lo que ya puede haber pasado) y **después** de que la llamada
-//! vuelva (lo que ya ha pasado), así que vale en cualquier orden. Al fallar sale la semilla. Con hilos de verdad, la semilla repite las
-//! órdenes y no su reparto en el tiempo; con Miri y el mismo `-Zmiri-seed`, las dos cosas.
+//! vuelva (lo que ya ha pasado), así que vale en cualquier orden. Al fallar sale la semilla.
+//!
+//! Con hilos de verdad, la semilla repite qué orden toca en cada paso de cada hilo, pero no su reparto en el tiempo ni, por eso, sobre qué
+//! bóveda y qué borrador cae: depende de los que haya entonces. Con Miri se repite todo si se repiten también `-Zmiri-seed` y el filtro de
+//! los tests: un rojo de la CI, que corre `--lib boveda::`, puede no salir con `cuatro_hilos` solo.
 //!
 //! `CLAVERO_AZAR_SEMILLA` es la primera semilla y `CLAVERO_AZAR_SEGUNDOS`, cuánto dura; sin ellas, unas pocas vueltas desde la 0. Miri da
 //! una vuelta y no sella de verdad, porque tarda segundos cada vez; con `CLAVERO_AZAR_SELLA`, sí.
@@ -65,6 +68,8 @@ struct Papel {
     maestra: AtomicBool,
     /// Cuántas veces se ha empezado a confirmar.
     confirman: AtomicUsize,
+    /// Se ha empezado a confirmar con sus bytes ya en Kotlin: una de esas veces tiene que ir bien.
+    con_bytes: AtomicBool,
     confirmado: AtomicBool,
     descartan: AtomicBool,
     descartado: AtomicBool,
@@ -77,6 +82,11 @@ impl Papel {
             && self.confirman.load(SeqCst) == 0
             && !self.descartan.load(SeqCst)
     }
+
+    /// Está en el disco y nadie lo ha descartado, pero no consta que se haya confirmado.
+    fn sin_confirmar(&self) -> bool {
+        self.en_kotlin.load(SeqCst) && !self.confirmado.load(SeqCst) && !self.descartan.load(SeqCst)
+    }
 }
 
 /// Lo que se sabe de un número. Los que acaban en `n` se ponen antes de llamar; los demás, después.
@@ -88,7 +98,8 @@ struct Numero {
     creada: AtomicBool,
     bloquean: AtomicBool,
     sueltan: AtomicBool,
-    acaban: AtomicBool,
+    /// Cuántas llamadas pueden haberla acabado, o lo han hecho.
+    acaban: AtomicUsize,
     /// Bloqueada, de la forma que sea.
     algo: AtomicBool,
     /// No puede salir nada más de ella.
@@ -100,7 +111,7 @@ struct Numero {
 impl Numero {
     /// Si hay una razón para que diga `Bloqueada`.
     fn causa(&self) -> bool {
-        self.bloquean.load(SeqCst) || self.sueltan.load(SeqCst) || self.acaban.load(SeqCst)
+        self.bloquean.load(SeqCst) || self.sueltan.load(SeqCst) || self.acaban.load(SeqCst) > 0
     }
 
     fn guardada(&self) -> bool {
@@ -138,6 +149,15 @@ struct Prueba {
 struct Dado(u64);
 
 impl Dado {
+    /// Uno nuevo para cada paso de cada hilo: cuántas veces se tira en uno depende de cómo salga, y no puede cambiar los siguientes.
+    fn de(semilla: u64, hilo: u64, paso: u64) -> Self {
+        let mut d = Self(semilla);
+        for n in [hilo, paso] {
+            d.0 = d.tira(u64::MAX).wrapping_add(n);
+        }
+        d
+    }
+
     fn tira(&mut self, caras: u64) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
@@ -238,8 +258,9 @@ impl Prueba {
         }
     }
 
-    /// Lo que se exige dentro de cualquier turno: es la suya, con su clave, y no se ha perdido nada confirmado.
+    /// Lo que se exige dentro de cualquier turno: no estaba bloqueada, es la suya, con su clave, y no se ha perdido nada confirmado.
     fn es_suya(&self, id: i64, antes: &Antes, s: &Sesion) {
+        exige!(self, !antes.todo, "{id}: alguien entra tras bloquear");
         let r = s.revision();
         exige!(self, r / PASO == id, "{id} recibe la de {}", r / PASO);
         exige!(
@@ -279,6 +300,13 @@ impl Prueba {
             }
             let id = s.id;
             exige!(self, !s.en_uso || clave.is_none(), "{id}: dos la tienen");
+            // El guardado en curso ya ha dado sus bytes: la clave ha caído con él.
+            let guardada = s.marca == Marca::Cerrando && s.pendiente;
+            exige!(
+                self,
+                !guardada || clave.is_none(),
+                "{id}: sigue tras entregar"
+            );
             exige!(
                 self,
                 !s.soltado || s.en_uso,
@@ -304,7 +332,8 @@ impl Prueba {
         self.t.tomar().busca(id).is_ok()
     }
 
-    /// La sesión que se va a meter en `id`. Al soltarse llama a la tabla: con el cerrojo tomado se quedaría parada.
+    /// La sesión que se va a meter en `id`. Al soltarse toma el cerrojo, y nada más: si quien la borra lo tiene, se queda parada. No llama
+    /// a `bloquear`, que con lo entregado por confirmar subiría la marca de `Cerrando` a `Bloqueada`.
     fn sesion(&self, id: i64, creada: bool) -> Sesion {
         let mut s = if creada {
             let mut s = Sesion::nueva(&Zeroizing::new(DEK), Vec::new(), None);
@@ -325,8 +354,7 @@ impl Prueba {
         self.vivas[i].store(true, SeqCst);
         let (t, vivas) = (Arc::clone(&self.t), Arc::clone(&self.vivas));
         s.al_soltar.0 = Some(Box::new(move || {
-            // Ya está bloqueada, o cerrándose: no cambia nada.
-            t.bloquear(id, true);
+            drop(t.tomar());
             vivas[i].store(false, SeqCst);
         }));
         s
@@ -341,12 +369,11 @@ impl Prueba {
             }
         };
         let u = self.numero(id);
-        exige!(self, !u.dado.swap(true, SeqCst), "{id}, dado dos veces");
         let creada = d.tira(3) == 0;
-        u.creada.store(creada, SeqCst);
-        if creada {
-            u.papeles[1].preparado.store(true, SeqCst);
-        }
+        // Antes de darlo: desde entonces, otro hilo puede elegirlo.
+        u.creada.fetch_or(creada, SeqCst);
+        u.papeles[1].preparado.fetch_or(creada, SeqCst);
+        exige!(self, !u.dado.swap(true, SeqCst), "{id}, dado dos veces");
         self.ultimo.fetch_max(id, SeqCst);
         d.para();
         let s = self.sesion(id, creada);
@@ -428,6 +455,7 @@ impl Prueba {
     fn ha_entregado(&self, id: i64, n: i64, antes: &Antes) {
         let ya = self.papel(id, n).en_kotlin.swap(true, SeqCst);
         exige!(self, !ya, "{id}: el {n}, entregado dos veces");
+        self.mira();
         if antes.algo {
             // Era el guardado en curso: la clave cae con él.
             let t = self.t.tomar();
@@ -442,8 +470,10 @@ impl Prueba {
     fn entregar(&self, d: &mut Dado, id: i64, falla: bool) {
         let (u, antes) = (self.numero(id), self.antes(id));
         let (numero, dentro, acaba) = (Cell::new(0), Cell::new(false), Cell::new(false));
+        let ha_entrado = Cell::new(false);
         let r = self.t.con_y_termina(id, |s| {
             self.es_suya(id, &antes, s);
+            ha_entrado.set(true);
             let n = s.borrador();
             if s.borrador.as_ref().is_some_and(|b| b.sellado.is_some()) {
                 numero.set(n);
@@ -452,7 +482,7 @@ impl Prueba {
                 if falla {
                     acaba.set(!s.guardada);
                     b.descartan.store(true, SeqCst);
-                    u.acaban.fetch_or(!s.guardada, SeqCst);
+                    u.acaban.fetch_add(usize::from(!s.guardada), SeqCst);
                 }
             }
             let bytes = s.entregar(n)?;
@@ -465,8 +495,12 @@ impl Prueba {
         });
         let n = numero.get();
         if n == 0 {
-            // No había nada que entregar, o ya se había entregado.
             exige!(self, r.is_err(), "{id}: entrega dos veces");
+            // Dentro, no había nada que entregar o ya se había entregado; si no ha entrado, tiene que haber otra razón.
+            let nada = matches!(r, Err(Codigo::CambioMientras | Codigo::ArgumentoInvalido));
+            if !(nada && ha_entrado.get()) {
+                self.sale("entregar", id, &antes, dentro.get(), &r);
+            }
             return;
         }
         if falla {
@@ -488,10 +522,15 @@ impl Prueba {
         let (u, b, antes) = (self.numero(id), self.papel(id, n), self.antes(id));
         let (en_kotlin, descartado) = (b.en_kotlin.load(SeqCst), b.descartado.load(SeqCst));
         b.confirman.fetch_add(1, SeqCst);
+        b.con_bytes.fetch_or(en_kotlin, SeqCst);
         // Si aún no se sabe de quién es ese número, puede acabar siendo el de otra maestra.
         let acaba = b.maestra.load(SeqCst) || !b.preparado.load(SeqCst);
-        u.acaban.fetch_or(acaba, SeqCst);
+        u.acaban.fetch_add(usize::from(acaba), SeqCst);
         let r = self.t.confirmar(id, n);
+        if acaba && !(r.is_ok() && b.maestra.load(SeqCst)) {
+            // No la ha acabado: deja de ser una razón.
+            u.acaban.fetch_sub(1, SeqCst);
+        }
         if r.is_ok() {
             exige!(
                 self,
@@ -532,7 +571,7 @@ impl Prueba {
         let habia = b.preparado.load(SeqCst) && u.metida.load(SeqCst);
         let crea = n == 1 && u.creada.load(SeqCst);
         b.descartan.store(true, SeqCst);
-        u.acaban.fetch_or(crea, SeqCst);
+        u.acaban.fetch_add(usize::from(crea), SeqCst);
         self.t.descartar(id, n);
         if habia {
             b.descartado.store(true, SeqCst);
@@ -595,7 +634,7 @@ impl Prueba {
             self.t.con_y_termina(id, |s| -> Result<(), Codigo> {
                 self.es_suya(id, &antes, s);
                 ha_entrado.set(true);
-                u.acaban.store(true, SeqCst);
+                u.acaban.fetch_add(1, SeqCst);
                 if d.tira(2) == 0
                     && let Ok(n) = prepara(self, s, false)
                 {
@@ -697,9 +736,26 @@ impl Prueba {
         }
     }
 
+    /// Todo lo entregado que no se ha descartado ni soltado está confirmado o se confirma ahora, siga o no su número en la tabla.
+    fn todo_confirmado(&self) {
+        for id in 1..=self.ultimo.load(SeqCst) {
+            let u = self.numero(id);
+            if u.sueltan.load(SeqCst) {
+                continue;
+            }
+            for (n, b) in (0..).zip(&u.papeles) {
+                if b.sin_confirmar() && !b.con_bytes.load(SeqCst) {
+                    self.confirmar(id, n);
+                }
+                exige!(self, !b.sin_confirmar(), "{id}: el {n} se ha perdido");
+            }
+        }
+    }
+
     /// Con los hilos ya parados: nada se ha quedado a medias, y la tabla se vacía.
     fn acaba(&self, d: &mut Dado) {
         self.mira();
+        self.todo_confirmado();
         let ids = || (1..=self.ultimo.load(SeqCst)).filter(|id| self.esta(*id));
         for id in ids() {
             let u = self.numero(id);
@@ -709,9 +765,7 @@ impl Prueba {
                 "{id}: soltada, y sigue en su sitio"
             );
             for (n, b) in (0..).zip(&u.papeles) {
-                if b.pendiente() {
-                    self.confirmar(id, n);
-                } else if b.preparado.load(SeqCst) && !b.descartado.load(SeqCst) {
+                if b.preparado.load(SeqCst) && !b.descartado.load(SeqCst) {
                     self.descartar(id, n);
                 }
             }
@@ -776,10 +830,10 @@ fn una_vuelta(semilla: u64) {
         let hilos = [0, 1, 2, 3].map(|i| {
             let (p, salida) = (&p, &salida);
             h.spawn(move || {
-                let mut d = Dado(semilla.wrapping_mul(HILOS as u64).wrapping_add(i));
                 salida.wait();
                 midiendo(|| {
-                    for _ in 0..ORDENES {
+                    for paso in 0..ORDENES {
+                        let mut d = Dado::de(semilla, i, paso as u64);
                         p.ordenar(&mut d);
                         d.para();
                     }
@@ -795,7 +849,9 @@ fn una_vuelta(semilla: u64) {
             Err(e) => resume_unwind(e),
         }
     }
-    suma = suma.wrapping_add(midiendo(|| p.acaba(&mut Dado(!semilla))));
+    suma = suma.wrapping_add(midiendo(|| {
+        p.acaba(&mut Dado::de(semilla, HILOS as u64, 0));
+    }));
     // Entre todos los hilos, lo reservado se ha soltado, y a cero.
     let queda = suma.cast_signed();
     exige!(p, queda == 0, "quedan {queda} bytes sin borrar");
@@ -830,10 +886,12 @@ fn cuatro_hilos_al_azar() {
         semilla += 1;
     }
     if segundos.is_some() {
-        // Para el registro de una pasada larga.
+        // Para el registro de una pasada larga, que nunca es la de la CI.
         let van = semilla - primera;
+        let carpeta = concat!(env!("CARGO_MANIFEST_DIR"), "/target");
+        std::fs::create_dir_all(carpeta).expect("se crea");
         std::fs::write(
-            std::env::temp_dir().join("clavero-al-azar.txt"),
+            format!("{carpeta}/al-azar.txt"),
             format!(
                 "{van} vueltas desde la {primera}, {:?}\n",
                 empieza.elapsed()
@@ -841,6 +899,11 @@ fn cuatro_hilos_al_azar() {
         )
         .expect("se escribe");
     }
+}
+
+fn marca(t: &Sesiones, id: i64) -> Option<Marca> {
+    let t = t.tomar();
+    t.busca(id).ok().map(|i| t.sitios[i].marca)
 }
 
 /// Tras bloquear con un guardado en curso, la sesión sigue en su sitio, y una lectura ni siquiera empieza: no basta con que su resultado
@@ -889,47 +952,49 @@ fn la_que_no_entra_se_borra_sin_el_cerrojo() {
 #[test]
 #[cfg_attr(miri, ignore = "tardaría demasiado")]
 fn bloquear_a_mitad_de_confirmar_y_de_descartar() {
-    let notas = format!(r#","notes":"{}""#, "x".repeat(50_000));
-    let grande: Vec<_> = (0..100).map(|i| nota(&format!("e{i}"), &notas)).collect();
-    // Confirmar borra lo que había, y descartar, lo que iba a haber: con 100 entradas grandes, da tiempo a bloquear a mitad.
-    let (grande, vacia) = (boveda(&grande), boveda(&[]));
-    for (confirma, hay, nueva) in [(true, &grande, &vacia), (false, &vacia, &grande)] {
-        let a_mitad = (0..100).any(|_| {
-            let t = Sesiones::nueva();
-            let id = t.reservar_numero().expect("hay sitio");
-            t.meter(id, abierta(hay)).expect("entra");
-            let datos = leer_datos(nueva.as_bytes(), VERSION).expect("se lee");
-            let n = t.con_y_termina(id, |s| {
-                let cambio = Cambio::Reemplazar { datos, revision: 5 };
-                let n = s.preparar(cambio, 9, &mut 0)?.ok_or(Codigo::Interno)?;
-                s.entregar(n)?;
-                Ok(n)
-            });
-            let n = n.expect("se prepara");
-            let en_uso = || t.tomar().sitios.iter().any(|s| s.id == id && s.en_uso);
-            let a_mitad = scope(|h| {
-                let acaba = h.spawn(|| {
-                    if confirma {
-                        assert_eq!(t.confirmar(id, n), Ok(()));
-                    } else {
-                        t.descartar(id, n);
-                    }
+    sin_bloqueo(|| {
+        let notas = format!(r#","notes":"{}""#, "x".repeat(50_000));
+        let grande: Vec<_> = (0..100).map(|i| nota(&format!("e{i}"), &notas)).collect();
+        // Confirmar borra lo que había, y descartar, lo que iba a haber: con 100 entradas grandes, da tiempo a bloquear a mitad.
+        let (grande, vacia) = (boveda(&grande), boveda(&[]));
+        for (confirma, hay, nueva) in [(true, &grande, &vacia), (false, &vacia, &grande)] {
+            let a_mitad = (0..100).any(|_| {
+                let t = Sesiones::nueva();
+                let id = t.reservar_numero().expect("hay sitio");
+                t.meter(id, abierta(hay)).expect("entra");
+                let datos = leer_datos(nueva.as_bytes(), VERSION).expect("se lee");
+                let n = t.con_y_termina(id, |s| {
+                    let cambio = Cambio::Reemplazar { datos, revision: 5 };
+                    let n = s.preparar(cambio, 9, &mut 0)?.ok_or(Codigo::Interno)?;
+                    s.entregar(n)?;
+                    Ok(n)
                 });
-                while !en_uso() && !acaba.is_finished() {
-                    core::hint::spin_loop();
-                }
-                t.bloquear(id, false);
-                en_uso()
+                let n = n.expect("se prepara");
+                let en_uso = || t.tomar().sitios.iter().any(|s| s.id == id && s.en_uso);
+                let a_mitad = scope(|h| {
+                    let acaba = h.spawn(|| {
+                        if confirma {
+                            assert_eq!(t.confirmar(id, n), Ok(()));
+                        } else {
+                            t.descartar(id, n);
+                        }
+                    });
+                    while !en_uso() && !acaba.is_finished() {
+                        core::hint::spin_loop();
+                    }
+                    t.bloquear(id, false);
+                    en_uso()
+                });
+                let sitios = t.tomar();
+                let sitio = sitios.sitios.iter().find(|s| s.id == id).expect("está");
+                let clave = sitio.sesion.first().map(|s| *s.dek.exponer());
+                assert_eq!(sitio.marca, Marca::Bloqueada);
+                assert!(clave.is_none_or(|c| c == [0; 32]), "sigue con su clave");
+                a_mitad
             });
-            let sitios = t.tomar();
-            let sitio = sitios.sitios.iter().find(|s| s.id == id).expect("está");
-            let clave = sitio.sesion.first().map(|s| *s.dek.exponer());
-            assert_eq!(sitio.marca, Marca::Bloqueada);
-            assert!(clave.is_none_or(|c| c == [0; 32]), "sigue con su clave");
-            a_mitad
-        });
-        assert!(a_mitad, "nunca ha llegado a mitad");
-    }
+            assert!(a_mitad, "nunca ha llegado a mitad");
+        }
+    });
 }
 
 /// Abrir otra no quita de su sitio a una bloqueada que alguien aún tiene: al terminar escribiría en el sitio de la nueva.
@@ -955,42 +1020,46 @@ fn reservar_no_quita_la_que_esta_en_uso() {
 /// Se confirma lo entregado mientras otro hilo lee, y el bloqueo llega durante la espera: va bien, porque ya está en el disco.
 #[test]
 fn bloquear_mientras_confirmar_espera_el_turno() {
-    for guardando in [false, true] {
-        sin_bloqueo(move || {
-            let t = Sesiones::nueva();
-            let id = t.reservar_numero().expect("hay sitio");
-            t.meter(id, abierta(&boveda(&[nota("a", "")])))
-                .expect("entra");
-            let n = t.con_y_termina(id, |s| {
-                let id = Texto::de("a".encode_utf16())?;
-                let n = s.preparar(Cambio::Usada(id), 100_000, &mut 0)?;
-                let n = n.ok_or(Codigo::Interno)?;
-                s.entregar(n)?;
-                Ok(n)
-            });
-            let n = n.expect("se prepara");
-            let (dentro, ya) = channel();
-            let (sal, puede) = channel::<()>();
-            scope(|h| {
-                let en = &t;
-                let lee = h.spawn(move || {
-                    en.con(id, |_| {
-                        dentro.send(()).expect("espera");
-                        puede.recv().expect("avisa");
-                        Ok(())
-                    })
-                });
-                ya.recv().expect("entra");
-                let confirma = h.spawn(|| t.confirmar(id, n));
-                // Para que llegue a esperar; si no llega, sale igual.
-                sleep(Duration::from_millis(100));
-                t.bloquear(id, guardando);
-                sal.send(()).expect("sale");
-                assert_eq!(lee.join().expect("acaba"), Err(Codigo::Bloqueada));
-                assert_eq!(confirma.join().expect("acaba"), Ok(()));
-            });
+    sin_bloqueo(|| {
+        let t = Sesiones::nueva();
+        let id = t.reservar_numero().expect("hay sitio");
+        t.meter(id, abierta(&boveda(&[nota("a", "")])))
+            .expect("entra");
+        let n = t.con_y_termina(id, |s| {
+            let id = Texto::de("a".encode_utf16())?;
+            let n = s.preparar(Cambio::Usada(id), 100_000, &mut 0)?;
+            let n = n.ok_or(Codigo::Interno)?;
+            s.entregar(n)?;
+            Ok(n)
         });
-    }
+        let n = n.expect("se prepara");
+        let (dentro, ya) = channel();
+        let (sal, puede) = channel::<()>();
+        scope(|h| {
+            let en = &t;
+            let lee = h.spawn(move || {
+                en.con(id, |_| {
+                    dentro.send(()).expect("espera");
+                    puede.recv().expect("avisa");
+                    Ok(())
+                })
+            });
+            ya.recv().expect("entra");
+            let (llama, llamado) = channel();
+            let confirma = h.spawn(move || {
+                llama.send(()).expect("espera");
+                en.confirmar(id, n)
+            });
+            // Desde que va a llamar, para que llegue a esperar el turno. Si no llega, sale igual, y este test no prueba nada.
+            llamado.recv().expect("va a llamar");
+            sleep(Duration::from_millis(100));
+            // Con algo por confirmar, las dos formas de bloquear son la misma.
+            t.bloquear(id, true);
+            sal.send(()).expect("sale");
+            assert_eq!(lee.join().expect("acaba"), Err(Codigo::Bloqueada));
+            assert_eq!(confirma.join().expect("acaba"), Ok(()));
+        });
+    });
 }
 
 /// Al volver `soltar`, la sesión ya se ha borrado entera, también si la borra otro hilo al terminar su turno y tarda.
@@ -1023,8 +1092,10 @@ fn soltar_vuelve_con_todo_borrado() {
                 t.soltar(id);
                 borrada.load(SeqCst)
             });
-            // Para que llegue a esperar; si no llega, sale igual.
-            sleep(Duration::from_millis(50));
+            // `soltar` pone la marca y se queda esperando sin dejar el cerrojo entre medias.
+            while marca(&t, id) != Some(Marca::Bloqueada) {
+                yield_now();
+            }
             sal.send(()).expect("sale");
             assert!(suelta.join().expect("acaba"), "ha vuelto antes");
             assert_eq!(lee.join().expect("acaba"), Err(Codigo::Bloqueada));
@@ -1057,6 +1128,9 @@ fn descartar_dentro_de_un_turno_no_hace_nada() {
                 Ok(())
             });
             assert_eq!(r, Ok(()));
+            // Se mira en cada vuelta: si lo hiciera, en la primera lo descartaría, y en la segunda se esperaría a sí mismo.
+            let hay = t.con_y_termina(id, |s| Ok(s.borrador()));
+            assert_eq!(hay, Ok(n), "lo ha descartado");
         }
         assert_eq!(t.confirmar(id, n), Ok(()));
     });
