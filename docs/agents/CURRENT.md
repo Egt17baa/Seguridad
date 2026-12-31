@@ -56,7 +56,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 ## Siguientes pasos
 
-1. Mirar la CI #221.
+1. CI #221, en verde. La #222, al unir la 3.3 bis y la 3.11.
 2. Unir la 3.11: revisión de los tests añadidos y batería entera en `local/bloque-4`.
 3. Acabar la 3.3 y hacer la 3.3 bis; acabar la 3.6 y la 3.6 bis.
 
