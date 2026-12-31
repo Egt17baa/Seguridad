@@ -48,7 +48,9 @@ import app.seguridad.vault.COPY_NO_MEMORY
 import app.seguridad.vault.AttachmentStore
 import app.seguridad.vault.EntryType
 import app.seguridad.vault.ReplacePrepared
+import app.seguridad.vault.CopyReadStep
 import app.seguridad.vault.VaultCrypto
+import app.seguridad.vault.beforeCopyRead
 import app.seguridad.vault.VaultData
 import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultFile
@@ -100,6 +102,7 @@ class InternoTest {
         // Not null: the load is one attempt per process (NucleoCargaTest), and rompe() has checked that it is this.
         if (Nucleo.estado() == EstadoDelNucleo.NO_CARGA) estado.set(null, EstadoDelNucleo.LISTO)
         VaultCrypto.beforeDecode = {}
+        beforeCopyRead = {}
     }
 
     private fun assertInterno(que: String, f: () -> Unit) =
@@ -1069,5 +1072,31 @@ class InternoTest {
         falla = true
         val e = runCatching { s.upsert(nota("x")) }.exceptionOrNull()
         assertEquals(Codigo.DEMASIADO_GRANDE, (e as? NucleoException)?.codigo)
+    }
+
+    /** R89, minor 1: the core fails while the copy is read, before anything of the vault is touched: nothing has changed. */
+    @Test fun importarConUnFalloInternoAlLeerLaCopiaNoCambiaNada() = runTest {
+        val copia = otraCopia()
+        val s = store()
+        s.conSuNota()
+        val disco = boveda.readBytes()
+        for (paso in listOf(CopyReadStep.READ, CopyReadStep.DECODE_FILE)) {
+            var alcanzado = false
+            beforeCopyRead = {
+                if (it == paso) {
+                    alcanzado = true
+                    throw NucleoException(Codigo.INTERNO)
+                }
+            }
+            assertDice(textoDeInterno(Sabido.NADA_CAMBIADO), runCatching { s.importReplace(ByteArrayInputStream(copia), otraMaestra) })
+            assertTrue("$paso: reached", alcanzado)
+            if (paso == CopyReadStep.DECODE_FILE) {
+                alcanzado = false
+                assertDice(textoDeInterno(Sabido.NADA_CAMBIADO), runCatching { s.importReplace(String(disco), maestra) })
+                assertTrue("text: reached", alcanzado)
+            }
+            assertArrayEquals(disco, boveda.readBytes())
+            assertTrue(s.state.value is VaultState.Unlocked)
+        }
     }
 }

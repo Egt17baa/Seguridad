@@ -415,9 +415,12 @@ private fun BackupTargetSettings.recording(r: AutoBackupResult): BackupTargetSet
         replacePending = true, replaceTargets = r.replaceTargets?.let { (it + importCopies).distinct() }, replaceTold = emptyList(),
         replaceRequest = r.request, replaceDone = null,
     )
+    // R89-4: with addsCopies, its copy goes last on the list there is now (once, if it is recorded again), never in its place.
     // D-3: the change mark of the copy written (null when unknown keeps none, so the next copy by the calendar is made).
     r.writtenAt != null && r.copies != null ->
-        copy(lastError = r.error, lastAt = r.writtenAt, copies = r.copies, copiedMark = r.mark).withImportCopiesLeft(r).replaceAfter(r)
+        copy(
+            lastError = r.error, lastAt = r.writtenAt, copies = if (r.addsCopies) (copies + r.copies).distinct() else r.copies, copiedMark = r.mark,
+        ).withImportCopiesLeft(r).replaceAfter(r)
     r.writtenAt != null -> copy(lastError = r.error, lastAt = r.writtenAt).replaceAfter(r)
     else -> copy(lastError = r.error).replaceAfter(r)
 }

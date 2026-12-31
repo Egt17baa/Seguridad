@@ -171,7 +171,7 @@ class AutoBackupTest {
             request = request.copy(replacePending = v)
         }
 
-    private fun TestScope.auto(store: VaultStore, target: BackupTarget?, keep: () -> Int = { 5 }, shared: Boolean = true): AutoBackup =
+    private fun TestScope.auto(store: VaultStore, target: BackupTarget?, keep: () -> Int = { 5 }, shared: Boolean = true, onOldPasswordCopy: (String, String) -> Unit = { _, _ -> }): AutoBackup =
         oneTargetBackup(
             store,
             folder = { folder },
@@ -187,10 +187,14 @@ class AutoBackupTest {
             onResult = { r ->
                 results += r
                 errors += r.error
-                if (r.folder == folder) r.copies?.let { copies = it }
-                if (r.folder == folder) request = request.withResult(r)
+                // The list as the app keeps it ([withResult]), also when the result only adds to it (R89-4).
+                if (r.folder == folder) {
+                    request = request.copy(copies = copies).withResult(r)
+                    copies = request.copies
+                }
             },
             zone = ZoneOffset.UTC,
+            onOldPasswordCopy = onOldPasswordCopy,
             folderShared = { shared },
         ).also { runCurrent() }
 
@@ -1051,6 +1055,243 @@ class AutoBackupTest {
                 assertEquals("under the password of before: listed", 4, copies.size)
             }
         }
+    }
+
+    /**
+     * R89, M-2 and B-1: the vault is replaced, or its master changed, after the copy was looked at, and then something fails. Of
+     * the vault of before, it is not listed (CADENAS-3); under the password of before, it is, as one that the folder did
+     * not let delete, without asking the folder again.
+     */
+    @Test fun siCambiaLaBovedaOLaMaestraYLuegoFallaSeApuntaLoCierto() = runTest {
+        for (fallo in listOf(OutOfMemoryError("test"), IllegalStateException("test"))) for (importa in listOf(true, false)) for (a6 in listOf(false, true)) {
+            val que = "$fallo, import: $importa, A6: $a6"
+            clock = 1_793_008_800_000L
+            results.clear()
+            errors.clear()
+            copies = emptyList()
+            request = BackupTargetSettings(FOLDER, 5, BackupSchedule.ON_CHANGE)
+            val s = opened(store(tmp.newFolder()))
+            val export = s.exportText()!!
+            val target = MemoryTarget()
+            var own = emptySet<String>()
+            var falla = false
+            var listados = 0
+            val dichas = ArrayList<String>()
+            val a = auto(s, target, onOldPasswordCopy = { _, id -> dichas += id }, keep = {
+                // The first reading of Ajustes with the new copy already in the folder and looked at.
+                if (falla && target.files.keys.any { name.matches(it) && it !in own }) {
+                    falla = false
+                    kotlinx.coroutines.runBlocking {
+                        if (importa) s.importReplace(export, master.toCharArray()) else assertTrue(s.changeMaster("otra-maestra-de-prueba".toCharArray()))
+                    }
+                    listados = target.listCount
+                    throw fallo
+                }
+                5
+            })
+            own = threeCopies(s, target)
+            val listadas = copies
+            clock += 60_000
+            if (a6) {
+                s.lock()
+                runCurrent()
+                a.replaceOldCopies()
+                falla = true
+                s.unlock(master.toCharArray())
+                runCurrent()
+            } else {
+                falla = true
+                a.requestOne(folder)
+                settle()
+            }
+            assertFalse("$que: reached", falla)
+            val r = results.first { it.writtenAt == clock || it.writtenAt == null && !it.replaceRequested }
+            assertEquals(que, clock, r.writtenAt)
+            assertEquals(que, if (a6) AUTO_BACKUP_OLD_NOT_DELETED else null, r.error)
+            assertFalse(que, r.replaced)
+            val nueva = target.list(AUTO_BACKUP_PREFIX).single { it.name == "seguridad-auto-20261026-100400.sgbak" }.id
+            if (importa) {
+                assertNull(que, r.copies)
+                assertFalse("$que: never listed", nueva in copies)
+                assertTrue(que, dichas.isEmpty())
+            } else {
+                assertEquals("$que: the folder is not asked again", listados + 1, target.listCount) // The one of this test.
+                assertEquals("$que: listed, the last one", listadas + nueva, copies)
+                assertEquals("$que: told to the dialog", listOf(nueva), dichas)
+                if (a6) assertEquals("$que: with those of the request", listadas + nueva, request.replaceTargets)
+            }
+            assertEquals(que, a6, replaceFlag)
+        }
+    }
+
+    /** R89, B-1: a folder that throws an [Error] while the copy under the password of before is deleted never closes the app. */
+    @Test fun unErrorDeLaCarpetaAlBorrarLaDeLaMaestraDeAntesNoSale() = runTest {
+        val s = opened()
+        val target = MemoryTarget()
+        val a = auto(s, target)
+        threeCopies(s, target)
+        val listadas = copies
+        clock += 60_000
+        results.clear()
+        target.failDelete = StackOverflowError("test")
+        target.onWrite = { kotlinx.coroutines.runBlocking { assertTrue(s.changeMaster("otra-maestra-de-prueba".toCharArray())) } }
+        a.requestOne(folder)
+        settle()
+        val r = results.single()
+        assertNull(r.error)
+        assertEquals(clock, r.writtenAt)
+        assertEquals(listadas, copies.dropLast(1))
+        assertEquals(target.list(AUTO_BACKUP_PREFIX).map { it.id }.toSet(), copies.toSet())
+    }
+
+    /** R89-6: the copy under the password of before was deleted, and then something fails: it counts as not made (O-3). */
+    @Test fun siYaSeBorroLaDeLaMaestraDeAntesCuentaComoNoHecha() = runTest {
+        for (fallo in listOf(OutOfMemoryError("test"), IllegalStateException("test"))) {
+            clock = 1_793_008_800_000L
+            copies = emptyList()
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget()
+            val a = auto(s, target)
+            threeCopies(s, target)
+            val listadas = copies
+            clock += 60_000
+            results.clear()
+            var alcanzado = false
+            var armado = false
+            // Right after the delete, the target is noted as waiting for the unlock: that is what fails.
+            AutoBackup::class.java.getDeclaredField("pending").apply { isAccessible = true }.set(
+                a,
+                object : HashSet<String>() {
+                    override fun add(element: String): Boolean {
+                        if (armado) {
+                            armado = false
+                            alcanzado = true
+                            throw fallo
+                        }
+                        return super.add(element)
+                    }
+                },
+            )
+            target.onWrite = {
+                kotlinx.coroutines.runBlocking { assertTrue(s.changeMaster("otra-maestra-de-prueba".toCharArray())) }
+                armado = true
+            }
+            a.requestOne(folder)
+            settle()
+            assertTrue("$fallo: reached", alcanzado)
+            assertEquals("$fallo: it is gone", listadas.toSet(), target.list(AUTO_BACKUP_PREFIX).map { it.id }.toSet())
+            val r = results.single()
+            assertNull("$fallo: without its time", r.writtenAt)
+            assertNull("$fallo", r.copies)
+            assertEquals("$fallo: not listed", listadas, copies)
+        }
+    }
+
+    /** R89, M-2: with a request saved and Ajustes unreadable for the whole attempt, it promises nothing, and the copy is listed. */
+    @Test fun sinPoderLeerLosAjustesConLaPeticionGuardadaNoPrometeNada() = runTest {
+        for (fallo in listOf(OutOfMemoryError("test"), IllegalStateException("test"))) {
+            clock = 1_793_008_800_000L
+            results.clear()
+            copies = emptyList()
+            request = BackupTargetSettings(FOLDER, 5, BackupSchedule.ON_CHANGE)
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget()
+            var own = emptySet<String>()
+            var falla = false
+            var veces = 0
+            val a = auto(s, target, keep = {
+                if (falla && results.none { it.writtenAt == clock } && target.files.keys.any { name.matches(it) && it !in own }) {
+                    veces++
+                    throw fallo
+                }
+                5
+            })
+            own = threeCopies(s, target)
+            clock += 60_000
+            s.lock()
+            runCurrent()
+            a.replaceOldCopies()
+            falla = true
+            s.unlock(master.toCharArray())
+            runCurrent()
+            falla = false
+            assertTrue("$fallo: every reading failed ($veces)", veces > 2)
+            val r = results.last()
+            assertEquals("$fallo", clock, r.writtenAt)
+            assertEquals("$fallo: it promises nothing", AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY, r.error)
+            assertEquals("$fallo", target.list(AUTO_BACKUP_PREFIX).map { it.id }.toSet(), copies.toSet())
+            assertEquals("$fallo", 4, copies.size)
+            assertTrue("$fallo: the request stays", replaceFlag)
+        }
+    }
+
+    /** R89, B-2: the old ones are gone and only then Ajustes cannot be read: they were replaced, and that is what is said. */
+    @Test fun siYaSeBorraronLasViejasNoDiceQueNoSePudo() = runTest {
+        for (fallo in listOf(OutOfMemoryError("test"), IllegalStateException("test"))) {
+            clock = 1_793_008_800_000L
+            results.clear()
+            copies = emptyList()
+            request = BackupTargetSettings(FOLDER, 5, BackupSchedule.ON_CHANGE)
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget()
+            var own = emptySet<String>()
+            var falla = false
+            val a = auto(s, target, keep = {
+                if (falla && own.none { it in target.files }) {
+                    falla = false
+                    throw fallo
+                }
+                5
+            })
+            own = threeCopies(s, target)
+            clock += 60_000
+            s.lock()
+            runCurrent()
+            a.replaceOldCopies()
+            falla = true
+            s.unlock(master.toCharArray())
+            runCurrent()
+            assertFalse("$fallo: reached", falla)
+            val r = results.last()
+            assertNull("$fallo", r.error)
+            assertTrue("$fallo", r.replaced)
+            assertFalse("$fallo: the request is done", replaceFlag)
+            assertEquals("$fallo", 1, copies.size)
+        }
+    }
+
+    /** R89-1: the copy listed turns out to be under the password of before, and noting it with the request finds no memory. */
+    @Test fun sinMemoriaAlSumarlaALaPeticionSeDiceIgual() = runTest {
+        val s = opened()
+        val target = MemoryTarget()
+        val dichas = ArrayList<String>()
+        var req = BackupTargetSettings(FOLDER, 5, BackupSchedule.ON_CHANGE)
+        var cambia = false
+        var alcanzado = false
+        val a = oneTargetBackup(
+            s, folder = { FOLDER }, open = { target }, backgroundScope, now = { clock }, lastCopyAt = { lastCopy }, copies = { req.copies },
+            replacePending = { req.replacePending }, replaceTargets = { req.replaceTargets },
+            onResult = { r ->
+                if (cambia) {
+                    cambia = false
+                    assertTrue(s.changeMaster("otra-maestra-de-prueba".toCharArray()))
+                    req = req.withResult(r).copy(replacePending = true, replaceTargets = listOf("otra"))
+                    alcanzado = true
+                } else if (alcanzado) {
+                    throw OutOfMemoryError("test")
+                } else {
+                    req = req.withResult(r)
+                }
+            },
+            zone = ZoneOffset.UTC, onOldPasswordCopy = { _, id -> dichas += id },
+        )
+        runCurrent()
+        cambia = true
+        a.requestOne(FOLDER)
+        settle()
+        assertTrue("reached", alcanzado)
+        assertEquals(1, req.copies.size)
+        assertEquals("told to the dialog all the same", req.copies, dichas)
     }
 
     /** 3.0, task 3.2: with the copy already made, no memory while the old ones go is as a folder that refuses: never «no copy». */

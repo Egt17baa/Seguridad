@@ -1069,7 +1069,8 @@ class VaultStore(
      * the mutex held, and false refuses it (nothing saved, false). 2.0, task 4: with [bookkeeping] the save is
      * like the last master check's ([commit] with `mustSave` false: the file keeps the time of the last change, [revision]
      * does not go up, a failed write leaves the change in memory only). Out of memory (3.0, task 3.2) throws [CryptoFailure]
-     * with [textoSinMemoria] if nothing began to be written, or with what is known of the write ([conEscritura]).
+     * with [textoSinMemoria] if nothing began to be written, or with what is known of the write ([conEscritura]). A failure inside
+     * the core (task 3.3), always with what is known, behind [textoDeInterno].
      */
     private suspend fun modifyData(
         accept: suspend (VaultFile) -> Boolean = { true },
@@ -1624,8 +1625,8 @@ class VaultStore(
     /**
      * New master password and a new data key; false if the vault was locked, so nothing changed. Once the new file
      * is saved the vault locks (both data keys wiped), so the user opens it with the new password before going on,
-     * which also proves they remember it. If anything fails, it throws and the vault stays open as it was. Out of memory (3.0,
-     * task 3.2), as [modifyData].
+     * which also proves they remember it. If anything fails, it throws and the vault stays open as it was. Out of memory, or
+     * a failure inside the core (3.0, tasks 3.2 and 3.3), as [modifyData].
      */
     suspend fun changeMaster(newMaster: CharArray): Boolean = conEscritura(SAVE_NO_MEMORY) { escritura -> mutex.withLock {
         val v = vault ?: return@withLock false
@@ -1789,7 +1790,8 @@ class VaultStore(
      * [importReplace]; [backup] is the copy read and its temporary folder, null for a JSON export. [since] is [epoch]
      * when the import started: a lock since then leaves the imported vault locked. [vacia] is what [checkCanReplace] said: there was
      * no vault to replace when it started. Returns [ReplacePrepared.droppedRequest]. Out of memory (3.0, task 3.2):
-     * [COPY_NO_MEMORY] if nothing began to be written, else what is known of the write ([importada]).
+     * [COPY_NO_MEMORY] if nothing began to be written, else what is known of the write ([importada]). A failure inside the core
+     * (task 3.3), always what is known, behind [textoDeInterno].
      */
     private suspend fun replace(
         incoming: VaultFile,
