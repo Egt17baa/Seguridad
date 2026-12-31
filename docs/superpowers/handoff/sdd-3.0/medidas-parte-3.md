@@ -161,3 +161,38 @@ Una pasada por API, con el APK de hoy y sin la propiedad de las reservas. Los se
 `git diff --stat v2.0.0 v2.1.2 -- app/src/main/java/app/seguridad/vault` (27-12-2026) da 12 archivos. Los cuatro que escriben la bóveda y la copia, `VaultData.kt`, `Backup.kt`, `Vault.kt` y `Attachments.kt`, no están entre ellos: son idénticos, byte a byte. Entre versiones cambia qué datos puede haber, no cómo se escriben.
 
 Lo que el oráculo de la JVM no ve, R8 y Android escribiendo, lo cubren las copias `apk-2.0.0.sgbak`, `apk-2.1.0.sgbak`, `apk-2.1.1.sgbak` y `apk-2.1.2.sgbak`, hechas por cada APK publicado (`CopiasReales2xTest`; su origen, en `app/src/test/resources/seguridad/README.txt`).
+
+### R81: qué se rompe en Android 13 (27-12-2026)
+
+En Android 13, cambiar el nivel de un `Deflater` ya usado y seguir escribiendo da datos dañados. La 2.x lo hacía en cada copia, antes del primer adjunto. La causa, zlib 1.2.11, está en `barrido-plataforma.md` §2.
+
+**Máquina:** el contenedor (4 núcleos, sin KVM), con emuladores x86_64. Un programa de Java en `app_process64` escribe el ZIP con las mismas llamadas que `writeBackup` y lo lee con otras.
+
+**Qué Android, con un solo adjunto por copia:**
+
+| Android (imagen) | Copias rotas |
+|---|---|
+| 13 (`default`) | 600 de 600 con 1 000 bytes o más; ninguna con 100. Sin cambiar el nivel, 0 de 720 |
+| 13 (`google_apis`) | falla igual |
+| 14, 15 y 16 | 0 |
+
+**Qué adjunto, en Android 13 (`default`), 40 copias por caso y un `vault.json` de unos 5,7 KB.** Los adjuntos van en el orden en que se escriben, que es el de su id:
+
+| Tamaños, en bytes | Rotos, por orden | Copias que se leen seguidas |
+|---|---|---|
+| 4 613 | 40 | 0 |
+| 4 613, cinco veces | 40, 0, 0, 0, 0 | 0 |
+| 300 000, cinco veces | 40, 0, 0, 0, 0 | 0 |
+| 4 613, 100 y 4 613 | 40, 0, 0 | 0 |
+| 100 y cuatro de 4 613 | ninguno | 40 |
+| 100 y cuatro de 300 000 | ninguno | 40 |
+| 100, 100, 4 613 y 4 613 | ninguno | 40 |
+| 400 y 4 613 | ninguno | 40 |
+| 0, 4 613 y 4 613 | ninguno | 40 |
+
+- **Solo se rompe el primer adjunto,** y ninguno si ese mide 400 bytes o menos.
+- **Lo demás se recupera por el directorio central.** Leída seguida, la copia falla al llegar al roto y se pierde también lo que va detrás.
+- **El límite no está medido:** con 512 bytes se rompe (`copiaIdaYVuelta`); entre 400 y 512 no se ha mirado.
+- **Falta** el caso de 510 bytes delante de dos de 4 613 y el de cinco de 100: la ejecución se cortó por tiempo (`salida 124`). No se repite: la 3.6 bis guarda sin comprimir.
+
+**`copiaIdaYVuelta`, con el código de la app:** en Android 13 y con `setLevel` puesto, 12 de 16 copias rotas, las que llevan primero 512 bytes o más. Sin él, ninguna, en Android 13 y 16 (`default`).

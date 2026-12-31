@@ -184,6 +184,8 @@ class DatosAnterioresPorRustTest {
             "apk-2.1.0.sgbak" to listOf("nucleo/CopiasReales2xTest.kt"),
             "apk-2.1.1.sgbak" to listOf("nucleo/CopiasReales2xTest.kt"),
             "apk-2.1.2.sgbak" to listOf("nucleo/CopiasReales2xTest.kt"),
+            "apk-2.0.0-android13.sgbak" to listOf("nucleo/CopiasReales2xTest.kt"),
+            "apk-2.1.2-android13.sgbak" to listOf("nucleo/CopiasReales2xTest.kt"),
             "settings-1.4.3.json" to emptyList(), // Settings, not crypto: no key, nothing through the core.
         )
         val carpeta = File(repo, "app/src/test/resources/seguridad")

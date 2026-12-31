@@ -5,7 +5,9 @@
 # with invented data. By hand and once, never in the CI: what it leaves is kept in app/src/test/resources/seguridad and read by
 # CopiasReales2xTest. What the oracle of the JVM's tests cannot see is R8 and Android writing them.
 #
-#   ANDROID_HOME=… RUNNER_TEMP=… bash scripts/emulador/copias-2x.sh <2.0.0|2.1.0|2.1.1|2.1.2> <folder>
+#   ANDROID_HOME=… RUNNER_TEMP=… bash scripts/emulador/copias-2x.sh <2.0.0|2.1.0|2.1.1|2.1.2> <folder> [rota]
+#
+# With «rota», only on Android 13: the note has three files and the copy has to come out broken, as the 2.x wrote it there (R81).
 #
 # The steps are the ones of case D: its functions are subida.sh's own, read from it. The vault has a contact and an identity (R42-1), a note
 # with a file, a login whose password was changed (its history), a wifi, a note in the trash and a 2FA, which goes last: its code changes every second and that screen cannot
@@ -13,6 +15,8 @@
 set -euo pipefail
 version="${1:?uso: copias-2x.sh <2.0.0|2.1.0|2.1.1|2.1.2> <carpeta>}"
 destino="${2:?falta la carpeta}"
+rota="${3:-}"
+[[ "$rota" =~ ^(rota)?$ ]] || { echo "Lo tercero solo puede ser «rota»." >&2; exit 2; }
 # Each release's own: SHA-256 (its .sha256 too), versionCode and commit of its tag.
 case "$version" in
     2.0.0) suma=c0850444b82ef434794fbd704ce08c760400a270fb85bf3e8dafea8d3c6798f2 codigo=130 commit=10dbdb79723b1c8a82a4953503c3e666d0a644f4 ;;
@@ -118,6 +122,16 @@ PASO="crear la bóveda"
 elige_maestra "$MAESTRA" "Crear bóveda"
 crea_entrada "Nota" "$UNA" "Nota" "$TEXTO"
 adjunta
+if [ -n "$rota" ]; then
+    [ "$(adb_ shell getprop ro.build.version.release | tr -d '\r')" = 13 ] || aqui_falla "solo Android 13 estropea las copias"
+    # Each one different: which of the three breaks is known by its bytes.
+    for n in 2 3; do
+        ADJUNTO="Adjunto-inventado-$n.txt"
+        seq "$((n * 10000))" "$((n * 10000 + 900))" > "$original"
+        adb_ push "$original" "/sdcard/Download/$ADJUNTO" > /dev/null 2>&1 || aqui_falla "no se puede dejar en Descargas el archivo que se adjunta"
+        adjunta
+    done
+fi
 contacto_e_identidad
 
 otra_entrada "Acceso" "$DOS" "Usuario o correo" "usuaria-inventada" "Contraseña" "$CLAVE"
@@ -169,7 +183,15 @@ guarda_como "$COPIA_UNA"
 PASO="traer la copia"
 adb_ shell am force-stop "$antigua" > /dev/null 2>&1 || aqui_falla "Android no cierra Clavero"
 trae "/data/data/$antigua/files/vault/vault.bin" "$boveda_una"
-copia_igual "$COPIA_UNA" "$boveda_una"
-mv "$copia" "$destino/apk-$version.sgbak"
+nombre="apk-$version.sgbak"
+if [ -z "$rota" ]; then
+    copia_igual "$COPIA_UNA" "$boveda_una"
+else
+    nombre="apk-$version-android13.sgbak"
+    espera_archivo "$COPIA_UNA"
+    trae "$RUTA" "$copia"
+    if sale="$(sub copia "$copia" "$boveda_una" 2>&1)"; then aqui_falla "la copia ha salido entera: $sale"; fi
+fi
+mv "$copia" "$destino/$nombre"
 adb_ uninstall "$antigua" > /dev/null
-di "apk-$version.sgbak: $(stat -c %s "$destino/apk-$version.sgbak") bytes, SHA-256 $(sha256sum < "$destino/apk-$version.sgbak" | cut -d ' ' -f 1)."
+di "$nombre: $(stat -c %s "$destino/$nombre") bytes, SHA-256 $(sha256sum < "$destino/$nombre" | cut -d ' ' -f 1). $(adb_ shell getprop ro.build.version.release | tr -d '\r' | sed 's/^/Android /')."

@@ -3,7 +3,9 @@
 package app.seguridad.nucleo
 
 import app.seguridad.crypto.KdfParams
+import app.seguridad.crypto.CryptoFailure
 import app.seguridad.vault.AttachmentStore
+import app.seguridad.vault.BACKUP_DAMAGED
 import app.seguridad.vault.BackupReader
 import app.seguridad.vault.EntryType
 import app.seguridad.vault.VaultCrypto
@@ -20,6 +22,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,6 +30,8 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.zip.ZipException
+import java.util.zip.ZipFile
 import app.seguridad.oraculo.vault.VaultCrypto as OVaultCrypto
 
 /**
@@ -38,6 +43,7 @@ class CopiasReales2xTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private val copias = listOf("apk-2.0.0.sgbak", "apk-2.1.0.sgbak", "apk-2.1.1.sgbak", "apk-2.1.2.sgbak")
+    private val rotas = mapOf("apk-2.0.0-android13.sgbak" to 1, "apk-2.1.2-android13.sgbak" to 3)
     private val adjunto = (5083..5999).joinToString("\n", postfix = "\n")
 
     private fun recurso(nombre: String) = javaClass.getResourceAsStream("/seguridad/$nombre")!!.use { it.readBytes() }
@@ -112,11 +118,41 @@ class CopiasReales2xTest {
         }
     }
 
+    /**
+     * R81: made on Android 13, where the 2.x broke the first file of each copy. Reading or checking it says it is damaged, and what is
+     * lost is only that file: the vault and the other files are whole, by the central directory.
+     */
+    @Test
+    fun laRotaDeAndroid13() = runTest {
+        for ((v, cuantos) in rotas) {
+            val copia = recurso(v)
+            val lee = assertThrows(v, CryptoFailure::class.java) { BackupReader().read(copia.inputStream(), tmp.newFolder()) }
+            assertEquals(v, BACKUP_DAMAGED, lee.message)
+            val comprueba = runCatching { checkBackup(copia.inputStream(), MAESTRA.toCharArray(), tmp.newFolder(), Dispatchers.Unconfined, Dispatchers.Unconfined) }
+            assertEquals(v, BACKUP_DAMAGED, (comprueba.exceptionOrNull() as CryptoFailure).message)
+
+            ZipFile(tmp.newFile().apply { writeBytes(copia) }).use { zip ->
+                val dentro = zip.entries().toList().map { it.name }
+                val file = VaultCrypto.decodeFile(zip.getInputStream(zip.getEntry("vault.json")).readBytes().decodeToString())
+                val refs = VaultCrypto.read(file, VaultCrypto.unlock(file, MAESTRA.toCharArray())).entries.flatMap { it.attachments }.sortedBy { it.id }
+                assertEquals(v, cuantos, refs.size)
+                assertEquals(v, listOf("seguridad-backup", "vault.json") + refs.map { "att/${it.id}.bin" }, dentro)
+                val primero = zip.getEntry("att/${refs.first().id}.bin")
+                assertThrows(v, ZipException::class.java) { zip.getInputStream(primero).readBytes() }
+                val dir = tmp.newFolder()
+                for (ref in refs.drop(1)) {
+                    File(dir, "${ref.id}.bin").writeBytes(zip.getInputStream(zip.getEntry("att/${ref.id}.bin")).readBytes())
+                    assertTrue("$v, ${ref.name}", AttachmentStore(dir).open(ref).isNotEmpty())
+                }
+            }
+        }
+    }
+
     /** The files are the ones its README says, and nobody has made them again without saying so. */
     @Test
     fun susSumasSonLasDelReadme() {
         val dice = recurso("README.txt").decodeToString()
-        for (v in copias) {
+        for (v in copias + rotas.keys) {
             val suma = MessageDigest.getInstance("SHA-256").digest(recurso(v)).toHexString()
             assertTrue("$v: $suma", "$v: $suma" in dice)
         }
