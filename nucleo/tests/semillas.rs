@@ -26,6 +26,8 @@ mod boveda;
 mod error;
 #[path = "../src/formato/mod.rs"]
 mod formato;
+#[path = "../src/manejador.rs"]
+mod manejador;
 #[path = "../fuzz/src/objetivos.rs"]
 mod objetivos;
 #[path = "../src/pk/mod.rs"]

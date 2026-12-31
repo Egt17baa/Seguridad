@@ -821,7 +821,8 @@ mod prueba {
 
     /// Tarea 3.11: una operación de la sesión, para `SesionDiferencialTest`. Recibe un archivo y un bloque con los bytes que dará el azar
     /// (ninguno, los del sistema), un secreto y unos datos. Da el código (0, bien; -1, no había nada que cambiar), el detalle, si la
-    /// maestra era buena y los sucesos, y el archivo que hay que escribir. Según `que`:
+    /// maestra era buena y los sucesos (el coste mantenido, cuántas ha perdido la papelera, si se la ha saltado y si la clave se ha
+    /// envuelto con más memoria o más pasadas), y el archivo que hay que escribir. Según `que`:
     ///
     /// - 4, abrir con la maestra: el montón, el coste, la hora y la marca;
     /// - 5, importar: el montón, el coste, la hora, si la etiqueta es nueva y si trae los archivos de los adjuntos;
@@ -829,7 +830,7 @@ mod prueba {
     /// - 7, abrir con la clave: la hora y la marca;
     /// - 8, abrir con la clave, descartar el mantenimiento y hacer un cambio: el cambio, la hora y, con la maestra, el montón y el coste. Los
     ///   cambios: 0, los datos enteros; de la primera entrada de los datos, 1, moverla a su carpeta, 2, usarla, 3, mandarla a la
-    ///   papelera, y 4, guardarla; y 5, otra maestra, que son los datos.
+    ///   papelera, 4, guardarla, y 6, ponerle a la que hay su último adjunto; y 5, otra maestra, que son los datos.
     fn probar_sesion(
         que: i64,
         mut numero: impl FnMut() -> Result<i64, Codigo>,
@@ -932,7 +933,7 @@ mod prueba {
             return Ok(Cambio::Reemplazar { datos, revision });
         }
         let e = datos.almacen.first_mut().and_then(|h| h.0.take());
-        let e = e.ok_or(Codigo::ArgumentoInvalido)?;
+        let mut e = e.ok_or(Codigo::ArgumentoInvalido)?;
         let id = e.ficha.id.copiar()?;
         Ok(match cual {
             1 => Cambio::Mover {
@@ -942,6 +943,10 @@ mod prueba {
             2 => Cambio::Usada(id),
             3 => Cambio::Papelera(vec![id]),
             4 => Cambio::Guardar(e),
+            6 => Cambio::AdjuntoNuevo {
+                adjunto: e.adjuntos.pop().ok_or(Codigo::ArgumentoInvalido)?,
+                entrada: id,
+            },
             _ => return Err(Codigo::ArgumentoInvalido),
         })
     }

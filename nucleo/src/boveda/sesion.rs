@@ -7,7 +7,6 @@
 //! [`Sesion::confirmar`] lo pone en lugar de lo que había; si no se escribieron, [`Sesion::descartar`]. Todo lo que puede fallar por
 //! memoria está en el primero. Hasta que se confirma, las lecturas no ven el borrador.
 
-use core::cell::Cell;
 use core::mem::take;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
@@ -28,6 +27,7 @@ use crate::azar;
 use crate::error::Codigo;
 use crate::formato::base64::{escribir_con_relleno, largo_con_relleno};
 use crate::formato::sobre::{Campos, abrir_clave, abrir_datos, envolver_clave, sellar_datos};
+use crate::manejador::Dentro;
 use crate::prim::contrasena::Uso;
 use crate::prim::kdf::{self, Coste, LARGO_SAL};
 use crate::prim::reservar;
@@ -45,8 +45,8 @@ const DE_UNA_COPIA: &[i32] = &[0, 2, 3, VERSION];
 pub(crate) struct Sesion {
     /// La de `disco`.
     dek: Secreto<[u8; 32]>,
-    /// Las entradas de los dos estados. Una entrada no se modifica: un cambio ocupa otro hueco. Sin borrador, las que hay son
-    /// exactamente las de `disco`.
+    /// Las entradas de los dos estados, y ni una más: sin borrador, las de `disco`. Una entrada no se modifica: un cambio ocupa otro
+    /// hueco. Lo que se quede de paso, como una entrada antes de recortarla, se vacía antes de sellar.
     almacen: Vec<Hueco>,
     /// Lo confirmado: es lo que se lee.
     disco: Estado,
@@ -61,6 +61,9 @@ pub(crate) struct Sesion {
     pub(super) entregado: Option<i64>,
     /// Ya no sirve: se ha confirmado otra maestra, o descartado lo que se creaba o importaba.
     pub(super) acabada: bool,
+    /// Lo que hace un test al empezar a borrarla.
+    #[cfg(test)]
+    al_soltar: pruebas::AlSoltar,
 }
 
 /// Lo que se va a escribir, ya sellado.
@@ -84,7 +87,8 @@ pub(crate) struct Sucesos {
     pub(crate) vaciadas: usize,
     /// La papelera no se ha vaciado: el reloj parece adelantado.
     pub(crate) saltada: bool,
-    /// La clave se ha envuelto otra vez con un coste más alto (A8).
+    /// La clave se ha envuelto otra vez con más memoria o más pasadas que las del archivo (A8). Pasar de la versión 2 o 3 a la 4 sin subir
+    /// el coste no cuenta, aunque también la envuelve. Solo es verdad si el borrador se confirma, como [`Sucesos::vaciadas`].
     pub(crate) subida: bool,
 }
 
@@ -110,6 +114,8 @@ impl Sesion {
             ultimo: 0,
             entregado: None,
             acabada: false,
+            #[cfg(test)]
+            al_soltar: pruebas::AlSoltar(None),
         }
     }
 
@@ -125,12 +131,19 @@ impl Sesion {
         if !self.guardada {
             return Err(Codigo::CambioMientras);
         }
-        self.con_borrador(|almacen, disco| hacer(c, almacen, disco, ahora, detalle))
+        self.con_borrador(
+            || Ok(()),
+            |almacen, disco| hacer(c, almacen, disco, ahora, detalle),
+        )
     }
 
     /// Sella como borrador lo que da `f`. Si falla, o no da nada, los huecos que haya ocupado quedan libres.
+    ///
+    /// `sigue` se pregunta en cada tramo del sellado: al abrir y al importar, si se ha bloqueado. Un cambio y una bóveda nueva no
+    /// preguntan: el guardado en curso tiene que acabar.
     fn con_borrador(
         &mut self,
+        sigue: impl Fn() -> Result<(), Codigo>,
         f: impl FnOnce(&mut Vec<Hueco>, &Estado) -> Result<Option<Nuevo>, Codigo>,
     ) -> Result<Option<i64>, Codigo> {
         if self.borrador.is_some() {
@@ -149,8 +162,10 @@ impl Sesion {
                 &nuevo.estado,
                 DEL_BORRADOR,
             )?;
+            // Lo que no es de ninguno, como la entrada que se ha recortado al ajustar.
+            vaciar(&mut self.almacen, &de_quien, DEL_DISCO | DEL_BORRADOR);
             let dek = nuevo.clave.as_ref().unwrap_or(&self.dek);
-            let sellado = sellar(dek, &self.almacen, &nuevo.estado, || Ok(()))?;
+            let sellado = sellar(dek, &self.almacen, &nuevo.estado, sigue)?;
             let huella = huella(&sellado)?;
             Ok(Some((nuevo.estado, nuevo.termina, sellado, huella)))
         });
@@ -188,6 +203,9 @@ impl Sesion {
 
     /// Lo escrito pasa a ser lo que hay. No reserva. Con otro número, [`Codigo::CambioMientras`]; sin haber entregado sus bytes,
     /// [`Codigo::ArgumentoInvalido`].
+    ///
+    /// Tras confirmar otra maestra, la clave que queda aquí es la vieja, y no es la de `disco`: no se puede volver a sellar ni a preparar
+    /// nada con ella. Por eso la sesión queda `acabada`, y la tabla la destruye en ese mismo turno.
     pub(crate) fn confirmar(&mut self, borrador: i64) -> Result<(), Codigo> {
         let b = self.borrador.take_if(|b| b.numero == borrador);
         let b = b.ok_or(Codigo::CambioMientras)?;
@@ -227,7 +245,7 @@ impl Sesion {
 
     /// Los adjuntos de lo confirmado y los del borrador (R6). Uno que está en los dos puede salir dos veces.
     pub(crate) fn adjuntos(&self) -> impl Iterator<Item = &Adjunto> {
-        // Los huecos llenos son los de los dos estados, ni uno más.
+        // Los huecos llenos son los de los dos estados, y ni uno más ([`Sesion::con_borrador`]).
         let entradas = self.almacen.iter().filter_map(|h| h.0.as_ref());
         entradas.flat_map(|e| &e.adjuntos)
     }
@@ -470,7 +488,10 @@ impl Reenvoltura<'_> {
 /// caducado, la etiqueta si le falta y, si el coste pedido es más alto, la clave envuelta con él. Si no se escribe, la bóveda sigue
 /// abierta con lo que hay en el disco.
 ///
-/// `sigue` dice si se ha bloqueado mientras tanto. `marca` es la de la papelera, nunca la de la huella ([`vaciar_caducadas`]).
+/// `sigue` dice si se ha bloqueado mientras tanto. Se pregunta después de comprobar la maestra y antes de cada tramo largo: descifrar,
+/// construir el borrador, derivar otra vez y los tres de sellar. Un archivo dañado da su error, bloqueada o no.
+///
+/// `marca` es la de la papelera, nunca la de la huella ([`vaciar_caducadas`]).
 #[expect(
     clippy::too_many_arguments,
     reason = "son los de la entrada del puente"
@@ -528,6 +549,7 @@ fn abrir(
 ) -> Result<(Sesion, Sucesos), Codigo> {
     sigue()?;
     let (datos, _) = datos_de(&a, dek, false)?;
+    sigue()?;
     let disco = Estado {
         orden: datos.orden,
         organizacion: datos.organizacion,
@@ -536,7 +558,7 @@ fn abrir(
     };
     let mut s = Sesion::nueva(dek, datos.almacen, Some((disco, huella(archivo)?)));
     let mut sucesos = Sucesos::default();
-    s.con_borrador(|almacen, disco| {
+    s.con_borrador(&sigue, |almacen, disco| {
         let mut estado = disco.siguiente()?;
         let v = vaciar_caducadas(almacen, &mut estado, ahora, marca)?;
         (sucesos.vaciadas, sucesos.saltada) = (v.quitadas, v.saltada);
@@ -615,7 +637,7 @@ pub(crate) fn importar_si(
         &sigue,
     )?;
     let mut s = Sesion::nueva(&dek, datos.almacen, None);
-    s.con_borrador(|_, _| Ok(Some(Nuevo::con(estado))))?;
+    s.con_borrador(&sigue, |_, _| Ok(Some(Nuevo::con(estado))))?;
     Ok((s, sucesos))
 }
 
@@ -646,7 +668,7 @@ pub(crate) fn crear(
     let mut estado = Estado::nuevo(Vec::new(), organizacion);
     estado.sobre = envolver(&dek, maestra, Uso::Nueva, monton, coste, ahora)?;
     let mut s = Sesion::nueva(&dek, Vec::new(), None);
-    s.con_borrador(|_, _| Ok(Some(Nuevo::con(estado))))?;
+    s.con_borrador(|| Ok(()), |_, _| Ok(Some(Nuevo::con(estado))))?;
     Ok(s)
 }
 
@@ -679,6 +701,10 @@ pub(crate) enum Marca {
 }
 
 /// Un sitio de la tabla. Libre: `id` 0.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "cada una cambia por su cuenta, y todas bajo el cerrojo"
+)]
 struct Sitio {
     id: i64,
     marca: Marca,
@@ -691,6 +717,11 @@ struct Sitio {
     entregado: i64,
     /// Lo entregado ni se ha confirmado ni se ha descartado.
     pendiente: bool,
+    /// Ya tuvo su sesión, la conserve o no: no admite otra y, bloqueada, el sitio se recupera al reservar. Sin esto, su apertura puede
+    /// seguir en marcha, y solo lo suelta quien reservó el número.
+    tuvo: bool,
+    /// Se ha pedido soltarlo sin poder esperar a quien tiene el turno: el sitio queda libre cuando termine.
+    soltado: bool,
 }
 
 impl Sitio {
@@ -701,6 +732,8 @@ impl Sitio {
         en_uso: false,
         entregado: 0,
         pendiente: false,
+        tuvo: false,
+        soltado: false,
     };
 }
 
@@ -725,6 +758,10 @@ impl Sitios {
 ///
 /// Como en [`crate::manejador`], el turno de cada una es una marca bajo el único cerrojo de la tabla, y con él tomado nunca se deriva,
 /// se cifra, se entrega ni se suelta una sesión. Lo que cambia es que [`Sesiones::bloquear`] no espera el turno.
+///
+/// Un hilo tiene un turno como mucho, de esta tabla o de las de aquel módulo: la marca es la misma ([`Dentro`]). Dentro del `con` de
+/// cualquiera de ellas, otra llamada es [`Codigo::Interno`], [`Sesiones::descartar`] no hace nada y [`Sesiones::soltar`] no espera.
+/// Reservar un número, meter su sesión y bloquear no toman el turno de una lectura, y se pueden hacer.
 pub(crate) struct Sesiones {
     sitios: Mutex<Sitios>,
     /// Avisa cuando alguien termina su turno o queda libre un sitio.
@@ -756,11 +793,6 @@ impl Entra {
     }
 }
 
-thread_local! {
-    /// Si este hilo tiene el turno de una sesión.
-    static DENTRO: Cell<bool> = const { Cell::new(false) };
-}
-
 /// El turno de una sesión, que está fuera de su sitio. Un *panic* pasa por su `Drop`, que la destruye.
 struct Turno<'a> {
     tabla: &'a Sesiones,
@@ -770,15 +802,15 @@ struct Turno<'a> {
 }
 
 impl Turno<'_> {
-    /// Termina el turno y dice la marca que había. `f` apunta en el sitio lo que haga falta y dice si la sesión vuelve a él; si no, se
-    /// suelta sin el cerrojo, y el turno termina después.
+    /// Termina el turno y dice la marca que había. `f` apunta en el sitio lo que haga falta y dice si la sesión vuelve a él; si no, o si
+    /// se ha pedido soltarla, se borra sin el cerrojo, y el turno termina después.
     fn terminar(&mut self, f: impl FnOnce(&mut Sitio) -> bool) -> Marca {
         self.devuelto = true;
         let marca = {
             let mut t = self.tabla.tomar();
             let sitio = &mut t.sitios[self.sitio];
             let marca = sitio.marca;
-            if f(sitio) {
+            if f(sitio) && !sitio.soltado {
                 sitio.sesion = take(&mut self.sesion);
                 sitio.en_uso = false;
                 drop(t);
@@ -805,22 +837,20 @@ impl Drop for Turno<'_> {
     }
 }
 
-/// Al soltarse, nadie tiene el turno de ese sitio.
+/// Al soltarse, nadie tiene el turno de ese sitio; si se ha pedido soltarlo, queda libre.
 struct Libera<'a>(&'a Sesiones, usize);
 
 impl Drop for Libera<'_> {
     fn drop(&mut self) {
-        self.0.tomar().sitios[self.1].en_uso = false;
+        let mut t = self.0.tomar();
+        let sitio = &mut t.sitios[self.1];
+        if sitio.soltado {
+            *sitio = Sitio::LIBRE;
+        } else {
+            sitio.en_uso = false;
+        }
+        drop(t);
         self.0.cambio.notify_all();
-    }
-}
-
-/// Al soltarse, el hilo ya no tiene ningún turno.
-struct Dentro;
-
-impl Drop for Dentro {
-    fn drop(&mut self) {
-        DENTRO.set(false);
     }
 }
 
@@ -857,12 +887,17 @@ impl Sesiones {
     }
 
     /// Un número nuevo, para la sesión que se va a abrir, crear o importar: 1, 2, 3…, nunca uno ya usado. Suelta antes las bloqueadas que
-    /// aún tienen su sesión, salvo que falte confirmar lo que entregaron. Con dos abiertas, o sin sitio, [`Codigo::ArgumentoInvalido`].
+    /// ya tuvieron sesión, la conserven o no, salvo que alguien tenga su turno o falte confirmar lo que entregaron. Con dos abiertas, o sin
+    /// sitio, [`Codigo::ArgumentoInvalido`]; lo segundo puede pasar de paso, con varias operaciones cortadas a la vez, y repetir vale.
+    ///
+    /// Un número bloqueado que nunca tuvo sesión no se recupera: aquí no se sabe si su apertura sigue en marcha.
     pub(crate) fn reservar_numero(&self) -> Result<i64, Codigo> {
         let mut t = self.tomar();
-        while let Some(sitio) = t.sitios.iter().position(|s| {
-            s.marca == Marca::Bloqueada && !s.sesion.is_empty() && !s.en_uso && !s.pendiente
-        }) {
+        while let Some(sitio) = t
+            .sitios
+            .iter()
+            .position(|s| s.marca == Marca::Bloqueada && s.tuvo && !s.en_uso && !s.pendiente)
+        {
             let turno = self.usar(&mut t, sitio);
             drop(t);
             self.quitar(turno);
@@ -890,7 +925,8 @@ impl Sesiones {
     }
 
     /// Guarda la sesión en el número que se reservó para ella. Si se ha bloqueado mientras tanto, la suelta y da [`Codigo::Bloqueada`];
-    /// con [`Marca::Cerrando`], la guarda: es la de una creación o una importación en curso.
+    /// con [`Marca::Cerrando`], la guarda: es la de una creación o una importación en curso. Un número tiene una sesión como mucho: la
+    /// segunda es [`Codigo::ArgumentoInvalido`], también si la primera ya se ha borrado.
     pub(crate) fn meter(&self, id: i64, s: Sesion) -> Result<(), Codigo> {
         // Va antes que el cerrojo: si no entra, se suelta después de él.
         let mut sesion = Vec::new();
@@ -902,9 +938,10 @@ impl Sesiones {
         if sitio.marca == Marca::Bloqueada {
             return Err(Codigo::Bloqueada);
         }
-        if sitio.en_uso || !sitio.sesion.is_empty() {
+        if sitio.tuvo {
             return Err(Codigo::ArgumentoInvalido);
         }
+        sitio.tuvo = true;
         sitio.sesion = sesion;
         Ok(())
     }
@@ -1032,16 +1069,16 @@ impl Sesiones {
 
     /// Ejecuta `f` con el turno tomado. La marca se mira antes y al terminar, bajo el mismo cerrojo con el que acaba el turno: si ya no
     /// podía, el resultado se suelta y sale [`Codigo::Bloqueada`].
+    ///
+    /// Si `f` da un error, el borrador que esta llamada haya preparado o entregado se descarta aquí mismo: una llamada que falla deja la
+    /// bóveda como estaba, y Kotlin puede no saber ni su número. Lo que entregó una llamada anterior se queda, porque se está escribiendo.
     fn ejecutar<R>(
         &self,
         id: i64,
         entra: Entra,
         f: impl FnOnce(&mut Sesion) -> Result<R, Codigo>,
     ) -> Result<R, Codigo> {
-        if DENTRO.replace(true) {
-            return Err(Codigo::Interno);
-        }
-        let _dentro = Dentro;
+        let _dentro = Dentro::entrar()?;
         let Ok(mut turno) = self.turno(id, |_| None::<()>)? else {
             return Err(Codigo::Interno);
         };
@@ -1051,11 +1088,16 @@ impl Sesiones {
         };
         let s = turno.sesion.first_mut().ok_or(Codigo::Interno)?;
         s.entregado = None;
+        let habia = s.borrador();
         let r = if entra.puede(marca, s.guardada) {
             f(s)
         } else {
             Err(Codigo::Bloqueada)
         };
+        let hay = s.borrador();
+        if r.is_err() && (hay != habia || s.entregado == Some(hay)) {
+            s.descartar(hay);
+        }
         let (acabada, guardada) = (s.acabada, s.guardada);
         let entregado = s.entregado.filter(|_| r.is_ok());
         let marca = turno.terminar(|sitio| {
@@ -1084,9 +1126,9 @@ impl Sesiones {
     pub(crate) fn con<R>(
         &self,
         id: i64,
-        f: impl FnOnce(&mut Sesion) -> Result<R, Codigo>,
+        f: impl FnOnce(&Sesion) -> Result<R, Codigo>,
     ) -> Result<R, Codigo> {
-        self.ejecutar(id, Entra::Leer, f)
+        self.ejecutar(id, Entra::Leer, |s| f(s))
     }
 
     /// Como [`Sesiones::con`], para el guardado en curso: también entra con [`Marca::Cerrando`], y entonces la sesión se borra en cuanto
@@ -1103,18 +1145,18 @@ impl Sesiones {
     pub(crate) fn con_adjuntos<R>(
         &self,
         id: i64,
-        f: impl FnOnce(&mut Sesion) -> Result<R, Codigo>,
+        f: impl FnOnce(&Sesion) -> Result<R, Codigo>,
     ) -> Result<R, Codigo> {
-        self.ejecutar(id, Entra::SinConfirmar, f)
+        self.ejecutar(id, Entra::SinConfirmar, |s| f(s))
     }
 
     /// Confirma el borrador `n`. Si se entregó y después se bloqueó, va bien y no hace nada, exista o no la sesión: lo escrito está en el
-    /// disco. Nunca da [`Codigo::Bloqueada`] con lo entregado.
+    /// disco. Con lo entregado nunca da [`Codigo::Bloqueada`], hasta que ese número se descarta o la sesión se suelta: hay que confirmar
+    /// antes de [`Sesiones::soltar`].
+    ///
+    /// Uno que no es el que hay, o que se descartó, es [`Codigo::CambioMientras`] sin bloquear, y [`Codigo::Bloqueada`] si no.
     pub(crate) fn confirmar(&self, id: i64, n: i64) -> Result<(), Codigo> {
-        if DENTRO.replace(true) {
-            return Err(Codigo::Interno);
-        }
-        let _dentro = Dentro;
+        let _dentro = Dentro::entrar()?;
         let turno = self.turno(id, |sitio| {
             let ya = n != 0 && sitio.entregado == n && sitio.marca != Marca::Libre;
             ya.then(|| sitio.pendiente = false)
@@ -1125,7 +1167,7 @@ impl Sesiones {
         let s = turno.sesion.first_mut().ok_or(Codigo::Interno)?;
         let r = s.confirmar(n);
         let acabada = s.acabada;
-        turno.terminar(|sitio| {
+        let marca = turno.terminar(|sitio| {
             if r.is_ok() {
                 sitio.pendiente = false;
             }
@@ -1135,18 +1177,21 @@ impl Sesiones {
             }
             vuelve
         });
+        if r == Err(Codigo::CambioMientras) && marca != Marca::Libre {
+            return Err(Codigo::Bloqueada);
+        }
         r
     }
 
-    /// Descarta el borrador `n`. Con otro número, o sin sesión, no hace nada; nunca falla.
+    /// Descarta el borrador `n`, y su número se olvida: ya no se puede confirmar, bloqueada o no. Con otro número, o sin sesión, no hace
+    /// nada; nunca falla. Dentro del turno que tenga este hilo, tampoco hace nada.
     pub(crate) fn descartar(&self, id: i64, n: i64) {
-        if DENTRO.replace(true) {
+        let Ok(_dentro) = Dentro::entrar() else {
             return;
-        }
-        let _dentro = Dentro;
+        };
         let turno = self.turno(id, |sitio| {
             if n != 0 && sitio.entregado == n {
-                sitio.pendiente = false;
+                (sitio.entregado, sitio.pendiente) = (0, false);
             }
             None::<()>
         });
@@ -1199,7 +1244,9 @@ impl Sesiones {
     }
 
     /// Bloquea la sesión `id`, espera a que nadie la tenga y la borra entera; su sitio queda libre. Un número que no está no hace nada.
-    /// Desde dentro de su propio turno no espera, porque se esperaría a sí misma: la borra quien lo tiene, al terminar.
+    ///
+    /// Un hilo que ya tiene un turno no espera, porque podría esperarse a sí mismo: deja dicho que se suelte, y quien tenga el de `id` la
+    /// borra y deja libre el sitio al terminar, sin que haga falta otra llamada.
     pub(crate) fn soltar(&self, id: i64) {
         let mut t = self.tomar();
         let turno = loop {
@@ -1210,7 +1257,8 @@ impl Sesiones {
             if !t.sitios[i].en_uso {
                 break self.usar(&mut t, i);
             }
-            if DENTRO.get() {
+            if Dentro::hay() {
+                t.sitios[i].soltado = true;
                 return;
             }
             t = self.esperar(t);
@@ -1233,6 +1281,17 @@ pub(super) mod pruebas {
     use crate::formato::sobre::{Campos, SITIO, envolver_clave, sellar_datos};
     use crate::prim::contrasena::Uso;
     use crate::prim::kdf::Coste;
+
+    /// Corre lo que lleve al soltarse, en el hilo que lo suelta: para mirar qué pasa mientras se borra una sesión.
+    pub(crate) struct AlSoltar(pub(crate) Option<Box<dyn FnOnce() + Send>>);
+
+    impl Drop for AlSoltar {
+        fn drop(&mut self) {
+            if let Some(f) = self.0.take() {
+                f();
+            }
+        }
+    }
 
     pub(crate) const DEK: [u8; 32] = [7; 32];
     pub(crate) const MAESTRA: &str = "maestra-de-prueba";
@@ -1322,14 +1381,16 @@ pub(super) mod pruebas {
 
 #[cfg(test)]
 mod tests {
+    use core::cell::Cell;
+
     use zeroize::Zeroizing;
 
     use super::pruebas::{
         DEK, MAESTRA, MINIMO, MONTON, abierta, archivo, boveda, entrada, json, nota, utf16,
     };
     use super::{
-        Sesion, Sucesos, VERSION, abrir_con_clave_si, abrir_con_maestra_si, crear, huella,
-        importar_si,
+        Sesion, Sesiones, Sucesos, VERSION, abrir_con_clave_si, abrir_con_maestra_si, crear,
+        huella, importar_si,
     };
     use crate::asignador::pruebas::{borrados, fallando_la, pico_de, sin_borrar};
     use crate::boveda::cambios::{Cambio, Maestra};
@@ -1472,6 +1533,121 @@ mod tests {
             // Y se puede volver a empezar, con otro número.
             assert_eq!(preparar(&mut s, cambio()), Ok(Some(n + 1)), "{cual}");
         }
+    }
+
+    /// Con un borrador, los huecos llenos son los de los dos estados y ni uno más, tampoco si al ajustar se ha recortado la que cambia.
+    #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
+    fn un_borrador_no_deja_huecos_de_nadie() {
+        let version = format!(r#"{{"savedAt":1,"entry":{}}}"#, nota("a", ""));
+        let historial = format!(r#","history":[{}]"#, [&*version; 20].join(","));
+        let mut s = abierta(&boveda(&[nota("a", &historial), nota("b", "")]));
+        let c = Cambio::Guardar(entrada(&nota("a", r#","notes":"otra""#)));
+        preparar(&mut s, c).expect("cabe").expect("cambia");
+        assert_eq!(llenos(&s), 3, "con su historial lleno");
+        // Demasiado grande para guardar todas sus versiones: se recorta al ajustar.
+        let grande = format!(r#","notes":"{}""#, "x".repeat(20_000));
+        let version = format!(r#"{{"savedAt":1,"entry":{}}}"#, nota("a", &grande));
+        let historial = format!(r#"{grande},"history":[{}]"#, [&*version; 20].join(","));
+        let mut s = abierta(&boveda(&[nota("a", &historial), nota("b", "")]));
+        preparar(&mut s, Cambio::Usada(texto("a")))
+            .expect("cabe")
+            .expect("cambia");
+        assert_eq!(llenos(&s), 3, "recortada al ajustar");
+        for (cual, cambio) in cambios() {
+            let mut s = abierta(&tres());
+            preparar(&mut s, cambio()).expect("cabe").expect("cambia");
+            let b = s.borrador.as_ref().expect("hay");
+            let suyos = b.de_quien.iter().filter(|de| **de != 0).count();
+            assert_eq!(llenos(&s), suyos, "{cual}");
+        }
+    }
+
+    /// Una pregunta que dice que no a partir de la vez `hasta`, y cuántas veces se ha hecho.
+    fn hasta(hasta: u32, van: &Cell<u32>) -> impl Fn() -> Result<(), Codigo> {
+        move || {
+            van.set(van.get() + 1);
+            if van.get() > hasta {
+                Err(Codigo::Bloqueada)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    /// Una bóveda bloqueada no se sigue sellando: se mira antes de escribir el JSON, antes de cifrarlo y antes de escribir el archivo.
+    #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
+    fn sellar_se_corta_en_cada_tramo() {
+        let s = abierta(&tres());
+        let habia = sin_borrar();
+        for corta in 0..3 {
+            let van = Cell::new(0);
+            let r = s.sellar(hasta(corta, &van));
+            assert_eq!((r.err(), van.get()), (Some(Codigo::Bloqueada), corta + 1));
+            assert_eq!(sin_borrar(), habia, "lo sellado a medias se suelta");
+        }
+        let van = Cell::new(0);
+        assert_eq!(leido(&s.sellar(hasta(3, &van)).expect("se sella")), tres());
+        assert_eq!(van.get(), 3);
+    }
+
+    /// Corta `hace` en cada mirada, y dice cuántas son si no se corta en ninguna.
+    fn miradas(hace: impl Fn(&dyn Fn() -> Result<(), Codigo>) -> Option<Codigo>) -> u32 {
+        for corta in 0.. {
+            let van = Cell::new(0);
+            let r = hace(&hasta(corta, &van));
+            if r.is_none() {
+                assert_eq!(van.get(), corta);
+                return corta;
+            }
+            assert_eq!((r, van.get()), (Some(Codigo::Bloqueada), corta + 1));
+        }
+        0
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn la_marca_se_mira_en_cada_tramo_al_abrir() {
+        let bytes = archivo(&tres(), VERSION, Some(MAESTRA));
+        let m = utf16(MAESTRA);
+        let mas = Coste {
+            memoria_kib: 16,
+            ..MINIMO
+        };
+        let con_maestra = |coste| {
+            miradas(|sigue| {
+                let mut buena = false;
+                let r = abrir_con_maestra_si(sigue, &bytes, &m, MONTON, coste, 9, 9, &mut buena);
+                assert!(buena, "se mira después de comprobarla");
+                r.err()
+            })
+        };
+        // Antes de descifrar, tras leer, antes de derivar otra vez y los tres tramos de sellar.
+        assert_eq!(con_maestra(mas), 6);
+        assert_eq!(con_maestra(MINIMO), 5);
+        let con_huella = miradas(|sigue| abrir_con_clave_si(sigue, &bytes, &DEK, 9, 9).err());
+        assert_eq!(con_huella, 5);
+        let importando = |coste| {
+            miradas(|sigue| {
+                let d = &mut 0;
+                importar_si(sigue, &bytes, &m, MONTON, coste, 9, true, false, d).err()
+            })
+        };
+        // Antes de descifrar, antes de derivar otra vez y los tres de sellar.
+        assert_eq!((importando(mas), importando(MINIMO)), (5, 4));
+    }
+
+    /// Bloqueada mientras lee, un archivo dañado sigue dando su error.
+    #[test]
+    fn un_dato_malo_dice_lo_suyo_aunque_se_bloquee() {
+        let bytes = archivo("{", VERSION, None);
+        let (libre, bloqueada) = (Cell::new(0), Cell::new(0));
+        let abre = |sigue| abrir_con_clave_si(sigue, &bytes, &DEK, 9, 9).err();
+        let espera = abre(hasta(9, &libre));
+        assert!(espera.is_some() && espera != Some(Codigo::Bloqueada));
+        assert_eq!(abre(hasta(1, &bloqueada)), espera);
+        assert_eq!((libre.get(), bloqueada.get()), (1, 1));
     }
 
     #[test]
@@ -1820,6 +1996,10 @@ mod tests {
             memoria_kib: 16,
             ..MINIMO
         };
+        let solo_carriles = Coste {
+            paralelismo: 2,
+            ..MINIMO
+        };
         // Un coste que no cabe en la memoria de la app.
         let enorme = Coste {
             memoria_kib: 100 * 1024,
@@ -1829,6 +2009,8 @@ mod tests {
             (MINIMO, (8, 1, 1), false, false),
             (mas, (16, 1, 1), true, false),
             (carriles, (16, 1, 2), true, false),
+            // Solo más carriles no la envuelve otra vez.
+            (solo_carriles, (8, 1, 1), false, false),
             (enorme, (8, 1, 1), false, true),
         ] {
             let (mut s, sucesos) = abre(coste, 64 * 1024).expect("se abre");
@@ -1951,7 +2133,7 @@ mod tests {
         )
     }
 
-    /// Importar no toca nada de la sesión que esté abierta, y lo que rechaza lleva su detalle.
+    /// Lo que se rechaza al importar lleva su detalle.
     #[test]
     #[cfg_attr(miri, ignore = "deriva")]
     fn el_detalle_de_una_copia_mala() {
@@ -1990,6 +2172,59 @@ mod tests {
         let (s, _) = importa(&archivo(&bien, VERSION, Some(MAESTRA)), false, &mut 0).expect("vale");
         assert_eq!(s.confirmado().err(), Some(Codigo::CambioMientras));
         assert_eq!(s.borrador(), 1);
+    }
+
+    /// Importar no toca nada de la que está abierta, con un cambio a medio escribir, valga la copia o no: una de la versión 3 con 100 entradas
+    /// de 40 versiones, que tras recortarlas suman justo 10 000 etiquetas de más, o una más.
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn importar_con_otra_abierta() {
+        let etiquetas = |n: usize| {
+            let t: Vec<_> = (0..n).map(|i| format!(r#""t{i}""#)).collect();
+            format!(r#","tags":[{}]"#, t.join(","))
+        };
+        let version = |i| {
+            let e = nota("v", &etiquetas(13));
+            format!(r#"{{"savedAt":{i},"entry":{e}}}"#)
+        };
+        let historial = (0..40).map(version).collect::<Vec<_>>().join(",");
+        let copia = |de_mas| {
+            let entradas = (0..100).map(|i| {
+                let suyas = etiquetas(50 + if i == 0 { de_mas } else { 0 });
+                nota(
+                    &format!("e{i}"),
+                    &format!(r#"{suyas},"history":[{historial}]"#),
+                )
+            });
+            format!("[{}]", entradas.collect::<Vec<_>>().join(","))
+        };
+        let m = utf16(MAESTRA);
+        for (de_mas, espera) in [(0, None), (1, Some(Codigo::CopiaConMalaForma))] {
+            let bytes = archivo(&copia(de_mas), 3, Some(MAESTRA));
+            let t = Sesiones::nueva();
+            let abierta_ya = t.reservar_numero().expect("hay sitio");
+            t.meter(abierta_ya, abierta(&tres())).expect("entra");
+            let guardando = t.con_y_termina(abierta_ya, |s| {
+                let n = preparar(s, Cambio::Usada(texto("a")))?.ok_or(Codigo::Interno)?;
+                s.entregar(n)
+            });
+            let escrito = guardando.expect("se prepara");
+            let id = t.reservar_numero().expect("hay sitio");
+            let r = t.importar(id, &bytes, &m, MONTON, MINIMO, 50, true, false, &mut 0);
+            assert_eq!(r.as_ref().err().copied(), espera);
+            if let Ok((s, _)) = r {
+                t.meter(id, s).expect("entra");
+            }
+            t.soltar(id);
+            let queda = t.con(abierta_ya, |s| {
+                assert_eq!(s.dek.exponer(), &DEK);
+                Ok((json(s), s.revision(), s.borrador(), llenos(s)))
+            });
+            assert_eq!(queda, Ok((tres(), 5, 2, 4)));
+            assert_eq!(t.confirmar(abierta_ya, 2), Ok(()));
+            let es = t.con(abierta_ya, |s| s.es_lo_guardado(&escrito));
+            assert_eq!(es, Ok(true));
+        }
     }
 
     #[test]
@@ -2111,6 +2346,7 @@ mod tests_de_la_tabla {
     use core::cell::Cell;
     use core::sync::atomic::{AtomicBool, Ordering};
     use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+    use std::sync::Barrier;
     use std::sync::mpsc::channel;
     use std::thread::{scope, yield_now};
     use std::time::{Duration, Instant};
@@ -2118,11 +2354,14 @@ mod tests_de_la_tabla {
     use super::pruebas::{
         DEK, MAESTRA, MINIMO, MONTON, abierta, archivo, boveda, json, nota, utf16,
     };
-    use super::{Estado, Marca, Nuevo, Organizacion, SITIOS, Sesion, Sesiones, Texto, VERSION};
+    use super::{
+        Estado, Marca, Nuevo, Organizacion, SITIOS, Sesion, Sesiones, Texto, Turno, VERSION,
+    };
     use crate::asignador::pruebas::{fallando_la, sin_borrar};
     use crate::boveda::cambios::{Cambio, Maestra};
     use crate::error::Codigo;
-    use crate::prim::kdf::Coste;
+    use crate::manejador::Tabla;
+    use crate::manejador::pruebas::sin_bloqueo;
 
     static_assertions::assert_impl_all!(Sesiones: Send, Sync);
 
@@ -2146,7 +2385,7 @@ mod tests_de_la_tabla {
     fn sin_confirmar() -> Sesion {
         let mut s = Sesion::nueva(&zeroize::Zeroizing::new(DEK), Vec::new(), None);
         let estado = Estado::nuevo(Vec::new(), Organizacion::vacia());
-        let n = s.con_borrador(|_, _| Ok(Some(Nuevo::con(estado))));
+        let n = s.con_borrador(|| Ok(()), |_, _| Ok(Some(Nuevo::con(estado))));
         assert_eq!(n, Ok(Some(1)));
         s
     }
@@ -2193,36 +2432,38 @@ mod tests_de_la_tabla {
     #[test]
     #[cfg_attr(miri, ignore = "mide tiempo")]
     fn bloquear_no_espera() {
-        for guardando in [false, true] {
-            let mejor = (0..5).map(|_| {
-                let t = Sesiones::nueva();
-                let id = abrir(&t);
-                let (dentro, ya) = channel();
-                let (sal, puede) = channel::<()>();
-                scope(|h| {
-                    let en = &t;
-                    let lector = h.spawn(move || {
-                        en.con(id, |_| {
-                            dentro.send(()).expect("espera");
-                            puede.recv().expect("avisa");
-                            Ok(())
-                        })
-                    });
-                    ya.recv().expect("entra");
-                    let empieza = Instant::now();
-                    t.bloquear(id, guardando);
-                    let tarda = empieza.elapsed();
-                    assert!(!lector.is_finished());
-                    sal.send(()).expect("sale");
-                    assert_eq!(lector.join().expect("acaba"), Err(Codigo::Bloqueada));
-                    // Quien leía la borra al terminar, salvo que falte acabar un guardado.
-                    assert_eq!(clave(&t, id), guardando.then_some(false));
-                    tarda
-                })
-            });
-            let mejor = mejor.min().expect("cinco");
-            assert!(mejor < DEMASIADO, "{mejor:?}");
-        }
+        sin_bloqueo(|| {
+            for guardando in [false, true] {
+                let mejor = (0..5).map(|_| {
+                    let t = Sesiones::nueva();
+                    let id = abrir(&t);
+                    let (dentro, ya) = channel();
+                    let (sal, puede) = channel::<()>();
+                    scope(|h| {
+                        let en = &t;
+                        let lector = h.spawn(move || {
+                            en.con(id, |_| {
+                                dentro.send(()).expect("espera");
+                                puede.recv().expect("avisa");
+                                Ok(())
+                            })
+                        });
+                        ya.recv().expect("entra");
+                        let empieza = Instant::now();
+                        t.bloquear(id, guardando);
+                        let tarda = empieza.elapsed();
+                        assert!(!lector.is_finished());
+                        sal.send(()).expect("sale");
+                        assert_eq!(lector.join().expect("acaba"), Err(Codigo::Bloqueada));
+                        // Quien leía la borra al terminar, salvo que falte acabar un guardado.
+                        assert_eq!(clave(&t, id), guardando.then_some(false));
+                        tarda
+                    })
+                });
+                let mejor = mejor.min().expect("cinco");
+                assert!(mejor < DEMASIADO, "{mejor:?}");
+            }
+        });
     }
 
     #[test]
@@ -2316,20 +2557,21 @@ mod tests_de_la_tabla {
 
     #[test]
     fn un_turno_por_hilo() {
-        let t = Sesiones::nueva();
-        let (a, b) = (abrir(&t), abrir(&t));
-        let r = t.con(a, |_| {
-            assert_eq!(lee(&t, b), Err(Codigo::Interno));
-            assert_eq!(t.confirmar(b, 1), Err(Codigo::Interno));
-            t.descartar(b, 1);
-            // Soltarse a sí misma no espera, y la borra al salir.
-            t.soltar(a);
-            Ok(())
+        sin_bloqueo(|| {
+            let t = Sesiones::nueva();
+            let (a, b) = (abrir(&t), abrir(&t));
+            let r = t.con(a, |_| {
+                assert_eq!(lee(&t, b), Err(Codigo::Interno));
+                assert_eq!(t.confirmar(b, 1), Err(Codigo::Interno));
+                t.descartar(b, 1);
+                // Soltarse a sí misma no espera, y la borra al salir.
+                t.soltar(a);
+                Ok(())
+            });
+            assert_eq!((r, clave(&t, a)), (Err(Codigo::Bloqueada), None));
+            assert_eq!(lee(&t, b), Ok(()));
+            assert_eq!(marca(&t, a), None, "sin soltarla otra vez");
         });
-        assert_eq!((r, clave(&t, a)), (Err(Codigo::Bloqueada), None));
-        assert_eq!(lee(&t, b), Ok(()));
-        t.soltar(a);
-        assert_eq!(marca(&t, a), None);
     }
 
     /// Lo que se estaba leyendo se suelta y no sale, con las dos marcas.
@@ -2427,63 +2669,462 @@ mod tests_de_la_tabla {
         }
     }
 
-    /// Si se bloquea durante la segunda derivación no se descifra ni se guarda nada, y antes de ella ni se empieza.
-    #[test]
-    #[cfg_attr(miri, ignore = "deriva")]
-    fn la_marca_se_mira_en_cada_tramo_al_abrir() {
-        let bytes = archivo(&datos(), VERSION, Some(MAESTRA));
-        let m = utf16(MAESTRA);
-        let mas = Coste {
-            memoria_kib: 16,
-            ..MINIMO
-        };
-        for hasta in 0.. {
-            let van = Cell::new(0);
-            let sigue = || {
-                van.set(van.get() + 1);
-                if van.get() > hasta {
-                    Err(Codigo::Bloqueada)
-                } else {
-                    Ok(())
-                }
-            };
-            let mut buena = false;
-            let r = super::abrir_con_maestra_si(sigue, &bytes, &m, MONTON, mas, 9, 9, &mut buena);
-            assert!(buena);
-            if r.is_ok() {
-                assert!(hasta >= 2, "antes de descifrar y antes de derivar otra vez");
-                break;
-            }
-            assert_eq!(r.err(), Some(Codigo::Bloqueada));
-        }
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "tardaría demasiado")]
-    fn bloquear_durante_soltar_24_mib() {
-        let notas = format!(r#","notes":"{}""#, "x".repeat(60_000));
-        let entradas: Vec<_> = (0..400).map(|i| nota(&format!("e{i}"), &notas)).collect();
-        let datos = boveda(&entradas);
+    /// Para el borrado de una sesión a mitad y mira que, mientras tanto, la tabla sigue libre: `bloquear` corre en el hilo principal. Si
+    /// `suelta` la borrara con el cerrojo tomado, `bloquear` esperaría a que la espera del borrado se agotara.
+    fn bloquear_mientras(datos: &str, antes: fn(&Sesiones, i64), suelta: fn(&Sesiones, i64)) {
         let mejor = (0..3).map(|_| {
             let t = Sesiones::nueva();
-            let id = meter(&t, abierta(&datos));
+            let (dentro, ya) = channel();
+            let (sal, puede) = channel::<()>();
+            let mut s = abierta(datos);
+            s.al_soltar.0 = Some(Box::new(move || {
+                dentro.send(()).expect("espera");
+                // Con un plazo, por el fallo que se busca.
+                let _ = puede.recv_timeout(Duration::from_secs(1));
+            }));
+            let id = meter(&t, s);
+            antes(&t, id);
             scope(|h| {
-                let soltando = h.spawn(|| t.soltar(id));
-                while marca(&t, id) == Some(Marca::Libre) {
-                    yield_now();
-                }
+                h.spawn(|| suelta(&t, id));
+                ya.recv().expect("la borra");
                 let empieza = Instant::now();
                 t.bloquear(id, false);
                 t.bloquear(id, true);
                 let tarda = empieza.elapsed();
+                assert_eq!(marca(&t, id), Some(Marca::Bloqueada), "sigue borrándose");
                 assert_eq!(lee(&t, id), Err(Codigo::Bloqueada));
-                soltando.join().expect("acaba");
-                assert_eq!(marca(&t, id), None);
+                // Y no estorba a quien abre otra.
+                assert!(t.reservar_numero().is_ok());
+                sal.send(()).expect("sigue");
                 tarda
             })
         });
         let mejor = mejor.min().expect("tres");
         assert!(mejor < DEMASIADO, "{mejor:?}");
+    }
+
+    fn de_24_mib() -> String {
+        let notas = format!(r#","notes":"{}""#, "x".repeat(60_000));
+        let entradas: Vec<_> = (0..400).map(|i| nota(&format!("e{i}"), &notas)).collect();
+        boveda(&entradas)
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "mide tiempo")]
+    fn bloquear_durante_soltar_24_mib() {
+        sin_bloqueo(|| bloquear_mientras(&de_24_mib(), |_, _| {}, Sesiones::soltar));
+    }
+
+    /// Reservar también borra sesiones: las bloqueadas.
+    #[test]
+    #[cfg_attr(miri, ignore = "mide tiempo")]
+    fn bloquear_durante_reservar_24_mib() {
+        sin_bloqueo(|| {
+            bloquear_mientras(
+                &de_24_mib(),
+                |t, id| t.bloquear(id, false),
+                |t, _| assert!(t.reservar_numero().is_ok()),
+            );
+        });
+    }
+
+    /// Y al acabar un turno, que es donde se borra si se bloqueó a mitad.
+    #[test]
+    #[cfg_attr(miri, ignore = "mide tiempo")]
+    fn bloquear_mientras_la_borra_quien_la_tenia() {
+        sin_bloqueo(|| {
+            bloquear_mientras(
+                &datos(),
+                |_, _| {},
+                |t, id| {
+                    let r = t.con(id, |_| {
+                        t.bloquear(id, false);
+                        Ok(())
+                    });
+                    assert_eq!(r, Err(Codigo::Bloqueada));
+                },
+            );
+        });
+    }
+
+    /// Prepara y entrega el cambio de la maestra.
+    fn otra_maestra(t: &Sesiones, id: i64) -> Result<Vec<u8>, Codigo> {
+        t.con_y_termina(id, |s| {
+            let m = Maestra {
+                dek: super::Secreto::new([9; 32]),
+                sobre: super::Sobre::vacio(),
+            };
+            let n = s.preparar(Cambio::Maestra(m), 9, &mut 0)?;
+            s.entregar(n.ok_or(Codigo::Interno)?)
+        })
+    }
+
+    /// Su número ya no vale, así que la siguiente apertura la suelta, aunque nadie haya llamado a `soltar`.
+    #[test]
+    fn una_acabada_no_ocupa_sitio() {
+        type Acaba = fn(&Sesiones) -> i64;
+        let maneras: [(&str, Acaba); 4] = [
+            ("bloqueo a mitad", |t| {
+                let id = abrir(t);
+                let r = t.con(id, |_| {
+                    t.bloquear(id, false);
+                    Ok(())
+                });
+                assert_eq!(r, Err(Codigo::Bloqueada));
+                id
+            }),
+            ("panic", |t| {
+                let id = abrir(t);
+                let r = catch_unwind(AssertUnwindSafe(|| {
+                    t.con(id, |_| -> Result<(), Codigo> {
+                        resume_unwind(Box::new(()))
+                    })
+                }));
+                assert!(r.is_err());
+                id
+            }),
+            ("otra maestra", |t| {
+                let id = abrir(t);
+                assert!(otra_maestra(t, id).is_ok());
+                assert_eq!(t.confirmar(id, 2), Ok(()));
+                id
+            }),
+            ("creación descartada", |t| {
+                let id = meter(t, sin_confirmar());
+                t.descartar(id, 1);
+                id
+            }),
+        ];
+        // Miri tarda segundos en cada sellado.
+        for (cual, acaba) in maneras.into_iter().take(if cfg!(miri) { 2 } else { 4 }) {
+            let t = Sesiones::nueva();
+            for vez in 0..=SITIOS {
+                let id = acaba(&t);
+                assert_eq!(marca(&t, id), Some(Marca::Bloqueada), "{cual}, {vez}");
+                assert_eq!(clave(&t, id), None, "{cual}, {vez}");
+            }
+        }
+    }
+
+    /// Quien no puede esperar deja dicho que se suelte: el sitio queda libre al terminar el turno, lo tenga quien lo tenga.
+    #[test]
+    fn soltar_desde_su_turno_libera_el_sitio() {
+        sin_bloqueo(|| {
+            let t = Sesiones::nueva();
+            for entrega in [false, true] {
+                let id = abrir(&t);
+                if entrega {
+                    assert_eq!(cambiar(&t, id).map(|r| r.0), Ok(2));
+                }
+                let r = t.con(id, |_| {
+                    t.soltar(id);
+                    assert_eq!(marca(&t, id), Some(Marca::Bloqueada), "sigue en uso");
+                    Ok(())
+                });
+                assert_eq!((r, marca(&t, id)), (Err(Codigo::Bloqueada), None));
+                assert_eq!(t.confirmar(id, 2), Err(Codigo::Bloqueada));
+            }
+            // El turno lo tiene `bloquear` en otro hilo, que devolvería la sesión a su sitio, y también falta confirmar.
+            let habia = sin_borrar();
+            let (id, otra) = (abrir(&t), abrir(&t));
+            drop(cambiar(&t, id));
+            let mut turno = {
+                let mut sitios = t.tomar();
+                let i = sitios.busca(id).expect("está");
+                sitios.sitios[i].marca = Marca::Bloqueada;
+                t.usar(&mut sitios, i)
+            };
+            let r = t.con(otra, |_| {
+                t.soltar(id);
+                Ok(())
+            });
+            assert_eq!(r, Ok(()), "no espera");
+            turno.terminar(|_| true);
+            drop(turno);
+            assert_eq!(marca(&t, id), None);
+            t.soltar(otra);
+            assert_eq!(sin_borrar(), habia, "todo se ha soltado, y a cero");
+        });
+    }
+
+    /// Un número tiene una sesión como mucho, también si la suya ya se ha borrado.
+    #[test]
+    fn un_numero_no_admite_otra_sesion() {
+        let t = Sesiones::nueva();
+        let id = abrir(&t);
+        t.bloquear(id, true);
+        let (n, _) = cambiar(&t, id).expect("pasa");
+        assert_eq!(clave(&t, id), None);
+        assert_eq!(
+            t.meter(id, abierta(&datos())),
+            Err(Codigo::ArgumentoInvalido)
+        );
+        assert_eq!(t.confirmar(id, n), Ok(()));
+        t.bloquear(id, false);
+        assert_eq!(t.meter(id, abierta(&datos())), Err(Codigo::Bloqueada));
+    }
+
+    /// El error sale tal cual, y la bóveda queda como si no se hubiera llamado.
+    #[test]
+    fn una_llamada_que_falla_no_cambia_nada() {
+        let falla = |t: &Sesiones, id, entrega| {
+            t.con_y_termina(id, |s| {
+                let n = usar(s, 100_000)?;
+                if entrega {
+                    s.entregar(n)?;
+                }
+                Err::<(), _>(Codigo::SinMemoria)
+            })
+        };
+        for (entrega, guardando) in [(false, false), (true, false), (false, true), (true, true)] {
+            let t = Sesiones::nueva();
+            let id = abrir(&t);
+            if guardando {
+                t.bloquear(id, true);
+            }
+            assert_eq!(falla(&t, id, entrega), Err(Codigo::SinMemoria));
+            let queda = |s: &mut Sesion| Ok((s.borrador(), s.revision(), json(s)));
+            assert_eq!(t.con_y_termina(id, queda), Ok((0, 5, datos())));
+            // Se puede volver a guardar, con otro número.
+            let (n, _) = cambiar(&t, id).expect("se prepara");
+            assert_eq!((n, t.confirmar(id, n)), (3, Ok(())));
+            if cfg!(miri) {
+                return;
+            }
+        }
+        // Lo que preparó otra llamada, si es esta la que lo entrega.
+        let t = Sesiones::nueva();
+        let id = abrir(&t);
+        assert_eq!(t.con_y_termina(id, |s| usar(s, 100_000)), Ok(2));
+        let entrega = |s: &mut Sesion| {
+            let n = s.borrador();
+            s.entregar(n)?;
+            Err::<(), _>(Codigo::SinMemoria)
+        };
+        assert_eq!(t.con_y_termina(id, entrega), Err(Codigo::SinMemoria));
+        assert_eq!(t.confirmar(id, 2), Err(Codigo::CambioMientras));
+        assert!(cambiar(&t, id).is_ok());
+        // Al crear o importar no había nada antes: se acaba.
+        for guardando in [false, true] {
+            let t = Sesiones::nueva();
+            let id = meter(&t, sin_confirmar());
+            if guardando {
+                t.bloquear(id, true);
+            }
+            assert_eq!(t.con_y_termina(id, entrega), Err(Codigo::SinMemoria));
+            assert_eq!(
+                (clave(&t, id), marca(&t, id)),
+                (None, Some(Marca::Bloqueada))
+            );
+            assert_eq!(t.confirmar(id, 1), Err(Codigo::Bloqueada));
+        }
+    }
+
+    /// Mientras Kotlin escribe lo entregado, que falle otra llamada no lo descarta.
+    #[test]
+    fn un_fallo_no_toca_lo_ya_entregado() {
+        let t = Sesiones::nueva();
+        let id = abrir(&t);
+        let (n, _) = cambiar(&t, id).expect("cambia");
+        assert_eq!(cambiar(&t, id).err(), Some(Codigo::CambioMientras));
+        let otra_vez = t.con_y_termina(id, |s| s.entregar(n));
+        assert_eq!(otra_vez, Err(Codigo::ArgumentoInvalido));
+        let falla = t.con_y_termina(id, |_| Err::<(), _>(Codigo::NoCabe));
+        assert_eq!(falla, Err(Codigo::NoCabe));
+        assert_eq!(t.con_y_termina(id, |s| Ok(s.borrador())), Ok(n));
+        assert_eq!(t.confirmar(id, n), Ok(()));
+        assert_eq!(t.con(id, |s| Ok(s.revision())), Ok(6));
+    }
+
+    #[test]
+    fn lo_descartado_no_se_confirma() {
+        let (mientras, bloqueada) = (Err(Codigo::CambioMientras), Err(Codigo::Bloqueada));
+        // Descartado sin bloquear, y bloqueada después, de las dos formas.
+        for (guardando, espera) in [
+            (None, mientras),
+            (Some(false), bloqueada),
+            (Some(true), bloqueada),
+        ] {
+            let t = Sesiones::nueva();
+            let id = abrir(&t);
+            let (n, _) = cambiar(&t, id).expect("cambia");
+            t.descartar(id, n);
+            if let Some(g) = guardando {
+                t.bloquear(id, g);
+            }
+            assert_eq!(t.confirmar(id, n), espera, "{guardando:?}");
+        }
+        // Bloqueada antes de descartarlo: con la sesión en su sitio, y ya borrada al entregar.
+        for antes in [false, true] {
+            let t = Sesiones::nueva();
+            let id = abrir(&t);
+            if antes {
+                t.bloquear(id, true);
+            }
+            let (n, _) = cambiar(&t, id).expect("cambia");
+            t.bloquear(id, false);
+            assert_eq!(t.confirmar(id, n), Ok(()));
+            t.descartar(id, n);
+            assert_eq!(t.confirmar(id, n), bloqueada, "{antes}");
+        }
+    }
+
+    /// La marca es una para esta tabla y las de [`crate::manejador`]: dos hilos no pueden esperarse uno a otro.
+    #[test]
+    fn un_turno_por_hilo_entre_tablas() {
+        sin_bloqueo(|| {
+            let (t, otras) = (Sesiones::nueva(), Tabla::nueva());
+            let id = abrir(&t);
+            let otra = otras.meter(1u8).expect("cabe");
+            let r = t.con(id, |_| {
+                assert_eq!(otras.con(otra, |v| Ok(*v)), Err(Codigo::Interno));
+                Ok(())
+            });
+            assert_eq!(r, Ok(()));
+            let r = otras.con(otra, |_| {
+                assert_eq!(lee(&t, id), Err(Codigo::Interno));
+                assert_eq!(cambiar(&t, id).err(), Some(Codigo::Interno));
+                assert_eq!(t.confirmar(id, 1), Err(Codigo::Interno));
+                // Meter sí: es lo que hace quien crea una identidad.
+                t.soltar(id);
+                assert_eq!(marca(&t, id), None, "nadie la tenía");
+                Ok(abrir(&t))
+            });
+            let id = r.expect("entra");
+            // Ya fuera, los dos valen.
+            assert_eq!(otras.con(otra, |v| Ok(*v)), Ok(1));
+            assert_eq!(lee(&t, id), Ok(()));
+        });
+    }
+
+    /// Leer no puede preparar ni entregar: lo impide el tipo.
+    #[test]
+    fn leer_no_cambia_la_sesion() {
+        fn leen<R>(t: &Sesiones, id: i64, f: impl Fn(&Sesion) -> Result<R, Codigo>) -> [bool; 2] {
+            [t.con(id, &f).is_ok(), t.con_adjuntos(id, &f).is_ok()]
+        }
+        let t = Sesiones::nueva();
+        let id = abrir(&t);
+        assert_eq!(leen(&t, id, |s| Ok(s.revision())), [true; 2]);
+    }
+
+    /// Los que esperaban el turno se enteran todos de que ya no lo van a tener, termine como termine quien lo tenía.
+    #[test]
+    fn quien_espera_el_turno_se_entera() {
+        type Termina = fn(&Sesiones, Turno<'_>, i64);
+        let maneras: [(&str, Termina); 3] = [
+            ("la sesión vuelve", |t, mut turno, id| {
+                // Lo que hace `bloquear` con la sesión en su sitio.
+                t.bloquear(id, false);
+                turno.sesion[0].borrar_clave();
+                turno.terminar(|_| true);
+            }),
+            ("la sesión se borra", |t, mut turno, id| {
+                t.bloquear(id, false);
+                turno.terminar(|_| false);
+            }),
+            ("el sitio queda libre", |t, turno, _| t.quitar(turno)),
+        ];
+        for (cual, termina) in maneras {
+            sin_bloqueo(move || {
+                let t = Sesiones::nueva();
+                let id = abrir(&t);
+                let turno = {
+                    let mut sitios = t.tomar();
+                    let i = sitios.busca(id).expect("está");
+                    t.usar(&mut sitios, i)
+                };
+                scope(|h| {
+                    let esperan = [
+                        h.spawn(|| lee(&t, id)),
+                        h.spawn(|| cambiar(&t, id).map(drop)),
+                        h.spawn(|| t.confirmar(id, 2)),
+                        h.spawn(|| t.con_adjuntos(id, |_| Ok(()))),
+                    ];
+                    let descarta = h.spawn(|| t.descartar(id, 2));
+                    // Para que lleguen a esperar; si alguno no llega, sale igual.
+                    std::thread::sleep(Duration::from_millis(100));
+                    termina(&t, turno, id);
+                    for e in esperan {
+                        assert_eq!(e.join().expect("acaba"), Err(Codigo::Bloqueada), "{cual}");
+                    }
+                    descarta.join().expect("acaba");
+                });
+                assert_ne!(clave(&t, id), Some(false), "{cual}");
+            });
+        }
+    }
+
+    /// Lo mismo, si llega `soltar` mientras otros esperan: espera también, y al volver no queda nada.
+    #[test]
+    fn soltar_con_otros_esperando() {
+        sin_bloqueo(|| {
+            let t = Sesiones::nueva();
+            let id = abrir(&t);
+            let (dentro, ya) = channel();
+            let (sal, puede) = channel::<()>();
+            scope(|h| {
+                let en = &t;
+                let tiene = h.spawn(move || {
+                    en.con(id, |_| {
+                        dentro.send(()).expect("espera");
+                        puede.recv().expect("avisa");
+                        Ok(())
+                    })
+                });
+                ya.recv().expect("entra");
+                let espera = h.spawn(|| lee(&t, id));
+                let sueltan = [0; 2].map(|_| {
+                    h.spawn(|| {
+                        t.soltar(id);
+                        marca(&t, id)
+                    })
+                });
+                while marca(&t, id) != Some(Marca::Bloqueada) {
+                    yield_now();
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                assert!(sueltan.iter().all(|s| !s.is_finished()));
+                sal.send(()).expect("sale");
+                for s in sueltan {
+                    assert_eq!(s.join().expect("acaba"), None);
+                }
+                for r in [tiene, espera] {
+                    assert_eq!(r.join().expect("acaba"), Err(Codigo::Bloqueada));
+                }
+            });
+        });
+    }
+
+    /// En cualquier orden, lo descartado no se confirma y la sesión no se queda a medias.
+    #[test]
+    fn descartar_a_la_vez_que_bloquear() {
+        sin_bloqueo(|| {
+            for i in 0..if cfg!(miri) { 4 } else { 400 } {
+                let t = Sesiones::nueva();
+                let id = abrir(&t);
+                let (n, _) = cambiar(&t, id).expect("cambia");
+                let guardando = i % 2 == 0;
+                let empieza = Barrier::new(2);
+                scope(|h| {
+                    h.spawn(|| {
+                        empieza.wait();
+                        t.bloquear(id, guardando);
+                    });
+                    empieza.wait();
+                    t.descartar(id, n);
+                });
+                assert_eq!(t.confirmar(id, n), Err(Codigo::Bloqueada));
+                // Si se descarta antes, no había nada entregado: con un guardado en curso, espera.
+                let cerrando = marca(&t, id) == Some(Marca::Cerrando);
+                assert!(!cerrando || guardando);
+                assert_eq!(clave(&t, id) == Some(false), cerrando);
+                t.bloquear(id, false);
+                assert_ne!(clave(&t, id), Some(false));
+                assert!(t.reservar_numero().is_ok());
+                assert_eq!(marca(&t, id), None, "la suelta la siguiente");
+            }
+        });
     }
 
     #[test]
@@ -2645,29 +3286,31 @@ mod tests_de_la_tabla {
     /// Con una guardando y su guardado parado, se abre otra: el guardado acaba bien.
     #[test]
     fn abrir_no_suelta_la_que_guarda() {
-        let t = Sesiones::nueva();
-        let id = abrir(&t);
-        let (dentro, ya) = channel();
-        let (sal, puede) = channel::<()>();
-        scope(|h| {
-            let en = &t;
-            let guarda = h.spawn(move || {
-                en.con_y_termina(id, |s| {
-                    dentro.send(()).expect("espera");
-                    puede.recv().expect("avisa");
-                    let n = usar(s, 100_000)?;
-                    Ok((n, s.entregar(n)?))
-                })
+        sin_bloqueo(|| {
+            let t = Sesiones::nueva();
+            let id = abrir(&t);
+            let (dentro, ya) = channel();
+            let (sal, puede) = channel::<()>();
+            scope(|h| {
+                let en = &t;
+                let guarda = h.spawn(move || {
+                    en.con_y_termina(id, |s| {
+                        dentro.send(()).expect("espera");
+                        puede.recv().expect("avisa");
+                        let n = usar(s, 100_000)?;
+                        Ok((n, s.entregar(n)?))
+                    })
+                });
+                ya.recv().expect("entra");
+                t.bloquear(id, true);
+                let otra = abrir(&t);
+                assert_eq!(lee(&t, otra), Ok(()));
+                sal.send(()).expect("sale");
+                let (n, _) = guarda.join().expect("acaba").expect("sale bien");
+                assert_eq!(clave(&t, id), None);
+                assert_eq!(t.confirmar(id, n), Ok(()));
+                assert_eq!(lee(&t, otra), Ok(()));
             });
-            ya.recv().expect("entra");
-            t.bloquear(id, true);
-            let otra = abrir(&t);
-            assert_eq!(lee(&t, otra), Ok(()));
-            sal.send(()).expect("sale");
-            let (n, _) = guarda.join().expect("acaba").expect("sale bien");
-            assert_eq!(clave(&t, id), None);
-            assert_eq!(t.confirmar(id, n), Ok(()));
-            assert_eq!(lee(&t, otra), Ok(()));
         });
     }
 
@@ -2708,15 +3351,7 @@ mod tests_de_la_tabla {
         );
         assert_eq!(sin_borrar(), habia);
         let id = abrir(&t);
-        let r = t.con_y_termina(id, |s| {
-            let m = Maestra {
-                dek: super::Secreto::new([9; 32]),
-                sobre: super::Sobre::vacio(),
-            };
-            let n = s.preparar(Cambio::Maestra(m), 9, &mut 0)?;
-            s.entregar(n.ok_or(Codigo::Interno)?)
-        });
-        assert!(r.is_ok());
+        assert!(otra_maestra(&t, id).is_ok());
         assert_eq!(clave(&t, id), Some(false));
         assert_eq!(t.confirmar(id, 2), Ok(()));
         assert_eq!(
@@ -2728,49 +3363,53 @@ mod tests_de_la_tabla {
     /// Un guardado y un bloqueo a la vez, en cualquier orden: o no salen los bytes, o confirmarlos va bien.
     #[test]
     fn confirmar_lo_entregado_nunca_da_bloqueada() {
-        for i in 0..if cfg!(miri) { 4 } else { 400 } {
-            let t = Sesiones::nueva();
-            let id = abrir(&t);
-            let empieza = AtomicBool::new(false);
-            scope(|h| {
-                h.spawn(|| {
-                    while !empieza.load(Ordering::Acquire) {
-                        yield_now();
-                    }
-                    t.bloquear(id, i % 2 == 0);
-                    t.bloquear(id, false);
-                    if i % 4 == 3 {
-                        t.soltar(id);
+        sin_bloqueo(|| {
+            for i in 0..if cfg!(miri) { 4 } else { 400 } {
+                let t = Sesiones::nueva();
+                let id = abrir(&t);
+                let empieza = AtomicBool::new(false);
+                scope(|h| {
+                    h.spawn(|| {
+                        while !empieza.load(Ordering::Acquire) {
+                            yield_now();
+                        }
+                        t.bloquear(id, i % 2 == 0);
+                        t.bloquear(id, false);
+                        if i % 4 == 3 {
+                            t.soltar(id);
+                        }
+                    });
+                    empieza.store(true, Ordering::Release);
+                    match cambiar(&t, id) {
+                        Ok((n, _)) if i % 4 != 3 => assert_eq!(t.confirmar(id, n), Ok(())),
+                        Ok(_) => {}
+                        Err(e) => assert_eq!(e, Codigo::Bloqueada),
                     }
                 });
-                empieza.store(true, Ordering::Release);
-                match cambiar(&t, id) {
-                    Ok((n, _)) if i % 4 != 3 => assert_eq!(t.confirmar(id, n), Ok(())),
-                    Ok(_) => {}
-                    Err(e) => assert_eq!(e, Codigo::Bloqueada),
-                }
-            });
-            assert_ne!(clave(&t, id), Some(false));
-            t.soltar(id);
-            assert_eq!(marca(&t, id), None);
-        }
+                assert_ne!(clave(&t, id), Some(false));
+                t.soltar(id);
+                assert_eq!(marca(&t, id), None);
+            }
+        });
     }
 
     /// Muchos hilos sobre dos sesiones: cada uno ve la suya entera, y ninguno se queda esperando.
     #[test]
     fn los_turnos_se_reparten() {
-        let t = Sesiones::nueva();
-        let ids = [abrir(&t), abrir(&t)];
-        let vueltas = if cfg!(miri) { 2 } else { 200 };
-        scope(|h| {
-            for i in 0..4 {
-                let (t, id) = (&t, ids[i % 2]);
-                h.spawn(move || {
-                    for _ in 0..vueltas {
-                        assert_eq!(t.con(id, |s| Ok(json(s))), Ok(datos()));
-                    }
-                });
-            }
+        sin_bloqueo(|| {
+            let t = Sesiones::nueva();
+            let ids = [abrir(&t), abrir(&t)];
+            let vueltas = if cfg!(miri) { 2 } else { 200 };
+            scope(|h| {
+                for i in 0..4 {
+                    let (t, id) = (&t, ids[i % 2]);
+                    h.spawn(move || {
+                        for _ in 0..vueltas {
+                            assert_eq!(t.con(id, |s| Ok(json(s))), Ok(datos()));
+                        }
+                    });
+                }
+            });
         });
     }
 }

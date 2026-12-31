@@ -34,23 +34,28 @@ import app.seguridad.oraculo.vault.VaultFile
 import app.seguridad.oraculo.vault.VaultKdf
 import app.seguridad.oraculo.vault.VaultLimitExceeded
 import app.seguridad.oraculo.vault.VaultLimits
+import app.seguridad.oraculo.vault.VaultStore
 import app.seguridad.oraculo.vault.checkCopyData
 import app.seguridad.oraculo.vault.dataAad
 import app.seguridad.oraculo.vault.fittedForSave
 import app.seguridad.oraculo.vault.jsonBytes
 import app.seguridad.oraculo.vault.keyAad
 import app.seguridad.oraculo.vault.purgedTrash
+import app.seguridad.oraculo.vault.sortedForShow
 import app.seguridad.oraculo.vault.withEntriesMoved
-import app.seguridad.oraculo.vault.withNewPassword
 import app.seguridad.oraculo.vault.withUsed
-import app.seguridad.oraculo.vault.withVersion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.Random
@@ -62,9 +67,14 @@ import java.util.Random
  * Los cambios parten de una bóveda ordenada por título: la 2.1.2 la ordena al abrirla, y eso no se porta hasta la tarea 3.17 (R88).
  */
 class SesionDiferencialTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     @Before fun conElNucleo() = assertTrue(Nucleo.cargar())
 
-    /** Lo que da el núcleo: el código (-1, nada que cambiar), el detalle, si la maestra era buena, los cuatro sucesos y el archivo. */
+    /**
+     * Lo que da el núcleo: el código (-1, nada que cambiar), el detalle, si la maestra era buena, los cuatro sucesos (el último, si la clave se ha
+     * envuelto con más memoria o más pasadas; pasar de la 2 o la 3 a la 4 no cuenta) y el archivo.
+     */
     private class Sale(val numeros: List<Long>, val archivo: ByteArray) {
         val codigo get() = numeros[0].toInt()
         val detalle get() = numeros[1]
@@ -272,6 +282,7 @@ class SesionDiferencialTest {
         nota("e%02d".format(i)).copy(tags = List(50 + if (i == 0) deMas else 0) { "t$it" }, history = versiones(40, etiquetas = 13))
     }
 
+    /** Que la sesión abierta queda intacta lo mira `importar_con_otra_abierta`, en `sesion.rs`: aquí todavía no se puede tener una. */
     @Test fun importar_una_v3_suma_las_etiquetas_despues_de_recortar() {
         val sale = importada("quedan 20 versiones y 10 000 sobrantes", sellado(lista(conEtiquetas(0)), 3))
         assertTrue(datosDe(sale.texto).entries.all { it.history.size == 20 })
@@ -279,45 +290,106 @@ class SesionDiferencialTest {
         assertEquals(Fallo(Codigo.COPIA_CON_MALA_FORMA, 0), una.fallo)
     }
 
+    /** El mismo archivo con las entradas por título, como quedan al abrirlo en la 2.1.2 (R88). */
+    private fun enOrden(archivo: String): String {
+        val f = VaultCrypto.decodeFile(archivo)
+        val d = VaultCrypto.read(f, DEK)
+        val puestas = d.sortedForShow()
+        return if (puestas.entries == d.entries) archivo else VaultCrypto.encodeFile(VaultCrypto.write(f, DEK, puestas, Puesto()))
+    }
+
     /** Lo que hace `modifyData` con [cambio], y lo mismo en el núcleo, por el cambio [cual] y con los datos enteros. */
-    private fun guardada(que: String, archivo: String, cual: Long, pide: VaultEntry, cambio: (VaultData) -> VaultData?): String {
+    private fun guardada(que: String, desde: String, cual: Long, pide: VaultEntry, cambio: (VaultData) -> VaultData?): String {
+        val archivo = enOrden(desde)
         val f = VaultCrypto.decodeFile(archivo)
         val antes = VaultCrypto.read(f, DEK)
-        val nuevos = cambio(antes)
-        val espera: Any = if (nuevos == null) {
-            Fallo(-1)
-        } else {
-            try {
-                oraculo { VaultCrypto.write(f, DEK, nuevos.fittedForSave(antes), Puesto()) }
-            } catch (e: VaultLimitExceeded) {
-                Fallo(Codigo.NO_CABE, 2)
-            }
-        }
         val sale = cambiar(cual, archivo, VaultData(entries = listOf(pide)))
+        val nuevos = try {
+            cambio(antes)
+        } catch (e: VaultLimitExceeded) {
+            igual(que, Fallo(Codigo.NO_CABE, 2), sale)
+            val enteros = antes.copy(entries = antes.entries.map { if (it.id == pide.id) pide else it })
+            igual("$que, con los datos enteros", Fallo(Codigo.NO_CABE, 2), cambiar(0, archivo, enteros))
+            return desde
+        } catch (e: IllegalStateException) {
+            assertEquals("Solo puede haber una identidad", e.message)
+            igual(que, Fallo(Codigo.ARGUMENTO_INVALIDO), sale)
+            return desde
+        }
+        val espera = if (nuevos == null) Fallo(-1) else oraculo { VaultCrypto.write(f, DEK, nuevos.fittedForSave(antes), Puesto()) }
         igual(que, espera, sale)
         // Con los datos enteros no se sabe qué se ha tocado: si queda todo igual, aunque sea en otro orden, no hay nada que guardar.
         val nada = nuevos == null || nuevos.copy(entries = nuevos.entries.sortedBy { it.id }) == antes.copy(entries = antes.entries.sortedBy { it.id })
         igual("$que, con los datos enteros", if (nada) Fallo(-1) else espera, cambiar(0, archivo, nuevos ?: antes))
-        return if (espera is Fallo) archivo else sale.texto
+        return if (espera is Fallo) desde else sale.texto
+    }
+
+    /**
+     * Lo que queda en el disco tras [hace] con el `VaultStore` de la 2.1.2, abierto con la huella sobre estos datos; null si no guarda
+     * nada. Abrirlo solo cambia las dos marcas de la papelera, que se dejan como estaban: aquí se compara el cambio.
+     */
+    private fun VaultData.enLa212(hace: suspend (VaultStore) -> Boolean): VaultData? {
+        val archivo = File(tmp.newFolder(), "vault.json")
+        // Con el reloj muy por delante de la última vez, al abrir no se vacía la papelera.
+        archivo.writeText(sellado(copy(lastUnlockAt = 0, trashPurgeSkipped = false), revisada = AHORA))
+        val tienda = VaultStore(archivo, Dispatchers.Unconfined, Dispatchers.Unconfined, now = { AHORA }, kdf = { MINIMO }, idleLockMs = { 0 }, keptOpen = { false }, elapsed = { 0 })
+        val guarda = runBlocking {
+            tienda.load()
+            tienda.unlockWithKey(DEK.copyOf())
+            hace(tienda)
+        }
+        val quedan = datosDe(archivo.readText()).copy(lastUnlockAt = lastUnlockAt, trashPurgeSkipped = trashPurgeSkipped)
+        assertTrue("dice si ha guardado", guarda || quedan == this)
+        return quedan.takeIf { guarda }
     }
 
     private fun mover(archivo: String, id: String, a: String?) = guardada("mover $id", archivo, 1, nota(id).copy(folderId = a)) { it.withEntriesMoved(setOf(id), a)?.first }
 
     private fun usar(archivo: String, id: String) = guardada("usar $id", archivo, 2, nota(id)) { it.withUsed(id, AHORA) }
 
-    private fun aLaPapelera(archivo: String, id: String) = guardada("a la papelera $id", archivo, 3, nota(id)) { d ->
-        d.takeIf { it.entries.any { e -> e.id == id && e.deletedAt == null && !e.type.isPersonal } }
-            ?.copy(entries = d.entries.map { if (it.id == id) it.copy(deletedAt = AHORA) else it })
+    private fun aLaPapelera(archivo: String, id: String) = guardada("a la papelera $id", archivo, 3, nota(id)) { d -> d.enLa212 { it.moveToTrash(setOf(id)) > 0 } }
+
+    /** Guarda una entrada, nueva o de las que hay, como el editor. */
+    private fun editar(archivo: String, e: VaultEntry) = guardada("editar ${e.id}", archivo, 4, e) { d -> d.enLa212 { it.upsert(e) } }
+
+    /** Los bytes no llegan al núcleo: solo la referencia, que aquí es la que ha hecho la 2.1.2. */
+    private fun adjuntar(archivo: String, id: String): String {
+        val quedan = datosDe(archivo).enLa212 { it.addAttachment(id, "hola".byteInputStream(), "n.txt") }
+        if (quedan == null) {
+            val sale = cambiar(6, archivo, VaultData(entries = listOf(nota(id).copy(attachments = listOf(AttachmentRef("0".repeat(32), "n", 3, "s", "k"))))))
+            igual("adjuntar a $id", Fallo(Codigo.YA_NO_ESTA), sale)
+            return archivo
+        }
+        val nuevo = quedan.entries.first { it.id == id }.attachments.last()
+        return guardada("adjuntar a $id", archivo, 6, nota(id).copy(attachments = listOf(nuevo))) { quedan }
     }
 
-    /** `upsert` con una que ya está. */
-    private fun editar(archivo: String, e: VaultEntry) = guardada("editar ${e.id}", archivo, 4, e) { d ->
-        val saved = d.entries.first { it.id == e.id }
-        val passwords = if (saved.type == EntryType.LOGIN && e.type == EntryType.LOGIN) saved.withNewPassword(e.password, AHORA).passwordHistory else saved.passwordHistory
-        val next = e.copy(history = saved.history, passwordHistory = passwords, attachments = saved.attachments, deletedAt = null, folderId = saved.folderId, lastUsedAt = saved.lastUsedAt)
-            .withVersion(saved, AHORA)
-        val (vivas, papelera) = d.entries.map { if (it === saved) next else it }.partition { it.deletedAt == null }
-        d.copy(entries = vivas + papelera)
+    /** Lo que no es editar una que ya está: entradas nuevas, personales, la segunda identidad, las de la papelera y los adjuntos. */
+    @Test fun loDemasQueSeGuardaComoLa212() {
+        var archivo = sellado(variada())
+        val sobra = nota("z", "nueva").copy(
+            history = versiones(2), attachments = listOf(AttachmentRef("1".repeat(32), "n", 3, "s", "k")), deletedAt = 5, passwordHistory = listOf(PasswordChange("p", 1)),
+        )
+        archivo = editar(archivo, sobra.copy(folderId = "c2"))
+        archivo = editar(archivo, sobra.copy(id = "z1", folderId = "no está"))
+        archivo = editar(archivo, VaultEntry("z2", EntryType.LOGIN, "z2", password = "p", createdAt = 1, updatedAt = 2))
+        assertEquals("con su fecha", AHORA, datosDe(archivo).entries.first { it.id == "z2" }.passwordChangedAt)
+        archivo = editar(archivo, sobra.copy(id = "z3", type = EntryType.CONTACT, folderId = "c1"))
+        assertEquals(5, datosDe(archivo).entries.count { it.id.startsWith("z") || it.id == "i" })
+        // La identidad que hay se edita; otra, no.
+        archivo = editar(archivo, sobra.copy(id = "i", type = EntryType.IDENTITY, title = "i", folderId = "c1"))
+        val otra = sobra.copy(id = "j", type = EntryType.IDENTITY)
+        assertEquals("la segunda", archivo, editar(archivo, otra))
+        assertEquals("sin identidad, sí", "j", datosDe(editar(sellado(VaultData()), otra)).entries.single().id)
+        // Una de la papelera no se escribe encima.
+        assertEquals("la de la papelera", archivo, editar(archivo, nota("n", "otra")))
+        archivo = adjuntar(archivo, "b")
+        archivo = adjuntar(archivo, "z2")
+        assertEquals(listOf(2, 1), listOf("b", "z2").map { id -> datosDe(archivo).entries.first { it.id == id }.attachments.size })
+        for (id in listOf("i", "z3", "n", "no está")) assertEquals(id, archivo, adjuntar(archivo, id))
+        // Los adjuntos, la carpeta y el último uso no los cambia el editor, mande lo que mande.
+        archivo = mover(usar(archivo, "b"), "b", "c1")
+        editar(archivo, nota("b", "otra"))
     }
 
     @Test fun importar_v2_y_v3_con_una_entrada_grande() {

@@ -945,11 +945,16 @@ impl Prueba {
             }
             9 => {
                 self.tabla.descartar(self.id, numero);
-                // Ya bloqueada no cambia nada: si se confirma, sigue yendo bien.
-                let sin_sesion = self.bloqueada == 2 || self.entregado_al_cerrar();
-                if numero == n && n != 0 && !sin_sesion {
+                if numero == n && n != 0 {
                     self.borrador = None;
                     self.acabada |= self.disco.is_none();
+                    // Su número se ha olvidado, entregado o no y bloqueada o no (R90).
+                    let no = if self.bloqueada != 0 || self.acabada {
+                        Codigo::Bloqueada
+                    } else {
+                        Codigo::CambioMientras
+                    };
+                    assert_eq!(self.tabla.confirmar(self.id, n), Err(no));
                 }
             }
             _ => {
@@ -1050,11 +1055,6 @@ impl Prueba {
         }
     }
 
-    /// Si se han entregado los bytes con el bloqueo ya pedido: la sesión se ha borrado.
-    fn entregado_al_cerrar(&self) -> bool {
-        self.bloqueada != 0 && matches!(self.borrador, Some((_, Some(_))))
-    }
-
     fn entregar(&mut self, numero: i64) {
         let r = self.tabla.con_y_termina(self.id, |s| s.entregar(numero));
         match r {
@@ -1094,7 +1094,7 @@ impl Prueba {
                 assert!(match e {
                     Codigo::Bloqueada => self.bloqueada != 0 || self.acabada,
                     Codigo::ArgumentoInvalido => self.borrador.is_some(),
-                    _ => e == Codigo::CambioMientras,
+                    _ => e == Codigo::CambioMientras && self.bloqueada == 0,
                 });
             }
         }

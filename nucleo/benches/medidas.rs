@@ -43,6 +43,8 @@ mod canario {
 mod error;
 #[path = "../src/formato/mod.rs"]
 mod formato;
+#[path = "../src/manejador.rs"]
+mod manejador;
 #[path = "../src/pk/mod.rs"]
 mod pk;
 #[path = "../src/prim/mod.rs"]
