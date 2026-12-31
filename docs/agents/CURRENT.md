@@ -25,7 +25,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 ## Riesgos y dudas abiertas
 
-- **El canario en Android 13, en rojo (CI #218 y #219):** Android rehace la pantalla al arrancar y el recorrido pintaba en la antigua. Arreglado en `f63c0f64`, ya en la línea principal; se confirma en la CI #220.
+- **El canario en Android 13, en rojo (CI #218 y #219):** Android rehace la pantalla al arrancar y el recorrido pintaba en la antigua. Arreglado en `f63c0f64`, confirmado en la CI #220, toda en verde.
 - **Importar copias v2 y v3 (R87, `director-r87-importar.md`):** se recorta con `pasar_a_version_4` y nunca se rechaza por un límite; `ajustar`, solo al guardar un cambio. El orden por título (`sortedForShow`), en la 3.14, la 3.15 y la 3.17 (R88).
 - **R79 y R81, unidos el 31-12-2026:** en verde en los emuladores de la CI #219. La prueba `java`, obligatoria con 5 de 5 en las dos API antes de la 3.13.
 - **R72:** el JDK, fijado en 21.0.13.1+2. Antes de la etiqueta, el informe final de Adoptium, la firma GPG y el APK idéntico con otro JDK.
@@ -56,7 +56,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 ## Siguientes pasos
 
-1. Mirar la CI #220 (`4fa9b696`), sobre todo `emulador-canario (4k33)`.
+1. La batería entera con la 3.3 (`local/bloque-4`), subir y la CI #221.
 2. Acabar la 3.11 y su revisión, completa y con la lente de concurrencia.
 3. Acabar la 3.3 y hacer la 3.3 bis; acabar la 3.6 y la 3.6 bis.
 
