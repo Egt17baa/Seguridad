@@ -4,7 +4,9 @@
 //! 2.1.2. Los tamaños son los del JSON que se escribe, y los largos de los textos, en puntos de código.
 
 use super::json_escribir::{medir_lista, medir_organizacion, medir_sin_historial, medir_version};
-use super::modelo::{Entrada, Estado, Ficha, Hueco, Organizacion, Version};
+use super::modelo::{
+    ContrasenaAntigua, Datos, DatosRef, Entrada, Estado, Ficha, Hueco, Organizacion, Version,
+};
 use super::poner;
 use super::texto::{Texto, caracteres};
 use crate::error::Codigo;
@@ -120,56 +122,34 @@ pub(crate) fn ajustar_a(
     tope: usize,
 ) -> Result<(), NoAjusta> {
     let conservadas = conservadas(almacen, &nuevo.orden, antes)?;
-    let mut cuantas = 0;
-    for i in &nuevo.orden {
-        cuantas += en(almacen, *i)?.historial.len();
-    }
-    let mut versiones = Versiones::nuevas(cuantas)?;
-    // Dónde empiezan en `versiones` las de cada entrada.
-    let mut tramos = Vec::new();
-    if !nuevo.orden.is_empty() {
-        reservar(&mut tramos, nuevo.orden.len())?;
-    }
-    // Lo que suman las entradas, sin su historial y con él, y el primer límite que no cumple una que se mira.
-    let (mut sin, mut con, mut limite) = (0usize, 0usize, None);
-    for (i, conservada) in nuevo.orden.iter().zip(conservadas) {
-        let e = en(almacen, *i)?;
-        let (tamano, fecha) = medir_sin_historial(e)?;
-        tramos.push(versiones.medidas.len());
-        let (quedan, suman) = versiones.anadir(&e.historial)?;
-        sin = sin.saturating_add(tamano);
-        con = con
-            .saturating_add(tamano)
-            .saturating_add(medir_lista("history", quedan, suman));
-        if limite.is_none() && !conservada {
-            limite = limite_de_ficha(&e.ficha, tamano - fecha);
-        }
-    }
-    let resto = medir_organizacion(&nuevo.organizacion)?;
-    let entera = |entradas| {
-        let lista = medir_lista("entries", nuevo.orden.len(), entradas);
-        // Sin nada más en los datos (`{}`), la lista no lleva la coma de delante.
-        let coma = usize::from(lista > 0 && resto == 2);
-        lista.saturating_add(resto) - coma
+    // El primer límite que no cumple una de las que se miran.
+    let mut limite = None;
+    let datos = DatosRef {
+        almacen,
+        orden: &nuevo.orden,
+        organizacion: &nuevo.organizacion,
     };
-    versiones.quitar_viejas(entera(con).saturating_sub(tope));
+    let recorte = Recorte::elegir(&datos, tope, false, |sitio, e, tamano| {
+        if limite.is_none() && !conservadas[sitio] {
+            limite = limite_de_ficha(&e.ficha, tamano);
+        }
+    })?;
     comprobar_organizacion(&nuevo.organizacion)?;
     if let Some(limite) = limite {
         return Err(NoAjusta::NoCabe(limite));
     }
     // Si sin historial cabe, lo que se ha quitado basta: o se ha llegado a lo que sobraba, o no queda ninguna versión.
-    if entera(sin) > tope {
+    if recorte.sin_historial > tope {
         return Err(NoAjusta::NoCabe(Limite::Boveda));
     }
-    let queda = |sitio: usize, n: usize| versiones.medidas[tramos[sitio] + n].tamano > 0;
-    let recortada = |sitio, e: &Entrada| (0..e.historial.len()).any(|n| !queda(sitio, n));
+    let recortada = |sitio, e: &Entrada| (0..e.historial.len()).any(|n| !recorte.queda(sitio, n));
     let mut recortadas = 0;
     for (sitio, i) in nuevo.orden.iter().enumerate() {
         recortadas += usize::from(recortada(sitio, en(almacen, *i)?));
     }
     sustituir(almacen, &mut nuevo.orden, recortadas, |sitio, e| {
         if recortada(sitio, e) {
-            e.copiar(|n| queda(sitio, n)).map(Some)
+            e.copiar(|n| recorte.queda(sitio, n)).map(Some)
         } else {
             Ok(None)
         }
@@ -177,10 +157,140 @@ pub(crate) fn ajustar_a(
     Ok(())
 }
 
+/// Pasa a la versión 4 los datos de una copia de antes de la 2.0, en el sitio: `upgraded`, sin la etiqueta de la bóveda, que pone antes
+/// quien llama porque cuenta en el tamaño, y `fitted` (R87). Las contraseñas antiguas de una entrada sin historial pasan a ser sus
+/// versiones, y del historial se quita lo que no cabe, lo más viejo primero.
+///
+/// No mira ningún límite ni rechaza nada: si ni sin historial cabe, lo deja sin historial, y lo dice después quien mira la copia. Solo
+/// falla sin memoria, y entonces los `datos` pueden quedar a medias: quien llama los suelta.
+pub(crate) fn pasar_a_version_4(datos: &mut Datos) -> Result<(), Codigo> {
+    pasar_a_version_4_a(datos, BOVEDA)
+}
+
+/// [`pasar_a_version_4`], con otro tope para la bóveda entera, como [`ajustar_a`].
+pub(crate) fn pasar_a_version_4_a(datos: &mut Datos, tope: usize) -> Result<(), Codigo> {
+    // Se decide todo antes de crear ninguna versión: cada una copia los textos de su entrada.
+    let recorte = Recorte::elegir(&datos.prestados(), tope, true, |_, _, _| {})?;
+    for (sitio, i) in datos.orden.iter().enumerate() {
+        let hueco = usize::try_from(*i).ok();
+        let hueco = hueco.and_then(|i| datos.almacen.get_mut(i));
+        let e = hueco.and_then(|h| h.0.as_mut()).ok_or(Codigo::Interno)?;
+        let Some(antiguas) = sin_pasar(e) else {
+            let mut n = 0..;
+            e.historial
+                .retain(|_| n.next().is_some_and(|n| recorte.queda(sitio, n)));
+            continue;
+        };
+        let quedan = || {
+            (0..)
+                .zip(antiguas)
+                .filter(|(n, _)| recorte.queda(sitio, *n))
+        };
+        let mut historial = Vec::new();
+        let cuantas = quedan().count();
+        if cuantas > 0 {
+            reservar(&mut historial, cuantas)?;
+        }
+        for (_, antigua) in quedan() {
+            let mut version = sin_contrasenas_antiguas(&e.ficha)?;
+            con_la_antigua(&mut version, antigua)?;
+            historial.push(version);
+        }
+        e.historial = historial;
+    }
+    Ok(())
+}
+
+/// Las contraseñas antiguas que aún no están en el historial de `e`: si ya tiene uno, no se le añade nada.
+fn sin_pasar(e: &Entrada) -> Option<&[ContrasenaAntigua]> {
+    (e.historial.is_empty() && !e.ficha.contrasenas.is_empty()).then_some(&e.ficha.contrasenas)
+}
+
+/// La ficha de una entrada como versión, a falta de la contraseña y la fecha que le pone [`con_la_antigua`].
+fn sin_contrasenas_antiguas(f: &Ficha) -> Result<Version, Codigo> {
+    Ok(Version {
+        guardada: 0,
+        ficha: f.copiar_sin_antiguas()?,
+    })
+}
+
+fn con_la_antigua(v: &mut Version, antigua: &ContrasenaAntigua) -> Result<(), Codigo> {
+    v.guardada = antigua.cambiada;
+    v.ficha.contrasena = antigua.contrasena.copiar()?;
+    Ok(())
+}
+
+/// Qué versiones se quedan en el historial de unos datos para que quepan. Es lo que tienen en común [`ajustar`] y
+/// [`pasar_a_version_4`], que hacen cada una lo suyo con ello (R87).
+struct Recorte {
+    versiones: Versiones,
+    /// Dónde empiezan en `versiones` las de cada entrada.
+    tramos: Vec<usize>,
+    /// Lo que ocupan los datos sin ninguna versión.
+    sin_historial: usize,
+}
+
+impl Recorte {
+    /// Mide los datos y elige; con `pasar`, contando como versiones las contraseñas de [`sin_pasar`]. A `mira` le llega cada entrada con
+    /// su sitio en el orden y lo que ocupa sin su historial ni la fecha de su contraseña.
+    fn elegir(
+        d: &DatosRef<'_>,
+        tope: usize,
+        pasar: bool,
+        mut mira: impl FnMut(usize, &Entrada, usize),
+    ) -> Result<Self, Codigo> {
+        let antiguas = |e| if pasar { sin_pasar(e) } else { None };
+        let mut cuantas = 0;
+        for i in d.orden {
+            let e = en(d.almacen, *i)?;
+            cuantas += antiguas(e).map_or(e.historial.len(), <[_]>::len);
+        }
+        let mut versiones = Versiones::nuevas(cuantas)?;
+        let mut tramos = Vec::new();
+        if !d.orden.is_empty() {
+            reservar(&mut tramos, d.orden.len())?;
+        }
+        // Lo que suman las entradas, sin su historial y con él.
+        let (mut sin, mut con) = (0usize, 0usize);
+        for (sitio, i) in d.orden.iter().enumerate() {
+            let e = en(d.almacen, *i)?;
+            let (tamano, fecha) = medir_sin_historial(e)?;
+            tramos.push(versiones.medidas.len());
+            let (quedan, suman) = match antiguas(e) {
+                Some(antiguas) => versiones.anadir_antiguas(&e.ficha, antiguas)?,
+                None => versiones.anadir_historial(&e.historial)?,
+            };
+            sin = sin.saturating_add(tamano);
+            con = con
+                .saturating_add(tamano)
+                .saturating_add(medir_lista("history", quedan, suman));
+            mira(sitio, e, tamano - fecha);
+        }
+        let resto = medir_organizacion(d.organizacion)?;
+        let entera = |entradas| {
+            let lista = medir_lista("entries", d.orden.len(), entradas);
+            // Sin nada más en los datos (`{}`), la lista no lleva la coma de delante.
+            let coma = usize::from(lista > 0 && resto == 2);
+            lista.saturating_add(resto) - coma
+        };
+        versiones.quitar_viejas(entera(con).saturating_sub(tope));
+        Ok(Self {
+            versiones,
+            tramos,
+            sin_historial: entera(sin),
+        })
+    }
+
+    /// Si se queda la versión `n` de la entrada que está en `sitio`.
+    fn queda(&self, sitio: usize, n: usize) -> bool {
+        self.versiones.medidas[self.tramos[sitio] + n].tamano > 0
+    }
+}
+
 /// Quita del historial de `e`, que aún no está en ningún almacén, lo que no cabe en el de una entrada (`fittedHistory`).
 pub(super) fn recortar_historial(e: &mut Entrada) -> Result<(), Codigo> {
     let mut versiones = Versiones::nuevas(e.historial.len())?;
-    versiones.anadir(&e.historial)?;
+    versiones.anadir_historial(&e.historial)?;
     let mut medidas = versiones.medidas.iter();
     e.historial
         .retain(|_| medidas.next().is_some_and(|m| m.tamano > 0));
@@ -213,12 +323,33 @@ impl Versiones {
         Ok(Self { medidas, viejas })
     }
 
-    /// Mide las de una entrada y quita las que no caben en ella. Da cuántas quedan y lo que suman.
-    fn anadir(&mut self, historial: &[Version]) -> Result<(usize, usize), Codigo> {
+    fn anadir_historial(&mut self, historial: &[Version]) -> Result<(usize, usize), Codigo> {
+        let fechas = historial.iter().map(|v| v.guardada);
+        self.anadir(fechas, |n| medir_version(&historial[n]))
+    }
+
+    /// Las que darían las contraseñas `antiguas` de `f`, sin crearlas: para medirlas basta una, a la que se le cambia la contraseña.
+    fn anadir_antiguas(
+        &mut self,
+        f: &Ficha,
+        antiguas: &[ContrasenaAntigua],
+    ) -> Result<(usize, usize), Codigo> {
+        let mut version = sin_contrasenas_antiguas(f)?;
+        self.anadir(antiguas.iter().map(|c| c.cambiada), |n| {
+            con_la_antigua(&mut version, &antiguas[n])?;
+            medir_version(&version)
+        })
+    }
+
+    /// Mide las de una entrada, que tienen esas `fechas`, y quita las que no caben en ella. Da cuántas quedan y lo que suman.
+    fn anadir(
+        &mut self,
+        fechas: impl Iterator<Item = i64>,
+        mut mide: impl FnMut(usize) -> Result<usize, Codigo>,
+    ) -> Result<(usize, usize), Codigo> {
         let desde = self.medidas.len();
-        for v in historial {
+        for guardada in fechas {
             poner(&mut self.viejas, self.medidas.len())?;
-            let guardada = v.guardada;
             poner(
                 &mut self.medidas,
                 Medida {
@@ -234,7 +365,7 @@ impl Versiones {
         let caben = &viejas[viejas.len().saturating_sub(VERSIONES)..];
         let (mut quedan, mut suman) = (caben.len(), 0usize);
         for &i in caben {
-            medidas[i].tamano = medir_version(&historial[i - desde])?;
+            medidas[i].tamano = mide(i - desde)?;
             suman = suman.saturating_add(medidas[i].tamano);
         }
         for &i in caben {
@@ -515,11 +646,14 @@ pub(crate) fn vaciar_caducadas(
 
 #[cfg(test)]
 mod tests {
-    use super::{BOVEDA, DIA, Limite, NoAjusta, Vaciado, ajustar, ajustar_a, vaciar_caducadas};
-    use crate::asignador::pruebas::fallando_la;
+    use super::{
+        BOVEDA, DIA, Limite, NoAjusta, Vaciado, ajustar, ajustar_a, pasar_a_version_4,
+        pasar_a_version_4_a, vaciar_caducadas,
+    };
+    use crate::asignador::pruebas::{borrados, fallando_la};
     use crate::boveda::json_escribir::{escribir_datos, medidas};
     use crate::boveda::json_leer::leer_datos;
-    use crate::boveda::modelo::{DatosRef, Estado, Hueco};
+    use crate::boveda::modelo::{Datos, DatosRef, Estado, Hueco};
     use crate::error::Codigo;
 
     /// Un almacén y un estado suyo.
@@ -1101,6 +1235,237 @@ mod tests {
         }
     }
 
+    /// Los datos de una copia de la versión 3: la lista de sus entradas.
+    fn lista(entradas: &[String]) -> Datos {
+        leer_datos(format!("[{}]", entradas.join(",")).as_bytes(), 3).expect("se lee")
+    }
+
+    fn json_de(d: &Datos) -> String {
+        let bytes = escribir_datos(&d.prestados()).expect("se escribe");
+        String::from_utf8(bytes.to_vec()).expect("es UTF-8")
+    }
+
+    /// Las contraseñas de antes, con las `fechas` dadas: `p` y su fecha.
+    fn antiguas(fechas: impl Iterator<Item = i64>) -> String {
+        let una = |f| format!(r#"{{"password":"p{f}","changedAt":{f}}}"#);
+        let todas: Vec<_> = fechas.map(una).collect();
+        format!(r#","passwordHistory":[{}]"#, todas.join(","))
+    }
+
+    /// Las fechas y las contraseñas del historial de la entrada `n`.
+    fn versiones(d: &Datos, n: usize) -> Vec<(i64, String)> {
+        let historial = &d.almacen[n].0.as_ref().expect("está").historial;
+        let una = |v: &crate::boveda::modelo::Version| {
+            let contrasena = v.ficha.contrasena.utf8().expect("cabe");
+            let contrasena = String::from_utf8(contrasena.to_vec()).expect("es UTF-8");
+            (v.guardada, contrasena)
+        };
+        historial.iter().map(una).collect()
+    }
+
+    fn de_las(fechas: impl Iterator<Item = i64>) -> Vec<(i64, String)> {
+        fechas.map(|f| (f, format!("p{f}"))).collect()
+    }
+
+    /// `upgraded`: cada contraseña antigua, una versión, en su orden y con su fecha, que es la entrada sin adjuntos ni lista. La lista se
+    /// queda, el tipo da igual y a la que ya trae historial no se le añade nada.
+    #[test]
+    fn las_contrasenas_antiguas_pasan_al_historial() {
+        let ficha = concat!(
+            r#""id":"a","type":"LOGIN","title":"t","username":"u","password":"ACTUAL","url":"w","notes":"n","createdAt":1,"updatedAt":2,"#,
+            r#""favorite":true,"tags":["x"]"#
+        );
+        let (lista_vieja, adjuntos) = (
+            antiguas([7, 5].into_iter()),
+            r#","attachments":[{"id":"a1","name":"n","size":1,"sha256":"s","key":"k"}]"#,
+        );
+        let una = |f: i64| {
+            let ficha = ficha.replace("ACTUAL", &format!("p{f}"));
+            format!(r#"{{"savedAt":{f},"entry":{{{ficha}}}}}"#)
+        };
+        for tipo in ["LOGIN", "NOTE", "WIFI"] {
+            let entra = format!("{{{ficha}{lista_vieja}{adjuntos}}}");
+            let sale = format!(
+                r#"{{{ficha}{lista_vieja}{adjuntos},"history":[{},{}]}}"#,
+                una(7),
+                una(5)
+            );
+            let mut d = lista(&[entra.replace("LOGIN", tipo)]);
+            assert_eq!(pasar_a_version_4(&mut d), Ok(()));
+            assert_eq!(json_de(&d), boveda(&[sale.replace("LOGIN", tipo)]));
+        }
+        let con_historial = nota("a", &(lista_vieja + &historial([9].into_iter(), 1)));
+        let ninguna = nota("b", "");
+        let mut d = lista(&[con_historial.clone(), ninguna.clone()]);
+        assert_eq!(pasar_a_version_4(&mut d), Ok(()));
+        assert_eq!(json_de(&d), json_de(&lista(&[con_historial, ninguna])));
+        // Más de 20: se quedan las más nuevas, y de las de la misma fecha se va la primera.
+        let fechas = || [3, 1, 1].into_iter().chain((4..26).rev());
+        let mut d = lista(&[nota("a", &antiguas(fechas()))]);
+        assert_eq!(pasar_a_version_4(&mut d), Ok(()));
+        assert_eq!(versiones(&d, 0), de_las((6..26).rev()));
+        let mut d = lista(&[nota("a", &antiguas([1, 2, 1].into_iter()))]);
+        let tope = {
+            let mut entera = lista(&[nota("a", &antiguas([1, 2, 1].into_iter()))]);
+            assert_eq!(pasar_a_version_4(&mut entera), Ok(()));
+            json_de(&entera).len() - 1
+        };
+        assert_eq!(pasar_a_version_4_a(&mut d, tope), Ok(()));
+        assert_eq!(versiones(&d, 0), de_las([2, 1].into_iter()));
+    }
+
+    /// Al guardar un cambio, las contraseñas antiguas son solo una lista: ni pasan al historial ni cuentan como versiones.
+    #[test]
+    fn ajustar_no_pasa_las_contrasenas_antiguas() {
+        let mut c = leer(&boveda(&[
+            nota("a", &antiguas([9, 8].into_iter())),
+            nota("b", &historial([1].into_iter(), 1)),
+        ]));
+        let (json, midio) = (c.json(), medidas());
+        let r = ajustar_a(&mut c.almacen, &mut c.estado, None, json.len());
+        assert_eq!((r, medidas() - midio), (Ok(()), 1));
+        assert_eq!(c.json(), json);
+    }
+
+    /// Lo que `ajustar` no deja guardar, aquí entra: la 1.4.3 no tenía este límite (R87).
+    #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
+    fn una_de_mas_de_64_kib_entra_como_esta() {
+        let entradas = [
+            nota("a", &(notas(70_000) + &antiguas([2, 1].into_iter()))),
+            nota("b", ""),
+            nota("c", &antiguas([1].into_iter())),
+        ];
+        let mut d = lista(&entradas);
+        assert_eq!(pasar_a_version_4(&mut d), Ok(()));
+        // Ninguna versión de la grande cabe en sus 64 KiB de historial.
+        assert_eq!(
+            (versiones(&d, 0), versiones(&d, 2)),
+            (vec![], de_las([1].into_iter()))
+        );
+        let sin_la_ultima = |t: &str| t[..t.rfind(r#","history""#).expect("la de «c»")].to_owned();
+        assert_eq!(
+            sin_la_ultima(&json_de(&d)),
+            json_de(&lista(&entradas)).trim_end_matches("}]}")
+        );
+        // De control: guardar un cambio con lo mismo, sin nada antes.
+        let mut c = leer(&boveda(&entradas));
+        assert_eq!(c.ajustar(), Err(NoAjusta::NoCabe(Limite::Entrada)));
+    }
+
+    #[test]
+    fn la_que_solo_cabe_recortando_la_boveda_entera() {
+        let entradas = [
+            nota("a", &antiguas([50, 10].into_iter())),
+            nota("b", &historial([40, 20].into_iter(), 5)),
+            nota("c", &antiguas([30].into_iter())),
+        ];
+        let entera = {
+            let mut d = lista(&entradas);
+            assert_eq!(pasar_a_version_4(&mut d), Ok(()));
+            assert_eq!(versiones(&d, 0), de_las([50, 10].into_iter()));
+            json_de(&d).len()
+        };
+        let sin = boveda(&entradas).len() - historial([40, 20].into_iter(), 5).len();
+        let la_10 = nota("a", r#","password":"p10""#);
+        let una = format!(r#"{{"savedAt":10,"entry":{la_10}}}"#).len() + 1;
+        for (tope, quedan) in [
+            (entera, [vec![50, 10], vec![40, 20], vec![30]]),
+            (entera - 1, [vec![50], vec![40, 20], vec![30]]),
+            (entera - una, [vec![50], vec![40, 20], vec![30]]),
+            (entera - una - 1, [vec![50], vec![40], vec![30]]),
+            (sin, [vec![], vec![], vec![]]),
+        ] {
+            let mut d = lista(&entradas);
+            assert_eq!(pasar_a_version_4_a(&mut d, tope), Ok(()));
+            let hay = [0, 1, 2].map(|n| versiones(&d, n).iter().map(|v| v.0).collect::<Vec<_>>());
+            assert_eq!(hay, quedan, "{tope}");
+            assert!(json_de(&d).len() <= tope);
+        }
+    }
+
+    /// Se queda sin historial, y lo demás, igual: que no cabe lo dice después quien mira la copia.
+    #[test]
+    fn la_que_ni_sin_historial_cabe_no_da_error() {
+        let vieja = nota("a", &antiguas([2, 1].into_iter()));
+        let otra = |mas: &str| nota("b", &(notas(100) + mas));
+        let entradas = [vieja.clone(), otra(&historial([3].into_iter(), 1))];
+        let mut d = lista(&entradas);
+        assert_eq!(pasar_a_version_4_a(&mut d, 50), Ok(()));
+        assert_eq!(json_de(&d), json_de(&lista(&[vieja, otra("")])));
+    }
+
+    /// Qué se queda se decide antes de crear ninguna versión: aquí cada una copia los textos que en Kotlin se comparten.
+    #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
+    fn no_crea_lo_que_no_se_queda() {
+        const NOTAS: usize = 256 * 1024;
+        let una = nota("a", &(notas(NOTAS) + &antiguas(0..20)));
+        let mut d = lista(&vec![una; 8]);
+        let (midio, solto) = (medidas(), borrados());
+        assert_eq!(pasar_a_version_4(&mut d), Ok(()));
+        assert_eq!(medidas() - midio, 160);
+        // Una ficha de trabajo por entrada, en UTF-16. Con una por versión serían 160.
+        let fichas = (borrados() - solto) / (2 * NOTAS);
+        assert_eq!(fichas, 8);
+        assert!((0..8).all(|n| versiones(&d, n).is_empty()));
+        // De las que pasan de 20, no se mide ninguna más.
+        let mut d = lista(&[nota("a", &antiguas(0..25))]);
+        let midio = medidas();
+        assert_eq!(pasar_a_version_4(&mut d), Ok(()));
+        assert_eq!(medidas() - midio, 20);
+    }
+
+    /// Los mismos huecos y el mismo orden; lo que se quita se suelta aquí mismo, y soltarlo lo pone a cero (`asignador.rs`).
+    #[test]
+    fn recorta_en_el_sitio() {
+        let mut d = lista(&[
+            nota("a", &historial(0..25, 1_000)),
+            nota("b", &antiguas(0..25)),
+        ]);
+        let sitio = |d: &Datos| d.almacen.as_ptr() as usize;
+        let (antes, solto) = (sitio(&d), borrados());
+        assert_eq!(pasar_a_version_4(&mut d), Ok(()));
+        assert!(
+            borrados() - solto >= 5 * 2 * 1_000,
+            "las notas de las cinco"
+        );
+        assert_eq!(
+            (sitio(&d), &d.orden[..], d.almacen.len()),
+            (antes, &[0, 1][..], 2)
+        );
+        let fechas = |n| versiones(&d, n).iter().map(|v| v.0).collect::<Vec<_>>();
+        assert_eq!(
+            (fechas(0), fechas(1)),
+            ((5..25).collect(), (5..25).collect())
+        );
+    }
+
+    /// Falle la reserva del asignador que falle, sale `SinMemoria`, sin *panic*.
+    #[test]
+    #[cfg_attr(miri, ignore = "tardaría demasiado")]
+    fn pasar_a_version_4_sin_memoria_en_cada_reserva() {
+        let completa = concat!(
+            r#","username":"u","password":"p","url":"w","notes":"n","seedWords":"s","totp":{"secret":"GE","issuer":"i","account":"c","#,
+            r#""algorithm":"SHA256"},"tags":["x","y"],"identitySeed":"is","card":"cc","verifiedBy":"vk","folderId":"c","#,
+            r#""fields":[{"id":"f","name":"n","kind":"DATE","value":"v"}]"#
+        );
+        for n in 1.. {
+            let mut d = lista(&[
+                nota("a", &format!("{completa}{}", antiguas(0..3))),
+                nota("b", &historial(0..22, 5)),
+            ]);
+            let (r, ha_fallado) = fallando_la(n, || pasar_a_version_4(&mut d));
+            if !ha_fallado {
+                assert_eq!(r, Ok(()));
+                assert_eq!(n - 1, 98, "todas las reservas, ni una más");
+                assert_eq!((versiones(&d, 0).len(), versiones(&d, 1).len()), (3, 20));
+                return;
+            }
+            assert_eq!(r, Err(Codigo::SinMemoria), "la {n}");
+        }
+    }
+
     #[test]
     fn un_indice_que_no_lleva_a_nada() {
         for malo in [1, u32::MAX] {
@@ -1110,6 +1475,10 @@ mod tests {
             assert_eq!(c.ajustar(), Err(NoAjusta::Interno));
             let r = vaciar_caducadas(&mut c.almacen, &mut c.estado, 0, 0);
             assert_eq!(r, Err(Codigo::Interno));
+            let mut d = lista(&[nota("a", "")]);
+            d.almacen.push(Hueco(None));
+            d.orden.push(malo);
+            assert_eq!(pasar_a_version_4(&mut d), Err(Codigo::Interno));
         }
     }
 

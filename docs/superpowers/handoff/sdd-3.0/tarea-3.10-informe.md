@@ -14,21 +14,23 @@ Nada de esto lo llama todavía la app. Lo llamará la sesión (3.11).
 
 | Archivo | Qué |
 |---|---|
-| `nucleo/src/boveda/limites.rs:107` | `ajustar` (`fittedForSave`): recorta el historial y mira los límites |
-| … `:48` | `Limite`, con un número fijo por texto de la 2.1.2 |
-| … `:217`, `:254` | las 20 versiones y los 64 KiB de cada entrada; después, las más viejas de toda la bóveda hasta que quepa |
-| … `:280` | lo recortado va a huecos nuevos. Las entradas que había no se tocan, y si algo falla los huecos quedan libres |
-| … `:339` | qué entradas no se miran: las del mismo hueco y las que solo cambian de sitio |
-| … `:410` | carpetas, vistas, colores y nombre (`checkStructure`) |
-| … `:478` | `vaciar_caducadas` (`purgedTrash`) |
+| `nucleo/src/boveda/limites.rs:109` | `ajustar` (`fittedForSave`): recorta el historial y mira los límites |
+| … `:50` | `Limite`, con un número fijo por texto de la 2.1.2 |
+| … `:345`, `:385` | las 20 versiones y los 64 KiB de cada entrada; después, las más viejas de toda la bóveda hasta que quepa |
+| … `:411` | lo recortado va a huecos nuevos. Las entradas que había no se tocan, y si algo falla los huecos quedan libres |
+| … `:470` | qué entradas no se miran: las del mismo hueco y las que solo cambian de sitio |
+| … `:541` | carpetas, vistas, colores y nombre (`checkStructure`) |
+| … `:609` | `vaciar_caducadas` (`purgedTrash`) |
+| … `:166` | `pasar_a_version_4` (`upgraded`, sin la etiqueta, y `fitted`), de R87 |
+| … `:225` | `Recorte`, lo que tienen en común `ajustar` y `pasar_a_version_4`: medir y elegir |
 | `nucleo/src/boveda/historial.rs:18` | `con_version` (`withVersion`) |
 | … `:63`, `:71` | la fecha de la contraseña (`frozenPasswordMark`, `lastPasswordChange`) |
 | `nucleo/src/boveda/modelo.rs:72`, `:244`, `:273`, `:354` | `Estado`; copiar una entrada y compararla, campo a campo |
 | `nucleo/src/boveda/json_escribir.rs:39` | medir sin escribir |
-| `nucleo/src/boveda/texto.rs:50`, `:56` | copiar un texto y saber si dos son iguales |
-| `nucleo/src/jni/mod.rs:821`, `NucleoNativo.kt` | `probarReglas`, solo con `test-rng` |
+| `nucleo/src/boveda/texto.rs:50`, `:58` | copiar un texto y saber si dos son iguales |
+| `nucleo/src/jni/mod.rs:825`, `NucleoNativo.kt` | `probarReglas`, solo con `test-rng` |
 | `comprobar-so.sh`, `build-apk.yml`, `NucleoFuenteTest`, `WorkflowHardeningTest` | `probarReglas`, en la lista de entradas que no pueden estar en la `.so` publicada |
-| `LimitesDiferencialTest.kt` | 3 tests contra la 2.1.2 |
+| `LimitesDiferencialTest.kt` | 8 tests contra la 2.1.2 |
 
 No hay `unsafe` nuevo fuera de registrar `probarReglas`, ni dependencias ni avisos apagados.
 
@@ -39,6 +41,8 @@ No hay `unsafe` nuevo fuera de registrar `probarReglas`, ni dependencias ni avis
 - **Los números de `Limite`** van del 1 al 13 en el orden de los textos de `VaultLimits.kt`, y el test de Kotlin los fija. El 0 queda para «sin detalle». El 6, `HISTORY_TOO_BIG`, no existe en Rust: el historial se recorta antes de mirarlo. El diferencial comprueba que tampoco sale en Kotlin.
 
 ## Qué he ejecutado
+
+Esta tabla es la del primer informe. Lo de después está en «R87».
 
 | Orden | Resultado |
 |---|---|
@@ -79,6 +83,36 @@ Esta vez los tests fueron antes que el código.
 - **45 cambios en el código, uno a uno:** caen todos. En la primera pasada vivían 11. Para tres faltaban tests, y están puestos (el desempate de dos versiones con la misma fecha, el mismo hueco con el id repetido y las carpetas en orden inverso). Uno de los cambios no cambiaba nada y lo sustituí. Los otros siete eran un fallo de la pasada, que compartía directorio con otra compilación: repetida entera y sola, caen.
 - `que_es_lo_mismo`, `iguales` y `se_copia` se escribieron después de su código. Los dos primeros caen con los cambios anteriores; a `se_copia` lo vio caer la revisión, con tres cambios.
 
+## R87: una copia de antes de la 2.0 pasa a la versión 4
+
+- **`pasar_a_version_4`** convierte las contraseñas antiguas en versiones y recorta el historial, en el sitio. No rechaza por ningún límite: solo falla sin memoria, o con `Interno` si un índice no lleva a nada. La etiqueta de la bóveda la pone antes quien llama, porque cuenta en el tamaño.
+- **Elige antes de copiar.** Para medir usa una ficha de trabajo por entrada, y solo crea las versiones que se quedan. Ocho entradas de 256 KiB con 20 contraseñas: 160 medidas, 8 fichas y ninguna versión.
+- **`ajustar` no cambia.** Sus tests de Rust y del diferencial siguen con los mismos valores, incluidas sus 110 reservas. El control da `NoCabe(Entrada)`.
+
+| Prueba | Resultado |
+|---|---|
+| Rojo, con la función vacía | caen los 8 tests de Rust de R87 que había entonces y los 3 de Kotlin, por la diferencia de datos |
+| `cargo fmt --check`; `clippy` con `pedantic`, con y sin `--all-features` | bien, sin avisos |
+| `cargo test --locked`, la biblioteca | 251; con `canario`, 269; `prueba-abort`, 254; `prueba-campo`, 279; `test-rng`, 251; semillas, 53. 0 fallos |
+| Miri, `boveda::limites` | 14 bien y 15 saltados por lentos, entre ellos los dos de cada reserva de `ajustar` y `pasar_a_version_4` |
+| `LimitesDiferencialTest`, `NucleoFuenteTest` y `WorkflowHardeningTest` | 8, 33 y 42; 0 fallos |
+
+- **El diferencial de R87:** 1 500 listas de las versiones 2 y 3 al azar, cada una con los 24 MiB y con un tope pequeño, contra `readAsImported(...).imported`; dos copias de casi 24 MiB, con 5 y con 20 contraseñas por entrada; y los cuatro archivos de verdad, `backup-1.1.sgbak` incluido. Uno de cada diez casos al azar, la copia grande de 5 y los archivos van también contra el Kotlin de la app.
+- **Cambios a propósito en el código de R87:** ocho. Siete caían; el que hacía que `ajustar` contara las contraseñas antiguas vivía en Rust, y ahora lo caza `ajustar_no_pasa_las_contrasenas_antiguas`. Ese test se escribió después del código, y se ha visto caer con el cambio.
+- **No ejecutado:** `jvm-check`, ART, `qemu` ni las `.so` de *release*, cuyas sumas de abajo son de antes de R87. La memoria de una copia de 24 MiB en el móvil es la medida de R87-10.
+
+## Casos con nombre que faltaban
+
+| Caso | Dónde |
+|---|---|
+| `PasswordMarkTest`: los cambios que no tocan la contraseña, guardar sin cambios, sin contraseña, contraseña nueva y los dos de la entrada al borde de 64 KiB | aquí, `laFechaDeLaContrasenaNoSePierde` |
+| … el archivo de la 1.4.3 | aquí la regla (`losArchivosDeVerdad`); importarlo entero, 3.11 |
+| … borrar el historial, y duplicar | 3.17 |
+| … la copia con una entrada al borde y su fecha | 3.11 al importar y 3.23 al comprobar |
+| … lo que dicen «Salud» y el aviso de cambiarla | 3.21 y 3.15 |
+| `FittedHistoryTest`, los archivos de verdad | aquí, `losArchivosDeVerdad` |
+| Los sustitutos sueltos | aquí, `losSustitutosSueltos` y las secuencias al azar |
+
 ## Lo que el primer informe decía de más
 
 - **«Comprobado en cada reserva y no en una muestra».** Los tests hacían fallar cada llamada a `reservar`, no cada reserva del asignador: al quitar un `reservar`, seguían en verde (B-1). Ahora falla la reserva n-ésima del propio asignador (`asignador::pruebas::fallando_la`), y una que no pueda dar error cierra el proceso de los tests. El número de reservas está fijado: 25 en `con_version` y 110 en `ajustar`, cuyos datos llevan ya carpetas y vistas, que antes no llegaban a `madres` ni a `por_id`.
@@ -117,8 +151,8 @@ Esta vez los tests fueron antes que el código.
 ## Revisión Doctor Rust PhD
 
 - Sin recursión ni `Box`. Toda reserva que depende de los datos pasa por `reservar`.
-- Se ordena sin reservar: el orden estable de la biblioteca reserva y, sin memoria, cierra el proceso. El desempate va en la clave (`limites.rs:233`).
-- Las restas de horas dan la vuelta (`limites.rs:484`, `:505`). Con `overflow-checks`, una normal sería un *panic*.
+- Se ordena sin reservar: el orden estable de la biblioteca reserva y, sin memoria, cierra el proceso. El desempate va en la clave (`limites.rs:364`).
+- Las restas de horas dan la vuelta (`limites.rs:615`, `:636`). Con `overflow-checks`, una normal sería un *panic*.
 - Copiar y comparar una ficha nombra todos sus campos: uno nuevo no compila hasta que se decide qué hacer con él.
 - Las carpetas se recorren por índices, 500 por 500 pasos como mucho.
 

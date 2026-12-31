@@ -549,7 +549,9 @@ mod prueba {
     use crate::boveda::historial::con_version;
     use crate::boveda::json_escribir::escribir_datos;
     use crate::boveda::json_leer::{leer_archivo, leer_datos};
-    use crate::boveda::limites::{BOVEDA, NoAjusta, ajustar_a, vaciar_caducadas};
+    use crate::boveda::limites::{
+        BOVEDA, NoAjusta, ajustar_a, pasar_a_version_4_a, vaciar_caducadas,
+    };
     use crate::boveda::modelo::{DatosRef, Estado};
     use crate::boveda::poner;
     use crate::error::Codigo;
@@ -817,7 +819,9 @@ mod prueba {
     /// - 0, ajustar los nuevos: el tope de la bóveda (0, el de verdad) y, por cada entrada nueva, cuál de las de antes es, o -1 si no
     ///   es la misma. Da el límite que no se cumple, o 0;
     /// - 1, la primera entrada nueva en lugar de la primera de antes, con su versión: la hora;
-    /// - 2, vaciar la papelera de los nuevos: la hora y la marca. Da cuántas ha quitado y si se la ha saltado.
+    /// - 2, vaciar la papelera de los nuevos: la hora y la marca. Da cuántas ha quitado y si se la ha saltado;
+    /// - 3, pasar los nuevos a la versión 4 (R87): la versión en la que están escritos y el tope de la bóveda (0, el de verdad). Los de
+    ///   antes solo dan lo que no son entradas, que en una lista de la 2 o de la 3 no está: la etiqueta de la bóveda.
     pub(super) extern "system" fn probar_reglas<'local>(
         mut env: EnvUnowned<'local>,
         _: JClass<'local>,
@@ -830,7 +834,18 @@ mod prueba {
             let mut numero = || numeros.next().ok_or(Codigo::ArgumentoInvalido);
             let vacios = antes.is_empty();
             let antes = leer_datos(if vacios { b"{}" } else { antes }, 4)?;
-            let nuevos = leer_datos(nuevos, 4)?;
+            let que = numero()?;
+            let version = if que == 3 { numero()? } else { 4 };
+            let version = i32::try_from(version).map_err(|_| Codigo::ArgumentoInvalido)?;
+            let mut nuevos = leer_datos(nuevos, version)?;
+            if que == 3 {
+                nuevos.organizacion = antes.organizacion;
+                let tope = usize::try_from(numero()?).map_err(|_| Codigo::ArgumentoInvalido)?;
+                pasar_a_version_4_a(&mut nuevos, if tope == 0 { BOVEDA } else { tope })?;
+                let json = escribir_datos(&nuevos.prestados())?;
+                let partes = [Parte::Numeros(&[0; 2]), Parte::Bytes(&json)];
+                return Ok(env.byte_array_from_slice(&bloque::escribir(partes.into_iter())?)?);
+            }
             let mut almacen = antes.almacen;
             let antes = Estado {
                 orden: antes.orden,
@@ -841,7 +856,7 @@ mod prueba {
                 organizacion: nuevos.organizacion,
             };
             let mut hecho = [0; 2];
-            match numero()? {
+            match que {
                 0 => {
                     let tope = usize::try_from(numero()?).map_err(|_| Codigo::ArgumentoInvalido)?;
                     for (en, hueco) in e.orden.iter_mut().zip(nuevos.almacen) {

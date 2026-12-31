@@ -6,8 +6,11 @@ import app.seguridad.nucleo.Bloque
 import app.seguridad.nucleo.Nucleo
 import app.seguridad.nucleo.NucleoNativo
 import app.seguridad.oraculo.core.appJson
+import app.seguridad.oraculo.crypto.Aead
 import app.seguridad.oraculo.crypto.TotpSecret
+import app.seguridad.oraculo.crypto.aead
 import app.seguridad.oraculo.vault.AttachmentRef
+import app.seguridad.oraculo.vault.BackupReader
 import app.seguridad.oraculo.vault.CustomField
 import app.seguridad.oraculo.vault.ENTRY_TOO_BIG
 import app.seguridad.oraculo.vault.EntryFilter
@@ -31,37 +34,50 @@ import app.seguridad.oraculo.vault.TOO_MANY_VIEWS
 import app.seguridad.oraculo.vault.TagColor
 import app.seguridad.oraculo.vault.VAULT_NAME_TOO_LONG
 import app.seguridad.oraculo.vault.VAULT_TOO_BIG
+import app.seguridad.oraculo.vault.VaultCrypto
 import app.seguridad.oraculo.vault.VaultData
 import app.seguridad.oraculo.vault.VaultEntry
+import app.seguridad.oraculo.vault.VaultFile
+import app.seguridad.oraculo.vault.VaultKdf
 import app.seguridad.oraculo.vault.VaultLimitExceeded
 import app.seguridad.oraculo.vault.VaultLimits
 import app.seguridad.oraculo.vault.checkStructure
+import app.seguridad.oraculo.vault.dataAad
 import app.seguridad.oraculo.vault.entryLimitProblem
 import app.seguridad.oraculo.vault.fitted
 import app.seguridad.oraculo.vault.fittedForSave
 import app.seguridad.oraculo.vault.jsonBytes
 import app.seguridad.oraculo.vault.purgedTrash
 import app.seguridad.oraculo.vault.withVersion
+import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.Base64
 import java.util.Random
 import app.seguridad.core.appJson as jsonApp
+import app.seguridad.vault.VaultCrypto as CriptoApp
 import app.seguridad.vault.VaultData as DatosApp
 import app.seguridad.vault.VaultLimitExceeded as NoCabeApp
+import app.seguridad.vault.fitted as recortadaApp
 import app.seguridad.vault.fittedForSave as ajustadaApp
 import app.seguridad.vault.purgedTrash as vaciadaApp
 import app.seguridad.vault.withVersion as conVersionApp
 
 /**
  * 3.0, parte 3, tarea 3.10: los límites, el historial y la papelera del núcleo (`boveda/limites.rs` y `boveda/historial.rs`) contra
- * los de la v2.1.2 (`fittedForSave`, `withVersion` y `purgedTrash`): el mismo JSON, o el mismo límite que falla.
+ * los de la v2.1.2 (`fittedForSave`, `withVersion`, `purgedTrash` y, de `readAsImported`, `upgraded` y `fitted`): el mismo JSON, o el
+ * mismo límite que falla.
  *
  * Hasta la parte 5 importar usa los de Kotlin, así que uno de cada diez casos va también contra los de la app.
  */
 class LimitesDiferencialTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     @Before fun conElNucleo() = assertTrue(Nucleo.cargar())
 
     /** Cuántas veces ha pasado cada cosa: un diferencial que no llega a un límite no lo compara. */
@@ -77,8 +93,10 @@ class LimitesDiferencialTest {
     /** [json] con sus sustitutos sueltos escapados: en UTF-8 llegarían al núcleo como `?`. */
     private fun conSueltos(json: String) = SUELTO.replace(json) { "\\u%04x".format(it.value.single().code) }
 
-    private fun nucleo(numeros: LongArray, antes: VaultData?, nuevos: VaultData): Pair<List<Long>, String> {
-        val partes = listOf(antes?.let(::json).orEmpty(), json(nuevos)).map { Bloque.Parte.bytes(conSueltos(it).toByteArray()) }
+    private fun nucleo(numeros: LongArray, antes: VaultData?, nuevos: VaultData) = nucleo(numeros, antes, json(nuevos))
+
+    private fun nucleo(numeros: LongArray, antes: VaultData?, nuevos: String): Pair<List<Long>, String> {
+        val partes = listOf(antes?.let(::json).orEmpty(), nuevos).map { Bloque.Parte.bytes(conSueltos(it).toByteArray()) }
         val (hecho, queda) = Bloque.leer(NucleoNativo.probarReglas(Bloque.escribir(Bloque.Parte.numeros(numeros), partes[0], partes[1])), 2)
         return hecho.asLongBuffer().let { b -> List(b.remaining()) { b.get() } } to Bloque.bytes(queda).decodeToString()
     }
@@ -154,6 +172,40 @@ class LimitesDiferencialTest {
         return queda
     }
 
+    private fun lista(entradas: List<VaultEntry>) = conSueltos(appJson.encodeToString(ListSerializer(VaultEntry.serializer()), entradas))
+
+    /** Una copia de la [version] 2 o 3 con esos datos, sellada con [CLAVE]. */
+    private fun sellada(lista: String, version: Int): VaultFile {
+        val f = VaultFile(VaultFile.FORMAT, version, VaultKdf(1024, 1, 1), salt = "", wrappedKey = "", data = "")
+        val nonce = ByteArray(12)
+        return f.copy(data = Base64.getEncoder().encodeToString(nonce + aead(Aead.AES_256_GCM, true, CLAVE, nonce, dataAad(f, version), lista.toByteArray())))
+    }
+
+    /** Lo que se importa de [copia], que abre [dek] (R87). Con [tope], el de la bóveda entera es ese. */
+    private fun importar(copia: VaultFile, dek: ByteArray, tope: Int = 0, conLaApp: Boolean = false): VaultData {
+        val abierta = VaultCrypto.readAsImported(copia, dek, copy = true)
+        val entera = abierta.imported
+        // Con un tope menor se recorta lo ya recortado: si con los 24 MiB solo sobraba dentro de cada entrada, es lo mismo que hacerlo de una vez.
+        val queda = if (tope == 0) entera else entera.fitted(tope.toLong())
+        // La etiqueta, que sale al azar, la pone quien llama.
+        val sale = nucleo(longArrayOf(3, abierta.known.version.toLong(), tope.toLong()), VaultData(vaultTag = entera.vaultTag), VaultCrypto.readJson(copia, dek))
+        igual("pasar a la 4 con $tope", listOf(0L, 0L) to json(queda), sale)
+        if (conLaApp) {
+            val deLaApp = CriptoApp.readAsImported(CriptoApp.decodeFile(VaultCrypto.encodeFile(copia)), dek, copy = true).imported.copy(vaultTag = entera.vaultTag)
+            assertEquals("la que se queda en Kotlin", json(queda), json(if (tope == 0) deLaApp else deLaApp.recortadaApp(tope.toLong())))
+        }
+        for ((antes, e) in abierta.read.entries.zip(entera.entries)) {
+            val habia = antes.history.size.takeIf { it > 0 } ?: antes.passwordHistory.size
+            if (antes.history.isEmpty() && e.history.isNotEmpty()) pasa(if (e.type == EntryType.LOGIN) "pasa de un acceso" else "pasa de otro tipo")
+            if (antes.history.isNotEmpty() && antes.passwordHistory.isNotEmpty()) pasa("ya traía historial")
+            if (e.history.size < habia) pasa(if (e.history.isEmpty()) "no queda ninguna" else "se recorta la entrada")
+        }
+        if (queda.entries.sumOf { it.history.size } < entera.entries.sumOf { it.history.size }) pasa("se recorta la bóveda")
+        if (tope > 0 && jsonBytes(queda) > tope) pasa("ni sin historial cabe")
+        if (queda.entries.any { it.entryLimitProblem() != null }) pasa("entra una que ajustar no deja")
+        return queda
+    }
+
     /** Bóvedas al borde de un límite y cambios como los de la app. */
     private inner class Azar(semilla: Long) {
         val r = Random(semilla)
@@ -204,6 +256,13 @@ class LimitesDiferencialTest {
                 3 -> e.copy(fields = List(29 + r.nextInt(3)) { campo(if (r.nextInt(20) == 0) 98 + r.nextInt(5) else 4, 4) })
                 else -> e.copy(fields = List(2) { campo(3, if (r.nextInt(3) == 0) 9_999 + r.nextInt(3) else 5) })
             }
+        }
+
+        /** Una de las versiones 2 y 3, con contraseñas antiguas; y con historial o en otro tipo, que solo se hace a mano. */
+        fun deAntes(): VaultEntry {
+            val e = if (r.nextInt(5) == 0) alBorde() else sencilla()
+            val notas = if (r.nextInt(3) == 0) e.notes else texto(uno(listOf(40, 2_900, 3_300, 13_000, 30_000, 66_000)))
+            return e.copy(notes = notas, passwordHistory = List(uno(listOf(0, 1, 5, 20, 25))) { PasswordChange(uno(CLAVES) + texto(2), hora()) })
         }
 
         fun carpetas(): List<Folder> = when (r.nextInt(4)) {
@@ -391,10 +450,57 @@ class LimitesDiferencialTest {
         assertEquals(0L, conVersion(acceso, acceso.copy(favorite = true), 100, conLaApp = true).passwordChangedAt)
     }
 
+    /** R87: una copia de antes de la 2.0 pasa a la versión 4 como en la 2.1.2, sin que ningún límite la rechace. */
+    @Test fun pasarUnaCopiaALaVersion4() {
+        val a = Azar(387)
+        repeat(1_500) {
+            val copia = sellada(lista(List(1 + a.r.nextInt(4)) { a.deAntes() }), 2 + a.r.nextInt(2))
+            val entera = importar(copia, CLAVE, conLaApp = a.r.nextInt(10) == 0)
+            val historial = entera.entries.sumOf { e -> e.history.sumOf { jsonBytes(EntryVersion.serializer(), it) + 1 } }.toInt()
+            importar(copia, CLAVE, tope = maxOf(1, jsonBytes(entera).toInt() + 3 - a.r.nextInt(historial + 200)), conLaApp = a.r.nextInt(10) == 0)
+        }
+        val nunca = listOf("pasa de un acceso", "pasa de otro tipo", "ya traía historial", "no queda ninguna", "se recorta la entrada", "se recorta la bóveda", "ni sin historial cabe", "entra una que ajustar no deja")
+            .filter { (veces[it] ?: 0) < 20 }
+        assertTrue("casi nunca pasa $nunca: $veces", nunca.isEmpty())
+    }
+
+    /** Lo mismo con los 24 MiB de verdad: notas de unos 3 KiB, con las 5 contraseñas antiguas de la 1.4.3 y, hechas a mano, con 20. */
+    @Test fun pasarUnaCopiaDeVeinticuatroMegas() {
+        val a = Azar(2487)
+        val notas = a.texto(3_000)
+        for (cuantas in listOf(5, 20)) {
+            fun una(i: Int) = VaultEntry("e$i", EntryType.LOGIN, "t", password = "p", notes = notas, createdAt = 0, updatedAt = 0, passwordHistory = List(cuantas) { PasswordChange("p$it", T0 + (i * 7 + it) % 50) })
+            val entradas = List((VaultLimits.VAULT_MAX_DATA_BYTES / (jsonBytes(VaultEntry.serializer(), una(9_999)) + 1)).toInt() - 100) { una(it) }
+            val queda = importar(sellada(lista(entradas), 3), CLAVE, conLaApp = cuantas == 5)
+            // Sobra menos de una versión y, por cada entrada que se queda sin ninguna, el `,"history":[]` que la 2.1.2 no cuenta al quitarla.
+            val sobra = VaultLimits.VAULT_MAX_DATA_BYTES - jsonBytes(queda)
+            assertTrue("$cuantas: $sobra", sobra in 0..10_000L + 13 * entradas.size)
+        }
+    }
+
+    /** Los archivos de verdad de la 1.0.2, la 1.1 y la 1.4.3 (`FittedHistoryTest.theRealFilesGiveTheSameData`): no se recorta nada. */
+    @Test fun losArchivosDeVerdad() {
+        fun recurso(nombre: String) = javaClass.getResourceAsStream("/seguridad/$nombre")!!.use { it.readBytes() }
+        fun importada(archivo: String, maestra: String): VaultData {
+            val copia = VaultCrypto.decodeFile(archivo)
+            val queda = importar(copia, VaultCrypto.unlock(copia, maestra.toCharArray()), conLaApp = true)
+            for (e in queda.entries) assertEquals(e.passwordHistory, e.history.map { PasswordChange(it.entry.password, it.savedAt) })
+            return queda
+        }
+        for (nombre in listOf("vault-1.1.json", "export-1.0.2.json")) assertEquals(listOf("Banco", "Correo"), importada(recurso(nombre).decodeToString(), "maestra-de-prueba").entries.map { it.title })
+        val copia = BackupReader().read(recurso("backup-1.1.sgbak").inputStream(), tmp.newFolder())
+        assertEquals("hola.txt", importada(copia.vaultJson, "maestra-de-prueba").entries.flatMap { it.attachments }.single().name)
+        val foro = importada(recurso("vault-1.4.3.json").decodeToString(), "maestra-de-prueba-143").entries.single { it.id == "e1" }
+        assertEquals(listOf("clave-vieja-2", "clave-vieja-1"), foro.history.map { it.entry.password })
+        // PasswordMarkTest.aRealVaultOf143KeepsItsDate: deja de ser favorita, y la fecha de su contraseña es la que se le conocía.
+        assertEquals(1_799_999_998_000L, conVersion(foro, foro.copy(favorite = false), 1_800_003_601_000L, conLaApp = true).passwordChangedAt)
+    }
+
     private companion object {
         const val T0 = 1_800_000_000_000L
         const val DIA = 24 * 60 * 60_000L
         val EXTREMOS = listOf(Long.MIN_VALUE, Long.MIN_VALUE + 1, -2 * DIA, -1, 0, 1, T0, T0 + 1, T0 + 30 * DIA, Long.MAX_VALUE - 1, Long.MAX_VALUE)
+        val CLAVE = ByteArray(32) { 9 }
         val CLAVES = listOf("", "una", "otra", "ñ\"\\")
 
         /** Los que se escapan o no ocupan un byte, y dos sustitutos sueltos: el tamaño no es el largo. */
