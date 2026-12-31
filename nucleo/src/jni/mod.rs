@@ -550,7 +550,7 @@ mod prueba {
     use crate::boveda::json_escribir::escribir_datos;
     use crate::boveda::json_leer::{leer_archivo, leer_datos};
     use crate::boveda::limites::{
-        BOVEDA, NoAjusta, ajustar_a, pasar_a_version_4_a, vaciar_caducadas,
+        BOVEDA, NoAjusta, ajustar_a, pasar_a_version_4, pasar_a_version_4_a, vaciar_caducadas,
     };
     use crate::boveda::modelo::{DatosRef, Estado};
     use crate::boveda::poner;
@@ -841,7 +841,12 @@ mod prueba {
             if que == 3 {
                 nuevos.organizacion = antes.organizacion;
                 let tope = usize::try_from(numero()?).map_err(|_| Codigo::ArgumentoInvalido)?;
-                pasar_a_version_4_a(&mut nuevos, if tope == 0 { BOVEDA } else { tope })?;
+                // Con el tope de verdad, por la misma función que usa quien importa.
+                if tope == 0 {
+                    pasar_a_version_4(&mut nuevos)?;
+                } else {
+                    pasar_a_version_4_a(&mut nuevos, tope)?;
+                }
                 let json = escribir_datos(&nuevos.prestados())?;
                 let partes = [Parte::Numeros(&[0; 2]), Parte::Bytes(&json)];
                 return Ok(env.byte_array_from_slice(&bloque::escribir(partes.into_iter())?)?);

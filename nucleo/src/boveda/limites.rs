@@ -176,9 +176,22 @@ pub(crate) fn pasar_a_version_4_a(datos: &mut Datos, tope: usize) -> Result<(), 
         let hueco = hueco.and_then(|i| datos.almacen.get_mut(i));
         let e = hueco.and_then(|h| h.0.as_mut()).ok_or(Codigo::Interno)?;
         let Some(antiguas) = sin_pasar(e) else {
-            let mut n = 0..;
-            e.historial
-                .retain(|_| n.next().is_some_and(|n| recorte.queda(sitio, n)));
+            let habia = e.historial.len();
+            let quedan = (0..habia).filter(|n| recorte.queda(sitio, *n)).count();
+            if quedan < habia {
+                // A otra lista: `retain` dejaría reservado el sitio de todas, y en una copia hecha a mano pueden ser miles por entrada.
+                let mut historial = Vec::new();
+                if quedan > 0 {
+                    reservar(&mut historial, quedan)?;
+                }
+                let todas = (0..).zip(core::mem::take(&mut e.historial));
+                historial.extend(
+                    todas
+                        .filter(|(n, _)| recorte.queda(sitio, *n))
+                        .map(|(_, v)| v),
+                );
+                e.historial = historial;
+            }
             continue;
         };
         let quedan = || {
@@ -650,7 +663,7 @@ mod tests {
         BOVEDA, DIA, Limite, NoAjusta, Vaciado, ajustar, ajustar_a, pasar_a_version_4,
         pasar_a_version_4_a, vaciar_caducadas,
     };
-    use crate::asignador::pruebas::{borrados, fallando_la};
+    use crate::asignador::pruebas::{borrados, fallando_la, sin_borrar};
     use crate::boveda::json_escribir::{escribir_datos, medidas};
     use crate::boveda::json_leer::leer_datos;
     use crate::boveda::modelo::{Datos, DatosRef, Estado, Hueco};
@@ -1218,6 +1231,8 @@ mod tests {
             assert_eq!(c.json(), vieja);
             if !ha_fallado {
                 assert_eq!(r, Ok(()));
+                // Son 111 llamadas a `reservar`: la que hace crecer el almacén ya tiene el sitio que dejó el `insert` de arriba. Esa
+                // falla en `vaciar_sin_memoria_en_cada_reserva`.
                 assert_eq!(n - 1, 110, "todas las reservas, ni una más");
                 // Y lo demás de las dos queda igual.
                 assert_eq!(escrito(&c.almacen, &otro), queda);
@@ -1384,6 +1399,22 @@ mod tests {
         }
     }
 
+    /// Con la misma fecha en dos entradas se va la de la que está antes, sea una contraseña antigua o una versión que ya traía.
+    #[test]
+    fn el_empate_entre_una_convertida_y_una_propia() {
+        let convertida = nota("a", &antiguas([5].into_iter()));
+        let propia = nota("b", &historial([5].into_iter(), 1));
+        for entradas in [[convertida.clone(), propia.clone()], [propia, convertida]] {
+            let mut d = lista(&entradas);
+            assert_eq!(pasar_a_version_4(&mut d), Ok(()));
+            assert_eq!((versiones(&d, 0).len(), versiones(&d, 1).len()), (1, 1));
+            let tope = json_de(&d).len() - 1;
+            let mut d = lista(&entradas);
+            assert_eq!(pasar_a_version_4_a(&mut d, tope), Ok(()));
+            assert_eq!((versiones(&d, 0).len(), versiones(&d, 1).len()), (0, 1));
+        }
+    }
+
     /// Se queda sin historial, y lo demás, igual: que no cabe lo dice después quien mira la copia.
     #[test]
     fn la_que_ni_sin_historial_cabe_no_da_error() {
@@ -1434,6 +1465,11 @@ mod tests {
             (sitio(&d), &d.orden[..], d.almacen.len()),
             (antes, &[0, 1][..], 2)
         );
+        // Sin el sitio de las que se han ido: en una copia hecha a mano pueden ser miles.
+        for hueco in &d.almacen {
+            let h = &hueco.0.as_ref().expect("está").historial;
+            assert_eq!((h.len(), h.capacity()), (20, 20));
+        }
         let fechas = |n| versiones(&d, n).iter().map(|v| v.0).collect::<Vec<_>>();
         assert_eq!(
             (fechas(0), fechas(1)),
@@ -1441,7 +1477,7 @@ mod tests {
         );
     }
 
-    /// Falle la reserva del asignador que falle, sale `SinMemoria`, sin *panic*.
+    /// Falle la reserva del asignador que falle, sale `SinMemoria`, sin *panic*, y al soltar los datos no queda nada vivo ni sin borrar.
     #[test]
     #[cfg_attr(miri, ignore = "tardaría demasiado")]
     fn pasar_a_version_4_sin_memoria_en_cada_reserva() {
@@ -1451,6 +1487,7 @@ mod tests {
             r#""fields":[{"id":"f","name":"n","kind":"DATE","value":"v"}]"#
         );
         for n in 1.. {
+            let antes = sin_borrar();
             let mut d = lista(&[
                 nota("a", &format!("{completa}{}", antiguas(0..3))),
                 nota("b", &historial(0..22, 5)),
@@ -1458,11 +1495,13 @@ mod tests {
             let (r, ha_fallado) = fallando_la(n, || pasar_a_version_4(&mut d));
             if !ha_fallado {
                 assert_eq!(r, Ok(()));
-                assert_eq!(n - 1, 98, "todas las reservas, ni una más");
+                assert_eq!(n - 1, 99, "todas las reservas, ni una más");
                 assert_eq!((versiones(&d, 0).len(), versiones(&d, 1).len()), (3, 20));
                 return;
             }
             assert_eq!(r, Err(Codigo::SinMemoria), "la {n}");
+            drop(d);
+            assert_eq!(sin_borrar(), antes, "la {n}");
         }
     }
 

@@ -51,7 +51,8 @@ pub(crate) struct Hueco(pub(crate) Option<Entrada>);
 /// Lo que se lee de unos datos (`VaultData`), con la forma de la sesión.
 pub(crate) struct Datos {
     pub(crate) almacen: Vec<Hueco>,
-    /// Los índices del almacén, en el orden de la bóveda.
+    /// Los índices del almacén, en el orden de la bóveda y sin repetir: `pasar_a_version_4` cambia cada entrada en su sitio, y cuenta con
+    /// pasar por ella una sola vez.
     pub(crate) orden: Vec<u32>,
     pub(crate) organizacion: Organizacion,
 }

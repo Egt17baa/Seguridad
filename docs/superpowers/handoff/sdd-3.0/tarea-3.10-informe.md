@@ -16,13 +16,13 @@ Nada de esto lo llama todavía la app. Lo llamará la sesión (3.11).
 |---|---|
 | `nucleo/src/boveda/limites.rs:109` | `ajustar` (`fittedForSave`): recorta el historial y mira los límites |
 | … `:50` | `Limite`, con un número fijo por texto de la 2.1.2 |
-| … `:345`, `:385` | las 20 versiones y los 64 KiB de cada entrada; después, las más viejas de toda la bóveda hasta que quepa |
-| … `:411` | lo recortado va a huecos nuevos. Las entradas que había no se tocan, y si algo falla los huecos quedan libres |
-| … `:470` | qué entradas no se miran: las del mismo hueco y las que solo cambian de sitio |
-| … `:541` | carpetas, vistas, colores y nombre (`checkStructure`) |
-| … `:609` | `vaciar_caducadas` (`purgedTrash`) |
+| … `:358`, `:398` | las 20 versiones y los 64 KiB de cada entrada; después, las más viejas de toda la bóveda hasta que quepa |
+| … `:424` | lo recortado va a huecos nuevos. Las entradas que había no se tocan, y si algo falla los huecos quedan libres |
+| … `:483` | qué entradas no se miran: las del mismo hueco y las que solo cambian de sitio |
+| … `:554` | carpetas, vistas, colores y nombre (`checkStructure`) |
+| … `:622` | `vaciar_caducadas` (`purgedTrash`) |
 | … `:166` | `pasar_a_version_4` (`upgraded`, sin la etiqueta, y `fitted`), de R87 |
-| … `:225` | `Recorte`, lo que tienen en común `ajustar` y `pasar_a_version_4`: medir y elegir |
+| … `:238` | `Recorte`, lo que tienen en común `ajustar` y `pasar_a_version_4`: medir y elegir |
 | `nucleo/src/boveda/historial.rs:18` | `con_version` (`withVersion`) |
 | … `:63`, `:71` | la fecha de la contraseña (`frozenPasswordMark`, `lastPasswordChange`) |
 | `nucleo/src/boveda/modelo.rs:72`, `:244`, `:273`, `:354` | `Estado`; copiar una entrada y compararla, campo a campo |
@@ -30,7 +30,7 @@ Nada de esto lo llama todavía la app. Lo llamará la sesión (3.11).
 | `nucleo/src/boveda/texto.rs:50`, `:58` | copiar un texto y saber si dos son iguales |
 | `nucleo/src/jni/mod.rs:825`, `NucleoNativo.kt` | `probarReglas`, solo con `test-rng` |
 | `comprobar-so.sh`, `build-apk.yml`, `NucleoFuenteTest`, `WorkflowHardeningTest` | `probarReglas`, en la lista de entradas que no pueden estar en la `.so` publicada |
-| `LimitesDiferencialTest.kt` | 8 tests contra la 2.1.2 |
+| `LimitesDiferencialTest.kt` | 9 tests contra la 2.1.2 |
 
 No hay `unsafe` nuevo fuera de registrar `probarReglas`, ni dependencias ni avisos apagados.
 
@@ -93,13 +93,22 @@ Esta vez los tests fueron antes que el código.
 |---|---|
 | Rojo, con la función vacía | caen los 8 tests de Rust de R87 que había entonces y los 3 de Kotlin, por la diferencia de datos |
 | `cargo fmt --check`; `clippy` con `pedantic`, con y sin `--all-features` | bien, sin avisos |
-| `cargo test --locked`, la biblioteca | 251; con `canario`, 269; `prueba-abort`, 254; `prueba-campo`, 279; `test-rng`, 251; semillas, 53. 0 fallos |
-| Miri, `boveda::limites` | 14 bien y 15 saltados por lentos, entre ellos los dos de cada reserva de `ajustar` y `pasar_a_version_4` |
-| `LimitesDiferencialTest`, `NucleoFuenteTest` y `WorkflowHardeningTest` | 8, 33 y 42; 0 fallos |
+| `cargo test --locked`, la biblioteca | 253; con `canario`, 271; `prueba-abort`, 256; `prueba-campo`, 281; `test-rng`, 253; semillas, 53. 0 fallos |
+| `cargo test --release --locked --lib boveda::` | 80, 0 fallos: las cuentas exactas de reservas son las mismas |
+| Miri, `boveda::limites`, antes de los arreglos del repaso | 14 bien y 15 saltados por lentos, entre ellos los dos de cada reserva de `ajustar` y `pasar_a_version_4` |
+| `LimitesDiferencialTest`, `NucleoFuenteTest` y `WorkflowHardeningTest` | 9, 33 y 42; 0 fallos. El último, antes de los arreglos del repaso |
 
 - **El diferencial de R87:** 1 500 listas de las versiones 2 y 3 al azar, cada una con los 24 MiB y con un tope pequeño, contra `readAsImported(...).imported`; dos copias de casi 24 MiB, con 5 y con 20 contraseñas por entrada; y los cuatro archivos de verdad, `backup-1.1.sgbak` incluido. Uno de cada diez casos al azar, la copia grande de 5 y los archivos van también contra el Kotlin de la app.
 - **Cambios a propósito en el código de R87:** ocho. Siete caían; el que hacía que `ajustar` contara las contraseñas antiguas vivía en Rust, y ahora lo caza `ajustar_no_pasa_las_contrasenas_antiguas`. Ese test se escribió después del código, y se ha visto caer con el cambio.
 - **No ejecutado:** `jvm-check`, ART, `qemu` ni las `.so` de *release*, cuyas sumas de abajo son de antes de R87. La memoria de una copia de 24 MiB en el móvil es la medida de R87-10.
+
+**Arreglos del repaso** (`tarea-3.10-repaso-r87.md`):
+
+- **B-1:** si se quita alguna versión de un historial propio, las que quedan pasan a otra lista del tamaño justo. Antes seguía reservado el sitio de todas (25 para 20, visto en rojo). Son 99 reservas, una más.
+- **B-2:** con los 24 MiB, el diferencial llama a `pasar_a_version_4`, no a la variante con tope. Con `usize::MAX` en lugar de `BOVEDA`, cae `pasarUnaCopiaDeVeinticuatroMegas`.
+- **El empate de fecha** entre una versión convertida y otra propia tiene su caso con nombre, en Rust y contra la 2.1.2, en los dos órdenes.
+- **Lo que queda tras un fallo:** `asignador::pruebas::sin_borrar` lleva los bytes reservados menos los puestos a cero al soltarlos. Tras cada fallo de `pasar_a_version_4` y soltar los datos, vuelve a lo de antes. El test cae si se deja una versión sin soltar y si `dealloc` no borra.
+- **Un hueco repetido en `orden` puede dar un *panic*,** o convertir mal una entrada sin avisar, en `pasar_a_version_4`. `leer_datos` no los repite, y una copia hostil no puede hacerlo: repite ids, no índices. En la `.so`, `entrada` lo convierte en `Interno`. El invariante está escrito en `Datos`. En la 3.11, `importar` la llama dentro de `entrada` y antes de tocar la sesión.
 
 ## Casos con nombre que faltaban
 
@@ -151,8 +160,8 @@ Esta vez los tests fueron antes que el código.
 ## Revisión Doctor Rust PhD
 
 - Sin recursión ni `Box`. Toda reserva que depende de los datos pasa por `reservar`.
-- Se ordena sin reservar: el orden estable de la biblioteca reserva y, sin memoria, cierra el proceso. El desempate va en la clave (`limites.rs:364`).
-- Las restas de horas dan la vuelta (`limites.rs:615`, `:636`). Con `overflow-checks`, una normal sería un *panic*.
+- Se ordena sin reservar: el orden estable de la biblioteca reserva y, sin memoria, cierra el proceso. El desempate va en la clave (`limites.rs:377`).
+- Las restas de horas dan la vuelta (`limites.rs:628`, `:649`). Con `overflow-checks`, una normal sería un *panic*.
 - Copiar y comparar una ficha nombra todos sus campos: uno nuevo no compila hasta que se decide qué hacer con él.
 - Las carpetas se recorren por índices, 500 por 500 pasos como mucho.
 

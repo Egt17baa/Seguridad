@@ -464,6 +464,18 @@ class LimitesDiferencialTest {
         assertTrue("casi nunca pasa $nunca: $veces", nunca.isEmpty())
     }
 
+    /** Una contraseña antigua y una versión que ya traía otra entrada, con la misma fecha: con un byte de menos se va la de la que está antes. */
+    @Test fun elEmpateEntreUnaConvertidaYUnaPropia() {
+        val nota = VaultEntry("a", EntryType.NOTE, "t", createdAt = 0, updatedAt = 0)
+        val dos = listOf(nota.copy(passwordHistory = listOf(PasswordChange("p", 5))), nota.copy(id = "b", history = listOf(EntryVersion(5, nota.copy(id = "b", title = "u")))))
+        for (entradas in listOf(dos, dos.reversed())) {
+            val copia = sellada(lista(entradas), 3)
+            val entera = importar(copia, CLAVE, conLaApp = true)
+            assertEquals(listOf(1, 1), entera.entries.map { it.history.size })
+            assertEquals(listOf(0, 1), importar(copia, CLAVE, tope = jsonBytes(entera).toInt() - 1, conLaApp = true).entries.map { it.history.size })
+        }
+    }
+
     /** Lo mismo con los 24 MiB de verdad: notas de unos 3 KiB, con las 5 contraseñas antiguas de la 1.4.3 y, hechas a mano, con 20. */
     @Test fun pasarUnaCopiaDeVeinticuatroMegas() {
         val a = Azar(2487)

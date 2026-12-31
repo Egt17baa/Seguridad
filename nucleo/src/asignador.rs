@@ -53,6 +53,8 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for AsignadorQueBorra<A> {
         }
         // SAFETY: mismo contrato que el llamante.
         let p = unsafe { self.0.alloc(layout) };
+        #[cfg(test)]
+        pruebas::reservado(p, layout.size());
         #[cfg(feature = "canario")]
         canario::apuntar(p, layout.size(), canario::Suceso::Reserva);
         p
@@ -67,6 +69,8 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for AsignadorQueBorra<A> {
         }
         // SAFETY: mismo contrato que el llamante.
         let p = unsafe { self.0.alloc_zeroed(layout) };
+        #[cfg(test)]
+        pruebas::reservado(p, layout.size());
         #[cfg(feature = "canario")]
         canario::apuntar(p, layout.size(), canario::Suceso::Reserva);
         p
@@ -288,6 +292,8 @@ pub(crate) mod pruebas {
     std::thread_local! {
         // Con inicio `const` y sin destructor: leerlo no reserva memoria.
         static RESERVAS: Cell<usize> = const { Cell::new(0) };
+        /// Los bytes que ha dado el asignador.
+        static RESERVADOS: Cell<usize> = const { Cell::new(0) };
         static SIN_MEMORIA: Cell<bool> = const { Cell::new(false) };
         /// Cuántas reservas faltan para la que falla (contándola); 0 es ninguna.
         static CUENTA_ATRAS: Cell<usize> = const { Cell::new(0) };
@@ -323,6 +329,18 @@ pub(crate) mod pruebas {
         let r = f();
         SIN_MEMORIA.with(|c| c.set(false));
         r
+    }
+
+    pub(super) fn reservado(p: *const u8, size: usize) {
+        if !p.is_null() {
+            RESERVADOS.with(|c| c.set(c.get().wrapping_add(size)));
+        }
+    }
+
+    /// Los bytes reservados en este hilo que no se han soltado, o que se han soltado sin ponerlos a cero. Solo dice algo la diferencia
+    /// entre dos momentos: si es la misma, todo lo reservado entre medias se ha soltado y borrado.
+    pub(crate) fn sin_borrar() -> usize {
+        RESERVADOS.with(Cell::get).wrapping_sub(borrados())
     }
 
     pub(super) fn contar() {
@@ -375,6 +393,26 @@ pub(crate) mod pruebas {
             core::hint::black_box(unsafe { std::alloc::alloc_zeroed(bloque) })
         });
         assert!(p.is_null() && ha_fallado);
+    }
+
+    #[test]
+    fn lo_que_sigue_sin_borrar() {
+        // Da la vuelta: el hilo del test también suelta lo que reservó otro.
+        let antes = sin_borrar();
+        let hay = || sin_borrar().wrapping_sub(antes);
+        let mut v = vec![0xA5u8; 100];
+        assert_eq!(hay(), 100);
+        v.reserve_exact(200);
+        assert_eq!(hay(), 300, "al crecer, solo el nuevo");
+        let ceros = vec![0u8; 50];
+        assert_eq!(hay(), 350);
+        let mut otro: Vec<u8> = Vec::new();
+        // Sin `black_box`, el compilador quita una reserva que no se usa.
+        let (r, _) = fallando_la(1, || core::hint::black_box(&mut otro).try_reserve_exact(9));
+        assert!(r.is_err());
+        assert_eq!(hay(), 350, "la que falla no cuenta");
+        drop((v, ceros));
+        assert_eq!(hay(), 0);
     }
 
     fn reservas() -> usize {
