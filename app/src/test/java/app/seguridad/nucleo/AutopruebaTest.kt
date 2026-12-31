@@ -3,6 +3,7 @@
 package app.seguridad.nucleo
 
 import app.seguridad.borrarRestos
+import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KdfParams
 import app.seguridad.tools.share.ShareTemp
 import app.seguridad.vault.EntryType
@@ -109,7 +110,8 @@ class AutopruebaTest {
             assertTrue("a vault, a copy, an attachment and the settings", antes.size >= 6)
 
             val out = enOtroProceso(SinTocarNadaEnOtroProceso::class.java.name, raiz.path)
-            assertEquals("AUTOPRUEBA_FALLIDA Locked INTERNO INTERNO INTERNO", out)
+            // Importing says it with its text, that nothing changed (3.0, task 3.3); the files below prove it true.
+            assertEquals("AUTOPRUEBA_FALLIDA Locked INTERNO NADA_CAMBIADO INTERNO", out)
 
             val despues = foto(raiz)
             assertEquals("the same files, but the leftover", antes.keys - "cache/dec123.tmp", despues.keys)
@@ -219,6 +221,8 @@ object SinTocarNadaEnOtroProceso {
             "SIN-EXCEPCION"
         } catch (e: NucleoException) {
             e.codigo.name
+        } catch (e: CryptoFailure) {
+            Sabido.entries.single { e.message == textoDeInterno(it) }.name
         }
         val s = VaultStore(File(raiz, "files/vault/vault.bin"), kdf = { KdfParams(1024, 1, 1) })
         runBlocking { s.load() }
