@@ -35,6 +35,61 @@ pub(crate) fn escribir_datos(d: &DatosRef<'_>) -> Result<Zeroizing<Vec<u8>>, Cod
     }
 }
 
+/// Lo que ocupa una versión del historial, sin escribirla.
+pub(super) fn medir_version(v: &Version) -> Result<usize, Codigo> {
+    #[cfg(test)]
+    MEDIDAS.set(MEDIDAS.get() + 1);
+    let mut m = Medida(0);
+    version(&mut m, v)?;
+    Ok(m.0)
+}
+
+/// Lo que ocupa una entrada sin su historial y, de eso, lo que es la fecha de su contraseña.
+pub(super) fn medir_sin_historial(e: &Entrada) -> Result<(usize, usize), Codigo> {
+    let mut m = Medida(0);
+    ficha(&mut m, &e.ficha, &e.adjuntos, &[])?;
+    let mut fecha = Medida(0);
+    if let Some(n) = e.ficha.contrasena_cambiada {
+        fecha.pon(b",\"passwordChangedAt\":")?;
+        entero(&mut fecha, n)?;
+    }
+    Ok((m.0, fecha.0))
+}
+
+/// Lo que ocupan unos datos sin ninguna entrada.
+pub(super) fn medir_organizacion(o: &Organizacion) -> Result<usize, Codigo> {
+    let mut m = Medida(0);
+    datos(
+        &mut m,
+        &DatosRef {
+            almacen: &[],
+            orden: &[],
+            organizacion: o,
+        },
+    )?;
+    Ok(m.0)
+}
+
+/// Lo que añade a un objeto que ya tiene algún campo una lista de `cuantos`, que suman `suma`, en el campo `nombre`.
+pub(super) fn medir_lista(nombre: &str, cuantos: usize, suma: usize) -> usize {
+    if cuantos == 0 {
+        return 0;
+    }
+    // `,"nombre":[` y `]`, y una coma entre cada dos.
+    suma.saturating_add(nombre.len() + 6 + cuantos - 1)
+}
+
+/// Cuántas versiones se han medido en este hilo: ninguna se mide dos veces (RT-29, `historyEncodings`).
+#[cfg(test)]
+pub(super) fn medidas() -> usize {
+    MEDIDAS.get()
+}
+
+#[cfg(test)]
+thread_local! {
+    static MEDIDAS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
 /// A dónde va lo que se escribe.
 trait Salida {
     fn pon(&mut self, bytes: &[u8]) -> Result<(), Codigo>;
