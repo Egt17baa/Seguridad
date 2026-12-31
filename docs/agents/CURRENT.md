@@ -5,7 +5,7 @@ Actualizado el 31-12-2026. Es el punto de entrada para retomar el trabajo, no el
 ## Estado
 
 - **Publicada:** la 2.1.2. La 2.1.3 está fusionada y etiquetada, pero su *release* no lleva APK. La 2.x se queda sin soporte al publicar la 3.0, y de eso no se dice nada en los textos públicos.
-- **En curso:** la 3.0, el núcleo nuevo en Rust. No se publica nada hasta que esté entera.
+- **En curso:** la 3.0, el núcleo nuevo en Rust. No se publica nada hasta que esté entera. **Puerta P-3.2 (R88):** entre la 3.2 y la 3.13, ningún APK para usarlo con datos de verdad.
 - **Rama:** `ccr-ad702c64-hbv0n0`. El último *commit*, con `git log`. Un solo PR a `main`, con la 3.0 terminada; lo fusiona el dueño. En `main` solo está la parte 0.
 - **Partes cerradas:** 0, 1, P, 2, 0 bis y el bloque previo a la 3. **En curso, la 3.** Después: 4, 4 bis, E, 5, 6, 7 y 7.W (la web, tras publicar).
 
@@ -15,17 +15,18 @@ Unidas y subidas: 3.1, 3.4, 3.5, 3.7, 3.8 y 3.9. En la pausa del 27-12-2026 qued
 
 | Tarea | Árbol y rama aquí | Copia | Qué falta |
 |---|---|---|---|
-| 3.2 (sin memoria, un texto y no un cierre) | `clavero-parte-3`, `local/parte-3-k` (`1e12bdd4`, y el informe sin *commit*) | `pausa/3.2` | Repetir su `jvm-check` y su revisión; luego 3.3 y 3.3 bis (R84, R85) |
+| 3.2 (sin memoria, un texto y no un cierre) | `clavero-parte-3`, `local/parte-3-k` (`924a2477`) | `pausa/3.2` | C1 a C5 de `director-r88-sin-memoria.md`, su repaso y unirla en `local/bloque-4`; luego 3.3 y 3.3 bis (R84, R85) |
 | 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` (`9bb8794f`, y cuatro archivos) | `pausa/3.6` | Las cuatro copias en Android 16, la rota con tres adjuntos, el paso 2 bis y las medidas; luego 3.6 bis (R82, R83, R85) |
-| 3.10 (límites, historial y papelera) | `clavero-parte-3r`, `local/parte-3-r` (`63556bec`, y cinco archivos) | `pausa/3.10` | Acabar B-1 y B-2 de `tarea-3.10-revision.md`, y R86; luego 3.11, 3.12 y 3.13 |
+| 3.10 (límites, historial y papelera) | `local/parte-3-r` (`0c7babb4`) | `pausa/3.10` | Acabada y revisada, con R87. Unida en `local/bloque-4` (`clavero-bloque`); falta la batería entera |
+| 3.11 (la sesión) | `clavero-parte-3r`, `local/parte-3-s` | no | En marcha; luego 3.12 y 3.13, solas |
 
 El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`: tras la 3.13, la puerta 1, la 3.13 bis y de la 3.14 a la 3.26. La 3.12 y la 3.13 van solas, y las que tocan `VaultStore.kt`, nunca a la vez.
 
 ## Riesgos y dudas abiertas
 
-- **CI #218, `emulador-canario` en Android 13, en rojo:** la pantalla de la prueba no se dibuja en 60 s y no llega a medir. Hipótesis sin comprobar: si Android rehace la actividad, el hilo del recorrido pinta en la antigua. Se busca la causa; ni se sube el tiempo ni se repite hasta que salga verde.
-- **Importar copias v2 y v3 (R87, `director-r87-importar.md`):** se recorta con `pasar_a_version_4` y nunca se rechaza por un límite; `ajustar`, solo al guardar un cambio. Va en un *commit* propio de la 3.10, y la 3.11 no empieza sin él. Por aclarar antes de la 3.11: quién porta `sortedForShow`.
-- **R79 y R81, unidos el 31-12-2026:** falta verlos en los emuladores de la CI #219. La prueba `java`, obligatoria con 5 de 5 en las dos API antes de la 3.13.
+- **El canario en Android 13, en rojo (CI #218 y #219):** Android rehace la pantalla al arrancar y el recorrido pintaba en la antigua. Arreglado en `f63c0f64`, ya en `local/bloque-4`; se confirma en la CI #220.
+- **Importar copias v2 y v3 (R87, `director-r87-importar.md`):** se recorta con `pasar_a_version_4` y nunca se rechaza por un límite; `ajustar`, solo al guardar un cambio. El orden por título (`sortedForShow`), en la 3.14, la 3.15 y la 3.17 (R88).
+- **R79 y R81, unidos el 31-12-2026:** en verde en los emuladores de la CI #219. La prueba `java`, obligatoria con 5 de 5 en las dos API antes de la 3.13.
 - **R72:** el JDK, fijado en 21.0.13.1+2. Antes de la etiqueta, el informe final de Adoptium, la firma GPG y el APK idéntico con otro JDK.
 - Los riesgos con nombre, en el plan general, «Pendientes para la parte …», y en el registro.
 
@@ -54,10 +55,10 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 ## Siguientes pasos
 
-1. La causa del rojo del canario en Android 13.
-2. Leer la CI #219.
-3. Los arreglos de la 3.10 y unirla; empezar la 3.11.
-4. Acabar la 3.2 y la 3.6, y revisarlas.
+1. C1 a C5 de la 3.2, su repaso y unirla.
+2. La batería entera sobre `local/bloque-4`, subir y la CI #220.
+3. Acabar la 3.11 y su revisión, completa y con la lente de concurrencia.
+4. La 3.3 y la 3.3 bis; acabar la 3.6 y la 3.6 bis.
 
 ## Dónde está cada cosa
 
