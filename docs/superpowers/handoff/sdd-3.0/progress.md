@@ -1052,3 +1052,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **3.2, C1 a C5 hechos** (`9df9fb3e`, 387 tests en verde, 8 en rojo antes). En revisión ese diff; unida en `local/bloque-4` (`3ff8c792`) para la batería entera. Por decidir: si falta memoria justo al entrar en `runMarked`, el error sale.
 - **Última revisión de la 3.2** (`tarea-3.2-revision-final.md`): se une con una línea en `switchTo` y tres tests. Límite aceptado: sin memoria justo al entrar en `runMarked`, la app se cierra, como antes; que lo confirme el director en la puerta 1. La batería se pasa cuando estén.
 - **3.2 cerrada** (`6510853c`): 390 tests en verde y cada mutación tumba el suyo. Unida en `local/bloque-4`; en marcha la batería entera.
+- **Empieza la 3.3** en `local/parte-3-k33`, desde `9addbbb1`.
