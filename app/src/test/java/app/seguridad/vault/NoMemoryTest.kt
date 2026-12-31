@@ -18,7 +18,10 @@ import app.seguridad.imports.importedEntry
 import app.seguridad.imports.planImport
 import app.seguridad.nucleo.Sabido
 import app.seguridad.settings.withTargetAdded
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -532,6 +535,31 @@ class NoMemoryTest {
         assertEquals(habia, archivos())
         assertArrayEquals(antes, c.file.readBytes())
         assertTrue(c.s.addAttachment("1", ByteArrayInputStream(ByteArray(3)), "a.bin"))
+    }
+
+    /**
+     * R88-5: cancelled as the document has just been read: it never comes back, and it is wiped. 8 192 bytes fill the first array of
+     * the reading exactly, so the array the stream sees is the one that would be handed over.
+     */
+    @Test fun elAdjuntoLeidoSeBorraSiSeCancelaAlVolver() = runTest {
+        val file = File(tmp.newFolder(), "vault.bin")
+        val s = VaultStore(file, Dispatchers.IO, Dispatchers.Unconfined, kdf = { claro }).apply { load(); create(master.toCharArray()); upsert(note("1")) }
+        var leido: ByteArray? = null
+        lateinit var tarea: Job
+        val documento = object : InputStream() {
+            override fun read(): Int = (-1).also { tarea.cancel() } // The end: the last thing asked of it.
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                assertEquals(8192, len)
+                b.fill(7)
+                leido = b
+                return len
+            }
+        }
+        tarea = launch(start = CoroutineStart.LAZY) { s.addAttachment("1", documento, "a.bin") }
+        tarea.join()
+        assertTrue(tarea.isCancelled)
+        assertArrayEquals(ByteArray(8192), leido)
+        assertTrue((s.state.value as VaultState.Unlocked).entries.single().attachments.isEmpty())
     }
 
     /** T4: with the vault already open, no memory for the notice of the cost is not «it could not be opened»; it is said the next time. */

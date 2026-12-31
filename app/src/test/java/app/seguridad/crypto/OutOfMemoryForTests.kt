@@ -7,6 +7,7 @@ import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.ThreadContextElement
 import java.security.SecureRandom
 import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.Continuation
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 
@@ -58,6 +59,30 @@ internal class FallaAlEntrar(private val en: String, private var antes: Int = 0,
     }
 
     override fun restoreThreadContext(context: CoroutineContext, oldState: Unit) = Unit
+}
+
+/**
+ * 3.0, task 3.2: no memory for whoever changes a flow that is being collected with this as its context: once [falla] is set,
+ * resuming the collector throws, once, out of the line that gives the flow its new value (the value is already there).
+ */
+internal class FallaAlAvisar : AbstractCoroutineContextElement(ContinuationInterceptor), ContinuationInterceptor {
+    @Volatile var falla = false
+
+    /** It did fail. */
+    @Volatile var fallo = false
+        private set
+
+    override fun <T> interceptContinuation(continuation: Continuation<T>): Continuation<T> = object : Continuation<T> {
+        override val context get() = continuation.context
+        override fun resumeWith(result: Result<T>) {
+            if (falla) {
+                falla = false
+                fallo = true
+                throw OutOfMemoryError("test")
+            }
+            continuation.resumeWith(result)
+        }
+    }
 }
 
 /** 3.0, task 3.2: [block], with every array the app's own generator fills meanwhile, as it is afterwards (a new key among them). */

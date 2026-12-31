@@ -11,6 +11,8 @@ import app.seguridad.vault.VaultLimitExceeded
 import app.seguridad.vault.VAULT_NEW_NEEDS_OPEN
 import app.seguridad.vault.VAULT_FAILED
 import app.seguridad.crypto.CryptoFailure
+import app.seguridad.crypto.KDF_NO_MEMORY_NOW
+import app.seguridad.nucleo.Sabido
 import app.seguridad.vault.copyFailureText
 import app.seguridad.vault.masterUnlockErrorText
 import app.seguridad.core.Notice
@@ -585,32 +587,41 @@ class AppContainer(
      * does: «PIN y códigos», the screens with secrets), whatever it was doing ends
      * (its mutex: a save already started lands in it, never in the other), and then [id] is shown, locked. The dialog
      * after a change of master password goes too (it is of the vault left). [IllegalArgumentException] for an id not in
-     * the list. The same vault again does nothing.
+     * the list. The same vault again does nothing. 3.0, task 3.2 (R88): one that fails half way leaves the one shown as the
+     * active one (locked, if it got to that), and it can be asked for again; the one left is always the one shown, so
+     * [lockEpoch] only goes up.
      */
     suspend fun switchTo(id: String) = switching.withLock {
         require(registry.vaults.value.any { it.id == id }) { "Unknown vault" }
-        if (id == activeId) return@withLock
-        val old = slot(activeId)
+        val shown = _activeVault.value.id
+        if (id == activeId && id == shown) return@withLock
+        val old = slot(shown)
         val next = slot(id)
         withContext(NonCancellable) {
-            // Branch review, A I-1: the active vault changes and the dialog of A6 (of the vault left) closes as one step
-            // against [onMasterChanged], so that dialog never opens for another vault. One closed with nothing asked in it
-            // is said ([vaultsNotice]): its copies are still under the password of before.
-            val lost = synchronized(masterChangedLock) {
-                activeId = id // Shuts the old one's gate before it is locked: an unlock finishing now stays locked.
-                val s = masterChanged.state.value
-                masterChanged.close()
-                // Re-review B i-1: of the vault whose dialog it was.
-                s.takeIf { it.open && it.requestedAt == 0L }?.let { (masterChangedSlot?.id ?: old.store.id) to it.fingerprintFailed }
-            }
-            lost?.let { (vaultId, fingerprintFailed) -> lostDialogText(vaultId, fingerprintFailed)?.let(vaultsNotices::post) }
-            old.store.lock(LockReason.MANUAL)
-            old.store.awaitIdle()
-            next.store.load()
-            synchronized(epochLock) {
-                epochBase += old.store.lockEpoch - epochFrom + 1
-                epochFrom = next.store.lockEpoch
-                _activeVault.value = next.store
+            try {
+                // Branch review, A I-1: the active vault changes and the dialog of A6 (of the vault left) closes as one step
+                // against [onMasterChanged], so that dialog never opens for another vault. One closed with nothing asked in it
+                // is said ([vaultsNotice]): its copies are still under the password of before.
+                val lost = synchronized(masterChangedLock) {
+                    activeId = id // Shuts the old one's gate before it is locked: an unlock finishing now stays locked.
+                    val s = masterChanged.state.value
+                    masterChanged.close()
+                    // Re-review B i-1: of the vault whose dialog it was.
+                    s.takeIf { it.open && it.requestedAt == 0L }?.let { (masterChangedSlot?.id ?: old.store.id) to it.fingerprintFailed }
+                }
+                lost?.let { (vaultId, fingerprintFailed) -> lostDialogText(vaultId, fingerprintFailed)?.let(vaultsNotices::post) }
+                old.store.lock(LockReason.MANUAL)
+                old.store.awaitIdle()
+                next.store.load()
+                synchronized(epochLock) {
+                    epochBase += old.store.lockEpoch - epochFrom + 1
+                    epochFrom = next.store.lockEpoch
+                    _activeVault.value = next.store
+                }
+            } catch (e: Throwable) {
+                // R88, C1: cut half way: the active one is the one still shown, whatever becomes of [id].
+                activeId = _activeVault.value.id
+                throw e
             }
             try {
                 registry.setLastOpened(id)
@@ -749,25 +760,36 @@ class AppContainer(
             made(store)
             if (leaves.get() != leavesAtStart) store.lock(LockReason.LEFT_APP)
         } catch (e: Throwable) {
+            // R88, C2: first of all, and outside the block below, which may not even be entered: the new vault never stays open.
+            alDeshacer { store.lock(if (leaves.get() != leavesAtStart) LockReason.LEFT_APP else LockReason.MANUAL) }
+            val escrita = if (conserva) store.importada else Escrito.NO
             try {
                 withContext(NonCancellable) {
-                    if (conserva && store.importada != Escrito.NO) quedaCerrada(store, previous, leavesAtStart) else dropVault(info.id, previous)
+                    if (escrita != Escrito.NO) quedaCerrada(store, previous) else dropVault(info.id, previous)
                 }
             } catch (otro: OutOfMemoryError) {
                 // No memory to undo it either: what is said is the first failure.
             }
-            throw e
+            throw loQueSeSabe(e, escrita)
         }
         return info.id
     }
 
     /**
-     * 3.0, task 3.2 (R64, D-3): [store], a new vault written, or that may be, is not deleted: it stays on the list, locked. If
-     * the switch to it was not done, the one of before ([previous]) goes on as the active one.
+     * R88, C3: what [e] says of an import as a new vault whose file is there, or may be ([escrita]): that, and never to try again,
+     * which would make another one. A [CryptoFailure] has its own text; a cancellation, or an [Error] that is not of memory, as it is.
      */
-    private suspend fun quedaCerrada(store: VaultStore, previous: String, leavesAtStart: Int) {
-        alDeshacer { store.lock(if (leaves.get() != leavesAtStart) LockReason.LEFT_APP else LockReason.MANUAL) }
-        if (_activeVault.value !== store) alDeshacer { switchTo(previous) } // As in [dropVault].
+    private fun loQueSeSabe(e: Throwable, escrita: Escrito): Throwable = when {
+        escrita == Escrito.NO || e is CryptoFailure || e is CancellationException || (e !is Exception && e !is OutOfMemoryError) -> e
+        else -> CryptoFailure((if (escrita == Escrito.SI) Sabido.GUARDADO else Sabido.NO_SE_SABE).frase)
+    }
+
+    /**
+     * 3.0, task 3.2 (R64, D-3): [store], a new vault written, or that may be, is not deleted: it stays on the list, already
+     * locked. If the switch to it was not done, the one of before ([previous]) goes on as the active one.
+     */
+    private suspend fun quedaCerrada(store: VaultStore, previous: String) {
+        if (_activeVault.value !== store) repeat(2) { alDeshacer { switchTo(previous) } } // As in [dropVault].
     }
 
     /**
@@ -983,6 +1005,8 @@ class AppContainer(
             e.message ?: CryptoFailure().message
         } catch (e: Exception) {
             VAULT_FAILED
+        } catch (e: OutOfMemoryError) {
+            KDF_NO_MEMORY_NOW // R88, C4: a text, and the app does not close.
         } finally {
             _vaultsBusy.value = false
         }

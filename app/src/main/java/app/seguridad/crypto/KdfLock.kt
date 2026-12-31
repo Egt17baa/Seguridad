@@ -62,7 +62,8 @@ object KdfLock {
      * 3.0, task 3.2): the caller never gets it, so nobody else could.
      */
     suspend fun <T> derive(context: CoroutineContext, borrar: (T) -> Unit, block: () -> T): T {
-        // Two assignments and no object (a [Result] is one): without memory for it, what was just made would have no note.
+        // Two assignments: a key gets its note with no new object (a [Result] is one), so it never lacks memory for it. Not so a
+        // handle: [block] gives its Long in an object, and without memory for that one there is no note, nor release.
         var valor: T? = null
         var hecho = false
         try {
