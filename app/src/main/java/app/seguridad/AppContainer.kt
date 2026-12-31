@@ -621,6 +621,8 @@ class AppContainer(
             } catch (e: Throwable) {
                 // R88, C1: cut half way: the active one is the one still shown, whatever becomes of [id].
                 activeId = _activeVault.value.id
+                // Its gate was open meanwhile: out of sight, neither [lockOnLeave] nor the idle lock would close it.
+                if (_activeVault.value !== next.store) alDeshacer { next.store.lock() }
                 throw e
             }
             try {
@@ -985,7 +987,8 @@ class AppContainer(
     /**
      * Runs one action of «Bóvedas» to its end ([block] gives what to say, or null) and keeps what it says in
      * [vaultsNotice]: a limit or a refusal by its own text, a wrong password or a damaged copy by the store's text, and
-     * anything else by [VAULT_FAILED]. Not cut by the caller leaving. One at a time: while another runs ([vaultsBusy]),
+     * anything else by [VAULT_FAILED], but for no memory: [KDF_NO_MEMORY_NOW] (3.0, R88). A named limit: without memory even to
+     * begin ([runMarked]'s own `withContext`), the app closes. Not cut by the caller leaving. One at a time: while another runs ([vaultsBusy]),
      * nothing is done and the result is null.
      */
     suspend fun runVaultsAction(block: suspend () -> String?): String? {
