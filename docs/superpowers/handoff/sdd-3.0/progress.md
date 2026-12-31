@@ -1053,3 +1053,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **Última revisión de la 3.2** (`tarea-3.2-revision-final.md`): se une con una línea en `switchTo` y tres tests. Límite aceptado: sin memoria justo al entrar en `runMarked`, la app se cierra, como antes; que lo confirme el director en la puerta 1. La batería se pasa cuando estén.
 - **3.2 cerrada** (`6510853c`): 390 tests en verde y cada mutación tumba el suyo. Unida en `local/bloque-4`; en marcha la batería entera.
 - **Empieza la 3.3** en `local/parte-3-k33`, desde `9addbbb1`.
+- **CI #219, acabada:** 18 de 19 trabajos en verde. En rojo, solo `emulador-canario (4k33)`, por la pantalla que se rehace; su arreglo va en la #220.
