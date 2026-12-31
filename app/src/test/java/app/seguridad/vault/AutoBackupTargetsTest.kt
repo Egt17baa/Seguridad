@@ -134,13 +134,11 @@ class AutoBackupTargetsTest {
             }
         }
 
-        /** Thrown by [list] from the call number [failListFrom] on (0: every call), to fail the listing of a rotation. */
-        var failListFrom: Int? = null
-        private var lists = 0
+        /** [list] throws, to fail the listing of a rotation; [nombres] does not. */
+        var failList = false
 
         override fun list(prefix: String): List<BackupEntry> {
-            val n = lists++
-            failListFrom?.let { if (n >= it) throw java.io.IOException("no se puede listar") }
+            if (failList) throw java.io.IOException("no se puede listar")
             alListar()
             return files.keys.filter { it.startsWith(prefix) }.map { BackupEntry("doc:$it", it) }
         }
@@ -153,10 +151,6 @@ class AutoBackupTargetsTest {
         var alListar: () -> Unit = {}
         var alBorrar: () -> Unit = {}
         val pedidos = mutableListOf<String>()
-
-        fun resetLists() {
-            lists = 0
-        }
 
         /** Thrown by [delete] (a folder that refuses). */
         var failDelete: Exception? = null
@@ -977,8 +971,7 @@ class AutoBackupTargetsTest {
         s.upsert(note("1"))
         settle()
         a6Asked(s, a)
-        two.resetLists()
-        two.failListFrom = 0 // The name of the copy is found; the listing of the rotation fails.
+        two.failList = true // The name of the copy is found; the listing of the rotation fails.
         s.unlock(masterA.toCharArray())
         advanceTimeBy(4_001) // 3.3 bis: asked for three times, 2 s apart.
         runCurrent()
@@ -989,7 +982,7 @@ class AutoBackupTargetsTest {
         // A third folder added now has no request and no count; «dos» lists again and replaces: the success says the third
         // folder was not looked at.
         settings.updateVault("a") { it.withTargetAdded("content://tres", BackupSchedule.DAILY) }
-        two.failListFrom = null
+        two.failList = false
         cycle(s)
         // Round 4: the third folder is not in the request: 2 of 3 replaced, and the text says the other did not.
         val done = a.replaceOutcome.value!!
