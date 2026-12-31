@@ -40,7 +40,7 @@ pub(crate) fn con_version(
 }
 
 /// La contraseña de una ficha que tiene fecha y se mira en «Salud» (`passwordForHealth`); `None`, ninguna o vacía.
-fn contrasena(f: &Ficha) -> Option<&Texto> {
+pub(super) fn contrasena(f: &Ficha) -> Option<&Texto> {
     let contrasena = match f.tipo {
         Tipo::Acceso => Some(&f.contrasena),
         Tipo::Wifi => {
@@ -60,7 +60,7 @@ fn misma_contrasena(a: &Ficha, b: &Ficha) -> bool {
 }
 
 /// La fecha de la contraseña de `antes`, para que un cambio que no la toca no la pierda (`frozenPasswordMark`).
-fn fecha_que_queda(antes: &Entrada) -> Option<i64> {
+pub(super) fn fecha_que_queda(antes: &Entrada) -> Option<i64> {
     let f = &antes.ficha;
     f.contrasena_cambiada
         .or_else(|| contrasena(f).map(|_| ultimo_cambio(antes)))
@@ -81,7 +81,7 @@ fn ultimo_cambio(e: &Entrada) -> i64 {
 mod tests {
     use super::con_version;
     use crate::asignador::pruebas::borrados;
-    use crate::asignador::pruebas::fallando_la;
+    use crate::asignador::pruebas::{fallando_la, sin_borrar};
     use crate::boveda::json_escribir::escribir_datos;
     use crate::boveda::json_leer::leer_datos;
     use crate::boveda::modelo::{DatosRef, Entrada, Hueco, Organizacion};
@@ -273,6 +273,11 @@ mod tests {
             .chain((0..20).map(|n| (n + 7) % 20).filter(|&n| n != 0))
             .collect();
         assert_eq!(fechas, espera);
+        assert_eq!(e.historial.capacity(), 20, "sin el sitio de la quitada");
+        // Si no cabe ni la más nueva, no queda nada reservado.
+        let grande = format!(r#"{FICHA},"notes":"{}""#, "x".repeat(70_000));
+        let e = con_version(&entrada(&grande), entrada(FICHA), 100).expect("cabe");
+        assert_eq!((e.historial.len(), e.historial.capacity()), (0, 0));
     }
 
     /// Falle la reserva del asignador que falle, sale `SinMemoria`, sin *panic* y con todo soltado.
@@ -284,15 +289,23 @@ mod tests {
             r#""identitySeed":"is","card":"cc","verifiedBy":"vk","folderId":"c","#,
             r#""fields":[{"id":"f","name":"n","kind":"DATE","value":"v"}]"#
         );
-        for n in 1.. {
-            let (vieja, nueva) = (entrada(antes), entrada(&antes.replace(r#""t""#, r#""u""#)));
-            let (hecho, ha_fallado) = fallando_la(n, || con_version(&vieja, nueva, 100));
-            if !ha_fallado {
-                assert!(hecho.is_ok());
-                assert_eq!(n - 1, 25, "todas las reservas, ni una más");
-                return;
+        let version = r#"{"savedAt":1,"entry":{"id":"a","type":"NOTE","title":"v","createdAt":1,"updatedAt":1}}"#;
+        let llena = format!(r#"{antes},"history":[{}]"#, [version; 20].join(","));
+        // Con el historial lleno, una más: la lista sin la que se quita.
+        for (antes, todas) in [(antes, 25), (&*llena, 26)] {
+            for n in 1.. {
+                let (vieja, nueva) = (entrada(antes), entrada(&antes.replace(r#""t""#, r#""u""#)));
+                let habia = sin_borrar();
+                let (hecho, ha_fallado) = fallando_la(n, || con_version(&vieja, nueva, 100));
+                if !ha_fallado {
+                    assert!(hecho.is_ok());
+                    assert_eq!(n - 1, todas, "todas las reservas, ni una más");
+                    break;
+                }
+                assert_eq!(hecho.err(), Some(Codigo::SinMemoria), "la {n}");
+                // `nueva` se ha soltado, así que hay menos que antes.
+                assert!(sin_borrar().wrapping_sub(habia).cast_signed() < 0);
             }
-            assert_eq!(hecho.err(), Some(Codigo::SinMemoria), "la {n}");
         }
     }
 

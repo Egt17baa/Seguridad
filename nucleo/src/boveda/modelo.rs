@@ -11,6 +11,12 @@ use crate::error::Codigo;
 use crate::formato::sobre::Campos;
 use crate::prim::reservar;
 
+/// El formato de la bóveda (`VaultFile.FORMAT`).
+pub(crate) const FORMATO: &[u8] = b"seguridad-vault";
+
+/// La versión que se escribe, cuyos datos son un `VaultData` (`VaultFile.VERSION`); los de las anteriores son la lista de entradas.
+pub(crate) const VERSION: i32 = 4;
+
 /// El archivo de la bóveda, sin abrir (`VaultFile`). Su Base64 no está mirado: cada uno se decodifica al pedirlo, en su sitio del
 /// orden de abrir, con `sal`, `envuelta` y `datos` (R73).
 pub(crate) struct Archivo<'a> {
@@ -74,6 +80,76 @@ pub(crate) struct Estado {
     /// Los índices del almacén, en el orden de la bóveda.
     pub(crate) orden: Vec<u32>,
     pub(crate) organizacion: Organizacion,
+    pub(crate) sobre: Sobre,
+    /// `revision`: sube con cada guardado.
+    pub(crate) revision: i64,
+}
+
+impl Estado {
+    /// Uno con esos datos, todavía sin archivo.
+    pub(crate) fn nuevo(orden: Vec<u32>, organizacion: Organizacion) -> Self {
+        Self {
+            orden,
+            organizacion,
+            sobre: Sobre::vacio(),
+            revision: 0,
+        }
+    }
+
+    /// Otro igual con la revisión siguiente, que da la vuelta como en Kotlin. Comparte las entradas.
+    pub(crate) fn siguiente(&self) -> Result<Self, Codigo> {
+        Ok(Self {
+            orden: copiar(&self.orden, |i| Ok(*i))?,
+            organizacion: self.organizacion.copiar()?,
+            sobre: self.sobre.copiar()?,
+            revision: self.revision.wrapping_add(1),
+        })
+    }
+}
+
+/// Lo que va a la vista en el archivo de una bóveda, menos la revisión. El formato y la versión son siempre [`FORMATO`] y
+/// [`VERSION`].
+pub(crate) struct Sobre {
+    /// La memoria (KiB), las pasadas y los carriles de Argon2id.
+    pub(crate) kdf: (i32, i32, i32),
+    /// El texto de la sal, tal como vino en el archivo (R73): va en los datos asociados.
+    pub(crate) sal_texto: Vec<u8>,
+    /// El de la clave de los datos, envuelta. Puede no ser Base64: con la huella no se mira.
+    pub(crate) envuelta_texto: Vec<u8>,
+    /// `masterCheckedAt`.
+    pub(crate) revisada: i64,
+}
+
+impl Sobre {
+    pub(crate) fn vacio() -> Self {
+        Self {
+            kdf: (0, 0, 0),
+            sal_texto: Vec::new(),
+            envuelta_texto: Vec::new(),
+            revisada: 0,
+        }
+    }
+
+    fn copiar(&self) -> Result<Self, Codigo> {
+        Ok(Self {
+            kdf: self.kdf,
+            sal_texto: copiar(&self.sal_texto, |b| Ok(*b))?,
+            envuelta_texto: copiar(&self.envuelta_texto, |b| Ok(*b))?,
+            revisada: self.revisada,
+        })
+    }
+
+    /// Los campos a la vista de un archivo con esta `revision`.
+    pub(crate) fn campos(&self, revision: i64) -> Campos<'_> {
+        Campos {
+            formato: FORMATO,
+            version: VERSION,
+            kdf: self.kdf,
+            sal: &self.sal_texto,
+            revision,
+            revisada: self.revisada,
+        }
+    }
 }
 
 /// Unos datos que se escriben sin copiar ninguna entrada.
@@ -119,6 +195,67 @@ impl Organizacion {
             plantillas: Self::PLANTILLAS,
             nombre: Texto::vacio(),
         }
+    }
+
+    pub(crate) fn copiar(&self) -> Result<Self, Codigo> {
+        Ok(Self {
+            carpetas: copiar(&self.carpetas, |c| {
+                Ok(Carpeta {
+                    id: c.id.copiar()?,
+                    nombre: c.nombre.copiar()?,
+                    madre: c.madre.as_ref().map(Texto::copiar).transpose()?,
+                    orden: c.orden,
+                })
+            })?,
+            vistas: copiar(&self.vistas, |v| {
+                Ok(Vista {
+                    id: v.id.copiar()?,
+                    nombre: v.nombre.copiar()?,
+                    filtro: v.filtro.copiar()?,
+                })
+            })?,
+            colores: copiar(&self.colores, |(etiqueta, color)| {
+                Ok((etiqueta.copiar()?, *color))
+            })?,
+            copia_comprobada: self.copia_comprobada,
+            ultima_apertura: self.ultima_apertura,
+            papelera_saltada: self.papelera_saltada,
+            etiqueta: self.etiqueta.copiar()?,
+            plantillas: self.plantillas,
+            nombre: self.nombre.copiar()?,
+        })
+    }
+
+    pub(crate) fn igual(&self, otra: &Self) -> bool {
+        let Self {
+            carpetas,
+            vistas,
+            colores,
+            copia_comprobada,
+            ultima_apertura,
+            papelera_saltada,
+            etiqueta,
+            plantillas,
+            nombre,
+        } = self;
+        *copia_comprobada == otra.copia_comprobada
+            && *ultima_apertura == otra.ultima_apertura
+            && *papelera_saltada == otra.papelera_saltada
+            && *plantillas == otra.plantillas
+            && etiqueta.igual(&otra.etiqueta)
+            && nombre.igual(&otra.nombre)
+            && iguales(carpetas, &otra.carpetas, |a, b| {
+                a.id.igual(&b.id)
+                    && a.nombre.igual(&b.nombre)
+                    && mismo(a.madre.as_ref(), b.madre.as_ref(), Texto::igual)
+                    && a.orden == b.orden
+            })
+            && iguales(vistas, &otra.vistas, |a, b| {
+                a.id.igual(&b.id) && a.nombre.igual(&b.nombre) && a.filtro.igual(&b.filtro)
+            })
+            && iguales(colores, &otra.colores, |(a, x), (b, y)| {
+                a.igual(b) && x == y
+            })
     }
 }
 
@@ -216,7 +353,10 @@ impl Ficha {
 }
 
 /// Otra lista con lo que da `uno` de cada elemento, en una reserva del tamaño justo.
-fn copiar<T>(lista: &[T], uno: impl Fn(&T) -> Result<T, Codigo>) -> Result<Vec<T>, Codigo> {
+pub(super) fn copiar<T>(
+    lista: &[T],
+    uno: impl Fn(&T) -> Result<T, Codigo>,
+) -> Result<Vec<T>, Codigo> {
     let mut copia = Vec::new();
     if !lista.is_empty() {
         reservar(&mut copia, lista.len())?;
@@ -268,6 +408,13 @@ impl Entrada {
             })?,
             historial,
         })
+    }
+
+    /// Si no cambia nada.
+    pub(crate) fn igual(&self, otra: &Self) -> bool {
+        self.igual_salvo_sitio(otra)
+            && self.ficha.mismo_sitio(&otra.ficha)
+            && self.ficha.usada == otra.ficha.usada
     }
 
     /// Si solo cambia dónde está: su carpeta, su último uso o la papelera (`sameButPlace`).
@@ -569,6 +716,41 @@ impl Filtro {
             orden: Orden::Nombre,
         }
     }
+
+    fn copiar(&self) -> Result<Self, Codigo> {
+        Ok(Self {
+            texto: self.texto.copiar()?,
+            tipos: copiar(&self.tipos, |t| Ok(*t))?,
+            etiquetas: copiar(&self.etiquetas, Texto::copiar)?,
+            carpeta: self.carpeta.as_ref().map(Texto::copiar).transpose()?,
+            ..*self
+        })
+    }
+
+    fn igual(&self, otro: &Self) -> bool {
+        let Self {
+            texto,
+            tipos,
+            etiquetas,
+            carpeta,
+            subcarpetas,
+            favoritas,
+            debiles,
+            sin_totp,
+            caducan,
+            orden,
+        } = self;
+        texto.igual(&otro.texto)
+            && *tipos == otro.tipos
+            && iguales(etiquetas, &otro.etiquetas, Texto::igual)
+            && mismo(carpeta.as_ref(), otro.carpeta.as_ref(), Texto::igual)
+            && *subcarpetas == otro.subcarpetas
+            && *favoritas == otro.favoritas
+            && *debiles == otro.debiles
+            && *sin_totp == otro.sin_totp
+            && *caducan == otro.caducan
+            && *orden == otro.orden
+    }
 }
 
 /// Un enumerado que va por su nombre en el JSON.
@@ -610,6 +792,13 @@ enumerado!(
         Pasaporte = "PASSPORT",
     }
 );
+impl Tipo {
+    /// Una identidad o un contacto, que no llevan carpeta, historial ni adjuntos (`isPersonal`).
+    pub(crate) const fn es_personal(self) -> bool {
+        matches!(self, Self::Identidad | Self::Contacto)
+    }
+}
+
 enumerado!(
     /// `FieldKind`.
     ClaseCampo {

@@ -294,6 +294,8 @@ pub(crate) mod pruebas {
         static RESERVAS: Cell<usize> = const { Cell::new(0) };
         /// Los bytes que ha dado el asignador.
         static RESERVADOS: Cell<usize> = const { Cell::new(0) };
+        /// Lo más que ha llegado a dar [`sin_borrar`] desde que empezó [`pico_de`].
+        static PICO: Cell<usize> = const { Cell::new(0) };
         static SIN_MEMORIA: Cell<bool> = const { Cell::new(false) };
         /// Cuántas reservas faltan para la que falla (contándola); 0 es ninguna.
         static CUENTA_ATRAS: Cell<usize> = const { Cell::new(0) };
@@ -334,7 +336,19 @@ pub(crate) mod pruebas {
     pub(super) fn reservado(p: *const u8, size: usize) {
         if !p.is_null() {
             RESERVADOS.with(|c| c.set(c.get().wrapping_add(size)));
+            let hay = sin_borrar();
+            if hay.cast_signed() > PICO.with(Cell::get).cast_signed() {
+                PICO.with(|c| c.set(hay));
+            }
         }
+    }
+
+    /// Lo que da `f` y lo más que ha tenido reservado a la vez, sin contar lo que ya había.
+    pub(crate) fn pico_de<R>(f: impl FnOnce() -> R) -> (R, usize) {
+        let habia = sin_borrar();
+        PICO.with(|c| c.set(habia));
+        let r = f();
+        (r, PICO.with(Cell::get).wrapping_sub(habia))
     }
 
     /// Los bytes reservados en este hilo que no se han soltado, o que se han soltado sin ponerlos a cero. Solo dice algo la diferencia
@@ -413,6 +427,11 @@ pub(crate) mod pruebas {
         assert_eq!(hay(), 350, "la que falla no cuenta");
         drop((v, ceros));
         assert_eq!(hay(), 0);
+        let ((), pico) = pico_de(|| {
+            drop(core::hint::black_box(vec![1u8; 70]));
+            drop(core::hint::black_box((vec![1u8; 40], vec![1u8; 50])));
+        });
+        assert_eq!(pico, 90);
     }
 
     fn reservas() -> usize {

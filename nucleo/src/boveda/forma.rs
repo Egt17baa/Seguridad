@@ -15,10 +15,10 @@ use crate::error::Codigo;
 
 /// Lo más larga que puede ser una lista o un objeto, menos la lista de entradas (`COPY_LIST_MAX`). También, cuántas etiquetas
 /// puede haber en total por encima de [`ETIQUETAS`].
-const LISTA: u64 = 10_000;
+pub(super) const LISTA: u64 = 10_000;
 
 /// Las etiquetas que las pantallas dejan poner en una entrada (`MAX_TAGS`).
-const ETIQUETAS: u64 = 10;
+pub(super) const ETIQUETAS: u64 = 10;
 
 /// Lo más que se puede tener reservado a la vez al leer los datos (`COPY_TREE_MAX_BYTES`).
 const ARBOL: u64 = 262 * 1024 * 1024;

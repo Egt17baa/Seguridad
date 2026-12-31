@@ -5,7 +5,7 @@ package app.seguridad.nucleo
 /**
  * The error codes of the Rust core (`nucleo/src/error.rs`). Their values never change: 0 is «fine» and is not a
  * code; an unknown value is [INTERNO]. From 9 on they are those of the formats (part 2), and each caller gives them their text with
- * [Nucleo.Contexto.Formato]; 28 is kept for part 3.
+ * [Nucleo.Contexto.Formato]; from 28 on, those of the vault (part 3).
  */
 enum class Codigo(val valor: Int) {
     INTERNO(1),
@@ -86,7 +86,16 @@ enum class Codigo(val valor: Int) {
     TEXTO_TRAS_LA_FIRMA(27),
 
     /** The data of a copy that pass its limits, or with a shape no version writes. */
-    COPIA_CON_MALA_FORMA(28);
+    COPIA_CON_MALA_FORMA(28),
+
+    /** What was going to be saved passes a limit of the vault; which one is in the detail (`VaultLimits`). */
+    NO_CABE(29),
+
+    /** The entry, the attachment or the folder is no longer in the vault. */
+    YA_NO_ESTA(30),
+
+    /** There is another draft, the draft is not the one named, or the revision is not the expected one. */
+    CAMBIO_MIENTRAS(31);
 
     companion object {
         fun de(valor: Int): Codigo = entries.firstOrNull { it.valor == valor } ?: INTERNO

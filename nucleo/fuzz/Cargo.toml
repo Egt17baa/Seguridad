@@ -135,3 +135,10 @@ path = "fuzz_targets/forma_copia.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "cambios"
+path = "fuzz_targets/cambios.rs"
+test = false
+doc = false
+bench = false
