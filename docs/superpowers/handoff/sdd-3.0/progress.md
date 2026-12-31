@@ -1054,3 +1054,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **3.2 cerrada** (`6510853c`): 390 tests en verde y cada mutación tumba el suyo. Unida en `local/bloque-4`; en marcha la batería entera.
 - **Empieza la 3.3** en `local/parte-3-k33`, desde `9addbbb1`.
 - **CI #219, acabada:** 18 de 19 trabajos en verde. En rojo, solo `emulador-canario (4k33)`, por la pantalla que se rehace; su arreglo va en la #220.
+- **Unidas en la línea principal la 3.2, la 3.10 (con R87) y el arreglo del canario (31-12-2026).** Batería entera sobre `9addbbb1`, el mismo código que se sube (solo cambian documentos): `jvm-check` 3 331, debug 3 466, canario 3 481 y abort 3 494 tests, 0 fallos; Rust, 1 365 en cinco modos, 0 fallos. Se lanza la CI #220, donde se mira `emulador-canario (4k33)`.
