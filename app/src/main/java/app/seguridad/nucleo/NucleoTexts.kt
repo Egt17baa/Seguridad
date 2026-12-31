@@ -59,3 +59,21 @@ fun textoSinNucleo(estado: EstadoDelNucleo, abisDelMovil: List<String>): String 
     abisDelMovil.any { it in ABIS_DEL_NUCLEO } -> NUCLEO_NO_CARGA
     else -> NUCLEO_ABI
 }
+
+/**
+ * 3.0, tasks 3.2 and 3.3 (R47 of the director): what is known of the vault when something fails, and the sentence that says it.
+ * Without memory it goes alone; after a failure of the core, behind [NUCLEO_INTERNO] (task 3.3).
+ */
+enum class Sabido(val frase: String) {
+    /** Nothing began to be written. */
+    NADA_CAMBIADO("No se ha cambiado nada."),
+
+    /** The copy before importing ended and was confirmed, not only begun. */
+    COPIA_HECHA_SIN_IMPORTAR("La copia de antes de importar sí está hecha, pero no se ha importado nada."),
+
+    /** The save was confirmed. */
+    GUARDADO("Lo que has cambiado sí está guardado."),
+
+    /** Any other case. */
+    NO_SE_SABE("No se sabe si se ha guardado: abre la bóveda otra vez y compruébalo."),
+}

@@ -157,6 +157,9 @@ private val BORRADOS = """
     decryptStream | finally | batch.fill(0)
     # crypto/Hashes.kt
     sha1HexChars | finally | ascii.fill(0)
+    # crypto/KdfLock.kt
+    borraLaClave | when (hecho) | is ByteArray -> hecho.fill(0)
+    borraLaClave | when (hecho) | is ConClave -> hecho.clave.fill(0)
     # crypto/OtpMigration.kt
     otpParameters | when (field) | 1 -> { expect(wire, 2); secret.fill(0); secret = bytes() }
     left | finally | secret.fill(0)
@@ -212,13 +215,16 @@ private val BORRADOS = """
     readJson | finally | json.fill(0)
     changeMaster | catch (e: Throwable) | newDek.fill(0)
     # vault/VaultStore.kt
+    sinClaveSiFalla | catch (e: Throwable) | synchronized(opening) { if (dek !== key) key.fill(0) }
     commit | if (mustSave || (e !is Exception && e !is OutOfMemoryError)) | key.fill(0)
+    commit | if (_state.value !is VaultState.Unlocked) | key.fill(0)
     opened | if (data == null || epoch != since || !active()) | key.fill(0)
     opened | synchronized(opening) | if (dek !== key) dek?.fill(0)
     creationFailed | synchronized(opening) | key.fill(0)
     unlockLocked | catch (e: OutOfMemoryError) | key.fill(0)
     unlockLocked | catch (e: Throwable) | key.fill(0)
     unlockLocked | if (!active()) | key.fill(0)
+    unlockLocked | catch (e: Throwable) | key.fill(0)
     unlockWithKey | catch (e: Throwable) | synchronized(opening) { if (dek !== key) key.fill(0) }
     unlockWithKeyLocked |  | val v = synchronized(opening) { vault } ?: return false.also { key.fill(0) }
     unlockWithKeyLocked |  | if (!active()) return false.also { key.fill(0) }
@@ -236,7 +242,7 @@ private val BORRADOS = """
     modifyData |  | val current = (_state.value as? VaultState.Unlocked)?.data ?: return@withLock false.also { key.fill(0) }
     modifyData | catch (e: Throwable) | key.fill(0)
     modifyData | if (next == null) | key.fill(0)
-    addAttachment | finally | plain.fill(0)
+    addAttachment | finally | plain?.fill(0)
     openAttachment | catch (e: Throwable) | plain?.fill(0)
     openAttachment | if (epoch != since) | opened.fill(0)
     changeMaster | finally | key.fill(0)

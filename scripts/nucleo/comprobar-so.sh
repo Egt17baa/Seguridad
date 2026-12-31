@@ -11,7 +11,8 @@
 #     task 3.4), CLAVERO_FEATURE_PRUEBA_ABORT (3.0, part 1, task 1.6) or CLAVERO_FEATURE_PRUEBA_CAMPO (part 0 bis), the last three
 #     the features of the test variants canario, pruebaAbort and pruebaCampo, which are never published;
 #   - it carries the name of an entry of the bridge that only a test feature registers (part 3, task 3.8): the ones that read
-#     and write the JSON of a vault, probarJsonLeer and probarJsonArchivo, and the one of the random bytes, probarAzar. It sees the entry even without its marker;
+#     and write the JSON of a vault, probarJsonLeer and probarJsonArchivo, the one of its rules, probarReglas, and the one of the random
+#     bytes, probarAzar. It sees the entry even without its marker;
 #   - it needs liblog or imports __android_log*, or exports any dynamic symbol other than JNI_OnLoad;
 #   - it does not import sigaction, sigfillset and _exit from libc: the guard against crash reports (src/cierre.rs, 3.0, part
 #     1, task 1.6), the only code of the core that uses them, is not in it;
@@ -65,7 +66,7 @@ for marca in CLAVERO_FEATURE_TEST_RNG CLAVERO_FEATURE_CANARIO CLAVERO_FEATURE_PR
 done
 
 # The same by the names of the entries: the bridge registers each one by its name, so it is in the .so.
-for entrada in probarJsonLeer probarJsonArchivo probarAzar; do
+for entrada in probarJsonLeer probarJsonArchivo probarReglas probarAzar; do
     if grep -a -q "$entrada" "$so"; then
         echo "comprobar-so: $so has the test entry $entrada: a test feature is in a release .so (I-1)" >&2
         fallo=1

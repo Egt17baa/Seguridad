@@ -51,6 +51,8 @@ private class InFlightFolder : BackupTarget {
         }
     private var written = false
     val undeletable = HashSet<String>()
+    /** What a name in [undeletable] throws. */
+    var rechazo: () -> Throwable = { IOException("refused") }
     /** Final review of 2.1.2, A-3: names kept outside the tree: never listed, and a delete by id does nothing (as SAF). */
     val outsideTree = HashSet<String>()
 
@@ -93,7 +95,7 @@ private class InFlightFolder : BackupTarget {
     override fun delete(id: String) {
         val n = ids.entries.firstOrNull { it.value == id }?.key ?: return
         if (n in outsideTree) return
-        if (n in undeletable) throw IOException("refused")
+        if (n in undeletable) throw rechazo()
         files.remove(n)
         ids.remove(n)
     }
@@ -234,6 +236,21 @@ class A6InFlightCopyTest {
         assertNull(answered.answerError)
         assertFalse(inFlight() in k.target.files)
         for ((name, bytes) in k.target.files) assertFalse(name, opensWith(bytes, old))
+    }
+
+    /** 3.0, task 3.2: no memory to delete it is as a folder that refuses: it is there, so it is listed and joins A6. */
+    @Test fun sinMemoriaAlBorrarLaCopiaDeLaMaestraDeAntesSeApunta() = runTest {
+        val k = Setup(this)
+        runCurrent()
+        with(k) { change("1") }
+        k.target.rechazo = { OutOfMemoryError("test") }
+        val inFlight = k.changeMasterDuringNextWrite(cannotDelete = true)
+        clock += 60_000
+        with(k) { change("2") }
+        val id = k.target.idOf(inFlight())
+        assertTrue(inFlight() in k.target.files)
+        assertTrue(id in k.req.copies)
+        assertTrue(id in k.dialog.state.value.oldCopies.orEmpty())
     }
 
     /**

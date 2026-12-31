@@ -1067,7 +1067,7 @@ class WorkflowHardeningTest {
                 exit 1
                 fi
                 case "@nombre" in
-                test-rng) entradas="probarJsonLeer probarJsonArchivo" ;;
+                test-rng) entradas="probarJsonLeer probarJsonArchivo probarReglas" ;;
                 prueba-abort) entradas="probarAzar" ;;
                 *) entradas="" ;;
                 esac
@@ -1447,6 +1447,29 @@ class WorkflowHardeningTest {
         return p.inputStream.bufferedReader().readText().trim().also { assertEquals(it, 0, p.waitFor()) }
     }
 
+    /** What `quien_esta` of canario.sh says, with a false adb that gives [windows] and how many times the screen was made ([made]; null, no such file). */
+    private fun whoIsThere(windows: String, made: String?): String {
+        val body = File(repo, "scripts/emulador/canario.sh").readText().substringAfter("\nquien_esta() {").substringBefore("\n}\n")
+        val script = "set -euo pipefail\ncarpeta=/x\nadb_() {\nif [ \"\$2\" = dumpsys ]; then cat <<'W'\n$windows\nW\n" +
+            "elif [ \"\$3\" = /x/canario.pantallas ]; then ${made?.let { "echo '$it'" } ?: "return 1"}; fi\n}\nquien_esta() {$body\n}\necho \"\$(quien_esta)\"\n"
+        val p = ProcessBuilder("bash").redirectErrorStream(true).start()
+        p.outputStream.use { it.write(script.toByteArray()) }
+        return p.inputStream.bufferedReader().readText().trim().also { assertEquals(it, 0, p.waitFor()) }
+    }
+
+    /** CI #218: Android made the screen of the canary again, and nothing in the log said so. */
+    @Test
+    fun theCanarySaysWhichWindowIsInFrontAndWhetherItsScreenIsAnotherOne() {
+        val own = "io.github.egt17baa.clavero.canario/app.seguridad.canario.CanarioActivity"
+        assertEquals("Ventana con el foco: $own; la pantalla de la prueba es la primera", whoIsThere("  mCurrentFocus=Window{eb44210 u0 $own}", "1"))
+        assertEquals("Ventana con el foco: $own; la pantalla de la prueba es otra: Android la ha creado 2 veces", whoIsThere("  mCurrentFocus=Window{eb44210 u0 $own}", "2"))
+        assertEquals(
+            "Ventana con el foco: Application Not Responding: com.android.phone; la pantalla de la prueba es la primera",
+            whoIsThere("  mCurrentFocus=Window{1a u0 Application Not Responding: com.android.phone}\n  mFocusedApp=ActivityRecord{2b u0 $own t5}", "1"),
+        )
+        assertEquals("Ventana con el foco: ninguna, o no se lee; no se sabe cuántas veces ha creado Android la pantalla de la prueba", whoIsThere("  mCurrentFocus=null", null))
+    }
+
     /** R65-6: of a lost tap, only how many times Android gave each reason since then. The texts are those of InputDispatcher.cpp of 13 and 16. */
     @Test
     fun onlyNumbersSayWhyATapWasDropped() {
@@ -1672,6 +1695,8 @@ class WorkflowHardeningTest {
             "    set +e\n    (set -e; una)\n    acaba=\$?\n    set -e\n", "if [ \"\$acaba\" != 0 ]; then rojas+=\" \$n\"; continue; fi\n", "|| falla \"Falta el volcado de Java, \$cual.\"",
             "for cual in \"tras abrir y bloquear sin más\" \"con la bóveda bloqueada\"; do\n", "echo \"::warning::El canario da MAL en «java»: con las reservas a 0 no se esperaba, vuelve al director (R79).\"",
             "\n[ -z \"\$rojas\" ] || falla",
+            // CI #218: a walk that does not end says which window is in front and whether the screen is another one, before the app is uninstalled.
+            "then quien=\"\$(quien_esta)\"; fi\n", "falla \"El recorrido no acaba: \${linea#ERROR } (\$quien)\"", "falla \"El recorrido no acaba en \${CANARIO_TOPE:-1200} s (\$(quien_esta)).\"",
         )
         // Task S: the probe ends with a failure if a control sees what must not be there yet or if any of the seven has no answer.
         needs(
@@ -2085,6 +2110,7 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("canario.sh", "|| falla \"Falta el volcado", "|| di \"Falta el volcado")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "echo \"::warning::El canario da MAL", "true \"El canario da MAL")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$rojas\" ] || falla", "[ -z \"\$rojas\" ] || di")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", "quien=\"\$(quien_esta)\"; fi", "true; fi")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "[ -z \"\$restos\" ] || falla", "[ -z \"\$restos\" ] || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("pila.sh", "[ -z \"\$mal\" ] || falla", "[ -z \"\$mal\" ] || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("pila.sh", " NewByteArray)", ")")).isNotEmpty())

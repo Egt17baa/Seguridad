@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.vault
 
+import app.seguridad.nucleo.Sabido
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +35,7 @@ import app.seguridad.crypto.newPasswordFailureMessage
 import app.seguridad.crypto.randomBytes
 import app.seguridad.imports.ApplyResult
 import app.seguridad.imports.DuplicateChoice
+import app.seguridad.imports.IMPORT_NO_MEMORY
 import app.seguridad.imports.MergePlan
 import app.seguridad.imports.mergedEntries
 import app.seguridad.imports.escapedTextBytes
@@ -305,6 +307,13 @@ class VaultStore(
         }
     }
 
+    /**
+     * 3.0, task 3.2 (R64, D-3): whether the last import ([replace]) wrote the vault file. Only [replace] writes it, and only
+     * AppContainer.newVaultLocked reads it, so a new vault already written, or that may be, is never deleted.
+     */
+    @Volatile internal var importada: Escrito = Escrito.NO
+        private set
+
     private val mutex = Mutex()
 
     private var vault: VaultFile? = null
@@ -511,19 +520,38 @@ class VaultStore(
      */
     private suspend fun <T> derive(block: () -> T): T = KdfLock.derive(compute, block)
 
-    /** [written] runs right after the write, still on [io]: a failure as this comes back does not hide that the file is there (CR-3). */
-    private suspend fun save(v: VaultFile, written: () -> Unit = {}) = withContext(io) {
-        writeFile(file, VaultCrypto.encodeFile(v))
+    /**
+     * 3.0, task 3.2: [block], which takes [key]; if it fails, [key] is wiped unless the open vault has it. Around a
+     * `withContext(NonCancellable)`, which can run out of memory before its own block, and so its own clean-up, starts.
+     */
+    private inline fun <T> sinClaveSiFalla(key: ByteArray, block: () -> T): T = try {
+        block()
+    } catch (e: Throwable) {
+        synchronized(opening) { if (dek !== key) key.fill(0) }
+        throw e
+    }
+
+    /**
+     * [empieza] runs right before the write and [written] right after it, still on [io]: a failure as this comes back does not
+     * hide that the file is there (CR-3). 3.0, task 3.2: the text is made before [empieza], so running out of memory making it is
+     * known to have written nothing.
+     */
+    private suspend fun save(v: VaultFile, empieza: () -> Unit = {}, written: () -> Unit = {}) = withContext(io) {
+        val texto = VaultCrypto.encodeFile(v)
+        empieza()
+        writeFile(file, texto)
         written()
     }
 
     /**
      * [save] for bookkeeping only (the last master check): the file keeps the time of the last change the user made, which
-     * [lastChangeSavedAt] gives. If the time cannot be set back, the worst is one more copy. [written] as in [save].
+     * [lastChangeSavedAt] gives. If the time cannot be set back, the worst is one more copy. [empieza] and [written] as in [save].
      */
-    private suspend fun saveBookkeeping(v: VaultFile, written: () -> Unit = {}) = withContext(io) {
+    private suspend fun saveBookkeeping(v: VaultFile, empieza: () -> Unit = {}, written: () -> Unit = {}) = withContext(io) {
         val changedAt = file.lastModified()
-        writeFile(file, VaultCrypto.encodeFile(v))
+        val texto = VaultCrypto.encodeFile(v)
+        empieza()
+        writeFile(file, texto)
         written()
         if (changedAt > 0) file.setLastModified(changedAt)
     }
@@ -572,15 +600,18 @@ class VaultStore(
      * [read] is what [next] holds, sorted for the screens; null only when a lock since [since] keeps it closed. Nothing is
      * read back here (3.0, RBB-2 of the branch review), so with [mustSave] this only fails when the save does. Whatever
      * makes it fail, an [Error] too (RBB-7), wipes [key]: it is the caller's own (for an open vault, a copy of its key).
+     * [aviso] is told how far the write went (3.0, task 3.2).
      */
-    private suspend fun commit(next: VaultFile, key: ByteArray, since: Int, mustSave: Boolean = true, read: VaultData?) = withContext(NonCancellable) {
+    private suspend fun commit(
+        next: VaultFile, key: ByteArray, since: Int, mustSave: Boolean = true, read: VaultData?, aviso: (Escrito) -> Unit = {},
+    ) = sinClaveSiFalla(key) { withContext(NonCancellable) {
         var saved = false
         try {
             if (mustSave) {
-                save(next)
+                save(next, { aviso(Escrito.NO_SE_SABE) }, { aviso(Escrito.SI) })
                 changed()
             } else {
-                saveBookkeeping(next)
+                saveBookkeeping(next, { aviso(Escrito.NO_SE_SABE) }, { aviso(Escrito.SI) })
             }
             saved = true // Set here, not as the write ends: a doubt only leaves the attachments for the next collection.
         } catch (e: Throwable) {
@@ -589,9 +620,20 @@ class VaultStore(
                 throw e
             }
         }
-        opened(next, key, since, read = read)
+        try {
+            opened(next, key, since, read = read)
+        } catch (e: Throwable) {
+            // 3.0, task 3.2: an unlock that fails here stays locked, so its key does not stay.
+            synchronized(opening) {
+                if (_state.value !is VaultState.Unlocked) {
+                    if (dek === key) dek = null
+                    key.fill(0)
+                }
+            }
+            throw e
+        }
         if (saved) collectGarbage()
-    }
+    } }
 
     /**
      * Shows [v] unlocked with [key], which the store now owns; if a [lock] happened since [since], it stays locked
@@ -697,10 +739,11 @@ class VaultStore(
      * cancelled (a rotation during Argon2id): the key it derives is kept by the open vault or wiped, never left
      * behind (BOV-3); a lock meanwhile still leaves it locked. 3.0, task 3.1: without the vault's header (it could not be
      * read before) it reads the file again; if it still cannot, [VAULT_NO_MEMORY] or the [java.io.IOException] as it is.
+     * Out of memory anywhere (3.0, task 3.2), [VAULT_NO_MEMORY]: never an [Error].
      */
     suspend fun unlock(master: CharArray) {
         val since = epoch
-        mutex.withLock { withContext(NonCancellable) { unlockLocked(master, since) } }
+        sinMemoria(VAULT_NO_MEMORY) { mutex.withLock { withContext(NonCancellable) { unlockLocked(master, since) } } }
     }
 
     private suspend fun unlockLocked(master: CharArray, since: Int) {
@@ -742,7 +785,12 @@ class VaultStore(
         }
         // The master password was right: a clock set forward no longer blocks this vault's fingerprint. 2.0 (review I-1):
         // only for the active vault, which is the only one this unlock can open (checked just above, with the mutex held).
-        onClockReset(now())
+        try {
+            onClockReset(now())
+        } catch (e: Throwable) {
+            key.fill(0)
+            throw e
+        }
         // A full disk must not lock the user out of their passwords: open anyway (see [commit]).
         commit(unlocked.file, key, since, mustSave = false, read = shown)
         tellCostKept(costKept)
@@ -777,7 +825,11 @@ class VaultStore(
     private fun tellCostKept(kept: Boolean) {
         if (!kept || costKeptTold || _state.value !is VaultState.Unlocked) return
         costKeptTold = true
-        onCostKept()
+        try {
+            onCostKept()
+        } catch (e: OutOfMemoryError) {
+            costKeptTold = false // 3.0, task 3.2: the vault is open, which is what counts; told at the next unlock.
+        }
     }
 
     val biometricAllowed: Boolean get() = biometricRefusal == null && vault != null
@@ -797,12 +849,12 @@ class VaultStore(
      * 2.0, task 10 (i-6, n-1): a vault that is not the active one (a switch came first, or during the work) returns
      * without throwing and without writing anything, its key wiped and the vault locked; checked at the start, after the
      * key is tried (3.0, R8-1), when the check or the reading fails (out of memory, or entries that do not decode; RR-4)
-     * and again right before the save.
+     * and again right before the save. Out of memory anywhere (3.0, task 3.2), [VAULT_NO_MEMORY], with the fingerprint on.
      */
     suspend fun unlockWithKey(key: ByteArray) {
         val since = epoch
         try {
-            mutex.withLock { withContext(NonCancellable) { unlockWithKeyLocked(key, since) } }
+            sinMemoria(VAULT_NO_MEMORY) { mutex.withLock { withContext(NonCancellable) { unlockWithKeyLocked(key, since) } } }
         } catch (e: Throwable) {
             synchronized(opening) { if (dek !== key) key.fill(0) }
             throw e
@@ -887,17 +939,18 @@ class VaultStore(
      * true when the password is right. Like [unlock], it leaves [master] to the caller to wipe. A vault whose Argon2id
      * is cheaper than the profile chosen in Ajustes is not wrapped again here (CR-3): that second Argon2id would delay
      * the save the user is waiting for, and the next [unlock] with the master password does it
-     * ([VaultCrypto.afterMasterUnlock]).
+     * ([VaultCrypto.afterMasterUnlock]). Out of memory (3.0, task 3.2), [KDF_NO_MEMORY_NOW]: nothing changes.
      */
-    suspend fun confirmMaster(master: CharArray): Boolean = mutex.withLock { withContext(NonCancellable) { confirmMasterLocked(master) } }
+    suspend fun confirmMaster(master: CharArray): Boolean =
+        sinMemoria(KDF_NO_MEMORY_NOW) { mutex.withLock { withContext(NonCancellable) { confirmMasterLocked(master) } } }
 
     /** [confirmMaster] with the mutex held; not cancellable, as [unlock] (BOV-3). */
     private suspend fun confirmMasterLocked(master: CharArray): Boolean {
         val v = vault ?: return false
         if (dek == null || _state.value !is VaultState.Unlocked) return false
         val key = derive { VaultCrypto.unlock(v, master) }
-        onClockReset(now())
         key.fill(0) // Only the check.
+        onClockReset(now())
         return true
     }
 
@@ -911,7 +964,7 @@ class VaultStore(
      * the vault's header it reads the file again, keeps nothing of it and sets nothing aside (null if its format cannot be
      * read); a file that still cannot be read throws what [unlock] throws.
      */
-    suspend fun checkMasterToDelete(master: CharArray): String? = mutex.withLock {
+    suspend fun checkMasterToDelete(master: CharArray): String? = sinMemoria(VAULT_NO_MEMORY) { mutex.withLock {
         withContext(NonCancellable) {
             if (!active()) return@withContext null
             val v = vault ?: when (val leido = leerDelDisco()) {
@@ -932,7 +985,7 @@ class VaultStore(
                 key.fill(0)
             }
         }
-    }
+    } }
 
     /** A copy of the open data key, to wrap it with the biometric key; null while locked. */
     fun dataKeyCopy(): ByteArray? = dek?.copyOf()
@@ -1000,8 +1053,9 @@ class VaultStore(
     private suspend fun modify(
         accept: suspend (VaultFile) -> Boolean = { true },
         sinceLock: Int = epoch,
+        textoSinMemoria: String = SAVE_NO_MEMORY,
         change: suspend (List<VaultEntry>) -> List<VaultEntry>?,
-    ): Boolean = modifyData(accept, sinceLock = sinceLock) { data -> change(data.live)?.let { data.copy(entries = it + data.trash) } }
+    ): Boolean = modifyData(accept, sinceLock = sinceLock, textoSinMemoria = textoSinMemoria) { data -> change(data.live)?.let { data.copy(entries = it + data.trash) } }
 
     /**
      * Saves the change even if the vault locks meanwhile (with a copy of the key), then reopens only if it did not.
@@ -1011,14 +1065,16 @@ class VaultStore(
      * does not fit throws [VaultLimitExceeded], with nothing saved. [accept] sees the file about to be saved, still with
      * the mutex held, and false refuses it (nothing saved, false). 2.0, task 4: with [bookkeeping] the save is
      * like the last master check's ([commit] with `mustSave` false: the file keeps the time of the last change, [revision]
-     * does not go up, a failed write leaves the change in memory only).
+     * does not go up, a failed write leaves the change in memory only). Out of memory (3.0, task 3.2) throws [CryptoFailure]
+     * with [textoSinMemoria] if nothing began to be written, or with what is known of the write ([conEscritura]).
      */
     private suspend fun modifyData(
         accept: suspend (VaultFile) -> Boolean = { true },
         bookkeeping: Boolean = false,
         sinceLock: Int = epoch,
+        textoSinMemoria: String = SAVE_NO_MEMORY,
         change: suspend (VaultData) -> VaultData?,
-    ): Boolean = mutex.withLock {
+    ): Boolean = conEscritura(textoSinMemoria) { escritura -> mutex.withLock {
         val v = vault ?: return@withLock false
         val since = epoch
         // 2.0, re-reviews 1 and 2 of task 7: a change asked for before a lock ([sinceLock], read when it was asked for) is
@@ -1045,9 +1101,9 @@ class VaultStore(
             return@withLock false
         }
         // With [bookkeeping], a save that keeps the file's time and does not raise [revision] (no automatic copy for it).
-        commit(next, key, since, mustSave = !bookkeeping, read = saved)
+        commit(next, key, since, mustSave = !bookkeeping, read = saved) { escritura.escrito = it }
         true
-    }
+    } }
 
     /**
      * Adds or replaces [entry]. Throws [IllegalStateException] (nothing is saved) for an [EntryType.IDENTITY] when the
@@ -1175,6 +1231,7 @@ class VaultStore(
         // The copy this vault would get (ruling T1-2): marker 3 for a 4, the only kind that saves an import.
         var cap = backupMaxEntryBytes(VaultFile.VERSION)
         modify(
+            textoSinMemoria = IMPORT_NO_MEMORY,
             change = change@{ list ->
                 if (_revision.value != plan.revision) return@change null
                 // Ruling R66 (R37): a lock since saving started cancels the import, even if the vault was opened again.
@@ -1506,19 +1563,22 @@ class VaultStore(
         // Re-review 2 of task 7 (M-A): the epoch before the document is read (it may take long): a lock meanwhile refuses
         // the save, also if the vault was opened again before the read ended.
         val sinceLock = epoch
-        val plain = withContext(io) { attachments.read(input) }
+        // 3.0, task 3.2: nothing is written yet, so without memory for the document the vault is as it was.
+        // R88-5: noted before it comes back, as in [openAttachment]: a cancellation on the way does not leave it in memory.
+        var plain: ByteArray? = null
         try {
+            val leido = sinMemoria(SAVE_NO_MEMORY) { withContext(io) { attachments.read(input).also { plain = it } } }
             // Branch review, C-1: the total counts the trash too (a copy holds it), so no copy the app writes is refused.
             return modifyData(sinceLock = sinceLock) { data ->
                 val entry = data.live.firstOrNull { it.id == entryId && !it.type.isPersonal } ?: return@modifyData null
                 // Audit, row 84: the number of files of a copy first, the trash counted too.
                 if (!attachmentCountFits(data)) throw AttachmentLimit(ATTACHMENTS_COUNT_WOULD_PASS)
-                if (!attachmentsFit(data, plain.size.toLong())) throw AttachmentLimit(ATTACHMENTS_TOTAL_WOULD_PASS)
-                val ref = withContext(io) { attachments.add(plain, name) }
+                if (!attachmentsFit(data, leido.size.toLong())) throw AttachmentLimit(ATTACHMENTS_TOTAL_WOULD_PASS)
+                val ref = withContext(io) { attachments.add(leido, name) }
                 data.copy(entries = data.entries.map { if (it === entry) it.copy(attachments = it.attachments + ref, updatedAt = now(), passwordChangedAt = frozenPasswordMark(it)) else it })
             }
         } finally {
-            plain.fill(0)
+            plain?.fill(0)
         }
     }
 
@@ -1561,9 +1621,10 @@ class VaultStore(
     /**
      * New master password and a new data key; false if the vault was locked, so nothing changed. Once the new file
      * is saved the vault locks (both data keys wiped), so the user opens it with the new password before going on,
-     * which also proves they remember it. If anything fails, it throws and the vault stays open as it was.
+     * which also proves they remember it. If anything fails, it throws and the vault stays open as it was. Out of memory (3.0,
+     * task 3.2), as [modifyData].
      */
-    suspend fun changeMaster(newMaster: CharArray): Boolean = mutex.withLock {
+    suspend fun changeMaster(newMaster: CharArray): Boolean = conEscritura(SAVE_NO_MEMORY) { escritura -> mutex.withLock {
         val v = vault ?: return@withLock false
         val key = dek?.copyOf() ?: return@withLock false
         val (next, newKey) = try {
@@ -1571,20 +1632,20 @@ class VaultStore(
         } finally {
             key.fill(0)
         }
-        // As in [commit]: leaving the screen cannot cut the save and the switch to the new file in half.
-        withContext(NonCancellable) {
-            try {
-                save(next)
+        try {
+            // As in [commit]: leaving the screen cannot cut the save and the switch to the new file in half.
+            withContext(NonCancellable) {
+                save(next, { escritura.escrito = Escrito.NO_SE_SABE }, { escritura.escrito = Escrito.SI })
                 changed()
-            } finally {
-                newKey.fill(0) // Never kept: the vault locks below, or stays on the old key if the save failed.
+                vault = next
+                _masterChanges += 1
+                lock()
             }
-            vault = next
-            _masterChanges += 1
-            lock()
+        } finally {
+            newKey.fill(0) // Never kept: the vault is locked, or stays on the old key if the save failed.
         }
         true
-    }
+    } }
 
     @Volatile private var _masterChanges = 0L
 
@@ -1690,9 +1751,11 @@ class VaultStore(
         val since = epoch
         val vacia = checkCanReplace()
         val buffered = BufferedInputStream(input)
-        val head = withContext(io) {
-            buffered.mark(BACKUP_HEAD_BYTES)
-            buffered.readAtMost(BACKUP_HEAD_BYTES).also { buffered.reset() }
+        val head = sinMemoria(COPY_NO_MEMORY) {
+            withContext(io) {
+                buffered.mark(BACKUP_HEAD_BYTES)
+                buffered.readAtMost(BACKUP_HEAD_BYTES).also { buffered.reset() }
+            }
         }
         if (!isBackup(head)) {
             // Informative 3 of round 2: reading the export and making its text, each in its protected block.
@@ -1709,14 +1772,19 @@ class VaultStore(
             val incoming = withContext(compute) { copyRead(CopyReadStep.DECODE_FILE) { VaultCrypto.decodeFile(contents.vaultJson) } }
             replace(incoming, master, contents to temp, since, vacia, newTag)
         } finally {
-            withContext(NonCancellable) { withContext(io) { temp.deleteRecursively() } }
+            try {
+                withContext(NonCancellable) { withContext(io) { temp.deleteRecursively() } }
+            } catch (e: OutOfMemoryError) {
+                // What the import did, or why not, is what counts; the folder goes at the next start ([removeImportLeftovers]).
+            }
         }
     }
 
     /**
      * [importReplace]; [backup] is the copy read and its temporary folder, null for a JSON export. [since] is [epoch]
      * when the import started: a lock since then leaves the imported vault locked. [vacia] is what [checkCanReplace] said: there was
-     * no vault to replace when it started. Returns [ReplacePrepared.droppedRequest].
+     * no vault to replace when it started. Returns [ReplacePrepared.droppedRequest]. Out of memory (3.0, task 3.2):
+     * [COPY_NO_MEMORY] if nothing began to be written, else what is known of the write ([importada]).
      */
     private suspend fun replace(
         incoming: VaultFile,
@@ -1725,7 +1793,7 @@ class VaultStore(
         since: Int,
         vacia: Boolean,
         newTag: Boolean = false,
-    ): Boolean = mutex.withLock {
+    ): Boolean = mutex.withLock { conImportada {
         // R72, 1: one found, made, opened or imported while the copy was read is not what this import was asked to replace.
         if (vacia && vault != null) throw CryptoFailure(REPLACE_NEEDS_OPEN)
         // 3.0, task 3.1: only with no vault known («Crea tu bóveda») is the disk read, again since [checkCanReplace]. With one
@@ -1775,7 +1843,7 @@ class VaultStore(
             key.fill(0)
             throw e
         }
-        withContext(NonCancellable) {
+        sinClaveSiFalla(key) { withContext(NonCancellable) {
             var prepared: ReplacePrepared? = null
             var moved = emptyList<Moved>()
             var written = false // The new file is on disk: set on [io], right after its write (CR-3).
@@ -1798,9 +1866,21 @@ class VaultStore(
                     withContext(io) { moved = moveIn(refs.mapTo(HashSet()) { it.id }, backup.first.attachments, backup.second) }
                 }
                 try {
-                    save(checked) { written = true }
+                    save(
+                        checked,
+                        empieza = { importada = Escrito.NO_SE_SABE },
+                        written = {
+                            written = true
+                            importada = Escrito.SI
+                        },
+                    )
                 } catch (e: Throwable) {
-                    if (!written) throw e // Else it is saved: the import goes on (CR-3).
+                    if (!written) { // Else it is saved: the import goes on (CR-3).
+                        // Only what the write itself throws (a full disk, a folder refused), whose rename is the last thing that can
+                        // fail (AtomicFile.kt). Anything else, as a failure on the way back from [io], does not say it is not there.
+                        if (e is IOException || e is SecurityException) importada = Escrito.NO
+                        throw e
+                    }
                 }
                 changed()
                 // Before the clock's mark (CR-5): from here the vault in memory is the one on disk.
@@ -1817,11 +1897,23 @@ class VaultStore(
                     key.fill(0)
                     returnMoved(moved)
                     prepared?.let { undo(it) }
+                    // 3.0, task 3.2 (R64, D-3): it may be there, and there was none before. Without its header, [unlock] reads it.
+                    if (importada == Escrito.NO_SE_SABE && vault == null) synchronized(opening) { _state.value = VaultState.Locked }
                 } else if (!open) {
                     importedNotOpened(checked, key)
                 }
                 throw e
             }
+        } }
+    } }
+
+    /** [importada] from the start for [block], and what is known of its write when there is no memory. With the mutex held. */
+    private inline fun <T> conImportada(block: () -> T): T {
+        importada = Escrito.NO
+        return try {
+            block()
+        } catch (e: OutOfMemoryError) {
+            throw CryptoFailure(importada.siFaltaMemoria(COPY_NO_MEMORY))
         }
     }
 
@@ -1970,6 +2062,8 @@ fun storeSaveErrorText(e: Throwable, fallback: String = TRASH_SAVE_FAILED): Stri
         e is VaultLimitExceeded && text != null -> text
         e is OrganizeRefused && text != null -> text
         e is IllegalStateException && text == ONLY_ONE_IDENTITY -> text
+        // 3.0, task 3.2: what a save says without memory; any other CryptoFailure, the generic one.
+        e is CryptoFailure && (text == SAVE_NO_MEMORY || text == Sabido.GUARDADO.frase || text == Sabido.NO_SE_SABE.frase) -> text
         else -> fallback
     }
 }
@@ -2008,6 +2102,46 @@ private const val BAD_MARK = ".bad-"
 
 /** Most names tried for what is set aside at one time ([VaultStore]): when none can be told to be free, it cannot be done. */
 private const val APARTADOS_MAX = 100
+
+/** 3.0, task 3.2: whether a write of the vault file did it: no, yes, or it is not known (it failed once started). */
+internal enum class Escrito { NO, SI, NO_SE_SABE }
+
+/** What to say when there is no memory: [antes] if nothing began to be written, else what is known ([Sabido]). */
+private fun Escrito.siFaltaMemoria(antes: String): String = when (this) {
+    Escrito.NO -> antes
+    Escrito.SI -> Sabido.GUARDADO.frase
+    Escrito.NO_SE_SABE -> Sabido.NO_SE_SABE.frase
+}
+
+/** 3.0, task 3.2: how far one save went, told by its two notices ([VaultStore.save]). */
+private class Escritura {
+    @Volatile var escrito = Escrito.NO
+}
+
+/** [block], one save: out of memory, [CryptoFailure] with [antes] or, once it began to write, with what is known. */
+private inline fun <T> conEscritura(antes: String, block: (Escritura) -> T): T {
+    val escritura = Escritura()
+    return try {
+        block(escritura)
+    } catch (e: OutOfMemoryError) {
+        throw CryptoFailure(escritura.escrito.siFaltaMemoria(antes))
+    }
+}
+
+/**
+ * 3.0, task 3.2: [block], with running out of memory as [CryptoFailure] with [texto]; any other failure as it is. Only where
+ * [texto] is true whatever was done before.
+ */
+internal inline fun <T> sinMemoria(texto: String, block: () -> T): T = try {
+    block()
+} catch (e: OutOfMemoryError) {
+    throw CryptoFailure(texto)
+}
+
+/** 3.0, task 3.2: no memory to save a change, or a new master password, before anything is written. */
+const val SAVE_NO_MEMORY =
+    "No hay memoria suficiente para guardar, y la bóveda sigue como estaba. Vuelve a intentarlo. Si sigue igual, cierra " +
+        "Clavero del todo y ábrelo otra vez: lo que no hayas guardado se perderá."
 
 /** 3.0, task 3.1: what [VaultStore.leerDelDisco] found. */
 private sealed interface EnDisco {

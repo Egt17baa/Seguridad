@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.crypto
 
+import app.seguridad.nucleo.NucleoFormatos
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -185,5 +186,67 @@ class KdfLockTest {
         org.junit.Assert.assertArrayEquals(plain, again.toByteArray())
         assertFalse(KdfLock.isLocked)
         s.cancel()
+    }
+
+    /** 3.0, task 3.2: made, and it cannot come back: the caller never gets it, so [KdfLock] wipes it; and the lock goes. */
+    @Test fun laClaveDerivadaSeBorraSiNoSePuedeDevolver() = runBlocking {
+        fun clave() = ByteArray(32) { 7 }
+        val (sola, enPar, dentro, dicha) = List(4) { clave() }
+        val formas = listOf<Pair<ByteArray, suspend (FallaAlVolver) -> Any?>>(
+            sola to { d -> KdfLock.derive(d) { d.en = 1; sola } },
+            enPar to { d -> KdfLock.derive(d) { d.en = 1; "x" to enPar } },
+            dentro to { d -> KdfLock.derive(d) { d.en = 1; object : ConClave { override val clave = dentro } } },
+            dicha to { d -> KdfLock.derive(d, { l: List<ByteArray> -> l.forEach { it.fill(0) } }) { d.en = 1; listOf(dicha) } },
+        )
+        for ((clave, f) in formas) {
+            val e = runCatching { f(FallaAlVolver()) }.exceptionOrNull()
+            assertTrue("not handed back", e != null)
+            assertTrue("wiped", clave.all { it == 0.toByte() })
+            assertFalse(KdfLock.isLocked)
+        }
+        assertTrue("handed back, it stays", KdfLock.derive(Dispatchers.Default) { clave() }.all { it == 7.toByte() })
+    }
+
+    /**
+     * 3.0, task 3.2 (A1 of its review): between the key being made and its note there is nothing that can run out of memory: two
+     * assignments, no object. It reads the code: an allocation that fails right there cannot be made to happen on purpose.
+     */
+    @Test fun laClaveSeApuntaSinReservarNada() {
+        val codigo = listOf("src/main/java", "../app/src/main/java", "app/src/main/java").map { java.io.File(it, "app/seguridad/crypto/KdfLock.kt") }.first { it.isFile }.readText()
+        val derive = codigo.substringAfter("suspend fun <T> derive(context: CoroutineContext, borrar: (T) -> Unit, block: () -> T): T {").substringBefore("\n    }\n")
+        val apunte = derive.substringAfter("block().also {", "").substringBefore("}").lines().map { it.trim() }.filter { it.isNotEmpty() }
+        assertEquals(listOf("valor = it", "hecho = true"), apunte)
+        assertTrue("one note, and what it is wiped by", "var hecho = false" in derive && "if (hecho) borrar(valor as T)" in derive)
+    }
+
+    /**
+     * 3.0, task 3.2 (T2 of its review): a flow of the core whose number cannot be handed back is released. With 64 lost ones the
+     * core has no place left, so more than that many are made here, and then one more.
+     */
+    @Test fun elFlujoQueNoSePuedeDevolverSeSuelta() {
+        val clave = ByteArray(32) { 5 }
+        val cabecera = java.io.ByteArrayOutputStream().also { encryptStream(java.io.ByteArrayInputStream(ByteArray(1)), it, "a", Secret.RawKey(clave)) }
+            .toByteArray().copyOf(Header.SIZE_BEFORE_NONCE + STREAM_PREFIX_BYTES)
+        fun nuevo() = NucleoFormatos.flujoNuevoAbrir(cabecera, Secret.RawKey(clave).tipo, null, clave, appHeapKiB())
+        val hechos = ArrayList<Long>()
+        val sueltos = ArrayList<Long>()
+        try {
+            repeat(70) {
+                val e = runCatching {
+                    KdfLock.deriveBlocking(
+                        isMainThread = { false },
+                        context = FallaAlVolver().also { it.en = 1 },
+                        borrar = { id: Long -> NucleoFormatos.flujoSoltar(id); sueltos += id },
+                    ) { nuevo().also { hechos += it } }
+                }.exceptionOrNull()
+                assertTrue("not handed back", e != null)
+            }
+            assertEquals("each one was made", 70, hechos.size)
+            assertEquals("and released, once", hechos, sueltos)
+            NucleoFormatos.flujoSoltar(nuevo())
+        } finally {
+            (hechos - sueltos.toSet()).forEach(NucleoFormatos::flujoSoltar)
+        }
+        assertFalse(KdfLock.isLocked)
     }
 }
