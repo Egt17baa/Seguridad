@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad
 
+import app.seguridad.nucleo.Codigo
+import app.seguridad.nucleo.NucleoException
+import app.seguridad.nucleo.textoDeInterno
 import app.seguridad.settings.oneTarget
 import app.seguridad.settings.autoBackupUri
 import app.seguridad.core.writeTextAtomically
@@ -1093,6 +1096,34 @@ class AppContainerVaultsTest {
             assertEquals("$fallo", 2, c.registry.vaults.value.size)
             assertEquals("$fallo", VaultState.Locked, c.vault.state.value)
             assertEquals("$fallo: nobody left the app", LockReason.MANUAL, c.vault.lastLockReason)
+        }
+    }
+
+    /**
+     * 3.0, task 3.3: imported and written, and then the core fails as it opens, or before its name is saved: what is said is that it
+     * is saved, never «No se ha cambiado nada».
+     */
+    @Test fun importarComoNuevaYaEscritaConUnFalloInternoDiceQueEstaGuardada() = runTest {
+        fun interno(): Nothing = throw NucleoException(Codigo.INTERNO)
+        for (paso in listOf("open", "name")) {
+            val root = tmp.newFolder("interno-$paso")
+            val c = AppContainer(root, File(root, "cache"), appVersion = "test", appScope = backgroundScope)
+            val copy = conCopia(c)
+            try {
+                if (paso == "open") {
+                    VaultCrypto.beforeDecode = { if (File(root, "vaults").walkTopDown().any { it.name == "vault.bin" }) interno() }
+                } else {
+                    VaultCrypto.beforeEncode = { if (c.activeVaultId != PRIMARY_VAULT_ID && c.vault.unlocked()) interno() }
+                }
+                val e = runCatching { c.importAsNewVault(ByteArrayInputStream(copy), masterA.toCharArray(), "Copia") }.exceptionOrNull()
+                assertTrue("$paso: $e", e is CryptoFailure)
+                assertEquals(paso, textoDeInterno(Sabido.GUARDADO), e!!.message)
+                assertEquals(paso, e.message, runCatching { copyRefusal { throw e } }.exceptionOrNull()!!.message)
+            } finally {
+                VaultCrypto.beforeDecode = {}
+                VaultCrypto.beforeEncode = {}
+            }
+            assertEquals(paso, 2, c.registry.vaults.value.size)
         }
     }
 

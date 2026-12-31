@@ -933,6 +933,126 @@ class AutoBackupTest {
         assertEquals(own, target.files.keys.toSet())
     }
 
+    /**
+     * 3.0, task 3.3 (R88, T3): from the moment the copy is in its folder, a failure outside the rotation never says that there is
+     * none: it is on the list, with its time (or A6 would never delete it), and what is said is that the old ones stay.
+     */
+    @Test fun conLaCopiaEscritaNuncaDiceQueNoHay() = runTest {
+        val fallos = listOf(OutOfMemoryError("test"), IllegalStateException("test"), StackOverflowError("test"), CancellationException("test"))
+        for (fallo in fallos) for (caso in listOf("normal", "A6", "A6, request saved")) {
+            val que = "$fallo, $caso"
+            clock = 1_793_008_800_000L
+            results.clear()
+            errors.clear()
+            copies = emptyList()
+            request = BackupTargetSettings(FOLDER, 5, BackupSchedule.ON_CHANGE)
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget()
+            var own = emptySet<String>()
+            var falla = false
+            val a = auto(s, target, keep = {
+                // The first reading of Ajustes with the new copy already in the folder.
+                if (falla && target.files.keys.any { name.matches(it) && it !in own }) {
+                    falla = false
+                    throw fallo
+                }
+                5
+            })
+            own = threeCopies(s, target)
+            clock += 60_000
+            when (caso) {
+                "normal" -> {
+                    falla = true
+                    s.upsert(note("x"))
+                    settle()
+                }
+                "A6" -> {
+                    falla = true
+                    a.replaceOldCopies()
+                }
+                else -> {
+                    s.lock()
+                    runCurrent()
+                    a.replaceOldCopies()
+                    falla = true
+                    s.unlock(master.toCharArray())
+                    runCurrent()
+                }
+            }
+            assertFalse("$que: reached", falla)
+            val r = results.last()
+            assertEquals(que, if (caso == "A6") AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY else AUTO_BACKUP_OLD_NOT_DELETED, r.error)
+            assertEquals(que, clock, r.writtenAt)
+            assertFalse(que, r.replaced)
+            assertEquals(que, own.size + 1, target.files.size)
+            assertEquals("$que: every one on the list", target.list(AUTO_BACKUP_PREFIX).map { it.id }.toSet(), copies.toSet())
+            assertEquals(que, caso == "A6, request saved", replaceFlag)
+            // So A6 deletes it later, with the others.
+            clock += 60_000
+            assertNull(que, a.replaceOldCopies().error)
+            assertEquals(que, 1, target.files.size)
+        }
+    }
+
+    /** The same with Ajustes unreadable for the rest of that copy: what was read before it is what the list grows from. */
+    @Test fun sinPoderLeerLosAjustesLaCopiaEscritaSeApunta() = runTest {
+        for (fallo in listOf(OutOfMemoryError("test"), IllegalStateException("test"))) {
+            clock = 1_793_008_800_000L
+            results.clear()
+            copies = emptyList()
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget()
+            var own = emptySet<String>()
+            var falla = false
+            val a = auto(s, target, keep = { if (falla && target.files.keys.any { name.matches(it) && it !in own }) throw fallo else 5 })
+            own = threeCopies(s, target)
+            clock += 60_000
+            falla = true
+            a.replaceOldCopies()
+            falla = false
+            assertEquals("$fallo: it promises nothing", AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY, results.last().error)
+            assertEquals("$fallo", clock, results.last().writtenAt)
+            assertEquals("$fallo", target.list(AUTO_BACKUP_PREFIX).map { it.id }.toSet(), copies.toSet())
+            assertEquals("$fallo", 4, copies.size)
+        }
+    }
+
+    /** With the master changed, or the vault replaced, while it was written: as without the failure. */
+    @Test fun conLaCopiaEscritaDeLaMaestraDeAntesOLaBovedaDeAntesComoHoy() = runTest {
+        for (importa in listOf(false, true)) {
+            clock = 1_793_008_800_000L
+            results.clear()
+            errors.clear()
+            copies = emptyList()
+            val s = opened(store(tmp.newFolder()))
+            val export = s.exportText()!!
+            val target = MemoryTarget()
+            var own = emptySet<String>()
+            var falla = false
+            val a = auto(s, target, keep = { if (falla && target.files.keys.any { name.matches(it) && it !in own }) throw OutOfMemoryError("test") else 5 })
+            own = threeCopies(s, target)
+            val listadas = copies
+            clock += 60_000
+            target.failDelete = IOException("no")
+            target.onWrite = {
+                kotlinx.coroutines.runBlocking { if (importa) s.importReplace(export, master.toCharArray()) else s.changeMaster("otra-maestra-de-prueba".toCharArray()) }
+            }
+            falla = true
+            a.requestOne(folder)
+            settle()
+            falla = false
+            val r = results.first { it.writtenAt == clock || it.writtenAt == null }
+            assertNull("$importa", r.error)
+            assertEquals("$importa", clock, r.writtenAt)
+            if (importa) {
+                assertNull("of the vault of before: never listed", r.copies)
+                assertEquals(listadas, copies)
+            } else {
+                assertEquals("under the password of before: listed", 4, copies.size)
+            }
+        }
+    }
+
     /** 3.0, task 3.2: with the copy already made, no memory while the old ones go is as a folder that refuses: never «no copy». */
     @Test fun sinMemoriaAlBorrarLasViejasLaCopiaNuevaEstaHecha() = runTest {
         for (alListar in listOf(false, true)) {

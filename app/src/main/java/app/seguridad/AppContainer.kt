@@ -13,6 +13,8 @@ import app.seguridad.vault.VAULT_FAILED
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KDF_NO_MEMORY_NOW
 import app.seguridad.nucleo.Sabido
+import app.seguridad.nucleo.esInterno
+import app.seguridad.nucleo.textoDeInterno
 import app.seguridad.vault.copyFailureText
 import app.seguridad.vault.masterUnlockErrorText
 import app.seguridad.core.Notice
@@ -780,10 +782,14 @@ class AppContainer(
     /**
      * R88, C3: what [e] says of an import as a new vault whose file is there, or may be ([escrita]): that, and never to try again,
      * which would make another one. A [CryptoFailure] has its own text; a cancellation, or an [Error] that is not of memory, as it is.
+     * 3.0, task 3.3: if the core failed, behind [textoDeInterno]; also when it was the save after the import (its name), whose «no
+     * se ha cambiado nada» is only of that save.
      */
     private fun loQueSeSabe(e: Throwable, escrita: Escrito): Throwable = when {
+        escrita != Escrito.NO && (e.esInterno() || e is CryptoFailure && e.message == textoDeInterno(Sabido.NADA_CAMBIADO)) ->
+            CryptoFailure(textoDeInterno(escrita.sabido))
         escrita == Escrito.NO || e is CryptoFailure || e is CancellationException || (e !is Exception && e !is OutOfMemoryError) -> e
-        else -> CryptoFailure((if (escrita == Escrito.SI) Sabido.GUARDADO else Sabido.NO_SE_SABE).frase)
+        else -> CryptoFailure(escrita.sabido.frase)
     }
 
     /**

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.vault
 
+import app.seguridad.nucleo.textoDeInterno
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.nucleo.Sabido
 import app.seguridad.tools.ForbiddenWords
@@ -90,6 +91,19 @@ class ErrorTextsTest {
         }
         assertEquals("x", storeSaveErrorText(CryptoFailure(VAULT_NO_MEMORY), fallback = "x"))
         assertEquals("x", storeSaveErrorText(CryptoFailure(), fallback = "x"))
+    }
+
+    /** 3.0, task 3.3: what a save says if the core fails gets to the screens whole; what only an import knows is not a save's. */
+    @Test fun elTextoDeUnFalloInternoLlegaEnteroALaPantalla() {
+        for (s in listOf(Sabido.NADA_CAMBIADO, Sabido.GUARDADO, Sabido.NO_SE_SABE)) {
+            val t = textoDeInterno(s)
+            assertEquals(t, storeSaveErrorText(CryptoFailure(t), fallback = "x"))
+            assertEquals("only of a CryptoFailure", "x", storeSaveErrorText(IllegalStateException(t), fallback = "x"))
+            assertEquals(t, saveFailureMessage(Result.failure(CryptoFailure(t))))
+            assertEquals(t, copyFailureText(CryptoFailure(t)))
+            assertEquals(t, emptyList<String>(), ForbiddenWords.problems(t))
+        }
+        assertEquals("x", storeSaveErrorText(CryptoFailure(textoDeInterno(Sabido.COPIA_HECHA_SIN_IMPORTAR)), fallback = "x"))
     }
 
     /** RT-25, part a: the text of the list out of memory, word for word (ruling of round 2 of the fixes of the attack). */

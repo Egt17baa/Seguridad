@@ -585,6 +585,16 @@ class ImportStateTest {
         assertNull(s.takeRemovable())
     }
 
+    /** 3.0, task 3.3: the text of a failure of the core gets to the screen whole. */
+    @Test fun unFalloInternoAcabaConSuTextoEntero() {
+        for (sabido in app.seguridad.nucleo.Sabido.entries) {
+            val (s, run) = saving()
+            val texto = app.seguridad.nucleo.textoDeInterno(sabido)
+            s.onOutcome(run, ImportOutcome.SaveFailed("copia.sgbak", texto), inAutoFolder = true)
+            assertEquals(ImportStep.Ended(texto), s.step)
+        }
+    }
+
     @Test fun anOutcomeAfterAWipeIsDropped() {
         val (s, run) = saving()
         s.vaultStateIs(unlocked = false)

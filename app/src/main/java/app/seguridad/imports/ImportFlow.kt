@@ -4,6 +4,7 @@ package app.seguridad.imports
 
 import app.seguridad.crypto.CryptoFailure
 import app.seguridad.nucleo.Sabido
+import app.seguridad.nucleo.textoDeInterno
 import app.seguridad.vault.CopyResult
 import kotlinx.coroutines.CancellationException
 
@@ -20,8 +21,8 @@ sealed interface ImportOutcome {
 
     /**
      * The copy was made ([where]), but saving the import threw. That is almost always a full disk, with nothing saved;
-     * see [ImportFlow]. [message] is the fixed [IMPORT_SAVE_FAILED], never what the exception said, or one of the store's three
-     * fixed texts of running out of memory (3.0, task 3.2).
+     * see [ImportFlow]. [message] is the fixed [IMPORT_SAVE_FAILED], never what the exception said, or what the store
+     * says without memory or if the core fails ([LO_QUE_DICE_EL_ALMACEN]; 3.0, tasks 3.2 and 3.3).
      */
     data class SaveFailed(val where: String, val message: String = IMPORT_SAVE_FAILED) : ImportOutcome
 }
@@ -57,7 +58,7 @@ class ImportFlow(val copy: suspend () -> CopyResult, val apply: suspend () -> Ap
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val fijo = e.message?.takeIf { e is CryptoFailure && it in SIN_MEMORIA_AL_GUARDAR }
+            val fijo = if (e is CryptoFailure) LO_QUE_DICE_EL_ALMACEN[e.message] else null
             return if (fijo != null) ImportOutcome.SaveFailed(where, fijo) else ImportOutcome.SaveFailed(where) // Never what the exception said.
         }
         return when (val r = applied) {
@@ -67,5 +68,12 @@ class ImportFlow(val copy: suspend () -> CopyResult, val apply: suspend () -> Ap
     }
 }
 
-/** 3.0, task 3.2: what [app.seguridad.vault.VaultStore.applyImport] says without memory: nothing written, saved, or not known. */
-private val SIN_MEMORIA_AL_GUARDAR = setOf(IMPORT_NO_MEMORY, Sabido.GUARDADO.frase, Sabido.NO_SE_SABE.frase)
+/**
+ * What [app.seguridad.vault.VaultStore.applyImport] says (nothing written, saved, or not known), and what is said here: without
+ * memory (3.0, task 3.2) and if the core fails (task 3.3), the same; but with nothing written, that the copy before importing is
+ * made, which only this flow knows: [ImportFlow.confirm] gets to the save only with a [CopyResult.Saved].
+ */
+private val LO_QUE_DICE_EL_ALMACEN: Map<String?, String> =
+    listOf(
+        IMPORT_NO_MEMORY, Sabido.GUARDADO.frase, Sabido.NO_SE_SABE.frase, textoDeInterno(Sabido.GUARDADO), textoDeInterno(Sabido.NO_SE_SABE),
+    ).associateWith { it } + (textoDeInterno(Sabido.NADA_CAMBIADO) to textoDeInterno(Sabido.COPIA_HECHA_SIN_IMPORTAR))
