@@ -1760,6 +1760,28 @@ class PlatformSourcesTest {
     }
 
     /**
+     * 3.3 bis (R84, R85): [app.seguridad.android.SafBackupTarget] never gives as whole a list the provider says it is not: any
+     * of the three notices throws, in `list` and in `delete`, which also throws when it does not see the id. Only the names,
+     * to write the copy, are taken as they come.
+     */
+    @Test fun laListaDeLaCarpetaMiraLosTresAvisosYBorrarLaUsa() {
+        val c = code("android/SafBackupTarget.kt")
+        assertTrue(c, "override fun list(prefix: String): List<BackupEntry> = children(whole = true).filter { it.name.startsWith(prefix) }" in c)
+        assertTrue(c, "override fun nombres(prefix: String): Set<String> = children(whole = false)" in c)
+        val delete = c.substringAfter("override fun delete(id: String) {").substringBefore("\n    }\n")
+        val visto = delete.indexOf("if (children(whole = true).none { it.id == id }) throw IOException()")
+        assertTrue(delete, visto >= 0 && delete.indexOf("DocumentsContract.deleteDocument(") > visto)
+        assertTrue(c, "if (whole && c.extras.saysNotWhole()) throw IOException()" in c)
+        val avisos = c.substringAfter("private fun Bundle?.saysNotWhole(): Boolean =").substringBefore("\n\n").filterNot { it.isWhitespace() }
+        assertEquals(
+            "this!=null&&(getBoolean(DocumentsContract.EXTRA_LOADING)||containsKey(DocumentsContract.EXTRA_ERROR)||containsKey(DocumentsContract.EXTRA_INFO))",
+            avisos,
+        )
+        // Only the name of the copy comes from [nombres]: nothing is deleted nor forgotten with it.
+        assertEquals(1, Regex("""\.nombres\(""").findAll(code("vault/AutoBackup.kt")).count())
+    }
+
+    /**
      * 3.0, the round of the branch review of part 1 (RBB-1 and RBB-4; R14-17 and R14-19): the view models that call the core
      * catch any failure, in this order, with fixed texts: one out of `viewModelScope.launch` closes the app. The name of
      * the exception's code never reaches the screen, and a failure inside the core does not blame the connection.

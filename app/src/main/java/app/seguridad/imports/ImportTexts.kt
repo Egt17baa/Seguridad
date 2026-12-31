@@ -434,8 +434,10 @@ const val IMPORT_REMOVE_EXPLAIN =
         "otras apps, y no garantiza que el almacenamiento lo borre físicamente."
 const val IMPORT_REMOVE_DECLINE = "No, déjalo"
 const val IMPORT_REMOVING = "Borrando el archivo…"
+/** 3.3 bis (R84, §7): whether the file went cannot be checked (Android takes the permission back), so it is not said. */
 const val IMPORT_REMOVED =
-    "Archivo borrado. Mira si queda alguna copia en la nube, en la papelera o en otras apps."
+    "La app donde está el archivo no ha dado error al borrarlo. Compruébalo allí, y mira si queda alguna copia en la nube, " +
+        "en la papelera o en otras apps."
 const val IMPORT_REMOVE_FAILED =
     "No se pudo borrar el archivo. Bórralo a mano desde la app donde lo guardaste, y mira también la papelera y la nube."
 const val IMPORT_REMOVE_UNSUPPORTED =

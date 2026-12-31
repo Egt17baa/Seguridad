@@ -5,6 +5,7 @@ package app.seguridad.android
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import androidx.core.net.toUri
@@ -103,20 +104,23 @@ class SafBackupTarget(private val resolver: ContentResolver, private val tree: U
         }
     }
 
-    override fun list(prefix: String): List<BackupEntry> = children().filter { it.name.startsWith(prefix) }
+    override fun list(prefix: String): List<BackupEntry> = children(whole = true).filter { it.name.startsWith(prefix) }
+
+    override fun nombres(prefix: String): Set<String> = children(whole = false).map { it.name }.filterTo(HashSet()) { it.startsWith(prefix) }
 
     /** Only a document in the folder ([children]): an id from the settings never reaches anything else. */
     override fun delete(id: String) {
-        if (children().none { it.id == id }) return
+        if (children(whole = true).none { it.id == id }) throw IOException()
         saf {
             if (!DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, id))) throw IOException()
         }
     }
 
-    /** Each file in the folder, with its document id. */
-    private fun children(): List<BackupEntry> = saf {
+    /** Each file in the folder, with its document id. With [whole], IOException if the provider says they are not all ([saysNotWhole]). */
+    private fun children(whole: Boolean): List<BackupEntry> = saf {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId())
         resolver.query(uri, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+            if (whole && c.extras.saysNotWhole()) throw IOException()
             buildList {
                 while (c.moveToNext()) {
                     val id = c.getString(0) ?: continue
@@ -126,6 +130,13 @@ class SafBackupTarget(private val resolver: ContentResolver, private val tree: U
             }
         } ?: throw FileNotFoundException() // The provider no longer knows the folder.
     }
+
+    /**
+     * 3.3 bis (R84, R85): the notices of a provider that shows a folder from its cache, or only part of it. A folder that the
+     * phone's own provider cannot read comes empty and with none of them: that one, [app.seguridad.vault.AutoBackup] tells.
+     */
+    private fun Bundle?.saysNotWhole(): Boolean = this != null &&
+        (getBoolean(DocumentsContract.EXTRA_LOADING) || containsKey(DocumentsContract.EXTRA_ERROR) || containsKey(DocumentsContract.EXTRA_INFO))
 
     private inline fun <T> saf(block: () -> T): T = try {
         block()

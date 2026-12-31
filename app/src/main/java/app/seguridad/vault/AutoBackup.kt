@@ -21,6 +21,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,10 +61,16 @@ interface BackupTarget {
      */
     suspend fun create(name: String): BackupFile
 
-    /** The files in the folder whose names start with [prefix]. */
+    /**
+     * The files in the folder whose names start with [prefix]; IOException if the folder says that it does not show them all. A
+     * list with no such notice may still be short: [AutoBackup] only trusts one that brings a file known to be there.
+     */
     fun list(prefix: String): List<BackupEntry>
 
-    /** Deletes the file whose [BackupEntry.id] is [id]; nothing if there is none. */
+    /** The names starting with [prefix] that are seen, all or not: only to give a new copy a free one, never to tell what is gone. */
+    fun nombres(prefix: String): Set<String> = list(prefix).mapTo(HashSet()) { it.name }
+
+    /** Asks to delete the file whose [BackupEntry.id] is [id]; IOException if it is not seen. Only a later [list] tells that it went. */
     fun delete(id: String)
 }
 
@@ -134,6 +141,10 @@ private val TEMP_STAMP = Regex("seguridad-(?:auto-|antes-de-importar-|antes-de-2
 /** 2.1.2, R-16: a temporary copy begun longer ago than this is a leftover; a newer one may be another vault's, being written. */
 private const val STALE_TEMP_MS = 24L * 60 * 60 * 1000
 
+/** 3.3 bis (R84): how many times a list that is not to be trusted is asked for, and the wait between one and the next. */
+private const val LIST_TRIES = 3
+private const val LIST_RETRY_MS = 2_000L
+
 /**
  * What [AUTO_BACKUP_PREFIX], [IMPORT_COPY_PREFIX] and [UPGRADE_COPY_PREFIX] start with: the rotation lists the folder once
  * for all.
@@ -184,7 +195,8 @@ const val AUTO_BACKUP_TEMP_LEFT = "$AUTO_BACKUP_TEMP_LEFT_NO_RETRY Se volverá a
 const val AUTO_BACKUP_REPLACED =
     "Se hizo una copia nueva y se borraron las copias automáticas y las de antes de importar " +
         "hechas antes del cambio de contraseña: las que la app tenía apuntadas en esta carpeta. " +
-        "Las que se hayan copiado a otro sitio (otra carpeta, la nube o su papelera) no se borran."
+        "Las que hayas cambiado de nombre, copiado a otro sitio (otra carpeta o la nube) o mandado a la papelera " +
+        "pueden seguir ahí."
 
 /**
  * 2.0, task 8: [AUTO_BACKUP_REPLACED] when the vault has several folders for its copies: each one deleted only the copies
@@ -193,7 +205,8 @@ const val AUTO_BACKUP_REPLACED =
 const val AUTO_BACKUP_REPLACED_SEVERAL =
     "Se hizo una copia nueva en cada carpeta y se borraron las copias automáticas y las de antes de importar " +
         "hechas antes del cambio de contraseña: las que la app tenía apuntadas en cada carpeta. " +
-        "Las que se hayan copiado a otro sitio (otra carpeta, la nube o su papelera) no se borran."
+        "Las que hayas cambiado de nombre, copiado a otro sitio (otra carpeta o la nube) o mandado a la papelera " +
+        "pueden seguir ahí."
 
 /**
  * COPIAS-2: added to [AUTO_BACKUP_REPLACED] when [n] files with a copy's name, not on the app's list, are left in the folder
@@ -837,7 +850,7 @@ class AutoBackup(
             // at once; if the folder refuses, it goes to this target's import copies (which A6 deletes and the rotation
             // never touches), and to the A6 dialog open now.
             if (store.masterChanges != master) {
-                if (!removed(target, written, prefix)) {
+                if (!removed(target, written)) {
                     keepOld(uri, written.id)
                     try {
                         // Under the password of before: it also joins an A6 request saved for this folder (review m-1).
@@ -936,12 +949,15 @@ class AutoBackup(
         // 3.0, task 3.3 (R88, T3): once [copyTo] gives the copy, no failure says that there is none.
         var enCurso: EnCurso? = null
         pending -= uri
-        // Only for what was already told: its lists may be of a vault an import is replacing right now, so none is written (R89-4).
+        // Only for what was already told and for whether to tell ([nothingToRotate]): its lists may be of a vault an import is
+        // replacing right now, so none is written (R89-4).
         val antes = target(uri) ?: return null
+        // The last reading of the target: [antes], then the one after the copy.
+        var ultimo = antes
 
         /**
          * What is said of the copy [written] if something fails after it, whatever it is: it is added to the list, with its time, and
-         * the old ones stay. It never touches the folder again (R89, B-1).
+         * the old ones stay. It never touches the folder again (R89, B-1). With no copy too many and no A6, there is nothing to tell.
          */
         fun trasEscribirla(c: EnCurso, written: BackupEntry): AutoBackupResult {
             if (store.generation != c.generation) return stale(uri, c.at, c.generation, replaceAll)
@@ -949,8 +965,9 @@ class AutoBackup(
                 return oldPasswordLeft(uri, c, written, replace).also { leftOld = written.id }
             }
             checked = written.id
+            val error = if (replace == null && ultimo.nothingToRotate()) null else AUTO_BACKUP_OLD_NOT_DELETED
             return AutoBackupResult(
-                uri, c.at, AUTO_BACKUP_OLD_NOT_DELETED, listOf(written.id), generation = c.generation, replaceTargets = replace?.targets,
+                uri, c.at, error, listOf(written.id), generation = c.generation, replaceTargets = replace?.targets,
                 newRequest = replace?.newRequest == true, mark = c.mark, request = replace?.request, addsCopies = true,
             )
         }
@@ -982,6 +999,7 @@ class AutoBackup(
                 oldPassword(uri, copia, written, replace).also { if (it.copies != null) leftOld = written.id }
             } else {
                 val leido = target(uri)
+                if (leido != null) ultimo = leido
                 val owned = leido?.copies.orEmpty()
                 // A request without targets (saved before 1.3.0): every listed copy but the new one, as before (M4).
                 // It is an inherited request ([LEGACY_A6_REQUEST]), so since row 17 it always ends with [a6StaleText],
@@ -991,9 +1009,17 @@ class AutoBackup(
                 val rotation = try {
                     rotate(uri, folder, owned, written, targets, generation)
                 } catch (e: Throwable) {
+                    // The rotation waits for a list: this class's scope cancelled meanwhile ends it here.
+                    if (e is CancellationException) currentCoroutineContext().ensureActive()
                     if (!e.esDeLaCarpeta()) throw e
-                    // The copy is there all the same; nothing was deleted for sure, so every target is still one.
-                    Rotation(AUTO_BACKUP_OLD_NOT_DELETED, owned + written.id, 0, targets, replaceDone = false, importsLeft = null)
+                    if (store.generation != generation) {
+                        Rotation(null, null, 0)
+                    } else {
+                        // The copy is there all the same; nothing was deleted for sure, so every copy stays listed and every target
+                        // is still one. Told only for A6 or with a copy too many (R89, T-4).
+                        val error = if (replace == null && ultimo.nothingToRotate()) null else AUTO_BACKUP_OLD_NOT_DELETED
+                        Rotation(error, (owned.filter { it != written.id } + written.id).distinct(), 0, targets, replaceDone = false, importsLeft = null)
+                    }
                 }
                 if (rotation.mine == null) {
                     stale(uri, at, generation, replaceAll)
@@ -1107,8 +1133,8 @@ class AutoBackup(
      * [AUTO_BACKUP_OLD_NOT_DELETED] (true: the copy was made, the old ones not deleted) and its request stays. No setting
      * gets a new field.
      */
-    private fun oldPassword(uri: String, c: EnCurso, written: BackupEntry, replace: Replace?): AutoBackupResult {
-        if (removed(c.folder, written, AUTO_BACKUP_PREFIX)) {
+    private suspend fun oldPassword(uri: String, c: EnCurso, written: BackupEntry, replace: Replace?): AutoBackupResult {
+        if (removed(c.folder, written)) {
             c.written = null // First of all (R89-6): it is gone, so whatever fails now never lists it.
             defer(uri)
             val failed = if (replace != null) AUTO_BACKUP_FAILED else null
@@ -1132,27 +1158,64 @@ class AutoBackup(
     }
 
     /**
-     * C-2: deletes [written] from [folder]; true only if it is no longer listed there (a provider that says nothing is
-     * checked). Review m-2: if the delete went through but the listing then throws, it is counted as not deleted, on
-     * purpose: the copy is then listed and in the A6 lists, and A6 (or the rotation) tries it again, while an id already
-     * gone is just forgotten by the next rotation. Never the other way round, which could leave a copy of before unlisted.
+     * C-2: deletes [written] from [folder]; true only if a list to be trusted, asked for after the delete, no longer brings
+     * it, whatever the delete says. 3.3 bis (R85): that list has to bring another of the files there were before, if there
+     * was any (a folder that cannot be read comes empty, with no notice). Review m-2: if no such list comes, it is counted as
+     * not deleted, on purpose: the copy is then listed and in the A6 lists, and A6 (or the rotation) tries it again, while an
+     * id already gone is just forgotten by the next rotation. Never the other way round, which could leave a copy of before
+     * unlisted.
      * Final review of 2.1.2, A-3: false too when [written] was never listed in the folder before the delete (a provider
-     * that keeps the copy outside the tree, which V-1 lets through: [documentOfTree]); its delete by id does nothing there,
-     * so «not listed» after it would not mean deleted. Such a copy still goes into `copies`, the A6 lists and the dialog;
-     * but the next rotation (or A6) forgets it like any id that is no longer listed ([rotate]: `others` keeps only the
-     * ids listed), so A6 can finish without having deleted it. The limit of a provider that keeps the copy outside the
-     * folder (director, A-3); the behaviour does not change.
+     * that keeps the copy outside the tree, which V-1 lets through: [documentOfTree]): «not listed» after it would not mean
+     * deleted. Such a copy still goes into `copies`, the A6 lists and the dialog. 3.3 bis: while the provider keeps the copies
+     * outside, the one just written is not seen either, so no list is to be trusted ([rotate]): nothing is forgotten and A6
+     * does not end. The limit: if it shows the later ones and not this one, a list to be trusted does not bring it, and it is
+     * forgotten as gone.
      */
-    private fun removed(folder: BackupTarget, written: BackupEntry, prefix: String): Boolean {
+    private suspend fun removed(folder: BackupTarget, written: BackupEntry): Boolean {
         return try {
-            if (folder.list(prefix).none { it.id == written.id }) return false
-            folder.delete(written.id)
-            folder.list(prefix).none { it.id == written.id }
+            val before = folder.list(COPIES_PREFIX).mapTo(HashSet()) { it.id }
+            if (!before.remove(written.id)) return false
+            try {
+                folder.delete(written.id)
+            } catch (e: Throwable) {
+                if (!e.esDeLaCarpeta()) throw e // The list of after decides.
+            }
+            val after = trustedList(folder) { l -> before.isEmpty() || l.any { it.id in before } }
+            after != null && after.none { it.id == written.id }
         } catch (e: Throwable) {
+            if (e is CancellationException) currentCoroutineContext().ensureActive()
             if (!e.esDeLaCarpeta()) throw e
             false
         }
     }
+
+    /**
+     * 3.3 bis (R84, R85): what the folder shows of the app's copies, once it says that it is all and it brings the [witness], a
+     * file known to be there; null if it does not after [LIST_TRIES] times, [LIST_RETRY_MS] apart: then nothing can be told of
+     * what it does not bring. The vault's mutex is not held meanwhile, so an import may come in between: the caller looks at
+     * [VaultStore.generation] again. Any other failure than an IOException is not asked again and goes out.
+     */
+    private suspend fun trustedList(folder: BackupTarget, witness: (List<BackupEntry>) -> Boolean): List<BackupEntry>? {
+        repeat(LIST_TRIES) { n ->
+            if (n > 0) delay(LIST_RETRY_MS)
+            try {
+                val seen = folder.list(COPIES_PREFIX)
+                if (witness(seen)) return seen
+            } catch (e: IOException) {
+                // Not whole, or not there now: asked again.
+            }
+        }
+        return null
+    }
+
+    /** How many copies this target keeps. */
+    private fun BackupTargetSettings.keepN(): Int = keep.takeIf { it in AUTO_BACKUP_KEEP_CHOICES } ?: AUTO_BACKUP_KEEP_DEFAULT
+
+    /**
+     * R89 (T-4): with one more copy there is none too many, by the list of this reading. Only for whether a failure is worth a
+     * notice when no list of the folder is to be trusted: nothing is listed nor deleted by it.
+     */
+    private fun BackupTargetSettings.nothingToRotate(): Boolean = copies.size < keepN()
 
     /**
      * C-2: the copies under a master password of before that a folder refused to delete, by target: every later A6 request
@@ -1223,7 +1286,8 @@ class AutoBackup(
         defer: Boolean = true,
         export: suspend (OutputStream) -> Boolean = store::exportBackup,
     ): BackupEntry? {
-        val name = freeName(folder.list(prefix).mapTo(HashSet()) { it.name }, now, prefix)
+        // The names seen, whole or not: a copy is always written, whatever the folder shows (R84).
+        val name = freeName(folder.nombres(prefix), now, prefix)
         val temp = folder.create(name + TEMP_SUFFIX)
         if (temp.canRename) {
             if (!fill(uri, temp, defer, export)) return null
@@ -1294,17 +1358,20 @@ class AutoBackup(
      * stay until deleted by hand; with [targets] they are counted ([Rotation.unlistedLeft]). Before each deletion it
      * checks that the vault is still the one of [generation]: if an import replaced it meanwhile, it stops and lists
      * nothing (CADENAS-3).
+     *
+     * 3.3 bis (R84, R85): a copy is gone only if a list to be trusted ([trustedList], with [newest] as its witness, by id) no
+     * longer brings it. Nothing is deleted without one, and after deleting another is asked for: that one decides what went,
+     * whatever each delete said. Without one, before or after, it throws IOException: nothing is given as deleted.
      */
-    private fun rotate(uri: String, folder: BackupTarget, owned: List<String>, newest: BackupEntry, targets: List<String>?, generation: Long): Rotation {
-        val present = folder.list(COPIES_PREFIX)
-        val ids = present.mapTo(HashSet()) { it.id }
-        val keepN = target(uri)?.keep?.takeIf { it in AUTO_BACKUP_KEEP_CHOICES } ?: AUTO_BACKUP_KEEP_DEFAULT
-        // The one just written always stays; a copy already gone is forgotten.
-        val others = owned.filter { it in ids && it != newest.id }.distinct()
+    private suspend fun rotate(uri: String, folder: BackupTarget, owned: List<String>, newest: BackupEntry, targets: List<String>?, generation: Long): Rotation {
+        val witness = { l: List<BackupEntry> -> l.any { it.id == newest.id } }
+        val before = trustedList(folder, witness) ?: throw IOException()
+        val seen = before.mapTo(HashSet()) { it.id }
+        val keepN = target(uri)?.keepN() ?: AUTO_BACKUP_KEEP_DEFAULT
+        // The one just written always stays.
+        val others = owned.filter { it != newest.id }.distinct()
         val doomed = targets?.toHashSet() ?: emptySet()
-        val old = others.filter { it in doomed }
-        val rest = others.filter { it !in doomed }
-        val surplus = rest.dropLast(keepN - 1)
+        val surplus = others.filter { it in seen && it !in doomed }.dropLast(keepN - 1)
         // 2.1.2, R-16: several vaults may copy to one folder, and a temporary copy's name does not say whose it is. Only
         // this copy's own (its rename and its discard both failed) or one whose name says it was begun more than
         // [STALE_TEMP_MS] away from now (before, or after: a clock set back since) is deleted: a nearer one may be another
@@ -1314,61 +1381,63 @@ class AutoBackup(
         // was never written by the app: never deleted, and never holding a request up (round I-1).
         // Final review, B1-4: with no other vault in this folder, a fresh one is this vault's own (a cut copy): it goes too.
         val at = now()
-        val temps = present.filter {
-            TEMP_NAME.matches(it.name) || IMPORT_TEMP_NAME.matches(it.name) || UPGRADE_TEMP_NAME.matches(it.name)
-        }
         val shared = try {
             folderShared(uri)
         } catch (e: Exception) {
             true // Not known: the safe side.
         }
-        val leftovers = ArrayList<String>()
-        var freshTemps = false
-        for (temp in temps) {
-            val age = tempAge(temp.name, at)
-            when {
-                temp.name == newest.name + TEMP_SUFFIX -> leftovers += temp.id
-                age == null -> Unit
-                age > STALE_TEMP_MS || !shared -> leftovers += temp.id
-                else -> freshTemps = true
+        // The temporary copies of [list] to delete, and whether a nearer one is there.
+        fun temps(list: List<BackupEntry>): Pair<List<String>, Boolean> {
+            val leftovers = ArrayList<String>()
+            var fresh = false
+            for (temp in list) {
+                if (!TEMP_NAME.matches(temp.name) && !IMPORT_TEMP_NAME.matches(temp.name) && !UPGRADE_TEMP_NAME.matches(temp.name)) continue
+                val age = tempAge(temp.name, at)
+                when {
+                    temp.name == newest.name + TEMP_SUFFIX -> leftovers += temp.id
+                    age == null -> Unit
+                    age > STALE_TEMP_MS || !shared -> leftovers += temp.id
+                    else -> fresh = true
+                }
             }
+            return leftovers to fresh
         }
         // Import copies: never rotated, only deleted as targets of a replacement (A6), by id from their own list.
-        val listedImports = target(uri)?.importCopies.orEmpty()
-        val imports = listedImports.filter { it in ids && it != newest.id }.distinct()
-        val oldImports = imports.filter { it in doomed }
-        val notDeleted = HashSet<String>()
-        var failed = false
-        var leftoverFailed = false
-        for (id in old + oldImports + surplus + leftovers) {
+        val imports = target(uri)?.importCopies.orEmpty().filter { it != newest.id }.distinct()
+        val old = (others + imports).distinct().filter { it in doomed }
+        val toDelete = (old.filter { it in seen } + surplus + temps(before).first).distinct()
+        for (id in toDelete) {
             if (store.generation != generation) return Rotation(null, null, 0)
             try {
                 folder.delete(id)
             } catch (e: Throwable) {
-                if (!e.esDeLaCarpeta()) throw e
-                failed = true
-                if (id in leftovers) leftoverFailed = true else notDeleted += id // Still ours: tried again next time.
+                if (!e.esDeLaCarpeta()) throw e // The list of after says what is left.
             }
         }
-        val leftoverLeft = leftoverFailed || targets != null && freshTemps
+        // From here on, only what the last list brings counts: what it brings is still ours, and tried again next time.
+        val last = if (toDelete.isEmpty()) before else trustedList(folder, witness)
         if (store.generation != generation) return Rotation(null, null, 0)
-        val kept = rest.takeLast(keepN - 1).toHashSet()
-        val mine = others.filter { it in notDeleted || it in kept } + newest.id
-        val importsLeft = imports.filter { it !in doomed || it in notDeleted }
-        if (targets == null) return Rotation(if (failed) AUTO_BACKUP_OLD_NOT_DELETED else null, mine, 0, importsLeft = importsLeft)
+        if (last == null) throw IOException()
+        val left = last.mapTo(HashSet()) { it.id }
+        val mine = others.filter { it in left } + newest.id
+        val importsLeft = imports.filter { it in left }
+        if (targets == null) {
+            return Rotation(if (toDelete.any { it in left }) AUTO_BACKUP_OLD_NOT_DELETED else null, mine, 0, importsLeft = importsLeft)
+        }
+        val (leftovers, freshTemps) = temps(last)
         val ownedIds = owned.toHashSet()
-        val importIds = listedImports.toHashSet()
-        val unlisted = present.count {
+        val importIds = imports.toHashSet()
+        val unlisted = last.count {
             it.id != newest.id &&
                 (COPY_NAME.matches(it.name) && it.id !in ownedIds || (IMPORT_COPY_NAME.matches(it.name) || UPGRADE_COPY_NAME.matches(it.name)) && it.id !in importIds)
         }
-        val targetsLeft = (old + oldImports).filter { it in notDeleted }
-        val done = targetsLeft.isEmpty() && !leftoverLeft
+        val targetsLeft = old.filter { it in left }
+        val done = targetsLeft.isEmpty() && leftovers.isEmpty() && !freshTemps
         // R-1 of the Abogado's final ruling: only a fresh temporary copy left (every target and every leftover tried went)
         // has its own text; anything else not deleted keeps the text of always. What is deleted does not change.
         val error = when {
             done -> null
-            targetsLeft.isEmpty() && !leftoverFailed -> AUTO_BACKUP_TEMP_LEFT
+            targetsLeft.isEmpty() && leftovers.isEmpty() -> AUTO_BACKUP_TEMP_LEFT
             else -> AUTO_BACKUP_OLD_NOT_DELETED
         }
         // m2 (CR re-review): a replacement is said by its targets and leftovers only. Once they are all gone it is a
@@ -1376,7 +1445,7 @@ class AutoBackup(
         // that one stays listed ([mine]) and the next rotation tries it again, as any normal copy.
         return Rotation(
             error, mine, unlisted, targetsLeft, replaceDone = done, importsLeft = importsLeft,
-            deleted = (old + oldImports).count { it !in notDeleted },
+            deleted = toDelete.count { it in doomed && it !in left },
         )
     }
 

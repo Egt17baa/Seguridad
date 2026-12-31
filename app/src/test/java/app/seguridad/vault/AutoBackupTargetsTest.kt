@@ -967,6 +967,7 @@ class AutoBackupTargetsTest {
         two.resetLists()
         two.failListFrom = 1 // The name of the copy is found; the listing of the rotation fails.
         s.unlock(masterA.toCharArray())
+        advanceTimeBy(4_001) // 3.3 bis: asked for three times, 2 s apart.
         runCurrent()
         assertNull(target("a", "content://dos").replaceDone)
         assertTrue(target("a", "content://dos").replacePending)

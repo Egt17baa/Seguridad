@@ -912,15 +912,20 @@ class InternoTest {
             val s = store().also { it.load(); it.create(maestra) }
             val carpeta = Carpeta()
             val c = Copias(backgroundScope, s, mapOf("a" to carpeta))
+            val yaEscrita = en == 2 || paso == "settings"
+            // 3.3 bis (R89, T-4): the notice is for when there is a copy too many, so as many as it keeps are already there.
+            if (yaEscrita) repeat(5) { unaCopia(c) }
+            c.dichos.clear()
             carpeta.falla = paso
             carpeta.en = en
             if (paso == "settings") carpeta.alAcabar = { c.noSeLee = true }
             unaCopia(c)
             val dicho = c.dichos.single()
-            if (en == 2 || paso == "settings") {
+            if (yaEscrita) {
                 assertEquals("$paso $en", AUTO_BACKUP_OLD_NOT_DELETED, dicho.error)
                 assertEquals("$paso $en", c.reloj, c.destinos.single().lastAt)
-                assertEquals("$paso $en", listOf(carpeta.archivos.keys.single()), c.destinos.single().copies)
+                assertEquals("$paso $en", 6, carpeta.archivos.size)
+                assertEquals("$paso $en", carpeta.archivos.keys.toList(), c.destinos.single().copies)
             } else {
                 assertEquals("$paso $en", AUTO_BACKUP_FAILED, dicho.error)
                 assertEquals("$paso $en", null, dicho.writtenAt)

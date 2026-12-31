@@ -89,8 +89,8 @@ class FinalLegalReviewTest {
             // R15 (1.4.0, Task 8): the import copies listed in the folder are replaced too.
             // 3.0, task 3.7 (R46): the app makes no copies before 2.0 or 3.0, so the text names none.
             "Se hizo una copia nueva y se borraron las copias automáticas y las de antes de importar " +
-                "hechas antes del cambio de contraseña: las que la app tenía apuntadas en esta carpeta. Las que se hayan " +
-                "copiado a otro sitio (otra carpeta, la nube o su papelera) no se borran.",
+                "hechas antes del cambio de contraseña: las que la app tenía apuntadas en esta carpeta. Las que hayas " +
+                "cambiado de nombre, copiado a otro sitio (otra carpeta o la nube) o mandado a la papelera pueden seguir ahí.",
             AUTO_BACKUP_REPLACED,
         )
         assertEquals(
