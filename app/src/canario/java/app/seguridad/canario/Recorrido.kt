@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.canario
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Debug
@@ -59,8 +58,7 @@ private const val LECTURAS_DE_MAS = 8
  * - Las líneas del resultado tienen números y nombres de aguja, nunca un dato. El volcado de Java y la copia de la bóveda se
  *   borran aquí mismo.
  */
-internal class Recorrido(private val actividad: Activity, private val avisa: (String) -> Unit, private val pinta: (String) -> Unit) {
-    private val app = actividad.application as SeguridadApp
+internal class Recorrido(private val app: SeguridadApp, private val avisa: (String) -> Unit, private val pinta: (String) -> Unit) {
     private val store = app.container.vault
     private val azar = SecureRandom()
     private val salida = mutableListOf<String>()
@@ -291,12 +289,12 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
     private suspend fun copiar() {
         val e = abierta().entries.first { it.id == ids[0] }
         // Que ha llegado se sabe por el aviso y la etiqueta. El texto no se lee: leerlo dejaría copias de la prueba.
-        val portapapeles = actividad.getSystemService(ClipboardManager::class.java)
+        val portapapeles = app.getSystemService(ClipboardManager::class.java)
         val llega = CountDownLatch(1)
         val aviso = ClipboardManager.OnPrimaryClipChangedListener { if (portapapeles.primaryClipDescription?.label.toString() == CLIP_LABEL) llega.countDown() }
         portapapeles.addPrimaryClipChangedListener(aviso)
         try {
-            enPrincipal { copySensitive(actividad, e.password) }
+            enPrincipal { copySensitive(app, e.password) }
             check(llega.await(TOPE_PORTAPAPELES_S, TimeUnit.SECONDS)) { "la contraseña no llega al portapapeles" }
         } finally {
             portapapeles.removePrimaryClipChangedListener(aviso)

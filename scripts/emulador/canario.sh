@@ -28,6 +28,20 @@ resultado="$trabajo/canario.txt"
 exige="agujas controles portapapeles contaminacion cobertura claves-java"
 informa="bloqueada java"
 
+# For a failure (CI #218): the window in front and whether the screen of the test is still its first one. Android gives the name of the window, and
+# the app writes how many times its screen was made. It decides nothing and never fails.
+quien_esta() {
+    local foco veces
+    foco="$(adb_ shell dumpsys window 2> /dev/null | tr -d '\r' | sed -n 's/.*mCurrentFocus=Window{[^ ]* u[0-9]* \(.*\)}.*/\1/p' | tail -n 1 | tr -cd 'A-Za-z0-9_.:/ ' | cut -c1-120)" || foco=""
+    veces="$(adb_ shell cat "$carpeta/canario.pantallas" 2> /dev/null | tr -d '\r')" || veces=""
+    case "$veces" in
+        1) veces="la pantalla de la prueba es la primera" ;;
+        [1-9] | [1-9][0-9]) veces="la pantalla de la prueba es otra: Android la ha creado $veces veces" ;;
+        *) veces="no se sabe cuántas veces ha creado Android la pantalla de la prueba" ;;
+    esac
+    echo "Ventana con el foco: ${foco:-ninguna, o no se lee}; $veces"
+}
+
 # One time: installs it, reads its result and judges it. `falla` ends only this one.
 una() {
     instala "$apk" "$paquete"
@@ -38,11 +52,14 @@ una() {
     # The result appears whole, when the walk ends, or not at all.
     fin=$((SECONDS + ${CANARIO_TOPE:-1200}))
     until [ "$(adb_ shell "[ -f $carpeta/canario.txt ] && echo si" | tr -d '\r')" = si ]; do
-        [ "$SECONDS" -lt "$fin" ] || falla "El recorrido no acaba en ${CANARIO_TOPE:-1200} s."
-        [ "$(pid_de "$paquete")" = "$pid" ] || falla "La app de prueba se ha cerrado a mitad del recorrido."
+        [ "$SECONDS" -lt "$fin" ] || falla "El recorrido no acaba en ${CANARIO_TOPE:-1200} s ($(quien_esta))."
+        [ "$(pid_de "$paquete")" = "$pid" ] || falla "La app de prueba se ha cerrado a mitad del recorrido ($(quien_esta))."
         sleep 5
     done
     adb_ exec-out cat "$carpeta/canario.txt" > "$resultado"
+    # Now: once it is uninstalled, its window is gone.
+    quien=""
+    if grep -q '^ERROR ' "$resultado"; then quien="$(quien_esta)"; fi
     # The result itself has to be in the list: an ls that fails would say that nothing is left.
     listado="$(adb_ shell "ls $carpeta" | tr -d '\r')" || falla "No se puede mirar qué ha dejado la app de prueba."
     grep -qx 'canario\.txt' <<< "$listado" || falla "No se puede mirar qué ha dejado la app de prueba."
@@ -54,7 +71,7 @@ una() {
     while IFS= read -r linea; do
         case "$linea" in
             FIN) ;;
-            "ERROR "*) falla "El recorrido no acaba: ${linea#ERROR }" ;;
+            "ERROR "*) falla "El recorrido no acaba: ${linea#ERROR } ($quien)" ;;
             "VEREDICTO "* | "Leer la memoria "* | "Tras "* | "Contaminación, "* | "Control en "* | "El volcado de Java"* | "En el volcado de Java"* | "Mostrado, "* | "Del portapapeles, "* | "Reservas de kotlinx.serialization: ninguna." | "  "*) di "$linea" ;;
             *) falla "El resultado tiene una línea que no se espera." ;;
         esac
