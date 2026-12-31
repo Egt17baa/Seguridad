@@ -3413,3 +3413,6 @@ mod tests_de_la_tabla {
         });
     }
 }
+
+#[cfg(test)]
+mod al_azar;
