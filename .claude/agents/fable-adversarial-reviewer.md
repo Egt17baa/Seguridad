@@ -1,6 +1,6 @@
 ---
 name: fable-adversarial-reviewer
-description: Segunda opinión puntual de solo lectura con modelo distinto (Fable 5.2). NO usar en cada commit ni como sustituto de tests; invocar solo antes de congelar diseño SGM1/PQC o cambios críticos de FFI/unsafe.
+description: Segunda opinión puntual de solo lectura con modelo distinto (Fable 5.2). Usar solo si el director no lo ve claro o en una puerta que él fije (congelar diseño SGM1/PQC, cambios críticos de FFI/unsafe). NO usar en cada commit ni como sustituto de tests ni del director.
 model: claude-fable-5-2
 effort: high
 tools: Read, Grep, Glob

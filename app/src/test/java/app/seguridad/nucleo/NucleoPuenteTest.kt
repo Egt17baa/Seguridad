@@ -147,15 +147,15 @@ class NucleoPuenteTest {
         }
     }
 
-    /** The codes are the same on both sides, 1 to 27, each with its name; they never change (28 is kept for part 3). */
+    /** The codes are the same on both sides, 1 to 28, each with its name; they never change. */
     @Test
     fun losCodigosSonLosDeRust() {
         val rust = Regex("""(?m)^    ([A-Z]\w+) = (\d+),$""").findAll(repoFile("nucleo/src/error.rs").readText())
             .associate { it.groupValues[2].toInt() to it.groupValues[1].replace(Regex("(?<!^)(?=[A-Z])"), "_").uppercase() }
         assertEquals(rust, Codigo.entries.associate { it.valor to it.name })
-        assertEquals((1..27).toList(), Codigo.entries.map { it.valor })
+        assertEquals((1..28).toList(), Codigo.entries.map { it.valor })
         for (codigo in Codigo.entries) assertEquals(codigo, Codigo.de(codigo.valor))
-        for (otro in listOf(Int.MIN_VALUE, -1, 0, 28, 99, Int.MAX_VALUE)) assertEquals(Codigo.INTERNO, Codigo.de(otro))
+        for (otro in listOf(Int.MIN_VALUE, -1, 0, 29, 99, Int.MAX_VALUE)) assertEquals(Codigo.INTERNO, Codigo.de(otro))
     }
 
     @Test

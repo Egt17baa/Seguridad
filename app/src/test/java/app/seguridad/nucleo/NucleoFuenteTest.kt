@@ -608,6 +608,36 @@ class NucleoFuenteTest {
     }
 
     /**
+     * The .so that the JVM tests load and the Rust they read are inputs of every `Test` task, by their content: with only
+     * `dependsOn(cargoHost)`, a change in Rust alone left them UP-TO-DATE, a false green.
+     */
+    private fun entradasDeCadaTest(nucleo: String, proyectos: List<String>): List<String> {
+        val problemas = mutableListOf<String>()
+        val lineas = nucleo.lines().map { it.trim() }.filterNot { it.startsWith("//") }
+        val bloque = lineas.dropWhile { it != "tasks.withType<Test>().configureEach {" }.drop(1).takeWhile { it != "}" }
+        for (linea in listOf(
+            "inputs.files(cargoHost).withPropertyName(\"nucleoHostSo\").withPathSensitivity(PathSensitivity.NONE)",
+            "inputs.dir(File(nucleoDir, \"src\")).withPropertyName(\"nucleoReadByTests\").withPathSensitivity(PathSensitivity.RELATIVE)",
+        )) if (linea !in bloque) problemas += "the Test tasks without: $linea"
+        if (lineas.none { it.startsWith("outputs.file(File(nucleoDir, \"target/jvm/debug/") }) problemas += "cargoHost does not say its .so"
+        if (proyectos.any { "\napply(from = file(\"../gradle/nucleo.gradle.kts\"))\n" !in it }) problemas += "a build that does not apply it"
+        return problemas
+    }
+
+    @Test
+    fun laSoYElRustSonEntradaDeCadaTest() {
+        val nucleo = repoFile("gradle/nucleo.gradle.kts").readText()
+        val proyectos = listOf("app/build.gradle.kts", "jvm-check/build.gradle.kts").map { repoFile(it).readText() }
+        assertEquals(emptyList<String>(), entradasDeCadaTest(nucleo, proyectos))
+        fun mal(de: String, a: String) = assertTrue(de, entradasDeCadaTest(nucleo.also { assertTrue(de, de in it) }.replace(de, a), proyectos).isNotEmpty())
+        mal("    inputs.files(cargoHost)", "    dependsOn(cargoHost)\n    // inputs.files(cargoHost)")
+        mal("inputs.files(cargoHost).withPropertyName(\"nucleoHostSo\").withPathSensitivity(PathSensitivity.NONE)", "inputs.files(cargoHost).withPathSensitivity(PathSensitivity.ABSOLUTE)")
+        mal("withPropertyName(\"nucleoReadByTests\")", "withPropertyName(\"otro\")")
+        mal("tasks.withType<Test>().configureEach {", "tasks.withType<Test>().matching { it.name == \"test\" }.configureEach {")
+        assertTrue(entradasDeCadaTest(nucleo, proyectos + "plugins { }\n").isNotEmpty())
+    }
+
+    /**
      * R66 of the director (part 3, task 3.4): the hooks of the canary. Without its feature `crate::canario` does not exist, so a
      * hook without its cfg does not compile; what nothing else would see is one that changes what is published by saying
      * `not(feature = "canario")`, `not(any(feature = "canario", …))` or `!cfg!(feature = "canario")`: so its feature is only named in
@@ -1008,6 +1038,21 @@ class NucleoFuenteTest {
         assertEquals(emptyList<String>(), conRegistro("app/src/pruebaAbort/java"))
         assertEquals(emptyList<String>(), conRegistro("app/src/canario/java"))
         assertTrue(registro.containsMatchIn("Log.i(ETIQUETA, it)"))
+    }
+
+    /**
+     * R81: on Android 13, a Deflater already used writes broken data after its level or its strategy changes, so nothing of the app names
+     * what changes them, in quotes neither. The JVM does not break it: what proves the copies is `copiaIdaYVuelta`, on ART (fa0-10.sh).
+     */
+    @Test
+    fun nadieCambiaElNivelDelZip() {
+        fun cambia(codigo: String) = Regex("""\bset(Level|Strategy)\b""").containsMatchIn(CryptoInventarioTest.SinComentarios(codigo).leer())
+        val fuentes = repoFile("app/src/main").walkTopDown().filter { it.extension in setOf("kt", "java") }.toList()
+        assertTrue("${fuentes.size}", fuentes.size > 100)
+        assertEquals(emptyList<String>(), fuentes.filter { cambia(it.readText()) }.map { it.name })
+        val malos = listOf("zip.setLevel(Deflater.NO_COMPRESSION)", "zip\n    .setLevel (0)", "zip.`setLevel`(0)", "Deflater::setLevel", "d.setStrategy(2)", "c.getMethod(\"setLevel\")")
+        for (mal in malos) assertTrue(mal, cambia(mal))
+        for (bien in listOf("// Never setLevel here", "/* setStrategy */ zip.finish()", "notice.level = 1", "offsetLevel(1)")) assertFalse(bien, cambia(bien))
     }
 
     /**

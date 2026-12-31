@@ -222,6 +222,23 @@ internal val CLAVES_EN_JAVA = setOf(MAESTRA, KEK, CLAVE_DE_LOS_DATOS, CLAVE_DEL_
  */
 internal fun esDelVeredictoJava(a: Aguja) = a.clase == Clase.NUNCA_MOSTRADA || a == CLAVE_DEL_ADJUNTO_64
 
+/**
+ * Los veredictos `java` y, con [CLAVES_EN_JAVA], `claves-java`: lo que sobra en cada uno de los [volcados], con cuándo se hizo. Son dos (R79 del director): el del final puede
+ * perderse lo que ya estaba tras abrir y bloquear sin más.
+ */
+internal fun sobraEnJava(volcados: List<Pair<String, Informe>>, cuales: (Aguja) -> Boolean = ::esDelVeredictoJava): List<String> =
+    volcados.mapNotNull { (cuando, i) -> contadas("en el volcado, $cuando", i, "h", cuales = cuales) }
+
+/** Lo que la biblioteca ha leído de la propiedad que pone `core/Json.kt`: los caracteres que guarda en sus reservas. */
+internal fun topeDeLasReservas(): Int =
+    Class.forName("kotlinx.serialization.json.internal.ArrayPoolsKt").getDeclaredField("MAX_CHARS_IN_POOL").apply { isAccessible = true }.getInt(null)
+
+/** Falla si la biblioteca guarda búferes: tendrían trozos de la bóveda (R79 del director). */
+internal fun sinReservas(tope: Int): String {
+    check(tope == 0) { "sigue habiendo reservas" }
+    return "Reservas de kotlinx.serialization: ninguna."
+}
+
 internal val ZONAS = mapOf('n' to "nativas", 'p' to "pilas", 'j' to "Java", 'h' to "volcado de Java")
 
 /** El nombre de cada forma de `canario.rs`, por su número. */

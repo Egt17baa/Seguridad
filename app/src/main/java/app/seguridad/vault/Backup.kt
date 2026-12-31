@@ -12,7 +12,6 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.time.LocalDate
-import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
@@ -165,8 +164,7 @@ private fun writeBackup(out: OutputStream, json: ByteArray, attachments: Map<Str
     zip.putNextEntry(ZipEntry(BACKUP_VAULT))
     zip.write(json)
     zip.closeEntry()
-    // Encrypted bytes do not compress: stored blocks, no time wasted.
-    zip.setLevel(Deflater.NO_COMPRESSION)
+    // Never setLevel here: on Android 13, a Deflater already used writes broken data after it (R81).
     val buf = ByteArray(64 * 1024)
     for (id in attachments.keys.sorted()) {
         val digest = MessageDigest.getInstance("SHA-256")

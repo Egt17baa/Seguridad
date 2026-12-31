@@ -83,7 +83,7 @@ class CanarioActivity : ComponentActivity() {
             listOf("ERROR $SIN_NUCLEO")
         } else {
             try {
-                SinReservas.dicho() + Recorrido(this, avisa = { runOnUiThread { estado = "$EN_MARCHA $it" } }, pinta = ::pintar).correr()
+                Recorrido(this, avisa = { runOnUiThread { estado = "$EN_MARCHA $it" } }, pinta = ::pintar).correr()
             } catch (e: Throwable) {
                 // La clase y dónde, sin su mensaje, que podría llevar un dato.
                 val donde = e.stackTrace.firstOrNull { it.className.startsWith("app.seguridad") }

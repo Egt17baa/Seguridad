@@ -419,7 +419,7 @@ class JsonBovedaDiferencialTest {
      * Cada valor de [e], de una clave o de una lista, con su descriptor en la v2.1.2 y cómo queda el JSON entero al poner otra cosa en su
      * sitio. En un objeto lo que se pone es el miembro entero, con su clave.
      */
-    private fun sitios(e: JsonElement, d: SerialDescriptor?, camino: String, poner: (String) -> String, ver: (Sitio) -> Unit) {
+    private fun sitios(e: JsonElement, d: SerialDescriptor?, poner: (String) -> String, ver: (Sitio) -> Unit) {
         val partes = when (e) {
             is JsonObject -> e.entries.map { (k, v) ->
                 val hijo = d?.let { if (it.kind == StructureKind.MAP) it.getElementDescriptor(1) else it.getElementDescriptor(it.getElementIndex(k)) }
@@ -432,17 +432,18 @@ class JsonBovedaDiferencialTest {
         for ((i, parte) in partes.withIndex()) {
             val (clave, valor, hijo) = parte
             val con = { s: String -> poner(partes.withIndex().joinToString(",", abre, cierra) { (j, p) -> if (i == j) s else p.first + p.second }) }
-            ver(Sitio("$camino/$clave$i", clave, "$valor", hijo, con))
-            sitios(valor, hijo, "$camino/$clave$i", { con(clave + it) }, ver)
+            ver(Sitio(d?.serialName.orEmpty().trimEnd('?') + "." + clave.trim(':', '"'), clave, "$valor", hijo, con))
+            sitios(valor, hijo, { con(clave + it) }, ver)
         }
     }
 
-    private class Sitio(val camino: String, val clave: String, val valor: String, val descriptor: SerialDescriptor?, val con: (String) -> String)
+    /** [campo], con su tipo: `name` es de la bóveda, de una carpeta, de una vista, de un adjunto y de un campo propio. */
+    private class Sitio(val campo: String, val clave: String, val valor: String, val descriptor: SerialDescriptor?, val con: (String) -> String)
 
     private fun mutaciones(json: String, d: SerialDescriptor, prueba: (String) -> Unit) {
         val vistos = mutableSetOf<String>()
-        sitios(Json.parseToJsonElement(json), d, "", { it }) { s ->
-            vistos += s.clave.trim(':', '"')
+        sitios(Json.parseToJsonElement(json), d, { it }) { s ->
+            vistos += s.campo
             // `entries` de cada enumerado, por su descriptor.
             val nombres = generateSequence(s.descriptor) { x -> x.takeIf { it.kind == StructureKind.LIST }?.getElementDescriptor(0) }.last()
                 .takeIf { it.kind == SerialKind.ENUM }?.elementNames?.toList().orEmpty().flatMap { listOf("\"$it\"", "[\"$it\"]") }
@@ -452,10 +453,10 @@ class JsonBovedaDiferencialTest {
             // Sin el campo, y con uno que no se conoce en su lugar.
             if (s.clave.isNotEmpty()) for (v in VALORES) prueba(s.con("\"nueva\":$v"))
         }
-        // Ningún campo de la v2.1.2 se queda fuera de [json].
+        // Ningún campo de ningún tipo de la v2.1.2 se queda fuera de [json].
         fun campos(d: SerialDescriptor, ya: MutableSet<String>): Set<String> {
             if (d.kind == StructureKind.CLASS && !ya.add(d.serialName.trimEnd('?'))) return emptySet()
-            return (if (d.kind == StructureKind.CLASS) d.elementNames.toSet() else emptySet()) + d.elementDescriptors.filter { it.kind is StructureKind }.flatMap { campos(it, ya) }
+            return (if (d.kind == StructureKind.CLASS) d.elementNames.map { d.serialName.trimEnd('?') + "." + it }.toSet() else emptySet()) + d.elementDescriptors.filter { it.kind is StructureKind }.flatMap { campos(it, ya) }
         }
         assertEquals(emptySet<String>(), campos(d, mutableSetOf()) - vistos)
     }
@@ -482,28 +483,28 @@ class JsonBovedaDiferencialTest {
         alAzar(listOf(ARCHIVO)) { archivo(it) != null }
     }
 
-    /** [cuantos] cambios al azar, siempre los mismos, sobre [semillas]. Tiene que haber de los que se leen y de los que no. */
-    private fun alAzar(semillas: List<String>, cuantos: Int = 20_000, lee: (ByteArray) -> Boolean) {
-        val azar = Random(38)
-        val bien = (1..cuantos).count {
-            var b = semillas[if (azar.nextInt(4) == 0) azar.nextInt(semillas.size) else 0].toByteArray()
-            repeat(1 + azar.nextInt(3)) {
-                val en = azar.nextInt(b.size + 1)
-                val hasta = minOf(b.size, en + 1 + azar.nextInt(12))
-                b = when (azar.nextInt(6)) {
-                    0 -> b.copyOf(en) + azar.nextInt().toByte() + b.copyOfRange(minOf(b.size, en + 1), b.size)
-                    1 -> b.copyOf(en) + b.copyOfRange(hasta, b.size)
-                    2 -> b.copyOf(hasta) + b.copyOfRange(en, b.size)
-                    3 -> if (azar.nextInt(8) == 0) b.copyOf(en) else b
-                    else -> b.copyOf(en) + TROZOS[azar.nextInt(TROZOS.size)].hexToByteArray() + b.copyOfRange(if (azar.nextBoolean()) en else hasta, b.size)
+    internal companion object {
+        /** [cuantos] cambios al azar, siempre los mismos, sobre [semillas]. Tiene que haber de los que se leen y de los que no. */
+        fun alAzar(semillas: List<String>, cuantos: Int = 20_000, trozos: List<String> = TROZOS, lee: (ByteArray) -> Boolean) {
+            val azar = Random(38)
+            val bien = (1..cuantos).count {
+                var b = semillas[if (azar.nextInt(4) == 0) azar.nextInt(semillas.size) else 0].toByteArray()
+                repeat(1 + azar.nextInt(3)) {
+                    val en = azar.nextInt(b.size + 1)
+                    val hasta = minOf(b.size, en + 1 + azar.nextInt(12))
+                    b = when (azar.nextInt(6)) {
+                        0 -> b.copyOf(en) + azar.nextInt().toByte() + b.copyOfRange(minOf(b.size, en + 1), b.size)
+                        1 -> b.copyOf(en) + b.copyOfRange(hasta, b.size)
+                        2 -> b.copyOf(hasta) + b.copyOfRange(en, b.size)
+                        3 -> if (azar.nextInt(8) == 0) b.copyOf(en) else b
+                        else -> b.copyOf(en) + trozos[azar.nextInt(trozos.size)].hexToByteArray() + b.copyOfRange(if (azar.nextBoolean()) en else hasta, b.size)
+                    }
                 }
+                lee(b)
             }
-            lee(b)
+            assertTrue("$bien de $cuantos se leen", bien in cuantos / 20..cuantos * 19 / 20)
         }
-        assertTrue("$bien de $cuantos se leen", bien in cuantos / 20..cuantos * 19 / 20)
-    }
 
-    private companion object {
         const val ARCHIVO = """{"format":"seguridad-vault","version":4,"kdf":{"memoryKiB":1024,"iterations":2,"parallelism":3},"salt":"AAECAw==","wrappedKey":"Zm9v","data":"Zg==","masterCheckedAt":6,"revision":5}"""
 
         /** Los que se ponen en cada sitio, sea del tipo que sea. */
