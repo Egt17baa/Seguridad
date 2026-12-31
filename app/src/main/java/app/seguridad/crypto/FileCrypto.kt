@@ -83,7 +83,7 @@ fun encryptStream(
     Nucleo.conManejador(
         crear = {
             if (secret is Secret.Password)
-                KdfLock.deriveBlocking { Nucleo.llamar(context) { NucleoFormatos.flujoNuevoCifrar(aad, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) } }
+                KdfLock.deriveBlocking(borrar = { NucleoFormatos.flujoSoltar(it) }) { Nucleo.llamar(context) { NucleoFormatos.flujoNuevoCifrar(aad, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) } }
             else
                 Nucleo.llamar(context) { NucleoFormatos.flujoNuevoCifrar(aad, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) }
         },
@@ -148,7 +148,7 @@ fun decryptStream(input: InputStream, output: OutputStream, secret: Secret): Str
     return Nucleo.conManejador(
         crear = {
             if (secret is Secret.Password)
-                KdfLock.deriveBlocking { Nucleo.llamar(context) { NucleoFormatos.flujoNuevoAbrir(fixed, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) } }
+                KdfLock.deriveBlocking(borrar = { NucleoFormatos.flujoSoltar(it) }) { Nucleo.llamar(context) { NucleoFormatos.flujoNuevoAbrir(fixed, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) } }
             else
                 Nucleo.llamar(context) { NucleoFormatos.flujoNuevoAbrir(fixed, secret.tipo, secret.contrasena, secret.clave, appHeapKiB()) }
         },

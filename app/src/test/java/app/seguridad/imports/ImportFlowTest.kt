@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.imports
 
+import app.seguridad.nucleo.textoDeInterno
+import app.seguridad.nucleo.Sabido
+import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KdfParams
 import app.seguridad.vault.CopyResult
 import app.seguridad.vault.EntryType
@@ -67,6 +70,22 @@ class ImportFlowTest {
         }
         assertFalse("Never says the vault is unchanged", IMPORT_SAVE_FAILED.contains("no ha cambiado"))
         assertTrue(IMPORT_SAVE_FAILED.contains("sí se hizo"))
+    }
+
+    /** 3.0, task 3.2: the store's fixed texts of running out of memory are said as they are; another CryptoFailure is not. */
+    @Test fun sinMemoriaDiceElTextoDelAlmacen() = runTest {
+        suspend fun con(texto: String) = ImportFlow(copy = { CopyResult.Saved("c") }, apply = { throw CryptoFailure(texto) }).confirm()
+        for (t in listOf(IMPORT_NO_MEMORY, Sabido.GUARDADO.frase, Sabido.NO_SE_SABE.frase)) assertEquals(ImportOutcome.SaveFailed("c", t), con(t))
+        assertEquals(ImportOutcome.SaveFailed("c", IMPORT_SAVE_FAILED), con("otro"))
+    }
+
+    /** 3.0, task 3.3: if the core fails, the same; and with nothing written, that the copy before importing is made. */
+    @Test fun unFalloInternoDiceLoQueSeSabe() = runTest {
+        suspend fun con(texto: String) = ImportFlow(copy = { CopyResult.Saved("c") }, apply = { throw CryptoFailure(texto) }).confirm()
+        for (s in listOf(Sabido.GUARDADO, Sabido.NO_SE_SABE)) assertEquals(ImportOutcome.SaveFailed("c", textoDeInterno(s)), con(textoDeInterno(s)))
+        assertEquals(ImportOutcome.SaveFailed("c", textoDeInterno(Sabido.COPIA_HECHA_SIN_IMPORTAR)), con(textoDeInterno(Sabido.NADA_CAMBIADO)))
+        val otro = ImportFlow(copy = { CopyResult.Saved("c") }, apply = { throw IllegalStateException(textoDeInterno(Sabido.GUARDADO)) }).confirm()
+        assertEquals("only of the store", ImportOutcome.SaveFailed("c", IMPORT_SAVE_FAILED), otro)
     }
 
     /** N-2: a full disk, through the real store: SaveFailed, and the vault on disk as it was. */

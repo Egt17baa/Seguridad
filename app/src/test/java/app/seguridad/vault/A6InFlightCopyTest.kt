@@ -51,6 +51,8 @@ private class InFlightFolder : BackupTarget {
         }
     private var written = false
     val undeletable = HashSet<String>()
+    /** What a name in [undeletable] throws. */
+    var rechazo: () -> Throwable = { IOException("refused") }
     /** Final review of 2.1.2, A-3: names kept outside the tree: never listed, and a delete by id does nothing (as SAF). */
     val outsideTree = HashSet<String>()
 
@@ -93,7 +95,7 @@ private class InFlightFolder : BackupTarget {
     override fun delete(id: String) {
         val n = ids.entries.firstOrNull { it.value == id }?.key ?: return
         if (n in outsideTree) return
-        if (n in undeletable) throw IOException("refused")
+        if (n in undeletable) throw rechazo()
         files.remove(n)
         ids.remove(n)
     }
@@ -236,6 +238,21 @@ class A6InFlightCopyTest {
         for ((name, bytes) in k.target.files) assertFalse(name, opensWith(bytes, old))
     }
 
+    /** 3.0, task 3.2: no memory to delete it is as a folder that refuses: it is there, so it is listed and joins A6. */
+    @Test fun sinMemoriaAlBorrarLaCopiaDeLaMaestraDeAntesSeApunta() = runTest {
+        val k = Setup(this)
+        runCurrent()
+        with(k) { change("1") }
+        k.target.rechazo = { OutOfMemoryError("test") }
+        val inFlight = k.changeMasterDuringNextWrite(cannotDelete = true)
+        clock += 60_000
+        with(k) { change("2") }
+        val id = k.target.idOf(inFlight())
+        assertTrue(inFlight() in k.target.files)
+        assertTrue(id in k.req.copies)
+        assertTrue(id in k.dialog.state.value.oldCopies.orEmpty())
+    }
+
     /**
      * Final review of 2.1.2, A-3: a provider that keeps the copy outside the tree (V-1 takes a document of its authority
      * that does not hang from it): never listed, and its delete does nothing. It is not counted as deleted: it joins the
@@ -248,6 +265,8 @@ class A6InFlightCopyTest {
         val inFlight = k.changeMasterDuringNextWrite(outsideTree = true)
         clock += 60_000
         with(k) { change("2") }
+        advanceTimeBy(4_001) // R91-2: the list that has to show it is asked for three times, 2 s apart.
+        runCurrent()
         val id = k.target.idOf(inFlight())
         assertTrue(inFlight() in k.target.files)
         assertTrue(id in k.req.copies)

@@ -13,7 +13,8 @@ use super::modelo::{
 };
 use super::texto::{Texto, caracteres};
 use crate::error::Codigo;
-use crate::formato::sobre::SITIO;
+use crate::formato::base64::{escribir_con_relleno, largo_con_relleno};
+use crate::formato::sobre::{Campos, SITIO};
 use crate::prim::reservar;
 
 /// El JSON de los datos, en la versión 4. Deja libre el [`SITIO`] que pide `sellar_datos` para sellarlo ahí mismo.
@@ -35,9 +36,120 @@ pub(crate) fn escribir_datos(d: &DatosRef<'_>) -> Result<Zeroizing<Vec<u8>>, Cod
     }
 }
 
+/// Lo que ocupan los datos (`jsonBytes`).
+pub(super) fn medir_datos(d: &DatosRef<'_>) -> Result<usize, Codigo> {
+    let mut m = Medida(0);
+    datos(&mut m, d)?;
+    Ok(m.0)
+}
+
+/// El archivo de la bóveda (`encodeFile`), con los datos ya sellados. Como los de los datos, los campos que valen lo que por defecto
+/// no se escriben.
+pub(crate) fn escribir_archivo(
+    c: &Campos<'_>,
+    envuelta_texto: &[u8],
+    sellado: &[u8],
+) -> Result<Vec<u8>, Codigo> {
+    let mut medida = Medida(0);
+    archivo(&mut medida, c, envuelta_texto, sellado)?;
+    let mut v = Vec::new();
+    reservar(&mut v, medida.0)?;
+    archivo(&mut Escrito(&mut v), c, envuelta_texto, sellado)?;
+    if v.len() == medida.0 {
+        Ok(v)
+    } else {
+        Err(Codigo::Interno)
+    }
+}
+
+fn archivo<S: Salida>(
+    s: &mut S,
+    c: &Campos<'_>,
+    envuelta_texto: &[u8],
+    sellado: &[u8],
+) -> Result<(), Codigo> {
+    let (memoria, pasadas, carriles) = c.kdf;
+    let mut j = Objeto::abrir(s)?;
+    j.utf8("format", c.formato)?;
+    j.entero_si_no("version", c.version.into(), 0)?;
+    let mut kdf = Objeto::abrir(j.campo("kdf")?)?;
+    kdf.entero("memoryKiB", memoria.into())?;
+    kdf.entero("iterations", pasadas.into())?;
+    kdf.entero("parallelism", carriles.into())?;
+    kdf.cerrar()?;
+    // Los textos, tal como vinieron: con la huella no se ha mirado si son Base64.
+    j.utf8("salt", c.sal)?;
+    j.utf8("wrappedKey", envuelta_texto)?;
+    let s = j.campo("data")?;
+    s.pon(b"\"")?;
+    s.pon_base64(sellado)?;
+    s.pon(b"\"")?;
+    j.entero_si_no("masterCheckedAt", c.revisada, 0)?;
+    j.entero_si_no("revision", c.revision, 0)?;
+    j.cerrar()
+}
+
+/// Lo que ocupa una versión del historial, sin escribirla.
+pub(super) fn medir_version(v: &Version) -> Result<usize, Codigo> {
+    #[cfg(test)]
+    MEDIDAS.set(MEDIDAS.get() + 1);
+    let mut m = Medida(0);
+    version(&mut m, v)?;
+    Ok(m.0)
+}
+
+/// Lo que ocupa una entrada sin su historial y, de eso, lo que es la fecha de su contraseña.
+pub(super) fn medir_sin_historial(e: &Entrada) -> Result<(usize, usize), Codigo> {
+    let mut m = Medida(0);
+    ficha(&mut m, &e.ficha, &e.adjuntos, &[])?;
+    let mut fecha = Medida(0);
+    if let Some(n) = e.ficha.contrasena_cambiada {
+        fecha.pon(b",\"passwordChangedAt\":")?;
+        entero(&mut fecha, n)?;
+    }
+    Ok((m.0, fecha.0))
+}
+
+/// Lo que ocupan unos datos sin ninguna entrada.
+pub(super) fn medir_organizacion(o: &Organizacion) -> Result<usize, Codigo> {
+    let mut m = Medida(0);
+    datos(
+        &mut m,
+        &DatosRef {
+            almacen: &[],
+            orden: &[],
+            organizacion: o,
+        },
+    )?;
+    Ok(m.0)
+}
+
+/// Lo que añade a un objeto que ya tiene algún campo una lista de `cuantos`, que suman `suma`, en el campo `nombre`.
+pub(super) fn medir_lista(nombre: &str, cuantos: usize, suma: usize) -> usize {
+    if cuantos == 0 {
+        return 0;
+    }
+    // `,"nombre":[` y `]`, y una coma entre cada dos.
+    suma.saturating_add(nombre.len() + 6 + cuantos - 1)
+}
+
+/// Cuántas versiones se han medido en este hilo: ninguna se mide dos veces (RT-29, `historyEncodings`).
+#[cfg(test)]
+pub(super) fn medidas() -> usize {
+    MEDIDAS.get()
+}
+
+#[cfg(test)]
+thread_local! {
+    static MEDIDAS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
 /// A dónde va lo que se escribe.
 trait Salida {
     fn pon(&mut self, bytes: &[u8]) -> Result<(), Codigo>;
+
+    /// Los `bytes`, en Base64 con relleno.
+    fn pon_base64(&mut self, bytes: &[u8]) -> Result<(), Codigo>;
 }
 
 /// Solo cuenta.
@@ -46,6 +158,12 @@ struct Medida(usize);
 impl Salida for Medida {
     fn pon(&mut self, bytes: &[u8]) -> Result<(), Codigo> {
         self.0 = self.0.checked_add(bytes.len()).ok_or(Codigo::SinMemoria)?;
+        Ok(())
+    }
+
+    fn pon_base64(&mut self, bytes: &[u8]) -> Result<(), Codigo> {
+        let largo = largo_con_relleno(bytes.len()).and_then(|n| self.0.checked_add(n));
+        self.0 = largo.ok_or(Codigo::SinMemoria)?;
         Ok(())
     }
 }
@@ -60,6 +178,15 @@ impl Salida for Escrito<'_> {
             return Err(Codigo::Interno);
         }
         self.0.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn pon_base64(&mut self, bytes: &[u8]) -> Result<(), Codigo> {
+        let libre = self.0.capacity() - self.0.len();
+        if largo_con_relleno(bytes.len()).is_none_or(|n| libre < n) {
+            return Err(Codigo::Interno);
+        }
+        escribir_con_relleno(bytes, self.0);
         Ok(())
     }
 }
@@ -87,6 +214,12 @@ impl<'a, S: Salida> Objeto<'a, S> {
 
     fn texto(&mut self, nombre: &str, t: &Texto) -> Result<(), Codigo> {
         texto(self.campo(nombre)?, t)
+    }
+
+    /// Un texto que ya está en UTF-8.
+    fn utf8(&mut self, nombre: &str, t: &[u8]) -> Result<(), Codigo> {
+        let t = core::str::from_utf8(t).map_err(|_| Codigo::Interno)?;
+        cadena(self.campo(nombre)?, t.chars())
     }
 
     /// Un texto que por defecto está vacío.
@@ -163,9 +296,13 @@ fn entre_comillas<S: Salida>(s: &mut S, nombre: &str) -> Result<(), Codigo> {
 }
 
 fn texto<S: Salida>(s: &mut S, t: &Texto) -> Result<(), Codigo> {
+    cadena(s, caracteres(t.unidades()))
+}
+
+fn cadena<S: Salida>(s: &mut S, t: impl Iterator<Item = char>) -> Result<(), Codigo> {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     s.pon(b"\"")?;
-    for c in caracteres(t.unidades()) {
+    for c in t {
         match c {
             '"' => s.pon(b"\\\"")?,
             '\\' => s.pon(b"\\\\")?,

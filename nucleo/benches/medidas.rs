@@ -8,7 +8,8 @@
 //! ```
 //!
 //! Secciones: `autoprueba` (R8-4), `argon2` (con AD-17), `cifrados` (los seis), `cascada` (por capas, R-14) y `memoria`
-//! (el pico de memoria nativa, AD-15 y R-11), y `flujo` (V3 de la parte 2: un `.sgenc` por lotes).
+//! (el pico de memoria nativa, AD-15 y R-11), `flujo` (V3 de la parte 2: un `.sgenc` por lotes) y `bloqueo` (tarea 3.11: de bloquear
+//! a la clave borrada y al fin de soltar, con una bóveda de 24 MiB).
 //!
 //! - Compila los mismos archivos de `src/` dentro de este binario (`#[path]`), con el perfil de *release* del APK: así
 //!   llega a lo que es `pub(crate)` sin abrir nada en el núcleo ni añadirle una *feature*.
@@ -29,6 +30,10 @@
 
 #[path = "../src/asignador.rs"]
 mod asignador;
+#[path = "../src/azar.rs"]
+mod azar;
+#[path = "../src/boveda/mod.rs"]
+mod boveda;
 /// El gancho de `formato/sobre.rs` con la *feature* `canario` (R66): aquí no apunta nada.
 #[cfg(feature = "canario")]
 mod canario {
@@ -38,10 +43,14 @@ mod canario {
 mod error;
 #[path = "../src/formato/mod.rs"]
 mod formato;
+#[path = "../src/manejador.rs"]
+mod manejador;
 #[path = "../src/pk/mod.rs"]
 mod pk;
 #[path = "../src/prim/mod.rs"]
 mod prim;
+#[path = "../src/secreto.rs"]
+mod secreto;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
@@ -49,12 +58,20 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use asignador::AsignadorQueBorra;
+use boveda::cambios::{Cambio, Maestra};
+use boveda::json_escribir::escribir_archivo;
+use boveda::json_leer::leer_datos;
+use boveda::modelo::{Entrada, FORMATO};
+use boveda::sesion::{Sesiones, crear};
+use boveda::texto::Texto;
 use formato::flujo::{De, Flujo, Sentido};
+use formato::sobre::{self, Campos};
 use prim::aead::{Alg, abrir, sellar};
 use prim::autoprueba::autoprueba;
 use prim::contrasena::Uso;
-use prim::kdf::argon2id_del_puente;
+use prim::kdf::{Coste, argon2id_del_puente};
 use prim::resumen::hkdf_sha256;
+use zeroize::Zeroizing;
 
 /// Si el asignador pone a cero lo que suelta (como en el APK).
 static BORRA: AtomicBool = AtomicBool::new(true);
@@ -460,6 +477,192 @@ fn medir_flujo() {
     }
 }
 
+/// El coste de una bóveda nueva.
+const NORMAL: Coste = Coste {
+    memoria_kib: 64 * 1024,
+    iteraciones: 3,
+    paralelismo: 1,
+};
+const MAESTRA: [u16; 4] = [0x61; 4];
+
+/// El JSON de una bóveda de casi 24 MiB, con entradas de ese largo.
+fn boveda_de_24_mib(notas: usize) -> String {
+    let mut json = String::from(r#"{"entries":["#);
+    let notas = "x".repeat(notas);
+    for i in 0.. {
+        let una = format!(
+            r#"{{"id":"e{i}","type":"NOTE","title":"t{i}","notes":"{notas}","createdAt":1,"updatedAt":1}}"#
+        );
+        if json.len() + una.len() > 24 * MIB - 1024 {
+            break;
+        }
+        if i > 0 {
+            json.push(',');
+        }
+        json.push_str(&una);
+    }
+    json + r#"],"vaultTag":"00112233445566778899aabbccddeeff"}"#
+}
+
+fn sellada(json: &str) -> Vec<u8> {
+    let base64 = |b: &[u8]| {
+        let mut v = Vec::new();
+        formato::base64::escribir_con_relleno(b, &mut v);
+        v
+    };
+    let sal = base64(&[3; 16]);
+    let campos = Campos {
+        formato: FORMATO,
+        version: 4,
+        kdf: (64 * 1024, 3, 1),
+        sal: &sal,
+        revision: 5,
+        revisada: 1,
+    };
+    let uso = Uso::Nueva;
+    let clave = sobre::envolver_clave(&MAESTRA, uso, &[3; 16], u64::MAX, &campos, &CLAVE, &[4; 12]);
+    let mut claro = Zeroizing::new(Vec::with_capacity(json.len() + sobre::SITIO));
+    claro.extend_from_slice(json.as_bytes());
+    let datos = sobre::sellar_datos(&Zeroizing::new(CLAVE), &campos, claro, &[5; 12]);
+    let clave = base64(&clave.expect("se envuelve"));
+    escribir_archivo(&campos, &clave, &datos.expect("se sella")).expect("cabe")
+}
+
+/// Mide `f`, que da sus propios tiempos, en segundos: las medianas de las muestras sin ruido.
+fn medianas<const N: usize>(mut f: impl FnMut() -> [f64; N]) -> [Medida; N] {
+    let mut todas = Vec::new();
+    let mut limpias = Vec::new();
+    f();
+    while limpias.len() < MUESTRAS && todas.len() < 4 * MUESTRAS {
+        let (antes, t) = (espera(), Instant::now());
+        let tiempos = f();
+        let sin_cpu = espera().saturating_sub(antes) as f64 / 1e9;
+        todas.push(tiempos);
+        if sin_cpu <= 0.02 * t.elapsed().as_secs_f64() {
+            limpias.push(tiempos);
+        }
+    }
+    let descartadas = todas.len() - limpias.len();
+    let con_ruido = limpias.len() < MUESTRAS;
+    let que = if con_ruido { &todas } else { &limpias };
+    core::array::from_fn(|i| {
+        let mut limpias: Vec<f64> = que.iter().map(|m| m[i]).collect();
+        limpias.sort_by(f64::total_cmp);
+        Medida {
+            limpias,
+            descartadas,
+            con_ruido,
+        }
+    })
+}
+
+/// El peor caso: el bloqueo llega justo al empezar cada operación, y la clave cae cuando se han entregado sus bytes. Lo que se mide de
+/// más es soltar el resto de la sesión, que va en la misma llamada.
+fn medir_bloqueo() {
+    for (que, notas) in [("entradas de 60 KB", 60_000), ("entradas de 1 KB", 1_000)] {
+        let json = boveda_de_24_mib(notas);
+        let archivo = sellada(&json);
+        println!("bloqueo, {que}: {} bytes de JSON", json.len());
+        let abierta = || {
+            let t = Sesiones::nueva();
+            let id = t.reservar_numero().expect("hay sitio");
+            let r = t.abrir_con_clave(id, &archivo, &CLAVE, 9, 9);
+            t.meter(id, r.expect("se abre").0).expect("entra");
+            t.descartar(id, 1);
+            (t, id)
+        };
+        let [bloquear, soltar] = medianas(|| {
+            let (t, id) = abierta();
+            let empieza = Instant::now();
+            t.bloquear(id, false);
+            let clave = empieza.elapsed().as_secs_f64();
+            t.soltar(id);
+            [clave, empieza.elapsed().as_secs_f64()]
+        });
+        println!("  libre: clave borrada, {}", bloquear.texto());
+        println!("  libre: fin de soltar, {}", soltar.texto());
+        let una: fn(&str) -> Cambio = |_| {
+            let mut e = nueva_entrada();
+            e.ficha.notas = Texto::de("otra".encode_utf16()).expect("cabe");
+            Cambio::Guardar(e)
+        };
+        let todos: fn(&str) -> Cambio = |json| {
+            let mut datos = leer_datos(json.as_bytes(), 4).expect("se lee");
+            datos.almacen[7] = boveda::modelo::Hueco(Some(nueva_entrada()));
+            Cambio::Reemplazar { datos, revision: 5 }
+        };
+        for (nombre, cambio) in [("guardar una", una), ("reemplazar los datos", todos)] {
+            let [clave, fin] = medianas(|| {
+                let (t, id) = abierta();
+                let cambio = cambio(&json);
+                let empieza = Instant::now();
+                t.bloquear(id, true);
+                let bytes = t.con_y_termina(id, |s| {
+                    let n = s.preparar(cambio, 9, &mut 0)?.expect("cambia");
+                    s.entregar(n)
+                });
+                let clave = empieza.elapsed().as_secs_f64();
+                black_box(bytes.expect("se entrega"));
+                t.soltar(id);
+                [clave, empieza.elapsed().as_secs_f64()]
+            });
+            println!("  {nombre}: clave borrada, {}", clave.texto());
+            println!("  {nombre}: fin de soltar, {}", fin.texto());
+        }
+        let [clave, fin] = medianas(|| {
+            let (t, id) = abierta();
+            let empieza = Instant::now();
+            t.bloquear(id, true);
+            let m = Maestra::nueva(&MAESTRA, u64::MAX, NORMAL, 9).expect("deriva");
+            let bytes = t.con_y_termina(id, |s| {
+                let n = s.preparar(Cambio::Maestra(m), 9, &mut 0)?.expect("cambia");
+                s.entregar(n)
+            });
+            let clave = empieza.elapsed().as_secs_f64();
+            black_box(bytes.expect("se entrega"));
+            t.soltar(id);
+            [clave, empieza.elapsed().as_secs_f64()]
+        });
+        println!("  otra maestra: clave borrada, {}", clave.texto());
+        println!("  otra maestra: fin de soltar, {}", fin.texto());
+        for importa in [false, true] {
+            let [clave, fin] = medianas(|| {
+                let t = Sesiones::nueva();
+                let id = t.reservar_numero().expect("hay sitio");
+                let empieza = Instant::now();
+                t.bloquear(id, true);
+                let max = u64::MAX;
+                let s = if importa {
+                    let r = t.importar(id, &archivo, &MAESTRA, max, NORMAL, 9, true, true, &mut 0);
+                    r.expect("se importa").0
+                } else {
+                    let nombre = Texto::de(core::iter::empty()).expect("cabe");
+                    crear(&MAESTRA, max, NORMAL, 9, nombre, &mut 0).expect("se crea")
+                };
+                t.meter(id, s).expect("entra");
+                black_box(t.con_y_termina(id, |s| s.entregar(1)).expect("se entrega"));
+                let clave = empieza.elapsed().as_secs_f64();
+                t.soltar(id);
+                [clave, empieza.elapsed().as_secs_f64()]
+            });
+            let nombre = if importa {
+                "importar"
+            } else {
+                "crear (vacía)"
+            };
+            println!("  {nombre}: clave borrada, {}", clave.texto());
+            println!("  {nombre}: fin de soltar, {}", fin.texto());
+        }
+    }
+}
+
+/// La séptima, con otra nota.
+fn nueva_entrada() -> Entrada {
+    let json = r#"{"entries":[{"id":"e7","type":"NOTE","title":"t7","notes":"y","createdAt":1,"updatedAt":2}]}"#;
+    let mut d = leer_datos(json.as_bytes(), 4).expect("se lee");
+    d.almacen.remove(0).0.expect("está")
+}
+
 fn main() {
     let args: Vec<String> = std::env::args()
         .skip(1)
@@ -472,13 +675,14 @@ fn main() {
         return;
     }
     println!("arquitectura: {}", std::env::consts::ARCH);
-    let secciones: [(&str, fn()); 6] = [
+    let secciones: [(&str, fn()); 7] = [
         ("autoprueba", medir_autoprueba),
         ("memoria", medir_memoria),
         ("flujo", medir_flujo),
         ("argon2", medir_argon2),
         ("cascada", medir_cascada),
         ("cifrados", medir_cifrados),
+        ("bloqueo", medir_bloqueo),
     ];
     for (nombre, seccion) in secciones {
         if args.is_empty() || args.iter().any(|a| a == nombre) {

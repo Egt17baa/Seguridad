@@ -8,6 +8,7 @@ import app.seguridad.crypto.KDF_OUT_OF_MEMORY
 import app.seguridad.crypto.KdfParams
 import app.seguridad.crypto.PasswordUse
 import app.seguridad.crypto.appHeapKiB
+import app.seguridad.oraculo.crypto.KDF_OUT_OF_MEMORY as KDF_OUT_OF_MEMORY_212
 import app.seguridad.oraculo.crypto.argon2id as argon2idOraculo
 import org.bouncycastle.crypto.Digest
 import org.bouncycastle.crypto.digests.SHA256Digest
@@ -159,8 +160,12 @@ class KdfRustTest {
         var aceptados = 0
         for ((p, heap) in casos) {
             val donde = "$p, heap $heap"
-            val oraculo = runCatching { KdfParamsOraculo(p.memoryKiB, p.iterations, p.parallelism).checkSane(heap) }.exceptionOrNull()?.message
+            val de212 = runCatching { KdfParamsOraculo(p.memoryKiB, p.iterations, p.parallelism).checkSane(heap) }.exceptionOrNull()?.message
             val codigo = NucleoNativo.probarComprobarKdf(p.memoryKiB, p.iterations, p.parallelism, heap)
+            // 3.0, task 3.2: the text of a cost that does not fit has changed, so here the code is compared, not the sentence.
+            val noCabe = de212 == KDF_OUT_OF_MEMORY_212
+            assertEquals("$donde, does not fit", noCabe, codigo == Codigo.KDF_NO_CABE.valor)
+            val oraculo = if (noCabe) KDF_OUT_OF_MEMORY else de212
             val nucleo = if (codigo == 0) null else Nucleo.traducir(NucleoException(codigo), Nucleo.Contexto.Derivacion(p)).message
             assertEquals(donde, oraculo, nucleo)
             if (oraculo == null) {

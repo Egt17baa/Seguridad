@@ -1760,6 +1760,49 @@ class PlatformSourcesTest {
     }
 
     /**
+     * 3.3 bis (R84, R85): [app.seguridad.android.SafBackupTarget] never gives as whole a list the provider says it is not: any
+     * of the three notices throws in `list`, and so does a row with no id or no name (R91). The names, to write the copy, are
+     * taken as they come; `delete` only needs to see the id, whole or not, and throws when it does not (R91-5).
+     */
+    @Test fun laListaDeLaCarpetaMiraLosTresAvisosYBorrarLaUsa() {
+        val c = code("android/SafBackupTarget.kt")
+        assertTrue(c, "override fun list(prefix: String): List<BackupEntry> = children(whole = true).filter { it.name.startsWith(prefix) }" in c)
+        assertTrue(c, "override fun nombres(prefix: String): Set<String> = children(whole = false)" in c)
+        val delete = c.substringAfter("override fun delete(id: String) {").substringBefore("\n    }\n")
+        val visto = delete.indexOf("if (children(whole = false).none { it.id == id }) throw IOException()")
+        assertTrue(delete, visto >= 0 && delete.indexOf("DocumentsContract.deleteDocument(") > visto)
+        assertTrue(c, "if (whole && c.extras.saysNotWhole()) throw IOException()" in c)
+        val filas = c.substringAfter("while (c.moveToNext()) {").substringBefore("add(BackupEntry(id, name))").lines().map { it.trim() }.filter { it.isNotEmpty() }
+        assertEquals(
+            listOf("val id = c.getString(0)", "val name = c.getString(1)", "if (id == null || name == null) {", "if (whole) throw IOException()", "continue", "}"),
+            filas,
+        )
+        assertEquals("only the list of what is there has to be whole", 1, c.split("children(whole = true)").size - 1)
+        val avisos = c.substringAfter("private fun Bundle?.saysNotWhole(): Boolean =").substringBefore("\n\n").filterNot { it.isWhitespace() }
+        assertEquals(
+            "this!=null&&(getBoolean(DocumentsContract.EXTRA_LOADING)||containsKey(DocumentsContract.EXTRA_ERROR)||containsKey(DocumentsContract.EXTRA_INFO))",
+            avisos,
+        )
+        // Only the name of the copy comes from [nombres]: nothing is deleted nor forgotten with it.
+        assertEquals(1, Regex("""\.nombres\(""").findAll(code("vault/AutoBackup.kt")).count())
+    }
+
+    /**
+     * 3.3 bis (R84, I-1): on Android `\\d` takes the digits of every script, and on the JVM of the tests only 0 to 9: a regular
+     * expression of the app says `[0-9]`. No exceptions; `\\s` stays.
+     */
+    @Test fun nadieUsaClasesUnicodeParaCifras() {
+        var dir: File? = File(".").absoluteFile
+        while (dir != null && !File(dir, "app/src/main/java/app/seguridad").isDirectory) dir = dir.parentFile
+        val archivos = File(dir, "app/src/main").walk().filter { it.isFile && it.extension in setOf("kt", "java") }.toList()
+        assertTrue("${archivos.size}", archivos.size > 100)
+        val cifras = Regex("""\\[dD]|\\[pP]\{(Is|general_category=|gc=)?(Nd|Digit|digit)\}|\[:digit:]""")
+        assertTrue(listOf("""\d""", """\\d{8}""", """\D""", """\p{Nd}""", """\p{IsDigit}""").all { cifras.containsMatchIn(it) })
+        val usos = archivos.flatMap { f -> f.readLines().mapIndexedNotNull { i, l -> if (cifras.containsMatchIn(l)) "${f.name}:${i + 1}" else null } }
+        assertEquals(emptyList<String>(), usos)
+    }
+
+    /**
      * 3.0, the round of the branch review of part 1 (RBB-1 and RBB-4; R14-17 and R14-19): the view models that call the core
      * catch any failure, in this order, with fixed texts: one out of `viewModelScope.launch` closes the app. The name of
      * the exception's code never reaches the screen, and a failure inside the core does not blame the connection.

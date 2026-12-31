@@ -3,7 +3,15 @@
 package app.seguridad.vault
 
 import app.seguridad.core.writeTextAtomically
+import app.seguridad.crypto.CryptoFailure
 import app.seguridad.crypto.KdfParams
+import app.seguridad.nucleo.Sabido
+import app.seguridad.oraculo.crypto.KdfParams as OKdfParams
+import app.seguridad.oraculo.vault.VaultState as OVaultState
+import app.seguridad.oraculo.vault.VaultStore as OVaultStore
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -15,12 +23,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.IOException
-import app.seguridad.oraculo.crypto.KdfParams as OKdfParams
-import app.seguridad.oraculo.vault.VaultState as OVaultState
-import app.seguridad.oraculo.vault.VaultStore as OVaultStore
 
 private const val DIA = 24 * 60 * 60_000L
 
@@ -130,6 +132,9 @@ class MatrizDeGuardadoTest {
             val guardado = b != Bloqueo.ANTES && falla == null
             when {
                 b == Bloqueo.ANTES -> assertEquals(que, false, hecho.getOrThrow())
+                // Tarea 3.2: sin memoria, con la escritura ya empezada, un texto que no dice ni que sí ni que no.
+                falla != null && falla() is OutOfMemoryError ->
+                    assertEquals(que, Sabido.NO_SE_SABE.frase, (hecho.exceptionOrNull() as? CryptoFailure)?.message)
                 falla != null -> assertEquals(que, falla()::class, hecho.exceptionOrNull()?.let { it::class })
                 else -> assertEquals(que, true, hecho.getOrThrow())
             }

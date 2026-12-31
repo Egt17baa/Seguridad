@@ -72,8 +72,8 @@ class CryptoTest {
      */
     @Test fun outOfMemoryTextFollowsTheCost() {
         assertEquals(
-            "No hay memoria suficiente para este coste de Argon2id, más alto que «Estándar». Cierra Clavero del todo, vuelve a " +
-                "abrirlo e inténtalo otra vez; si sigue igual, este móvil no puede con ese coste.",
+            "Este móvil no da a Clavero memoria suficiente para este coste de Argon2id, más alto que «Estándar». Cierra Clavero del " +
+                "todo, vuelve a abrirlo e inténtalo otra vez; si sigue igual, Clavero no puede usar ese coste en este móvil.",
             KDF_OUT_OF_MEMORY,
         )
         assertEquals("Ahora no hay memoria suficiente para esta operación. Cierra Clavero del todo, vuelve a abrirlo e inténtalo otra vez.", KDF_NO_MEMORY_NOW)

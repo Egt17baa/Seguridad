@@ -257,7 +257,8 @@ class NucleoFuenteTest {
      * [Nucleo.conManejador], written as `Nucleo.conManejador(crear = { … }, soltar = { Class.prefixSoltar(it) }) { id -> … }`,
      * and `…Soltar` only in its `soltar`: the one of the same class and prefix, alone (M-1 of the review of task 2.3; a
      * `…Cerrar` is no release, M-2). `crear` is the native call and nothing else, inside `Nucleo.llamar(…) { … }`,
-     * `KdfLock.deriveBlocking { … }`, `KdfLock.derive(…) { … }` or the two branches of an `if`. One of [derivan] is under the
+     * `KdfLock.deriveBlocking(borrar = { Class.prefixSoltar(it) }) { … }` (3.0, task 3.2: the same release, for a handle that
+     * cannot be handed back), `KdfLock.derive(…) { … }` or the two branches of an `if`. One of [derivan] is under the
      * lock, except in the `else` of `if (x is Secret.Password)`. The only named exception is the identity, which lives as long
      * as its [app.seguridad.crypto.pk.Identity]: `NucleoPk.identidadNueva`, only in Identity.kt, whose `close()` calls
      * `NucleoPk.identidadSoltar`. [fuentes] is by path.
@@ -318,7 +319,11 @@ class NucleoFuenteTest {
         bloque(llave(trasParentesis("""Nucleo\s*\.\s*llamar\s*\(""")))?.let { return soloCrea(it, derivan, bajoCerrojo) }
         // An identity gives its own number ([app.seguridad.crypto.pk.Identity.conSuNumero]): the same call, inside a lambda with a name.
         bloque(llave(trasParentesis("""\w+\s*\.\s*conSuNumero\s*\(""")))?.let { return soloCrea(it.replaceFirst(Regex("""^\s*\w+\s*->"""), ""), derivan, bajoCerrojo) }
-        bloque(abre("""KdfLock\s*\.\s*deriveBlocking\s*\{""") ?: llave(trasParentesis("""KdfLock\s*\.\s*derive\s*\(""")))?.let { return soloCrea(it, derivan, true) }
+        val borrar = Regex("""^KdfLock\s*\.\s*deriveBlocking\s*\(\s*borrar\s*=\s*\{\s*([\w.]+)Soltar\(it\)\s*\}\s*\)\s*\{""").find(t)
+        bloque(borrar?.range?.last)?.let { dentro ->
+            return soloCrea(dentro, derivan, true)?.takeIf { it.replace(Regex("Nuev[oa]\\w*$"), "") == borrar!!.groupValues[1] }
+        }
+        bloque(llave(trasParentesis("""KdfLock\s*\.\s*derive\s*\(""")))?.let { return soloCrea(it, derivan, true) }
         val si = trasParentesis("""if\s*\(""") ?: return null
         val sinContrasena = Regex("""if\s*\(\s*\w+ is Secret\.Password\s*\)""").matches(t.substring(0, si))
         // The «else» of this «if»: the one outside every brace of the first branch, which has no other «if» of its own there.
@@ -343,12 +348,13 @@ class NucleoFuenteTest {
         val nuevo = "NucleoFormatos.flujoNuevoCifrar(cabecera(1), \"} // {\")"
         fun forma(crear: String, soltar: String = "NucleoFormatos.flujoSoltar(it)") =
             "import app.seguridad.nucleo.NucleoFormatos\nfun f() {\n    Nucleo.conManejador(\n        crear = { $crear }, // x\n        soltar = { $soltar },\n    ) { id ->\n        NucleoFormatos.flujoLote(id, a)\n    }\n}\n"
-        val conCerrojo = "KdfLock.deriveBlocking { Nucleo.llamar(c) { $nuevo } }"
+        val cerrojo = "KdfLock.deriveBlocking(borrar = { NucleoFormatos.flujoSoltar(it) })"
+        val conCerrojo = "$cerrojo { Nucleo.llamar(c) { $nuevo } }"
         for (bien in listOf(
             conCerrojo,
-            "Nucleo.llamar(c) { KdfLock.deriveBlocking { $nuevo } }",
-            "Nucleo.llamar(c) { if (secret is Secret.Password) KdfLock.deriveBlocking { $nuevo } else $nuevo }",
-            "if (secret is Secret.Password) KdfLock.deriveBlocking { Nucleo.llamar(c) { $nuevo } } else Nucleo.llamar(c) { $nuevo }",
+            "Nucleo.llamar(c) { $cerrojo { $nuevo } }",
+            "Nucleo.llamar(c) { if (secret is Secret.Password) $cerrojo { $nuevo } else $nuevo }",
+            "if (secret is Secret.Password) $cerrojo { Nucleo.llamar(c) { $nuevo } } else Nucleo.llamar(c) { $nuevo }",
         )) assertEquals(bien, emptyList<String>(), mira(forma(bien)))
         val contacto = forma("Nucleo.llamar(c) { NucleoPk.contactoNuevoAbrir(a) }", "NucleoPk.contactoSoltar(it)").replace("flujoLote(id, a)", "flujoLote(id, a)\n        NucleoPk.contactoCerrar(id)")
         assertEquals("nothing to derive, and the cryptographic end inside", emptyList<String>(), mira(contacto))
@@ -358,12 +364,14 @@ class NucleoFuenteTest {
         // The table of the review of task 2.3 (M-1, M-2). By hand, with the lock or without it, there is no form that is accepted.
         fun aMano(crear: String, final: String = "NucleoFormatos.flujoSoltar(id)") = "fun f() {\n    val id = $crear\n    try { x(id) } finally { $final }\n}\n"
         mal("1, by hand", aMano(conCerrojo))
-        mal("2, by hand", aMano("Nucleo.llamar(c) { KdfLock.deriveBlocking { $nuevo } }"))
+        mal("2, by hand", aMano("Nucleo.llamar(c) { $cerrojo { $nuevo } }"))
         mal("3, by hand", aMano("if (p) $conCerrojo else Nucleo.llamar(c) { $nuevo }"))
         mal("4, by hand without the lock", aMano("Nucleo.llamar(c) { $nuevo }"))
         mal("4, without the lock", forma("Nucleo.llamar(c) { $nuevo }"))
         mal("4, without the lock for something else than a key", forma("if (p) $conCerrojo else Nucleo.llamar(c) { $nuevo }"))
-        mal("4, after the lock", forma("KdfLock.deriveBlocking { x() }\n Nucleo.llamar(c) { $nuevo }"))
+        mal("4, a handle lost under the lock is not released", forma(conCerrojo.replace("(borrar = { NucleoFormatos.flujoSoltar(it) })", "")))
+        mal("4, or another one is", forma(conCerrojo.replace("flujoSoltar", "otroSoltar")))
+        mal("4, after the lock", forma("$cerrojo { x() }\n Nucleo.llamar(c) { $nuevo }"))
         mal("5, by hand", aMano(nuevo, "if (ok) NucleoFormatos.flujoSoltar(id)"))
         mal("5, only sometimes", forma(conCerrojo, "if (ok) NucleoFormatos.flujoSoltar(it)"))
         mal("6, by hand", aMano(nuevo, "output.close(); NucleoFormatos.flujoSoltar(id)"))
@@ -540,7 +548,7 @@ class NucleoFuenteTest {
         val so = repoFile("scripts/nucleo/comprobar-so.sh").readText()
         assertTrue("the markers comprobar-so.sh looks for", "\nfor marca in ${marcas.joinToString(" ")}; do\n" in so)
         // Task 3.8: and the names of the test entries of part 3, which the CI proves it sees too.
-        val entradas = mapOf("test-rng" to "probarJsonLeer probarJsonArchivo", "prueba-abort" to "probarAzar")
+        val entradas = mapOf("test-rng" to "probarJsonLeer probarJsonArchivo probarReglas", "prueba-abort" to "probarAzar")
         assertTrue("the entries comprobar-so.sh looks for", "\nfor entrada in ${entradas.values.joinToString(" ")}; do\n" in so)
         assertTrue("the features it looks for in cargo tree", "'feature \"(${features.joinToString("|")})\"'" in so)
         val ci = repoFile(".github/workflows/build-apk.yml").readText()
@@ -907,6 +915,22 @@ class NucleoFuenteTest {
         assertTrue("android:allowBackup=\"false\"" in repoFile("app/src/main/AndroidManifest.xml").readText())
         val pantalla = repoFile("app/src/main/java/app/seguridad/ui/NucleoAbi.kt").readText()
         assertTrue("the screen chooses its text from the load and this device's ABIs", "textoSinNucleo(Nucleo.estado(), Build.SUPPORTED_ABIS.toList())" in pantalla)
+    }
+
+    /** Task 3.3 (N-3): the sentence of a failure of the core goes always with what is known, and only where that is known. */
+    @Test
+    fun nucleoInternoSoloEnSusSitios() {
+        val main = repoFile("app/src/main/java/app/seguridad")
+        fun usan(nombre: String) = main.walk().filter { it.isFile && it.extension == "kt" }
+            .filter { Regex("""\b$nombre\b""").containsMatchIn(CryptoInventarioTest.SinComentarios(it.readText()).leer()) }
+            .map { it.relativeTo(main).invariantSeparatorsPath }.toSet()
+        assertEquals("never alone", setOf("nucleo/NucleoTexts.kt"), usan("NUCLEO_INTERNO"))
+        assertEquals(setOf("nucleo/NucleoTexts.kt", "vault/VaultStore.kt", "imports/ImportFlow.kt", "AppContainer.kt"), usan("textoDeInterno"))
+        // The copy is known to be made only in the flow that made it.
+        assertEquals(setOf("nucleo/NucleoTexts.kt", "imports/ImportFlow.kt"), usan("COPIA_HECHA_SIN_IMPORTAR"))
+        for (s in Sabido.entries) {
+            assertEquals("Algo ha fallado dentro de la app y no se ha terminado lo que estabas haciendo. ${s.frase}", textoDeInterno(s))
+        }
     }
 
     /**

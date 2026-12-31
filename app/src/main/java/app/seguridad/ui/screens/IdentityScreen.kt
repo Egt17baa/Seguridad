@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.seguridad.android.FilterObscuredTouches
+import app.seguridad.crypto.CryptoFailure
 import app.seguridad.tools.IDENTITY_SHORT
 import app.seguridad.tools.RENEW_IDENTITY
 import app.seguridad.tools.RENEW_IDENTITY_DONE
@@ -51,6 +52,7 @@ import app.seguridad.vault.DELETE_IDENTITY_WARNING
 import app.seguridad.vault.IDENTITY_EXPLANATION
 import app.seguridad.vault.IDENTITY_RISK
 import app.seguridad.vault.MyCard
+import app.seguridad.vault.PK_NOW_NOT
 import app.seguridad.vault.VaultEntry
 import app.seguridad.vault.VaultStore
 import app.seguridad.vault.checkOwnName
@@ -87,11 +89,13 @@ internal fun cardQrBitmap(text: String): Bitmap? = try {
     null
 }
 
+private const val MY_CARD_FAILED = "No se pudo preparar tu tarjeta. Revisa el nombre o inténtalo de nuevo."
+
 /** What the screen has of my card: still being worked out, failed, or ready (the QR may fail on its own). */
 private sealed interface MyCardState {
     data object Loading : MyCardState
 
-    data object Failed : MyCardState
+    class Failed(val message: String) : MyCardState
 
     class Ready(val card: MyCard, val qr: Bitmap?) : MyCardState
 }
@@ -187,13 +191,13 @@ private fun MyCardSection(identity: VaultEntry, snackbar: SnackbarHostState) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                MyCardState.Failed
+                MyCardState.Failed(if (e is CryptoFailure && e.message == PK_NOW_NOT) PK_NOW_NOT else MY_CARD_FAILED)
             }
         }
     }
     when (val s = state) {
         MyCardState.Loading -> Text("Preparando tu tarjeta…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        MyCardState.Failed -> Text("No se pudo preparar tu tarjeta. Revisa el nombre o inténtalo de nuevo.", color = NegativeColor)
+        is MyCardState.Failed -> Text(s.message, color = NegativeColor)
         is MyCardState.Ready -> {
             if (s.qr == null) {
                 Text("No se pudo generar el QR. Comparte la tarjeta como texto.", color = NegativeColor)

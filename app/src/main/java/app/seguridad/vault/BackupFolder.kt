@@ -45,7 +45,7 @@ fun sameFolder(a: String, b: String): Boolean {
 
 // Case-sensitive, like Android: ContentResolver only resolves the scheme `content`, and DocumentsContract.isTreeUri and
 // getTreeDocumentId only take the path segment `tree`.
-private val TREE = Regex("content://(?:\\d+@)?([^/?#@]+)/tree/([^/?#]+)(?:/[^?#]*)?")
+private val TREE = Regex("content://(?:[0-9]+@)?([^/?#@]+)/tree/([^/?#]+)(?:/[^?#]*)?")
 
 /**
  * The authority (without a leading `<user>@`) and the decoded tree document id of a SAF tree URI: the id is what
@@ -62,7 +62,7 @@ fun treeKey(uri: String): Pair<String, String>? {
 // The authority as [TREE] reads it (an optional numeric `<user>@` prefix, then no `/`, `?`, `#` or `@`), then the path of
 // a document as DocumentsContract.isDocumentUri takes it (final review of 2.1.2, A-2): `/document/<id>` or
 // `/tree/<id>/document/<id>`, each id not empty; a query or a fragment after it, as Android ignores them there.
-private val CONTENT_DOC = Regex("content://(?:\\d+@)?([^/?#@]+)/(?:tree/[^/?#]+/)?document/[^/?#]+(?:[?#].*)?", RegexOption.DOT_MATCHES_ALL)
+private val CONTENT_DOC = Regex("content://(?:[0-9]+@)?([^/?#@]+)/(?:tree/[^/?#]+/)?document/[^/?#]+(?:[?#].*)?", RegexOption.DOT_MATCHES_ALL)
 
 /**
  * 2.1.2, V-1: whether [doc], the URI a provider gave back from createDocument or renameDocument for the copies' folder

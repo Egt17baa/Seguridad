@@ -544,10 +544,22 @@ mod prueba {
     use zeroize::Zeroizing;
 
     use super::{copiar_bytes, entrada, monton};
+    use crate::azar::inyectado;
     use crate::bloque::{self, Parte};
+    use crate::boveda::cambios::{Cambio, Maestra};
     use crate::boveda::forma::comprobar_forma;
+    use crate::boveda::historial::con_version;
     use crate::boveda::json_escribir::escribir_datos;
     use crate::boveda::json_leer::{leer_archivo, leer_datos};
+    use crate::boveda::limites::{
+        BOVEDA, NoAjusta, ajustar_a, pasar_a_version_4, pasar_a_version_4_a, vaciar_caducadas,
+    };
+    use crate::boveda::modelo::{Datos, DatosRef, Estado};
+    use crate::boveda::poner;
+    use crate::boveda::sesion::{
+        Sesion, Sucesos, abrir_con_clave_si, abrir_con_maestra_si, crear, importar_si,
+    };
+    use crate::boveda::texto::Texto;
     use crate::error::Codigo;
     use crate::prim::contrasena::{Uso, codificar};
     use crate::prim::kdf::{Coste, comprobar};
@@ -807,9 +819,246 @@ mod prueba {
         })
     }
 
+    /// Tarea 3.11: una operación de la sesión, para `SesionDiferencialTest`. Recibe un archivo y un bloque con los bytes que dará el azar
+    /// (ninguno, los del sistema), un secreto y unos datos. Da el código (0, bien; -1, no había nada que cambiar), el detalle, si la
+    /// maestra era buena y los sucesos (el coste mantenido, cuántas ha perdido la papelera, si se la ha saltado y si la clave se ha
+    /// envuelto con más memoria o más pasadas), y el archivo que hay que escribir. Según `que`:
+    ///
+    /// - 4, abrir con la maestra: el montón, el coste, la hora y la marca;
+    /// - 5, importar: el montón, el coste, la hora, si la etiqueta es nueva y si trae los archivos de los adjuntos;
+    /// - 6, crear, con el nombre en los datos: el montón, el coste y la hora;
+    /// - 7, abrir con la clave: la hora y la marca;
+    /// - 8, abrir con la clave, descartar el mantenimiento y hacer un cambio: el cambio, la hora y, con la maestra, el montón y el coste. Los
+    ///   cambios: 0, los datos enteros; de la primera entrada de los datos, 1, moverla a su carpeta, 2, usarla, 3, mandarla a la
+    ///   papelera, 4, guardarla, y 6, ponerle a la que hay su último adjunto; y 5, otra maestra, que son los datos.
+    fn probar_sesion(
+        que: i64,
+        mut numero: impl FnMut() -> Result<i64, Codigo>,
+        archivo: &[u8],
+        resto: &[u8],
+    ) -> Result<([i64; 7], Vec<u8>), Codigo> {
+        let [azar, secreto, datos] = bloque::leer_exacto(resto)?;
+        let maestra = unidades(secreto);
+        let mut hecho = [0; 7];
+        let mut detalle = 0;
+        let mut buena = false;
+        let azar = || (!azar.is_empty()).then(|| azar.to_vec());
+        inyectado::poner(azar());
+        let coste = |numero: &mut dyn FnMut() -> Result<i64, Codigo>| {
+            let monton = u64::try_from(numero()?).map_err(|_| Codigo::ArgumentoInvalido)?;
+            let mut uno = || i32::try_from(numero()?).map_err(|_| Codigo::ArgumentoInvalido);
+            Ok::<_, Codigo>((monton, Coste::del_puente(uno()?, uno()?, uno()?)?))
+        };
+        let libre = || Ok(());
+        let clave = <&[u8; 32]>::try_from(secreto).map_err(|_| Codigo::ArgumentoInvalido);
+        let mut hacer = || -> Result<(Sesion, Sucesos), Codigo> {
+            match que {
+                4 => {
+                    let (monton, coste) = coste(&mut numero)?;
+                    let (ahora, marca) = (numero()?, numero()?);
+                    let b = &mut buena;
+                    abrir_con_maestra_si(libre, archivo, &maestra, monton, coste, ahora, marca, b)
+                }
+                5 => {
+                    let (monton, coste) = coste(&mut numero)?;
+                    let (ahora, nueva, con) = (numero()?, numero()? != 0, numero()? != 0);
+                    let d = &mut detalle;
+                    importar_si(
+                        libre, archivo, &maestra, monton, coste, ahora, nueva, con, d,
+                    )
+                }
+                6 => {
+                    let (monton, coste) = coste(&mut numero)?;
+                    let nombre = Texto::de_utf16le(datos)?;
+                    let s = crear(&maestra, monton, coste, numero()?, nombre, &mut detalle)?;
+                    Ok((s, Sucesos::default()))
+                }
+                7 => abrir_con_clave_si(libre, archivo, clave?, numero()?, numero()?),
+                8 => {
+                    let (cual, ahora) = (numero()?, numero()?);
+                    // El azar puesto es solo para el cambio.
+                    inyectado::poner(None);
+                    let (mut s, sucesos) = abrir_con_clave_si(libre, archivo, clave?, 0, 0)?;
+                    s.descartar(s.borrador());
+                    inyectado::poner(azar());
+                    let c = if cual == 5 {
+                        let (monton, coste) = coste(&mut numero)?;
+                        Cambio::Maestra(Maestra::nueva(&unidades(datos), monton, coste, ahora)?)
+                    } else {
+                        un_cambio(cual, leer_datos(datos, 4)?, archivo)?
+                    };
+                    s.preparar(c, ahora, &mut detalle)?;
+                    Ok((s, sucesos))
+                }
+                _ => Err(Codigo::ArgumentoInvalido),
+            }
+        };
+        let r = hacer();
+        inyectado::poner(None);
+        (hecho[1], hecho[2]) = (detalle, buena.into());
+        match r {
+            Err(c) => {
+                hecho[0] = c.valor().into();
+                Ok((hecho, Vec::new()))
+            }
+            Ok((mut s, sucesos)) => {
+                let vaciadas = i64::try_from(sucesos.vaciadas).map_err(|_| Codigo::Interno)?;
+                hecho[3] = sucesos.coste_mantenido.into();
+                hecho[4] = vaciadas;
+                hecho[5] = sucesos.saltada.into();
+                hecho[6] = sucesos.subida.into();
+                if s.borrador() == 0 {
+                    hecho[0] = -1;
+                    return Ok((hecho, Vec::new()));
+                }
+                let bytes = s.entregar(s.borrador())?;
+                // Lo que se escribe se vuelve a abrir igual.
+                s.confirmar(s.borrador())?;
+                if !s.es_lo_guardado(&bytes)? {
+                    return Err(Codigo::Interno);
+                }
+                Ok((hecho, bytes))
+            }
+        }
+    }
+
+    fn unidades(utf16le: &[u8]) -> Vec<u16> {
+        let pares = utf16le.as_chunks().0.iter();
+        pares.map(|p| u16::from_le_bytes(*p)).collect()
+    }
+
+    fn un_cambio(cual: i64, mut datos: Datos, archivo: &[u8]) -> Result<Cambio, Codigo> {
+        if cual == 0 {
+            let revision = leer_archivo(archivo)?.revision;
+            return Ok(Cambio::Reemplazar { datos, revision });
+        }
+        let e = datos.almacen.first_mut().and_then(|h| h.0.take());
+        let mut e = e.ok_or(Codigo::ArgumentoInvalido)?;
+        let id = e.ficha.id.copiar()?;
+        Ok(match cual {
+            1 => Cambio::Mover {
+                ids: vec![id],
+                carpeta: e.ficha.carpeta,
+            },
+            2 => Cambio::Usada(id),
+            3 => Cambio::Papelera(vec![id]),
+            4 => Cambio::Guardar(e),
+            6 => Cambio::AdjuntoNuevo {
+                adjunto: e.adjuntos.pop().ok_or(Codigo::ArgumentoInvalido)?,
+                entrada: id,
+            },
+            _ => return Err(Codigo::ArgumentoInvalido),
+        })
+    }
+
+    /// Tarea 3.10: una regla de la bóveda, para `LimitesDiferencialTest`. Recibe un bloque con unos números y los datos, en JSON, de
+    /// antes y los nuevos; los de antes pueden faltar. Da otro con sus números y los datos que quedan. Según el primer número:
+    ///
+    /// - 0, ajustar los nuevos: el tope de la bóveda (0, el de verdad) y, por cada entrada nueva, cuál de las de antes es, o -1 si no
+    ///   es la misma. Da el límite que no se cumple, o 0;
+    /// - 1, la primera entrada nueva en lugar de la primera de antes, con su versión: la hora;
+    /// - 2, vaciar la papelera de los nuevos: la hora y la marca. Da cuántas ha quitado y si se la ha saltado;
+    /// - 3, pasar los nuevos a la versión 4 (R87): la versión en la que están escritos y el tope de la bóveda (0, el de verdad). Los de
+    ///   antes solo dan lo que no son entradas, que en una lista de la 2 o de la 3 no está: la etiqueta de la bóveda;
+    /// - del 4 en adelante, la sesión: [`probar_sesion`].
+    pub(super) extern "system" fn probar_reglas<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+        bloque: JByteArray<'local>,
+    ) -> JByteArray<'local> {
+        entrada(&mut env, |env| {
+            let bloque = copiar_bytes(env, &bloque)?;
+            let [numeros, antes, nuevos] = bloque::leer_exacto(&bloque)?;
+            let mut numeros = bloque::numeros(numeros)?;
+            let mut numero = || numeros.next().ok_or(Codigo::ArgumentoInvalido);
+            let que = numero()?;
+            if que > 3 {
+                let (hecho, archivo) = probar_sesion(que, numero, antes, nuevos)?;
+                let partes = [Parte::Numeros(&hecho), Parte::Bytes(&archivo)];
+                return Ok(env.byte_array_from_slice(&bloque::escribir(partes.into_iter())?)?);
+            }
+            let vacios = antes.is_empty();
+            let antes = leer_datos(if vacios { b"{}" } else { antes }, 4)?;
+            let version = if que == 3 { numero()? } else { 4 };
+            let version = i32::try_from(version).map_err(|_| Codigo::ArgumentoInvalido)?;
+            let mut nuevos = leer_datos(nuevos, version)?;
+            if que == 3 {
+                nuevos.organizacion = antes.organizacion;
+                let tope = usize::try_from(numero()?).map_err(|_| Codigo::ArgumentoInvalido)?;
+                // Con el tope de verdad, por la misma función que usa quien importa.
+                if tope == 0 {
+                    pasar_a_version_4(&mut nuevos)?;
+                } else {
+                    pasar_a_version_4_a(&mut nuevos, tope)?;
+                }
+                let json = escribir_datos(&nuevos.prestados())?;
+                let partes = [Parte::Numeros(&[0; 2]), Parte::Bytes(&json)];
+                return Ok(env.byte_array_from_slice(&bloque::escribir(partes.into_iter())?)?);
+            }
+            let mut almacen = antes.almacen;
+            let antes = Estado::nuevo(antes.orden, antes.organizacion);
+            let mut e = Estado::nuevo(nuevos.orden, nuevos.organizacion);
+            let mut hecho = [0; 2];
+            match que {
+                0 => {
+                    let tope = usize::try_from(numero()?).map_err(|_| Codigo::ArgumentoInvalido)?;
+                    for (en, hueco) in e.orden.iter_mut().zip(nuevos.almacen) {
+                        *en = if let Ok(cual) = usize::try_from(numero()?) {
+                            *antes.orden.get(cual).ok_or(Codigo::ArgumentoInvalido)?
+                        } else {
+                            poner(&mut almacen, hueco)?;
+                            u32::try_from(almacen.len() - 1).map_err(|_| Codigo::Interno)?
+                        };
+                    }
+                    let tope = if tope == 0 { BOVEDA } else { tope };
+                    let antes = (!vacios).then_some(&antes);
+                    match ajustar_a(&mut almacen, &mut e, antes, tope) {
+                        Ok(()) => {}
+                        Err(NoAjusta::NoCabe(limite)) => hecho[0] = limite as i64,
+                        Err(NoAjusta::SinMemoria) => return Err(Codigo::SinMemoria),
+                        Err(NoAjusta::Interno) => return Err(Codigo::Interno),
+                    }
+                }
+                1 => {
+                    let mut primera = nuevos.almacen;
+                    let nueva = primera.first_mut().and_then(|h| h.0.take());
+                    let de_antes = almacen.first().and_then(|h| h.0.as_ref());
+                    let (Some(nueva), Some(de_antes)) = (nueva, de_antes) else {
+                        return Err(Codigo::ArgumentoInvalido);
+                    };
+                    let nueva = con_version(de_antes, nueva, numero()?)?;
+                    primera.first_mut().ok_or(Codigo::Interno)?.0 = Some(nueva);
+                    almacen = primera;
+                }
+                2 => {
+                    almacen = nuevos.almacen;
+                    let v = vaciar_caducadas(&mut almacen, &mut e, numero()?, numero()?)?;
+                    let quitadas = i64::try_from(v.quitadas).map_err(|_| Codigo::Interno)?;
+                    hecho = [quitadas, v.saltada.into()];
+                }
+                _ => return Err(Codigo::ArgumentoInvalido),
+            }
+            let json = escribir_datos(&DatosRef {
+                almacen: &almacen,
+                orden: &e.orden,
+                organizacion: &e.organizacion,
+            })?;
+            let partes = [Parte::Numeros(&hecho), Parte::Bytes(&json)];
+            Ok(env.byte_array_from_slice(&bloque::escribir(partes.into_iter())?)?)
+        })
+    }
+
     /// Las entradas de prueba, que `registrar` añade solo con `test-rng`.
-    pub(super) fn metodos() -> [NativeMethod<'static>; 12] {
+    pub(super) fn metodos() -> [NativeMethod<'static>; 13] {
         [
+            // SAFETY: (EnvUnowned, JClass, JByteArray) -> JByteArray, estático `([B)[B`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarReglas"),
+                    jni_str!("([B)[B"),
+                    probar_reglas as *mut c_void,
+                )
+            },
             // SAFETY: (EnvUnowned, JClass, JByteArray, jint) -> JByteArray, estático `([BI)[B`.
             unsafe {
                 NativeMethod::from_raw_parts(

@@ -1034,7 +1034,7 @@ jobs:
               exit 1
             fi
             case "$nombre" in
-              test-rng) entradas="probarJsonLeer probarJsonArchivo" ;;
+              test-rng) entradas="probarJsonLeer probarJsonArchivo probarReglas" ;;
               prueba-abort) entradas="probarAzar" ;;
               *) entradas="" ;;
             esac
@@ -1702,7 +1702,7 @@ jobs:
       - name: The canary, what is left in the memory
         if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
         timeout-minutes: 30
-        run: bash scripts/emulador/canario.sh Clavero-canario.apk
+        run: bash scripts/emulador/canario.sh Clavero-canario.apk 5
 
       # Task 3.5, step 2: how deep the stack goes in each entry of the bridge. It uses the same app, after the canary has read its result.
       - name: The stack through the bridge

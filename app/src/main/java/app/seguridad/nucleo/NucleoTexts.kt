@@ -15,9 +15,8 @@ const val NUCLEO_ABI =
         "fuera de la app."
 
 /**
- * What a screen says when the core fails inside ([Codigo.INTERNO]); each screen adds what it knows. No screen shows it:
- * they catch the exception with their own generic text. It stays, as O-7 (b) of the Abogado approved it, and part 3, whose
- * screens call the core, connects it or takes it out (N-3 of the review of task 1.8, looked at when part 1 closed).
+ * What a screen says when the core fails inside ([Codigo.INTERNO]) and something may be left half done: never alone, always with
+ * what is known ([textoDeInterno], 3.0, task 3.3; N-3 of the review of task 1.8). Approved as O-7 (b) of the Abogado.
  */
 const val NUCLEO_INTERNO = "Algo ha fallado dentro de la app y no se ha terminado lo que estabas haciendo."
 
@@ -59,3 +58,27 @@ fun textoSinNucleo(estado: EstadoDelNucleo, abisDelMovil: List<String>): String 
     abisDelMovil.any { it in ABIS_DEL_NUCLEO } -> NUCLEO_NO_CARGA
     else -> NUCLEO_ABI
 }
+
+/**
+ * 3.0, tasks 3.2 and 3.3 (R47 of the director): what is known of the vault when something fails, and the sentence that says it.
+ * Without memory it goes alone; after a failure of the core, behind [NUCLEO_INTERNO] (task 3.3).
+ */
+enum class Sabido(val frase: String) {
+    /** Nothing began to be written. */
+    NADA_CAMBIADO("No se ha cambiado nada."),
+
+    /** The copy before importing ended and was confirmed, not only begun. */
+    COPIA_HECHA_SIN_IMPORTAR("La copia de antes de importar sí está hecha, pero no se ha importado nada."),
+
+    /** The save was confirmed. */
+    GUARDADO("Lo que has cambiado sí está guardado."),
+
+    /** Any other case. */
+    NO_SE_SABE("No se sabe si se ha guardado: abre la bóveda otra vez y compruébalo."),
+}
+
+/** 3.0, task 3.3 (N-3): what is said of a failure inside the core ([esInterno]), and only of one: that, and then what is known. */
+fun textoDeInterno(sabido: Sabido): String = "$NUCLEO_INTERNO ${sabido.frase}"
+
+/** Whether this is a failure inside the core, and not a code that says something of the data. */
+internal fun Throwable.esInterno(): Boolean = this is NucleoException && codigo == Codigo.INTERNO

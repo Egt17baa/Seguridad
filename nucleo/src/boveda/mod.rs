@@ -6,16 +6,20 @@
 //! pasa por [`reservar`].
 #![cfg_attr(
     not(test),
-    expect(dead_code, reason = "la usa la sesión, desde la tarea 3.11")
+    expect(dead_code, reason = "el puente no la llama hasta la tarea 3.12")
 )]
 
 use crate::error::Codigo;
 use crate::prim::reservar;
 
+pub(crate) mod cambios;
 pub(crate) mod forma;
+pub(crate) mod historial;
 pub(crate) mod json_escribir;
 pub(crate) mod json_leer;
+pub(crate) mod limites;
 pub(crate) mod modelo;
+pub(crate) mod sesion;
 pub(crate) mod texto;
 
 /// `Vec::push` sin abortar si no hay memoria. Al llenarse, el sitio se dobla.

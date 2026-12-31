@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.canario
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Debug
@@ -59,8 +58,7 @@ private const val LECTURAS_DE_MAS = 8
  * - Las líneas del resultado tienen números y nombres de aguja, nunca un dato. El volcado de Java y la copia de la bóveda se
  *   borran aquí mismo.
  */
-internal class Recorrido(private val actividad: Activity, private val avisa: (String) -> Unit, private val pinta: (String) -> Unit) {
-    private val app = actividad.application as SeguridadApp
+internal class Recorrido(private val app: SeguridadApp, private val avisa: (String) -> Unit, private val pinta: (String) -> Unit) {
     private val store = app.container.vault
     private val azar = SecureRandom()
     private val salida = mutableListOf<String>()
@@ -82,6 +80,9 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         bloqueada += sobraBloqueada("tras añadir", paso("bloquear") { runBlocking { bloquear() } })
         // Lo siguiente reutiliza la memoria que deja abrir, y lo taparía: aquí no hay nada en medio, ni un barrido.
         bloqueada += sobraBloqueada("tras solo abrir", paso("abrir y bloquear sin más") { runBlocking { abrir(); bloquear() } })
+        // Y se mira aquí también el montón de Java: el volcado del final puede perdérselo (R79 del director).
+        val javaAlAbrir = volcado()
+        salida += lineas("El volcado de Java, tras abrir y bloquear sin más", javaAlAbrir)
         paso("abrir") { runBlocking { abrir() } }
         paso("buscar") { runBlocking { buscar() } }
         paso("abrir la ficha") { runBlocking { ficha() } }
@@ -94,12 +95,14 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         bloqueada += testigosSinRastro(ultimo)
         val java = volcado()
         salida += lineas("El volcado de Java, con la bóveda bloqueada", java)
-        controles(java, bloqueada)
+        // Con la app ya usada, la biblioteca ha leído el tope hace rato.
+        salida += sinReservas(topeDeLasReservas())
+        controles(javaAlAbrir, java, bloqueada)
         return salida
     }
 
     /** Los veredictos. Primero los que hacen que los demás valgan: que estén todas las agujas, y que se vean las copias de control. */
-    private fun controles(java: Informe, bloqueada: List<String>) {
+    private fun controles(javaAlAbrir: Informe, java: Informe, bloqueada: List<String>) {
         val patrones = parejas(nativo { NucleoCanario.patrones() })
         val faltan = agujasQueFaltan(patrones).map { it.nombre }
         val sinVer = mutableListOf<String>()
@@ -137,9 +140,10 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
         salida += veredicto("controles", sinVer)
         salida += veredicto("portapapeles", controlDelParcel(enParcel))
         salida += veredicto("cobertura", sinCubrir)
-        salida += veredicto("claves-java", listOfNotNull(contadas("en el volcado", java, "h") { it in CLAVES_EN_JAVA }))
+        val volcados = listOf("tras solo abrir" to javaAlAbrir, "al final" to java)
+        salida += veredicto("claves-java", sobraEnJava(volcados) { it in CLAVES_EN_JAVA })
         salida += veredicto("bloqueada", bloqueada)
-        salida += veredicto("java", listOfNotNull(contadas("en el volcado", java, "h", cuales = ::esDelVeredictoJava)))
+        salida += veredicto("java", sobraEnJava(volcados))
         // Lo que no se juzga (tarea 3.4, mira 3), dicho aparte.
         salida += "En el volcado de Java, de lo demás: ${java.fugas("h") { it !in CLAVES_EN_JAVA && !esDelVeredictoJava(it) }} copias."
     }
@@ -285,12 +289,12 @@ internal class Recorrido(private val actividad: Activity, private val avisa: (St
     private suspend fun copiar() {
         val e = abierta().entries.first { it.id == ids[0] }
         // Que ha llegado se sabe por el aviso y la etiqueta. El texto no se lee: leerlo dejaría copias de la prueba.
-        val portapapeles = actividad.getSystemService(ClipboardManager::class.java)
+        val portapapeles = app.getSystemService(ClipboardManager::class.java)
         val llega = CountDownLatch(1)
         val aviso = ClipboardManager.OnPrimaryClipChangedListener { if (portapapeles.primaryClipDescription?.label.toString() == CLIP_LABEL) llega.countDown() }
         portapapeles.addPrimaryClipChangedListener(aviso)
         try {
-            enPrincipal { copySensitive(actividad, e.password) }
+            enPrincipal { copySensitive(app, e.password) }
             check(llega.await(TOPE_PORTAPAPELES_S, TimeUnit.SECONDS)) { "la contraseña no llega al portapapeles" }
         } finally {
             portapapeles.removePrimaryClipChangedListener(aviso)

@@ -597,6 +597,23 @@ class SettingsTest {
         assertEquals(listOf(AUTO_BACKUP_OLD_NOT_DELETED), asked.withAutoBackupResult(told, 1L).withAutoBackupResult(told.copy(replaceTargets = targets), 1L).autoBackupReplaceTold)
         // Asked again with the vault open (newRequest true), with its request.
         twiceIsOnce(asked, told.copy(newRequest = true, request = "q2"))
+        // R89-4: the same with a result that only adds its copy.
+        val adds = written.copy(copies = listOf("n"), addsCopies = true)
+        for (start in listOf(on, asked)) for (r in listOf(adds, adds.copy(toldKey = AUTO_BACKUP_OLD_NOT_DELETED), adds.copy(newRequest = true, request = "q2"))) {
+            twiceIsOnce(start, r)
+            assertEquals(listOf("a", "n"), start.withAutoBackupResult(r, 1L).withAutoBackupResult(r.copy(replaceTargets = targets), 1L).currentAutoBackupCopies)
+        }
+    }
+
+    /** R89-4: a copy added goes last on the list there is now, once; one of a vault already replaced, nowhere. */
+    @Test fun aResultThatAddsNeverReplacesTheList() {
+        val on = oldVaultSettings(autoBackupUri = folder, autoBackupCopies = listOf("a", "b"), autoBackupCopiesFolder = folder)
+        val r = AutoBackupResult(folder, 9L, null, listOf("n"), generation = 1L, addsCopies = true)
+        assertEquals(listOf("a", "b", "n"), on.withAutoBackupResult(r, 1L).currentAutoBackupCopies)
+        assertEquals(9L, on.withAutoBackupResult(r, 1L).lastAutoBackupAt)
+        assertEquals(listOf("a", "b"), on.withAutoBackupResult(r.copy(copies = listOf("b")), 1L).currentAutoBackupCopies)
+        assertEquals(listOf("a", "b"), on.withAutoBackupResult(r, 2L).currentAutoBackupCopies)
+        assertEquals(listOf("n"), on.withAutoBackupResult(r.copy(addsCopies = false), 1L).currentAutoBackupCopies)
     }
 
     @Test fun theSameFolderChosenAgainKeepsTheRequestAndAnotherOrOffDropsIt() {
