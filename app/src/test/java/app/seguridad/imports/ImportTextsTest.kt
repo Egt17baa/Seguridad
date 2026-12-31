@@ -233,6 +233,15 @@ class ImportTextsTest {
         assertTrue("today it is never seen" in texts)
     }
 
+    /** 3.3 bis (R84, §7): Android cannot tell whether the file went, so the text says only that no error was given. */
+    @Test fun elArchivoImportadoNoSeDaPorBorrado() {
+        assertEquals(
+            "La app donde está el archivo no ha dado error al borrarlo. Compruébalo allí, y mira si queda alguna copia en la " +
+                "nube, en la papelera o en otras apps.",
+            IMPORT_REMOVED,
+        )
+    }
+
     @Test fun theScreenTextsPassTheForbiddenWordRules() {
         for (t in screenTexts) assertEquals(t, emptyList<String>(), ForbiddenWords.problems(t))
     }

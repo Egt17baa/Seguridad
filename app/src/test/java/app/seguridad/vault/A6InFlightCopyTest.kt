@@ -265,6 +265,8 @@ class A6InFlightCopyTest {
         val inFlight = k.changeMasterDuringNextWrite(outsideTree = true)
         clock += 60_000
         with(k) { change("2") }
+        advanceTimeBy(4_001) // R91-2: the list that has to show it is asked for three times, 2 s apart.
+        runCurrent()
         val id = k.target.idOf(inFlight())
         assertTrue(inFlight() in k.target.files)
         assertTrue(id in k.req.copies)

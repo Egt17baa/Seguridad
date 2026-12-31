@@ -412,7 +412,7 @@ fun checkOwnName(raw: String): ContactName = if (raw.isBlank()) ContactName.Vali
 /** La huella de [card] (6 grupos de 5 cifras): la que ve su dueño en su móvil. No depende del nombre. */
 fun cardFingerprint(card: Card): String = fingerprint(card.edPublic, card.kemPublic)
 
-private val FINGERPRINT_FORMAT = Regex("(\\d{5} ){5}\\d{5}")
+private val FINGERPRINT_FORMAT = Regex("([0-9]{5} ){5}[0-9]{5}")
 
 /**
  * La huella en dos filas de tres grupos (para leerla en voz alta y que quepa en cualquier pantalla). Una cadena que no

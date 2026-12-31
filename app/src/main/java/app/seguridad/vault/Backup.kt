@@ -12,6 +12,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.time.LocalDate
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
@@ -95,8 +96,8 @@ private fun isV4(vaultJson: String): Boolean = try {
     false
 }
 
-/** Name offered when exporting: seguridad-boveda-AAAAMMDD.sgbak. */
-fun backupFileName(date: LocalDate): String = "seguridad-boveda-%04d%02d%02d.sgbak".format(date.year, date.monthValue, date.dayOfMonth)
+/** Name offered when exporting: seguridad-boveda-AAAAMMDD.sgbak, with the digits 0 to 9 whatever the phone's language. */
+fun backupFileName(date: LocalDate): String = "seguridad-boveda-%04d%02d%02d.sgbak".format(Locale.ROOT, date.year, date.monthValue, date.dayOfMonth)
 
 /**
  * Whether [head] (the first [BACKUP_HEAD_BYTES] of a file) may be something «Importar copia» reads: a `seguridad-backup`
