@@ -1,20 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! Base64url (RFC 4648, §5) de los formatos de texto, y el de siempre (§4) para el archivo de la bóveda. Es
-//! codificación, no cifrado: lo que pasa por aquí es público.
+//! codificación, no cifrado: lo que pasa por aquí es público o ya está cifrado. Ningún lector es de tiempo constante.
 //!
-//! Hay dos lecturas, y no son intercambiables. [`leer_como_el_jdk`] acepta lo mismo que `Base64.getUrlDecoder()` de
-//! Java, que es con lo que se han abierto siempre los `SG1:`. [`leer_canonico`] solo acepta la forma única de cada dato,
-//! como `base64UrlDecode` de `crypto/pk/PkFormat.kt`.
+//! De Base64url hay dos lecturas, y no son intercambiables. [`leer_como_el_jdk`] acepta lo mismo que
+//! `Base64.getUrlDecoder()` de Java, que es con lo que se han abierto siempre los `SG1:`. [`leer_canonico`] solo acepta la
+//! forma única de cada dato, como `base64UrlDecode` de `crypto/pk/PkFormat.kt`.
+//!
+//! Del de siempre, una, la de `Base64.getDecoder()`: [`leer_de_siempre`] y, más deprisa y con el mismo resultado,
+//! [`leer_por_grupos`].
 
 use crate::error::Codigo;
 use crate::prim::reservar;
 
 const ALFABETO: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-/// El de siempre, para [`escribir_con_relleno`].
+/// El de siempre, el de la bóveda.
 const ALFABETO_DE_SIEMPRE: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const RELLENO: u16 = b'=' as u16;
+
+/// Lo que da [`VALORES`] para un byte que no es del alfabeto: tiene bits que no tiene ningún valor.
+const NO_ES: u8 = 0xFF;
+/// El valor de cada byte en [`ALFABETO_DE_SIEMPRE`], para [`leer_por_grupos`].
+static VALORES: [u8; 256] = {
+    let mut valores = [NO_ES; 256];
+    let mut i = 0u8;
+    while i < 64 {
+        valores[ALFABETO_DE_SIEMPRE[i as usize] as usize] = i;
+        i += 1;
+    }
+    valores
+};
 
 /// Cuántos caracteres ocupan `n` bytes, sin relleno. `None` si no cabe en un `usize`.
 pub(crate) fn largo(n: usize) -> Option<usize> {
@@ -102,14 +118,86 @@ pub(crate) fn leer_canonico(
     leer(texto, cuantos, true, salida)
 }
 
+/// Lee como `Base64.getDecoder().decode` de Java: el alfabeto de siempre, con las reglas de [`leer_como_el_jdk`].
+///
+/// Tampoco es de tiempo constante: [`valor`] va por ramas. **No se usa con un secreto,** como la clave de un adjunto.
+pub(crate) fn leer_de_siempre(
+    texto: impl Iterator<Item = u16>,
+    cuantos: usize,
+    salida: &mut Vec<u8>,
+) -> Result<(), Codigo> {
+    leer_como_el_jdk(a_base64url(texto), cuantos, salida)
+}
+
+/// [`leer_de_siempre`] de un texto con una unidad por byte, más deprisa: mismo resultado, y la misma y única reserva.
+///
+/// Los grupos de cuatro que son del alfabeto van por una tabla. El último, y todo desde el primero que tiene otra cosa, van por
+/// el lector de siempre, que es quien decide qué vale.
+///
+/// No es de tiempo constante: la tabla y dónde se para dependen del texto. No hace falta, porque lo que se lee aquí es público o
+/// está cifrado. **No se usa con un secreto.**
+pub(crate) fn leer_por_grupos(texto: &[u8], salida: &mut Vec<u8>) -> Result<(), Codigo> {
+    reservar(salida, sitio(texto.len()))?;
+    let leidos = grupos_llanos(texto, salida);
+    let quedan = texto[leidos..].iter().map(|&b| b.into());
+    seguir(a_base64url(quedan), false, salida)
+}
+
+/// Añade a `salida`, que ya tiene el sitio, los bytes de los primeros grupos de `texto`: hasta el último sin contarlo, o hasta el
+/// primero con algo que no es del alfabeto. Da cuántos caracteres ha leído.
+fn grupos_llanos(texto: &[u8], salida: &mut Vec<u8>) -> usize {
+    let desde = salida.len();
+    // El último, entero o a medias, no se cuenta: es el único que puede llevar relleno.
+    let enteros = texto.len().saturating_sub(1) / 4;
+    salida.resize(desde + 3 * enteros, 0);
+    let (grupos, _) = texto.as_chunks::<4>();
+    let (sitios, _) = salida[desde..].as_chunks_mut::<3>();
+    let mut leidos = 0;
+    for (sitio, grupo) in sitios.iter_mut().zip(grupos) {
+        let [a, b, c, d] = grupo.map(|b| VALORES[usize::from(b)]);
+        if a | b | c | d == NO_ES {
+            break;
+        }
+        let [a, b, c, d] = [a, b, c, d].map(u32::from);
+        let [_, bytes @ ..] = ((a << 18) | (b << 12) | (c << 6) | d).to_be_bytes();
+        *sitio = bytes;
+        leidos += 1;
+    }
+    salida.truncate(desde + 3 * leidos);
+    4 * leidos
+}
+
+/// Del alfabeto de siempre al de Base64url. Un `-` y un `_` no son del de siempre: cualquier otra unidad que tampoco lo sea.
+fn a_base64url(texto: impl Iterator<Item = u16>) -> impl Iterator<Item = u16> {
+    texto.map(|u| match u {
+        0x2B => 0x2D,
+        0x2F => 0x5F,
+        0x2D | 0x5F => 0,
+        u => u,
+    })
+}
+
+/// Lo que se reserva para leer `cuantos` caracteres: cada cuatro, tres bytes; los que falten para cuatro dan como mucho dos.
+fn sitio(cuantos: usize) -> usize {
+    cuantos / 4 * 3 + 2
+}
+
 fn leer(
-    mut texto: impl Iterator<Item = u16>,
+    texto: impl Iterator<Item = u16>,
     cuantos: usize,
     canonico: bool,
     salida: &mut Vec<u8>,
 ) -> Result<(), Codigo> {
-    // Cada cuatro caracteres, tres bytes; los que falten para cuatro dan como mucho dos.
-    reservar(salida, cuantos / 4 * 3 + 2)?;
+    reservar(salida, sitio(cuantos))?;
+    seguir(texto, canonico, salida)
+}
+
+/// Lee `texto` desde el principio de un grupo. No reserva: el sitio lo pone quien llama.
+fn seguir(
+    mut texto: impl Iterator<Item = u16>,
+    canonico: bool,
+    salida: &mut Vec<u8>,
+) -> Result<(), Codigo> {
     let mut grupo = 0u32;
     let mut llevo = 0u32;
     while let Some(unidad) = texto.next() {
@@ -151,9 +239,12 @@ fn leer(
 #[cfg(test)]
 mod tests {
     use super::{
-        escribir, escribir_con_relleno, largo, largo_con_relleno, leer_canonico, leer_como_el_jdk,
+        ALFABETO_DE_SIEMPRE, escribir, escribir_con_relleno, grupos_llanos, largo,
+        largo_con_relleno, leer_canonico, leer_como_el_jdk, leer_de_siempre, leer_por_grupos,
     };
+    use crate::asignador::pruebas::fallando_la;
     use crate::error::Codigo;
+    use proptest::prelude::*;
 
     fn texto(partes: &[&[u8]]) -> String {
         let mut v = Vec::new();
@@ -274,6 +365,102 @@ mod tests {
         ] {
             assert_eq!(jdk(t), Err(Codigo::Danado), "{t}");
             assert_eq!(canonico(t), Err(Codigo::Danado), "{t}");
+        }
+    }
+
+    /// Un texto llano, con los dos lectores: el mismo código, los mismos bytes y la misma capacidad, con una sola reserva. Y por
+    /// grupos van justo los que hay antes del último y del primero que no es del alfabeto: lo demás lo decide el de siempre.
+    fn por_grupos(t: &[u8]) -> Result<Vec<u8>, Codigo> {
+        let mut hoy = Vec::new();
+        let espera = leer_de_siempre(t.iter().map(|&b| b.into()), t.len(), &mut hoy);
+        let mut v = Vec::new();
+        let (da, ha_fallado) = fallando_la(2, || leer_por_grupos(t, &mut v));
+        assert!(!ha_fallado, "una reserva: {}", t.escape_ascii());
+        assert_eq!(da, espera, "{}", t.escape_ascii());
+        assert_eq!(v, hoy, "{}", t.escape_ascii());
+        assert_eq!(v.capacity(), hoy.capacity(), "{}", t.escape_ascii());
+        assert_eq!(v.capacity(), t.len() / 4 * 3 + 2);
+
+        let malo = t.iter().position(|b| !ALFABETO_DE_SIEMPRE.contains(b));
+        let hasta = malo.unwrap_or(t.len()).min(t.len().saturating_sub(1)) / 4 * 4;
+        let mut v = Vec::with_capacity(t.len());
+        assert_eq!(grupos_llanos(t, &mut v), hasta, "{}", t.escape_ascii());
+        assert_eq!(v, hoy[..hasta / 4 * 3], "{}", t.escape_ascii());
+        da.map(|()| hoy)
+    }
+
+    #[test]
+    fn por_grupos_es_como_hoy() {
+        // Con Miri, unos cuantos: todos tardan más de media hora.
+        let de_en = |todos| if cfg!(miri) { todos } else { 1 };
+        // Todo el alfabeto, y con lo que hay detrás del último grupo entero.
+        let todo = ALFABETO_DE_SIEMPRE.repeat(2);
+        for (fin, sobran) in [("", 0), ("Zg", 1), ("Zg==", 1), ("Zm8", 2), ("Zm8=", 2)] {
+            let t = [&todo[..], fin.as_bytes()].concat();
+            assert_eq!(por_grupos(&t).map(|v| v.len()), Ok(96 + sobran));
+        }
+        // Los 256 valores en cada sitio del primer grupo, de uno de en medio, del penúltimo y del último.
+        for fin in ["+/9z", "Zm8=", "Zg==", "Zm8", "Zg", "Z"] {
+            let bueno = [b"AZaz09+/Zm9vYmFyQUJD", fin.as_bytes()].concat();
+            for grupo in [0, 2, 4, 5] {
+                for en in (4 * grupo..4 * grupo + 4).filter(|&en| en < bueno.len()) {
+                    for b in (0..=255).step_by(de_en(51)) {
+                        let mut t = bueno.clone();
+                        t[en] = b;
+                        // Los del último, según lo que queda detrás; en los demás, valen los del alfabeto y ninguno más.
+                        let vale = por_grupos(&t).is_ok();
+                        if grupo < 5 {
+                            assert_eq!(vale, fin != "Z" && ALFABETO_DE_SIEMPRE.contains(&b));
+                        }
+                    }
+                }
+            }
+        }
+        // De 0 a 64, con uno o dos `=` en cada sitio, y sin ninguno.
+        for n in (0..=64).step_by(de_en(13)) {
+            for en in 0..=n {
+                for cuantos in [1, 2] {
+                    let mut t = todo[..n].to_vec();
+                    t.iter_mut().skip(en).take(cuantos).for_each(|b| *b = b'=');
+                    let vale = por_grupos(&t).is_ok();
+                    let relleno = (n - en).min(cuantos);
+                    let espera = match relleno {
+                        0 => n % 4 != 1,
+                        r => n % 4 == 0 && en + r == n,
+                    };
+                    assert_eq!(vale, espera, "{n}, {en}, {cuantos}");
+                }
+            }
+        }
+    }
+
+    /// Con algo ya en `salida`, se añade detrás. Sin memoria, `SinMemoria` y nada escrito.
+    #[test]
+    fn por_grupos_anade_y_dice_sin_memoria() {
+        let mut v = b"antes".to_vec();
+        assert_eq!(leer_por_grupos(b"Zm9vYmFy", &mut v), Ok(()));
+        assert_eq!(v, b"antesfoobar");
+        let mut v = Vec::new();
+        let (r, ha_fallado) = fallando_la(1, || leer_por_grupos(b"Zm9vYmFy", &mut v));
+        assert_eq!((r, ha_fallado), (Err(Codigo::SinMemoria), true));
+        assert_eq!(v, b"");
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(2000))]
+        #[test]
+        fn por_grupos_al_azar(
+            sitios in prop::collection::vec(any::<prop::sample::Index>(), 0..300),
+            cambios in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 0..3),
+            relleno in 0..3usize,
+        ) {
+            let mut t: Vec<u8> = sitios.iter().map(|i| *i.get(ALFABETO_DE_SIEMPRE)).collect();
+            t.extend_from_slice(&b"=="[..relleno]);
+            for (en, b) in cambios.iter().filter(|_| !sitios.is_empty()) {
+                let en = en.index(t.len());
+                t[en] = *b;
+            }
+            _ = por_grupos(&t);
         }
     }
 }

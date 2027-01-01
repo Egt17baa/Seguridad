@@ -361,6 +361,30 @@ class JsonBovedaDiferencialTest {
         }
     }
 
+    /** Textos buenos, con relleno o sin él, y los mismos con un carácter cambiado: el núcleo los lee por grupos y da lo que Java (R90). */
+    @Test fun elBase64PorGrupos() {
+        val azar = Random(311)
+        val alfabeto = ('A'..'Z') + ('a'..'z') + ('0'..'9') + listOf('+', '/')
+        val otros = listOf('=', '-', '_', ' ', '\t', '\u0000', '\u007f', '%', '.', ',', '@', '[', '`', '{', ':', 'ñ', '\u0100', '\u0141', '\uFF21', '?')
+        fun lee(t: String): Boolean {
+            val f = archivo("""{"format":"seguridad-vault","kdf":{"memoryKiB":1,"iterations":1,"parallelism":1},"salt":"$t","wrappedKey":"$t","data":"$t"}""".toByteArray())!!
+            return runCatching { Base64.getDecoder().decode(f.data) }.isSuccess
+        }
+        var malos = 0
+        repeat(5_000) {
+            val bytes = ByteArray(azar.nextInt(100)).also(azar::nextBytes)
+            val codifica = Base64.getEncoder().let { if (azar.nextInt(4) == 0) it.withoutPadding() else it }
+            val bueno = codifica.encodeToString(bytes)
+            assertTrue(bueno, lee(bueno))
+            if (bueno.isNotEmpty()) {
+                val en = azar.nextInt(bueno.length)
+                val de = if (azar.nextInt(4) == 0) alfabeto else otros
+                if (!lee(bueno.replaceRange(en, en + 1, de[azar.nextInt(de.size)].toString()))) malos++
+            }
+        }
+        assertTrue("$malos malos", malos in 3_000..4_500)
+    }
+
     /** Dos textos con un sustituto suelto se escriben igual, «?». Al volver a leerlos ya son el mismo: límite de la v2.1.2 (R73). */
     @Test fun dosEtiquetasConElMismoNombre() {
         fun json(a: String, b: String, filtro: String, colores: String) =
