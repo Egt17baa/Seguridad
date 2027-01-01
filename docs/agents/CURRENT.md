@@ -44,7 +44,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 ## Cómo se trabaja en la 3.0
 
 - Nada se une sin `./gradlew -p jvm-check test` entero en verde sobre el árbol unido (R42-5) y, si toca Rust, las comprobaciones de `nucleo-rust.md`.
-- La CI se lanza a mano y cada número se apunta en el registro (la última, #222).
+- La CI se lanza a mano y cada número se apunta en el registro (la última, #222, en verde).
 - Un arreglo urgente sale de la etiqueta `v2.1.3`; ese nombre no admite otra *release*. Si `main` lo recibe, se fusiona `main` en la rama el mismo día.
 - «Pendientes para la parte …», del plan general, es puerta del cierre de cada parte.
 - Los hashes de documentos anteriores al 10-11-2026 son del historial previo a la reescritura.
@@ -53,7 +53,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 ## Siguientes pasos
 
-1. Mirar la CI #222 (la 3.3 bis y la 3.11).
+1. La CI #222 (la 3.3 bis y la 3.11), entera en verde.
 2. Acabar la 3.11 bis y su revisión; medirla con la máquina tranquila y en `medidas-arm64`.
 3. Acabar la 3.6 y la 3.6 bis, con `listaAMedias` y la rotación del caso D (R91).
 
