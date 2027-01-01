@@ -15,7 +15,7 @@ Unidas: de la 3.1 a la 3.11 ter, con la 3.3 bis, y la 3.12 entera (a falta de su
 
 | Tarea | Árbol y rama aquí | Copia | Qué falta |
 |---|---|---|---|
-| 3.6, paso 4 (cómo se mide `boveda3`, R94) | `clavero-parte-3b`, `local/parte-3-medidas` (`e407daed`) | no | Hecho y medido, sin revisar. Falta un revisor y unirlo, antes de la 3.13 (`tarea-3.6-paso4-informe.md`) |
+| 3.6, paso 4 (cómo se mide `boveda3`, R94) | `clavero-parte-3b`, `local/parte-3-medidas` (`e407daed`) | `pausa/3.6-medidas` | Hecho y medido, sin revisar. Falta un revisor y unirlo, antes de la 3.13 (`tarea-3.6-paso4-informe.md`) |
 | 3.6 bis | aún no | no | Copias STORED, `listaAMedias`, la rotación del caso D en Android 16 y R82, R83, R85, R91, R92 y R93 |
 | 3.12 (la sesión por el puente) | unida en la línea principal | no | Falta la CI con ella: las cifras de la pila en ART y en arm64, y el tiempo de `pila.sh`. Después, la 3.13, sola |
 
