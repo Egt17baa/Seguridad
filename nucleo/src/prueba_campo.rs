@@ -17,7 +17,9 @@ use zeroize::Zeroizing;
 
 use crate::campo::{Campo, TOPE, Tabla};
 use crate::error::Codigo;
-use crate::jni::{copiar_utf16, entrada};
+// Las del campo van en el hilo principal, donde no se borra la pila. Lo que queda en ella lo decide la parte 4, antes de que el campo entre en
+// la app.
+use crate::jni::{copiar_utf16, entrada_sin_borrar as entrada};
 use crate::prim::reservar;
 use crate::prim::resumen::{Resumen, resumir};
 use crate::secreto::Secreto;

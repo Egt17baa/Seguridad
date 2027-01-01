@@ -40,6 +40,10 @@ internal object NucleoCanario {
     @JvmStatic
     external fun barrerHprof(ruta: ByteArray): ByteArray
 
+    /** En qué hilos se ha borrado la pila y cuántas veces no cabía la zona ([leerBorrados]). */
+    @JvmStatic
+    external fun borrados(): ByteArray
+
     const val DE_TEXTO = 0
     const val DE_BASE64 = 1
     const val DE_BASE32 = 2

@@ -43,10 +43,22 @@ internal object NucleoPila {
     /** El otro control: baja 64 KiB y solo escribe en el fondo. */
     @JvmStatic
     external fun disperso()
+
+    /** Deja cuatro copias de un texto de control y sale por la entrada que borra la pila (tarea 3.12). */
+    @JvmStatic
+    external fun dejarYBorrar()
+
+    /** Lo mismo por la que no la borra: el control. */
+    @JvmStatic
+    external fun dejarSinBorrar()
+
+    /** Cuántas de esas copias hay en lo que pintó [pintar]. */
+    @JvmStatic
+    external fun quedan(): Int
 }
 
 /**
- * Cuánto baja la pila en las entradas del puente (R71: solo medir). En un proceso con ART y nada más, que abre
+ * Cuánto baja la pila en las entradas del puente (R71), y si al salir se borra (R74). En un proceso con ART y nada más, que abre
  * `scripts/emulador/pila.sh` con este mismo APK, como `PuenteSolo` en pruebaAbort. Escribe una línea por entrada, con lo menos y lo
  * más que ha bajado en [VECES] veces y lo más que ha bajado sin filtro (`medida_pila.rs`; en la JVM eso no dice nada), y [ACABA].
  * `CryptoInventarioTest` exige aquí todas las entradas de *release*. Los datos son inventados y ninguno sale.
@@ -108,6 +120,12 @@ private class Medida(private val escribe: (String) -> Unit) {
     private val frase = "maestra inventada".toCharArray()
 
     fun todo() {
+        NucleoPila.pintar()
+        NucleoPila.dejarSinBorrar()
+        escribe("Copias sin borrar: ${NucleoPila.quedan()}")
+        NucleoPila.pintar()
+        NucleoPila.dejarYBorrar()
+        escribe("Copias tras borrar: ${NucleoPila.quedan()}")
         mide("Control de 64 KiB") { NucleoPila.fondo() }
         mide("Control disperso") { NucleoPila.disperso() }
         mide("Entrada vacía") { NucleoPila.vacia() }
@@ -126,6 +144,7 @@ private class Medida(private val escribe: (String) -> Unit) {
         contacto(yo, ana)
         NucleoPk.identidadSoltar(yo.id)
         NucleoPk.identidadSoltar(ana.id)
+        escribe("No cabe: ${leerBorrados(NucleoCanario.borrados()).noCabe}")
     }
 
     private fun primitivas() {

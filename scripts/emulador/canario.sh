@@ -13,7 +13,7 @@
 #
 # What makes the rest worth something has to be right, or this fails: every needle was written down, a copy of each left on
 # purpose is seen in a block, in a stack (the main one too) and in the Java heap, reading them from Kotlin leaves no copies, and all
-# the memory was read but for a closed list. The keys must not be in the Java heap either (R68-3). The other leaks
+# the memory was read but for a closed list. The stack was wiped each time (task 3.12), and only in the threads it may be. The keys must not be in the Java heap either (R68-3). The other leaks
 # are told and do not fail it yet (`informa`): today they are the expected red of the plan. The gate of each stretch of part 3
 # moves them to `exige`.
 set -euo pipefail
@@ -25,7 +25,7 @@ pasadas="${2:-1}"
 paquete="io.github.egt17baa.clavero.canario"
 carpeta="/data/data/$paquete/files"
 resultado="$trabajo/canario.txt"
-exige="agujas controles portapapeles contaminacion cobertura claves-java"
+exige="agujas controles portapapeles contaminacion pila cobertura claves-java"
 informa="bloqueada java"
 
 # For a failure (CI #218): the window in front and whether the screen of the test is still its first one. Android gives the name of the window, and
@@ -72,7 +72,7 @@ una() {
         case "$linea" in
             FIN) ;;
             "ERROR "*) falla "El recorrido no acaba: ${linea#ERROR } ($quien)" ;;
-            "VEREDICTO "* | "Leer la memoria "* | "Tras "* | "Contaminación, "* | "Control en "* | "El volcado de Java"* | "En el volcado de Java"* | "Mostrado, "* | "Del portapapeles, "* | "Reservas de kotlinx.serialization: ninguna." | "  "*) di "$linea" ;;
+            "VEREDICTO "* | "Leer la memoria "* | "Tras "* | "Contaminación, "* | "Control en "* | "El volcado de Java"* | "En el volcado de Java"* | "Mostrado, "* | "Del portapapeles, "* | "La pila: "* | "Reservas de kotlinx.serialization: ninguna." | "  "*) di "$linea" ;;
             *) falla "El resultado tiene una línea que no se espera." ;;
         esac
     done < "$resultado"

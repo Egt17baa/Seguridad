@@ -751,7 +751,8 @@ class WorkflowHardeningTest {
 
     /**
      * Part 3, task 3.5 (P-3): what pila-entradas.sh, which both measures of the stack use, says of a list made up here: the names must be the
-     * ones it has, no more and no fewer, and both controls must go down what they go down on purpose.
+     * ones it has, no more and no fewer, and both controls must go down what they go down on purpose. And, since task 3.12, the gate: no entry
+     * that wipes goes down more than the zone over 1.5 (R74), no copy is left and the zone always fits.
      */
     @Test fun theMeasureOfTheStackIsBelievedOnlyWhole() {
         fun corre(orden: String, entra: String = ""): String {
@@ -763,7 +764,8 @@ class WorkflowHardeningTest {
         assertEquals(nombres.size, nombres.toSet().size)
         val lineas = nombres.associateWith { "$it: 9000 a 9000; sin filtro, 9000" } +
             mapOf("Control de 64 KiB" to "Control de 64 KiB: 65560 a 65560; sin filtro, 65560", "Control disperso" to "Control disperso: 4096 a 4096; sin filtro, 65528")
-        fun mal(de: Collection<String>) = corre("mal_la_pila \"$(cat)\" NewByteArray", de.joinToString("\n"))
+        val borrado = listOf("Copias sin borrar: 4", "Copias tras borrar: 0", "No cabe: 0")
+        fun mal(de: Collection<String>, antes: List<String> = borrado) = corre("mal_la_pila \"$(cat)\" NewByteArray", (antes + de).joinToString("\n"))
         val otra = "NewByteArray: 9000 a 9000; sin filtro, 9000"
         assertEquals("", mal(lineas.values + otra))
         assertTrue("falta NewByteArray" in mal(lineas.values))
@@ -776,6 +778,21 @@ class WorkflowHardeningTest {
             "Control disperso" to "4096 a 4096; sin filtro, 4096", "Control de 64 KiB" to "4096 a 4096; sin filtro, 65560",
             "Control de 64 KiB" to "65560 a 65560; sin filtro, 81928", "Control de 64 KiB" to "65560 a 65560; sin filtro, 4096",
         )) assertTrue("$que: $sale", mal((lineas + (que to "$que: $sale")).values + otra).startsWith(que))
+        // The wiping: a line missing, twice or with another number.
+        for (l in borrado) for (antes in listOf(borrado - l, borrado + l, borrado - l + (l.dropLast(1) + "1"))) {
+            assertTrue("$antes", mal(lineas.values + otra, antes).startsWith("el borrado: falta «$l»"))
+        }
+        val zona = corre("zona_de_la_pila").toInt()
+        assertTrue("above 128 KiB it is the director's: $zona", zona in 4096..128 * 1024 && zona % 4096 == 0)
+        fun conLaMas(nombre: String, baja: Int) = lineas + (nombre to "$nombre: 9000 a $baja; sin filtro, 90000")
+        val cabe = zona * 2 / 3
+        assertEquals("", mal(conLaMas("Argon2id", cabe).values + otra))
+        assertEquals("pasan de la zona ($zona bytes) entre 1,5: ${cabe + 1} Argon2id", mal(conLaMas("Argon2id", cabe + 1).values + otra))
+        // Those that do not wipe do not count, and only those.
+        val noBorran = corre("medidas_que_no_borran").lines()
+        assertEquals(listOf("Versión", "Autoprueba, que no borra", "Huella", "Archivo firmado, nuevo", "Archivo firmado, empezar a comprobar"), noBorran)
+        for (n in nombres.filterNot { it.startsWith("Control ") }) assertEquals(n, n in noBorran, mal(conLaMas(n, 200_000).values + otra).isEmpty())
+        assertEquals("La más honda de las que borran: Argon2id, 70000 bytes; por 1,5, a 4 KiB: 104 KiB", corre("la_mas_honda \"$(cat)\"", conLaMas("Argon2id", 70_000).values.joinToString("\n")))
     }
 
     /**
@@ -1776,7 +1793,7 @@ class WorkflowHardeningTest {
             // R81: the copies with files, there and back on this Android.
             "app.seguridad.pruebaabort.CopiaIdaYVuelta /data/local/tmp/copias ", "\n[ \"\$salida\" = \"\$bien\"\$'\\nsalida 0' ] || falla ",
         )
-        // Task 3.5, step 2: it judges no figure, only whether the measure can be trusted, and nothing but names and numbers reaches the log.
+        // Task 3.5, step 2, and task 3.12: what it judges is in pila-entradas.sh, and nothing but names and numbers reaches the log.
         needs(
             "pila.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\ntope=\"\${EMULADOR_ESPERA:-180}\"\nfor opcion in \"\" -Xcheck:jni; do", "ADB_TOPE=\$((tope + 30)) ", "timeout -s KILL \$tope ", "= \$'FIN\\nsalida 0' ] || falla ",
             "\n    mal=\"\$(mal_la_pila \"\$lineas\" GetByteArrayRegion SetByteArrayRegion NewByteArray)\"\n    [ -z \"\$mal\" ] || falla ",
@@ -1796,7 +1813,7 @@ class WorkflowHardeningTest {
         // Part 3, task 3.4: the canary. Without its needles, its controls and an end, nothing it says counts; the leaks are only told until the
         // gate of each stretch moves them to `exige`. Nothing but the lines of its result reaches the log, and no dump is left.
         needs(
-            "canario.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\nexige=\"agujas controles portapapeles contaminacion cobertura claves-java\"\ninforma=\"bloqueada java\"\n",
+            "canario.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\nexige=\"agujas controles portapapeles contaminacion pila cobertura claves-java\"\ninforma=\"bloqueada java\"\n",
             "[ \"\$(tail -n 1 \"\$resultado\")\" = FIN ] || falla", "        *) falla \"El resultado tiene una línea que no se espera.\" ;;\n",
             "    \"VEREDICTO \$que: MAL. \"*) falla ", "        *) falla \"No hay veredicto de «\$que».\" ;;\n",
             // B-4 of its review: a list that could not be read does not say that nothing is left; I-4: a green nobody expected is said.
@@ -2269,6 +2286,7 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("fa0-10.sh", "for n in 1 2 3; do", "for n in 1; do")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", " cobertura claves-java\"", "\"")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "controles portapapeles ", "controles ")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", " pila cobertura ", " cobertura ")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "<<< \"\$listado\" || falla", "<<< \"\$listado\" || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "echo \"::warning::El canario", "true \"El canario")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "    (set -e; una)\n    acaba=\$?", "    una && acaba=0 || acaba=1")).isNotEmpty())

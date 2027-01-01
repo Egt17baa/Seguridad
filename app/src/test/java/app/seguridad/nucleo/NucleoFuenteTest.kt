@@ -163,7 +163,7 @@ class NucleoFuenteTest {
             problemas += punterosDistintos(fuente).map { "$carril.rs: $it" }
             problemas += manejadoresMalDeclarados(texto).map { "$clase: $it" }
             for (entrada in fuente.split("extern \"system\" fn ").drop(1)) {
-                if ("entrada(&mut env" !in entrada.substringBefore("\n}\n")) problemas += "$carril.rs: ${entrada.substringBefore("<").substringBefore("(")} does not go through entrada"
+                if (!Regex("""\bentrada(_sin_borrar)?\(&mut env""").containsMatchIn(entrada.substringBefore("\n}\n"))) problemas += "$carril.rs: ${entrada.substringBefore("<").substringBefore("(")} does not go through entrada"
             }
         }
         for ((nombre, texto) in kotlin) if (nombre.removeSuffix(".kt") !in carriles.keys + "NucleoNativo" && Regex("\\bexternal\\s+fun\\b").containsMatchIn(texto)) problemas += "$nombre has native methods"
@@ -649,7 +649,7 @@ class NucleoFuenteTest {
      * R66 of the director (part 3, task 3.4): the hooks of the canary. Without its feature `crate::canario` does not exist, so a
      * hook without its cfg does not compile; what nothing else would see is one that changes what is published by saying
      * `not(feature = "canario")`, `not(any(feature = "canario", …))` or `!cfg!(feature = "canario")`: so its feature is only named in
-     * a whole line `#[cfg(feature = "canario")]` (B-2 of the review of the task). The hooks are these three and nowhere else, and its native methods are the ones of its class.
+     * a whole line `#[cfg(feature = "canario")]` (B-2 of the review of the task). The hooks are these four (the last one, of the wiping of the stack, since task 3.12) and nowhere else, and its native methods are the ones of its class.
      */
     private fun ganchosDelCanario(rust: Map<String, String>): List<String> {
         val problemas = mutableListOf<String>()
@@ -663,6 +663,7 @@ class NucleoFuenteTest {
         val esperados = mapOf(
             "jni/mod.rs" to listOf(true to "crate::canario::registrar(env)?;"),
             "formato/sobre.rs" to listOf(true to "crate::canario::apuntar_claves(&kek, &envuelta);", true to "crate::canario::apuntar_claves(&kek, dek);"),
+            "pila.rs" to listOf(true to "crate::canario::antes_de_borrar();"),
         )
         if (usos != esperados) problemas += "hooks: $usos"
         if ("#[cfg(feature = \"canario\")]\nmod canario;\n" !in rust["lib.rs"].orEmpty()) problemas += "the module without its feature"
@@ -685,8 +686,8 @@ class NucleoFuenteTest {
         assertTrue(con("prim/kdf.rs", "\nuse ", "\ncrate::canario::otra();\nuse ").isNotEmpty())
         assertTrue(con("lib.rs", "#[cfg(feature = \"canario\")]\nmod canario;\n", "mod canario;\n").isNotEmpty())
         // Part 3, task 3.5: the stack through the bridge, in a file and a class of their own.
-        metodosDeLaVariante(rust.getValue("canario.rs"), "NucleoCanario", 8)
-        metodosDeLaVariante(rust.getValue("canario/medida_pila.rs"), "NucleoPila", 8, sinEntrada = setOf("pintar", "leer", "fondo", "disperso"))
+        metodosDeLaVariante(rust.getValue("canario.rs"), "NucleoCanario", 9)
+        metodosDeLaVariante(rust.getValue("canario/medida_pila.rs"), "NucleoPila", 11, sinEntrada = setOf("pintar", "leer", "fondo", "disperso", "dejar_sin_borrar", "quedan"))
     }
 
     /** The native methods that [fuente] registers are the [cuantos] of [objeto], and each one goes through `entrada` but those that touch no JNI. */
@@ -706,6 +707,87 @@ class NucleoFuenteTest {
             val nombre = entrada.takeWhile { it.isLetterOrDigit() || it == '_' }
             assertEquals(nombre, nombre !in sinEntrada, "entrada(&mut env" in entrada.substringBefore("\n}\n"))
         }
+    }
+
+    /**
+     * Part 3, task 3.12 (R69, R71, R74): the stack is wiped on the way out of every entry of the bridge but the ones of
+     * `entradas_que_no_borran` (pila-entradas.sh). The body of an entry is that call alone: what it did apart would be in a frame that nobody
+     * wipes. And nothing decides if it is wiped, but that it fits. What the compiler does with it, comprobar-pila-so.sh.
+     */
+    private fun pilaSinBorrar(rust: Map<String, String>, noBorran: Set<String>): List<String> {
+        val problemas = mutableListOf<String>()
+        val puente = rust.filterKeys { it.startsWith("jni/") }
+        val metodos = puente.values.flatMap { t -> Regex("""from_raw_parts\(\s*jni_str!\("(\w+)"\),\s*jni_str!\("[^"]+"\),\s*(\w+) as \*mut c_void""").findAll(t).map { it.groupValues[2] to it.groupValues[1] } }.toMap()
+        val sinBorrar = mutableSetOf<String>()
+        for ((archivo, texto) in puente) {
+            // The ones of the test features are inside a module, and are not in any published .so.
+            for (m in Regex("""(?m)^(?:pub(?:\(\w+\))? )?extern "system" fn (\w+)""").findAll(texto)) {
+                val nombre = m.groupValues[1]
+                if (nombre == "JNI_OnLoad") continue
+                val cuerpo = texto.substring(m.range.first).substringBefore("\n}\n").substringAfter("{\n").lines()
+                    .filter { l -> l.isNotBlank() && !l.trimStart().startsWith("//") && !l.startsWith("     ") }.map { it.trim() }
+                val llamada = Regex("""^entrada(_sin_borrar)?\(&mut env, \|.*""").find(cuerpo.firstOrNull().orEmpty())
+                val acaba = if (cuerpo.size == 1) cuerpo[0].endsWith(")") else cuerpo.size == 2 && Regex("""}\);?""").matches(cuerpo[1])
+                if (llamada == null || !acaba) problemas += "$archivo: $nombre does something else: $cuerpo"
+                if (llamada?.groupValues?.get(1) == "_sin_borrar") sinBorrar += metodos[nombre] ?: nombre
+            }
+        }
+        if (sinBorrar != noBorran) problemas += "without wiping: $sinBorrar"
+        val pila = rust.getValue("pila.rs").substringBefore("#[cfg(test)]\nmod tests")
+        for (trozo in listOf(
+            "#[inline(always)]\npub(crate) fn con_borrado<R: SinSecreto>(f: impl FnOnce() -> R) -> R {\n    let r = trabajo(f);\n    borrar_pila();\n    r\n}\n",
+            "#[inline(never)]\nextern \"C\" fn trabajo<R: SinSecreto>(f: impl FnOnce() -> R) -> R {\n    f()\n}\n",
+            "#[inline(never)]\npub(crate) extern \"C\" fn borrar_pila() {\n    #[cfg(feature = \"canario\")]\n    crate::canario::antes_de_borrar();\n    let aqui = 0_u8;\n" +
+                "    if cabe((&raw const aqui).addr(), suelo()) {\n        poner_a_cero();\n    } else {\n        NO_CABE.fetch_add(1, Ordering::Relaxed);\n    }\n}\n",
+            "#[inline(never)]\nfn poner_a_cero() {\n",
+            // What an entry may give: nothing, a number or a reference of Java. A key would go out by value.
+            "\nsin_secreto!((), jlong, jint, jboolean, JByteArray<'_>, JString<'_>);\n",
+        )) if (trozo !in pila) problemas += "pila.rs without: $trozo"
+        if (Regex("""impl (cerrado::Cerrado|SinSecreto) for""").findAll(rust.values.joinToString("\n")).count() != 2) problemas += "another type without secrets"
+        val puenteMod = rust.getValue("jni/mod.rs")
+        if ("-> R {\n    con_borrado(|| atender(env, f))\n}\n" !in puenteMod) problemas += "entrada does not wipe"
+        for (f in listOf("anadir_tramo", "escribir_tramo")) if ("#[inline(never)]\nfn $f(" !in puenteMod) problemas += "$f may go in line"
+        val codigo = rust.filterKeys { it != "pila.rs" }.mapValues { (_, t) -> t.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n") }
+        for ((que, veces) in mapOf("con_borrado(" to 1, "borrar_pila(" to 0)) {
+            val hay = codigo.values.sumOf { t -> t.split(Regex("""(?<![\w])${Regex.escape(que)}""")).size - 1 }
+            if (hay != veces) problemas += "$que called $hay times out of pila.rs"
+        }
+        // R74: the self-test does not wipe because it only has public vectors, and it is the deepest of all: no other published entry runs it.
+        val publicado = codigo.filterKeys { it != "prim/autoprueba.rs" }.mapValues { (_, t) -> t.replace(Regex("""(?ms)^#\[cfg\(feature = "test-rng"\)]\nmod \w+ \{\n.*?^}\n"""), "") }
+        val llaman = publicado.flatMap { (archivo, t) -> Regex("""\bautoprueba::(\{[^}]*\b)?autoprueba\b|\bautoprueba::\*|\bpk::autoprueba::""").findAll(t).map { archivo } }
+        val suya = publicado["jni/mod.rs"].orEmpty().substringAfter("extern \"system\" fn autoprueba_entrada<").substringBefore("\n}\n")
+        if (llaman != listOf("jni/mod.rs") || "autoprueba::autoprueba(romper)" !in suya) problemas += "the self-test, from somewhere else: $llaman"
+        return problemas
+    }
+
+    @Test
+    fun cadaEntradaBorraSuPila() {
+        val raiz = repoFile("nucleo/src")
+        val rust = raiz.walk().filter { it.isFile && it.extension == "rs" }.associate { it.relativeTo(raiz).path to it.readText() }
+        val p = ProcessBuilder("bash", "-c", "source scripts/nucleo/pila-entradas.sh; entradas_que_no_borran").directory(raiz.parentFile.parentFile).redirectErrorStream(true).start()
+        val lista = p.inputStream.readBytes().decodeToString().trim().lines()
+        assertEquals(0, p.waitFor())
+        assertTrue("each one with its reason: $lista", lista.all { Regex("""\w+: \S.{9,}""").matches(it) })
+        val noBorran = lista.map { it.substringBefore(":") }.toSet()
+        // One more here needs the reason why it has no secret.
+        assertEquals(setOf("version", "autoprueba", "huella", "firmaArchivoNueva", "firmaArchivoNuevaVerificar"), noBorran)
+        assertEquals(emptyList<String>(), pilaSinBorrar(rust, noBorran))
+        fun mal(archivo: String, de: String, a: String) =
+            assertTrue("$archivo: $de -> $a", pilaSinBorrar(rust + (archivo to rust.getValue(archivo).also { assertTrue(de, de in it) }.replaceFirst(de, a)), noBorran).isNotEmpty())
+        mal("jni/boveda.rs", "    entrada(&mut env, ", "    entrada_sin_borrar(&mut env, ")
+        mal("jni/boveda.rs", "    entrada(&mut env, |env| {", "    let clave = copiar_fijo(&env, &clave);\n    entrada(&mut env, |env| {")
+        mal("jni/mod.rs", "Ok(env.new_string(crate::version())?))\n}\n", "Ok(env.new_string(crate::version())?));\n    otra()\n}\n")
+        mal("jni/mod.rs", "    entrada_sin_borrar(&mut env, |env| Ok(", "    entrada(&mut env, |env| Ok(")
+        mal("jni/mod.rs", "con_borrado(|| atender(env, f))", "atender(env, f)")
+        for (f in listOf("anadir_tramo", "escribir_tramo")) mal("jni/mod.rs", "#[inline(never)]\nfn $f(", "fn $f(")
+        mal("pila.rs", "    borrar_pila();\n", "    #[cfg(not(feature = \"test-rng\"))]\n    borrar_pila();\n")
+        mal("pila.rs", "    borrar_pila();\n", "    if ZONA > 0 {\n        borrar_pila();\n    }\n")
+        mal("pila.rs", "        poner_a_cero();\n", "")
+        mal("pila.rs", "#[inline(never)]\nextern \"C\" fn trabajo", "extern \"C\" fn trabajo")
+        mal("pila.rs", "JByteArray<'_>, JString<'_>);", "JByteArray<'_>, JString<'_>, [u8; 32]);")
+        mal("secreto.rs", "\nuse ", "\nimpl SinSecreto for [u8; 32] {}\nuse ")
+        mal("jni/pk.rs", "\nuse ", "\nfn otra() {\n    crate::prim::autoprueba::autoprueba(None)\n}\nuse ")
+        mal("jni/mod.rs", "\nfn metodos_kdf()", "\nfn otra() {\n    let _ = crate::prim::autoprueba::autoprueba(None);\n}\n\nfn metodos_kdf()")
     }
 
     @Test
@@ -765,6 +847,9 @@ class NucleoFuenteTest {
             val suyo = when (f.name) {
                 "prueba_abort.rs" -> Regex("""libc::(__system_property_get|PROP_VALUE_MAX)\b""")
                 "canario.rs" -> Regex("""libc::(prctl|PR_SET_DUMPABLE)\b""")
+                // Task 3.12: where the stack of the thread ends and, in that variant, which thread it is.
+                "pila.rs" -> Regex("""libc::(pthread_(self|getattr_np|attr_(t|getstack|getguardsize|destroy)))\b""")
+                "medida_pila.rs" -> Regex("""libc::(gettid|getpid|prctl|PR_GET_NAME)\b""")
                 else -> Regex("$^")
             }
             assertFalse("${f.name} touches signals", "libc::" in f.readText().replace(suyo, ""))

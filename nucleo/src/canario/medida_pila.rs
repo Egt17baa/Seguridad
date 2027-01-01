@@ -9,20 +9,26 @@
 //!
 //! La altura se toma dentro del marco de [`pintar`], unas pocas palabras por debajo de quien llama: eso es lo que se mide de menos.
 //!
+//! Una entrada que borra la pila ([`crate::pila`], tarea 3.12) deja ceros donde había marcos. Por eso la medida de esas la toma
+//! [`antes_de_borrar`], el gancho de `borrar_pila`, justo antes, y [`leer`] da esa. [`dejar_y_borrar`] y [`dejar_sin_borrar`] dejan las
+//! mismas copias a varias profundidades, una por la entrada que borra y otra por la que no, y [`quedan`] las cuenta.
+//!
 //! No busca secretos ni cambia ninguna entrada. El hilo tiene que tener una pila de más de 1 MiB (`PilaDelPuente.kt` pide 4).
 
 use core::ffi::c_void;
+use core::fmt::Write as _;
 use core::hint::black_box;
 use core::mem::MaybeUninit;
 use core::ptr;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use jni::objects::{JByteArray, JClass};
 use jni::sys::{jboolean, jint};
 use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 
 use crate::error::Codigo;
-use crate::jni::entrada;
+use crate::jni::{entrada, entrada_sin_borrar};
 
 /// Lo que se pinta debajo de quien llama. La mayor profundidad conocida no llega a la cuarta parte.
 const VENTANA: usize = 512 * 1024;
@@ -39,6 +45,11 @@ const JUNTAS: usize = 128;
 /// La altura a la que se pintó.
 static ALTURA: AtomicUsize = AtomicUsize::new(0);
 
+/// Si se ha pintado y todavía no se ha borrado ni leído: la medida es de la primera entrada que venga.
+static PINTADA: AtomicBool = AtomicBool::new(false);
+/// Lo que ha medido [`antes_de_borrar`], con filtro y sin él; 0 si la entrada no borra.
+static ANTES_DE_BORRAR: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+
 /// `NucleoPila.pintar()`: pinta la pila de este hilo por debajo de aquí.
 extern "system" fn pintar<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
     let aqui = 0usize;
@@ -52,11 +63,24 @@ extern "system" fn pintar<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
         unsafe { ptr::with_exposed_provenance_mut::<usize>(en).write_volatile(PINTURA) };
         en += PALABRA;
     }
+    for medida in &ANTES_DE_BORRAR {
+        medida.store(0, Ordering::Relaxed);
+    }
+    PINTADA.store(true, Ordering::Relaxed);
 }
 
 /// `NucleoPila.leer(todo)`: los bytes desde donde se pintó hasta el marco más hondo que se ha escrito después, o, con `todo`, hasta la
 /// palabra más honda, sin filtro; [`MARGEN`] si no llega.
 extern "system" fn leer<'local>(_: EnvUnowned<'local>, _: JClass<'local>, todo: jboolean) -> jint {
+    PINTADA.store(false, Ordering::Relaxed);
+    let antes = ANTES_DE_BORRAR[usize::from(todo)].load(Ordering::Relaxed);
+    let baja = if antes == 0 { bajada(todo) } else { antes };
+    jint::try_from(baja).unwrap_or(-1)
+}
+
+/// Lo que da [`leer`], de la pila como está ahora. Solo después de [`pintar`], en el mismo hilo.
+#[inline(never)]
+fn bajada(todo: bool) -> usize {
     let altura = ALTURA.load(Ordering::Relaxed);
     let fin = altura - MARGEN;
     let distinta = |en: usize| {
@@ -78,7 +102,106 @@ extern "system" fn leer<'local>(_: EnvUnowned<'local>, _: JClass<'local>, todo: 
         }
         en += PALABRA;
     }
-    jint::try_from(altura - en).unwrap_or(-1)
+    altura - en
+}
+
+/// Los hilos en los que se ha borrado o se ha querido borrar: su nombre y cuántas veces. Los que no caben van a la última fila, sin nombre.
+type Hilos = [([u8; 16], usize); 16];
+static HILOS: Mutex<Hilos> = Mutex::new([([0; 16], 0); 16]);
+
+/// El gancho de `borrar_pila`: apunta el hilo y, si la pila está pintada, lo que ha bajado la entrada. Sus marcos caben en [`MARGEN`], que
+/// no se mira.
+pub(crate) fn antes_de_borrar() {
+    if PINTADA.swap(false, Ordering::Relaxed) {
+        for (medida, todo) in ANTES_DE_BORRAR.iter().zip([false, true]) {
+            medida.store(bajada(todo), Ordering::Relaxed);
+        }
+    }
+    let mut nombre = [0_u8; 16];
+    // SAFETY: `gettid` y `getpid` no piden nada, y `PR_GET_NAME` escribe como mucho 16 bytes, los de `nombre`.
+    unsafe {
+        if libc::gettid() == libc::getpid() {
+            nombre[..9].copy_from_slice(b"principal");
+        } else {
+            libc::prctl(libc::PR_GET_NAME, nombre.as_mut_ptr());
+        }
+    }
+    let mut hilos = HILOS.lock().unwrap_or_else(PoisonError::into_inner);
+    let ultima = hilos.len() - 1;
+    let fila = hilos[..ultima]
+        .iter()
+        .position(|(n, veces)| *veces == 0 || *n == nombre)
+        .unwrap_or(ultima);
+    if fila < ultima {
+        hilos[fila].0 = nombre;
+    }
+    hilos[fila].1 += 1;
+}
+
+/// Lo que dice `NucleoCanario.borrados()`: en la primera línea, las veces que la zona no cabía; después, cada hilo y sus veces.
+pub(super) fn borrados() -> String {
+    let hilos = HILOS.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut texto = format!("{}\n", crate::pila::NO_CABE.load(Ordering::Relaxed));
+    for (nombre, veces) in hilos.iter().filter(|(_, veces)| *veces > 0) {
+        let nombre = nombre.split(|b| *b == 0).next().unwrap_or_default();
+        let nombre = super::limpio(&String::from_utf8_lossy(nombre));
+        let _ = writeln!(texto, "{nombre} {veces}");
+    }
+    texto
+}
+
+/// La copia que dejan [`dejar_y_borrar`] y [`dejar_sin_borrar`], con [`super::mascara`] puesta: así la propia búsqueda no la deja escrita.
+const COPIA_TAPADA: [u8; 16] = *b"pila-de-control!";
+
+/// Deja la copia en el fondo de un marco de `N` bytes.
+#[inline(never)]
+fn dejar<const N: usize>() {
+    let mut marco = [0x11_u8; N];
+    for (i, (sitio, tapada)) in marco.iter_mut().zip(COPIA_TAPADA).enumerate() {
+        *sitio = tapada ^ super::mascara(i);
+    }
+    black_box(&mut marco);
+}
+
+/// Cuatro, de la más honda a la menos: cada una queda por debajo de las siguientes. Están por debajo de lo que bajan Android y `jni` después
+/// de dejarlas, y dentro de la zona.
+fn dejar_todas() {
+    dejar::<{ 100 * 1024 }>();
+    dejar::<{ 64 * 1024 }>();
+    dejar::<{ 32 * 1024 }>();
+    dejar::<{ 16 * 1024 }>();
+}
+
+/// `NucleoPila.dejarYBorrar()`: deja las copias y sale por la entrada que borra.
+extern "system" fn dejar_y_borrar<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>) {
+    entrada(&mut env, |_| {
+        dejar_todas();
+        Ok(())
+    });
+}
+
+/// `NucleoPila.dejarSinBorrar()`: lo mismo por la que no borra. Es el control, también del examen de la `.so` (R71).
+extern "system" fn dejar_sin_borrar<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>) {
+    entrada_sin_borrar(&mut env, |_| {
+        dejar_todas();
+        Ok(())
+    });
+}
+
+/// `NucleoPila.quedan()`: cuántas copias hay en la pila que [`pintar`] pintó, hasta donde se pintó.
+extern "system" fn quedan<'local>(_: EnvUnowned<'local>, _: JClass<'local>) -> jint {
+    PINTADA.store(false, Ordering::Relaxed);
+    let altura = ALTURA.load(Ordering::Relaxed);
+    let fin = altura - MARGEN - COPIA_TAPADA.len();
+    let es = |en: usize| {
+        COPIA_TAPADA.iter().enumerate().all(|(i, tapada)| {
+            // SAFETY: está entre lo que `pintar` escribió en este mismo hilo.
+            let b = unsafe { ptr::with_exposed_provenance::<u8>(en + i).read_volatile() };
+            b ^ super::mascara(i) == *tapada
+        })
+    };
+    let n = (altura - VENTANA..fin).filter(|en| es(*en)).count();
+    jint::try_from(n).unwrap_or(-1)
 }
 
 /// Lo que ocupan en su marco las cuatro que siguen, para que lo que baja Android quede por debajo de [`MARGEN`].
@@ -199,6 +322,26 @@ pub(super) fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
                 jni_str!("()V"),
                 disperso as *mut c_void,
             )
+        },
+        // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("dejarYBorrar"),
+                jni_str!("()V"),
+                dejar_y_borrar as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass) -> (), estático `()V`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("dejarSinBorrar"),
+                jni_str!("()V"),
+                dejar_sin_borrar as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass) -> jint, estático `()I`.
+        unsafe {
+            NativeMethod::from_raw_parts(jni_str!("quedan"), jni_str!("()I"), quedan as *mut c_void)
         },
     ];
     // SAFETY: cada método apunta a una función con la firma que declara (comprobado en su línea), y la clase es la que los declara.

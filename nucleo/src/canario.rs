@@ -17,6 +17,8 @@
 
 mod medida_pila;
 
+pub(crate) use medida_pila::antes_de_borrar;
+
 #[cfg(target_os = "android")]
 use core::ffi::c_ulong;
 use core::ffi::c_void;
@@ -35,7 +37,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::asignador::{desbordado_canario, dueno_canario, paso_canario, sucesos_canario};
 use crate::error::Codigo;
-use crate::jni::{copiar_utf16, entrada};
+// Sin borrar: sus controles dejan copias en la pila adrede, también en la del hilo principal.
+use crate::jni::{copiar_utf16, entrada_sin_borrar as entrada};
 
 /// Las dos agujas que apunta el gancho de `formato/sobre.rs`; las demás las numera Kotlin (`Aguja`, desde el 3).
 const AGUJA_KEK: i32 = 1;
@@ -991,6 +994,16 @@ extern "system" fn barrer_hprof_entrada<'local>(
     })
 }
 
+/// `NucleoCanario.borrados()`: en qué hilos se ha borrado la pila y cuántas veces no cabía la zona ([`medida_pila::borrados`]).
+extern "system" fn borrados_entrada<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+) -> JByteArray<'local> {
+    entrada(&mut env, |env| {
+        Ok(env.byte_array_from_slice(medida_pila::borrados().as_bytes())?)
+    })
+}
+
 /// Registra los métodos de `app.seguridad.canario.NucleoCanario`, que solo está en la variante. Sin esa clase, `JNI_OnLoad` falla.
 pub(crate) fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
     let clase = env.find_class(jni_str!("app/seguridad/canario/NucleoCanario"))?;
@@ -1057,6 +1070,14 @@ pub(crate) fn registrar(env: &mut Env<'_>) -> Result<(), Codigo> {
                 jni_str!("barrerHprof"),
                 jni_str!("([B)[B"),
                 barrer_hprof_entrada as *mut c_void,
+            )
+        },
+        // SAFETY: (EnvUnowned, JClass) -> JByteArray, estático `()[B`.
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("borrados"),
+                jni_str!("()[B"),
+                borrados_entrada as *mut c_void,
             )
         },
     ];
