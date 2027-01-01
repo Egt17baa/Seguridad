@@ -288,7 +288,7 @@ private fun bovedaImportada(): Boolean {
     val sucesos = LongArray(6)
     return Bloque.numeros(numeros).toList() == listOf(VERSION_11, 1024, 1, 1, 3, 1_790_000_000_000) && Bloque.texto(formato) == "seguridad-vault" &&
         Bloque.bytes(sal).contentEquals(deBase64(SAL_11)) && conNumero { id ->
-            val borrador = NucleoSesion.sesionNuevaImportada(id, copia.toByteArray(), maestra(), MONTON_KIB, COSTE, 9, true, false, sucesos)
+            val borrador = NucleoSesion.sesionNuevaImportada(id, copia.toByteArray(), maestra(), MONTON_KIB, COSTE, 9, true, true, sucesos)
             archivo = NucleoSesion.sesionBorrador(id, borrador)
             NucleoSesion.sesionConfirmar(id, borrador)
             "clave-1.1" in NucleoSesion.entradasParaKotlinTemporal(id, LongArray(1)).concatToString()
