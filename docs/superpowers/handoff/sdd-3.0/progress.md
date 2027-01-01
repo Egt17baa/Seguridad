@@ -1120,3 +1120,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **CI #227:** todo en verde menos `emulador-campo`, que sigue corriendo.
 - **CI #227, entera en verde** (`77a50e7d`): los 21 trabajos que corren a mano, con los emuladores, la 3.11 ter y Miri aparte.
 - **Tercera vuelta de la 3.12, primera mitad: «se une»**, sin hallazgos abiertos (`e6509cf1`, `57628682`, `3fc788d1`). En marcha, la lista de Rust y la batería entera sobre la rama con la línea principal unida.
+- **CI #225, resultado final:** en rojo la copia rota (ya sabido) y `emulador (4k33)`. En ese no falla la app: el control negativo «sin buscar antes la clase» volvió en vez de quedarse sin volver, con 4 marcos (como en la #211). En la #227, en verde con el mismo guion. Vuelve al director (R42-4): R93.
