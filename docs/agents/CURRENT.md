@@ -15,8 +15,8 @@ Unidas y subidas: de la 3.1 a la 3.5, la 3.3 bis y de la 3.7 a la 3.11. En march
 
 | Tarea | Árbol y rama aquí | Copia | Qué falta |
 |---|---|---|---|
-| 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` (`9bb8794f`, y cuatro archivos) | `pausa/3.6` | En marcha: las cuatro copias en Android 16, la rota con tres adjuntos, el paso 2 bis y las medidas; luego 3.6 bis (R82, R83, R85) |
-| 3.11 bis (el Base64 de la bóveda, más deprisa; R90) | `clavero-parte-3`, `local/parte-3-s11b` | no | En marcha. Tras ella, la 3.12 y la 3.13, solas |
+| 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` | `pausa/3.6` | En marcha: hechas la 2.0.0, la 2.1.0 y la 2.1.1 y la rota de la 2.0.0; faltan la 2.1.2, la rota de tres adjuntos (CI, `copias_2x`), el paso 2 bis y 24 MiB en `boveda3`; luego 3.6 bis (R82, R83, R85) |
+| 3.11 ter (comparar textos y los nombres `.tmp`; R92) | `clavero-parte-3`, `local/parte-3-ter` | no | En marcha. Tras ella, la 3.12 y la 3.13, solas |
 
 El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`: tras la 3.13, la puerta 1, la 3.13 bis y de la 3.14 a la 3.26. La 3.12 y la 3.13 van solas, y las que tocan `VaultStore.kt`, nunca a la vez.
 
@@ -44,7 +44,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 ## Cómo se trabaja en la 3.0
 
 - Nada se une sin `./gradlew -p jvm-check test` entero en verde sobre el árbol unido (R42-5) y, si toca Rust, las comprobaciones de `nucleo-rust.md`.
-- La CI se lanza a mano y cada número se apunta en el registro (la última, #223, en marcha).
+- La CI se lanza a mano y cada número se apunta en el registro (la última, #224, en marcha).
 - Un arreglo urgente sale de la etiqueta `v2.1.3`; ese nombre no admite otra *release*. Si `main` lo recibe, se fusiona `main` en la rama el mismo día.
 - «Pendientes para la parte …», del plan general, es puerta del cierre de cada parte.
 - Los hashes de documentos anteriores al 10-11-2026 son del historial previo a la reescritura.
@@ -53,8 +53,8 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 ## Siguientes pasos
 
-1. Mirar la CI #223: `medidas-arm64` (3.11 bis), las copias de `copias-2x` y `emulador-subida` (3.6).
-2. Con `medidas-arm64` a 1,25 o menos, cerrar la 3.11 bis, que ya está unida.
+1. La CI #223 (los emuladores) y la #224 (las dos copias que faltan de la 2.1.2).
+2. La 3.11 ter (R92), antes de la 3.12; su medida en arm64, en la CI siguiente.
 3. Acabar la 3.6 y la 3.6 bis, con `listaAMedias` y la rotación del caso D (R91).
 
 ## Dónde está cada cosa
