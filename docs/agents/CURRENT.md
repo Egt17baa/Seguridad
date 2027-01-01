@@ -11,12 +11,12 @@ Actualizado el 31-12-2026. Es el punto de entrada para retomar el trabajo, no el
 
 ## La parte 3: la bóveda abierta, en Rust
 
-Unidas y subidas: de la 3.1 a la 3.5, la 3.3 bis y de la 3.7 a la 3.11 ter. En marcha o a medias:
+Unidas y subidas: de la 3.1 a la 3.5, la 3.3 bis de la 3.7 a la 3.11 ter y la primera mitad de la 3.12 (la pila). En marcha o a medias:
 
 | Tarea | Árbol y rama aquí | Copia | Qué falta |
 |---|---|---|---|
 | 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` | `pausa/3.6` | En marcha: hechas las cuatro copias de Android 16 y el paso 2 bis; falta la rota de tres adjuntos de Android 13 (CI #225). Después, revisión, batería y 3.6 bis (R82, R83, R85) |
-| 3.12 (el puente, los hilos y el borrado de la pila) | `clavero-parte-3`, `local/parte-3-12` | no | La primera mitad (la pila), revisada y en la batería; después, la segunda (la sesión por el puente). Va sola, y tras ella la 3.13, sola |
+| 3.12 (el puente, los hilos y el borrado de la pila) | `clavero-parte-3`, `local/parte-3-12` | no | La segunda mitad (la sesión por el puente), en marcha. De la primera faltan las cifras de ART y de arm64, en la CI #228. Va sola, y tras ella la 3.13, sola |
 
 El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`: tras la 3.13, la puerta 1, la 3.13 bis y de la 3.14 a la 3.26. La 3.12 y la 3.13 van solas, y las que tocan `VaultStore.kt`, nunca a la vez.
 
@@ -53,7 +53,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 ## Siguientes pasos
 
-2. La 3.11 ter (R92), antes de la 3.12; su medida en arm64, en la CI siguiente.
+2. Las cifras de la pila en ART y en arm64 (CI #228), a `medidas-parte-3-pila.md`; después, la segunda mitad de la 3.12 y la 3.13.
 3. Acabar la 3.6 y la 3.6 bis, con `listaAMedias` y la rotación del caso D (R91).
 
 ## Dónde está cada cosa
