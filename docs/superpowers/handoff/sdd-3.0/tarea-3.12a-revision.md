@@ -213,3 +213,33 @@ Solo he leído el diff y el código; no he ejecutado nada. Los rojos que cita el
 - **Riesgo:** que el test de S-1 falle a ratos en la CI.
 - **Decisión pendiente:** que el director confirme que los 20 µs son por llamada y no de la primera de cada hilo.
 - **Textos para el Abogado Digital:** ninguno. Lo nuevo del README y de `docs/PUBLICAR.md` es técnico.
+
+---
+
+## Tercera vuelta: el cierre
+
+**Veredicto: se une.** S-1 a S-5 están resueltos y no queda ningún hallazgo abierto. Solo he leído el diff y el código; no he ejecutado nada. Falta ver en verde en la CI `comprobar-pila-so.sh` sobre las `.so` de verdad y los tests con la glibc 2.43. Las rutas parten de `/home/user/clavero-parte-3/`.
+
+**1. S-1, bien.**
+- **La función pura caza la suma que falta con cualquier glibc.** `sin_la_guarda` (`nucleo/src/pila.rs:131`) se prueba con números fijos (`:183-184`): si no suma, cae.
+- **Si alguien deja de llamarla** en `mirar_suelo` (`:154`), queda sin uso fuera de los tests, y `clippy` con `-D warnings` debería rechazarlo. Solo se escaparía que se la llame con un 0 puesto a mano. No pido nada por eso.
+- **El test del mapa ya no depende de la glibc** (`:225-226`). Pasa con la guarda dentro o fuera de la región, con la pila de al lado unida y con una pila reutilizada más grande. No veo por dónde fallaría a ratos.
+- **Tampoco ha quedado vacío.** Cae si el final queda por debajo de la región, por encima del marco o a menos de 512 KiB de él, y si no se guarda en el hilo.
+
+**2. S-3, no abre ningún hueco** (`scripts/nucleo/pila-saltos.sh:19` y `:37`).
+- Tras un `b.w` sin condición no se sigue. A un `d4d4` de detrás solo se llegaría con otro salto de la misma función, y ese salto ya se apunta (`dentro`, `?` o `*`) y da rojo.
+- El propio `b.w` también se apunta. Las llamadas (`bl`, `blx`) y los saltos con condición no activan el permiso, y cualquier otra instrucción lo quita.
+- Si el relleno va detrás de datos y no de un salto, se lee como `bmi`: puede dar un rojo de más, nunca un verde de más.
+- El test mete un `d4d4` en cada posición intermedia de una entrada y exige el rojo en todas.
+
+**3. S-4, bien.**
+- **Un solo retorno** (`:70` y `:79`): cuenta `ret`, `bx lr`, `pop` y `ldm` con `pc`, y las escrituras en `pc`, también con condición. Dos mitades ya no suman una zona, y sin ningún retorno también da rojo.
+- **La zona roja** (`:69`) solo cuenta si hay una escritura con desplazamiento negativo desde `%rsp`; una lectura no vale. El test prueba que el marco 128 bytes corto sin esa escritura no pasa.
+
+**S-2 y S-5, bien.** La fila de 20 µs por llamada está en la tabla de la puerta 1 del plan, y el comentario de `pila-saltos.sh:55-56` dice lo que el examen no mira. La cifra de arm64 sigue en «pendiente» en `medidas-parte-3-pila.md`: no impide unir, pero hace falta para la puerta 1.
+
+**Revisión experto-seguridad-cripto:** el examen solo se ha vuelto más estricto; no cambian formatos ni primitivas.
+**Revisión Doctor Rust PhD:** no hay `unsafe` nuevo, y `mirar_suelo` hace lo mismo que antes.
+**Revisión Ingeniero Móvil Senior:** nada cambia en la app. Siguen pendientes las medidas en ART con `pila.sh`, en Android 13 y 16.
+
+**Cambios y pruebas por mi parte:** ninguno. **Decisiones pendientes:** ninguna. **Textos para el Abogado Digital:** ninguno.
