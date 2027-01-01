@@ -1,6 +1,6 @@
 # Clavero: dónde estamos
 
-Actualizado el 31-12-2026. Es el punto de entrada para retomar el trabajo, no el historial: el detalle y el porqué están en el registro, `docs/superpowers/handoff/sdd-3.0/progress.md`. Si no coinciden, manda el registro. Lo actualiza quien orquesta, al cerrar cada tarea.
+Actualizado el 1-1-2027. Es el punto de entrada para retomar el trabajo, no el historial: el detalle y el porqué están en el registro, `docs/superpowers/handoff/sdd-3.0/progress.md`. Si no coinciden, manda el registro. Lo actualiza quien orquesta, al cerrar cada tarea.
 
 ## Estado
 
@@ -11,12 +11,13 @@ Actualizado el 31-12-2026. Es el punto de entrada para retomar el trabajo, no el
 
 ## La parte 3: la bóveda abierta, en Rust
 
-Unidas y subidas: de la 3.1 a la 3.5, la 3.3 bis de la 3.7 a la 3.11 ter y la primera mitad de la 3.12 (la pila). En marcha o a medias:
+Unidas: de la 3.1 a la 3.11 ter, con la 3.3 bis, y la primera mitad de la 3.12 (la pila). En marcha o a medias:
 
 | Tarea | Árbol y rama aquí | Copia | Qué falta |
 |---|---|---|---|
-| 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` | `pausa/3.6` | En marcha: hechas las cuatro copias de Android 16 y el paso 2 bis; falta la rota de tres adjuntos de Android 13 (CI #225). Después, revisión, batería y 3.6 bis (R82, R83, R85) |
-| 3.12 (el puente, los hilos y el borrado de la pila) | `clavero-parte-3`, `local/parte-3-12` | no | La segunda mitad (la sesión por el puente), en marcha. De la primera, todo cerrado (CI #228, en verde). La segunda, revisada y en arreglos. Va sola, y tras ella la 3.13, sola |
+| 3.6, paso 4 (cómo se mide `boveda3`, R94) | aún no | no | Un agente nuevo, antes de la 3.13. Solo `Medidas.kt`, `MedidasTest.kt` y `medidas-parte-3.md` |
+| 3.6 bis | aún no | no | Copias STORED, `listaAMedias`, la rotación del caso D en Android 16 y R82, R83, R85, R91, R92 y R93 |
+| 3.12, segunda mitad (la sesión por el puente) | `clavero-parte-3`, `local/parte-3-12b` | no | Revisada y en arreglos. Después, revisión de los arreglos, batería, CI con las cifras de la pila, y la 3.13, sola |
 
 El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`: tras la 3.13, la puerta 1, la 3.13 bis y de la 3.14 a la 3.26. La 3.12 y la 3.13 van solas, y las que tocan `VaultStore.kt`, nunca a la vez.
 
@@ -44,7 +45,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 ## Cómo se trabaja en la 3.0
 
 - Nada se une sin `./gradlew -p jvm-check test` entero en verde sobre el árbol unido (R42-5) y, si toca Rust, las comprobaciones de `nucleo-rust.md`.
-- La CI se lanza a mano y cada número se apunta en el registro (la última, #228, en verde).
+- La CI se lanza a mano y cada número se apunta en el registro (la última, #229, lanzada el 1-1-2027 con la 3.6).
 - Un arreglo urgente sale de la etiqueta `v2.1.3`; ese nombre no admite otra *release*. Si `main` lo recibe, se fusiona `main` en la rama el mismo día.
 - «Pendientes para la parte …», del plan general, es puerta del cierre de cada parte.
 - Los hashes de documentos anteriores al 10-11-2026 son del historial previo a la reescritura.
@@ -53,8 +54,9 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 ## Siguientes pasos
 
-2. Acabar la segunda mitad de la 3.12 y, después, la 3.13.
-3. Acabar la 3.6 y la 3.6 bis, con `listaAMedias` y la rotación del caso D (R91).
+1. Acabar la segunda mitad de la 3.12.
+2. El paso 4 de la 3.6 (R94) y, después, la 3.13, sola.
+3. La 3.6 bis, antes de la puerta 1.
 
 ## Dónde está cada cosa
 
