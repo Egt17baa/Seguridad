@@ -13,6 +13,7 @@
 #   subida.py enfocado <ui.xml> <package> <label>  «x y 1|0»: whether that field has the focus
 #   subida.py unico <ui.xml> <package>           «x y length» of the only text field of that package
 #   subida.py sin_nombre <ui.xml> <package>      «x y 1|0» of its lowest button with no text of its own nor of a child
+#   subida.py aviso <ui.xml>                     «x y» of «Wait», in Android's notice that an app does not respond
 #   subida.py donde <ui.xml> <package> <text>... which screen it is: the packages, how many nodes and fields they have,
 #                                                which of those fixed texts are there, the buttons of that package by the
 #                                                texts written in the app's code (the others are only counted, and one with
@@ -222,6 +223,14 @@ def sin_nombre(raiz, paquete):
     return *medio(mas_bajo), int(activo)
 
 
+def aviso(raiz):
+    # AnrController's own window, whatever the language: only Android's own package can have that id.
+    for n, _ in recorre(raiz):
+        if n.get("package") == "android" and n.get("resource-id") == "android:id/aerr_wait" and caja(n):
+            return medio(caja(n))
+    raise No("No está")
+
+
 def donde(raiz, propio, *conocidos, fijos=frozenset()):
     cuenta, vistos, botones = {}, [], []
     for n, activo in recorre(raiz):
@@ -271,6 +280,9 @@ APP = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rota
 <node text="USE THIS FOLDER" content-desc="" package="app.selector" resource-id="android:id/button1" clickable="true" class="android.widget.Button" enabled="false" bounds="[0,1900][1000,2000]" />
 <node text="Allow Prueba to access files in Copias-1?" content-desc="" package="app.selector" class="android.widget.TextView" enabled="true" bounds="[0,900][1000,1000]" />
 </node></hierarchy>"""
+AVISO = """<h><node package="android" class="android.widget.FrameLayout" bounds="[0,700][1000,1000]">
+<node package="android" resource-id="android:id/aerr_close" text="Close app" clickable="true" bounds="[0,800][1000,900]" />
+<node package="android" resource-id="android:id/aerr_wait" text="Wait" clickable="true" bounds="[0,900][1000,1000]" /></node></h>"""
 BOTONES = """<h><node package="app.prueba" clickable="true" bounds="[0,0][9,9]"><node package="app.prueba" text="Bloquear" /></node>
 <node package="app.prueba" clickable="true" enabled="false" bounds="[0,0][9,9]"><node package="app.prueba" content-desc="Más" /></node>
 <node package="app.prueba" clickable="true" bounds="[700,1800][900,1900]"><node package="app.prueba" /></node>
@@ -324,6 +336,9 @@ def autoprueba():
         ("copia, bóveda vacía", sale(copia_de, z(copia), b""), "ilegible"),
         ("copia cortada", sale(copia_de, z(copia[:-30]), b"{boveda}"), "ilegible"),
         ("copia dañada", sale(copia_de, z(danada), contenido), "ilegible"),
+        ("el aviso de que una app no responde", sale(aviso, lee_ventana(AVISO.encode())), (500, 950)),
+        ("ese aviso, pintado por otra app", sale(aviso, lee_ventana(AVISO.replace('package="android"', 'package="app.prueba"').encode())), "no"),
+        ("ningún aviso", sale(aviso, app), "no"),
         ("el botón sin nombre", sale(sin_nombre, lee_ventana(BOTONES.encode()), "app.prueba"), (800, 1850, 1)),
         ("ningún botón sin nombre", sale(sin_nombre, app, "app.prueba"), "no"),
         ("nodo desactivado por su botón", sale(nodo, app, "app.prueba", "Crear"), (500, 750, 0)),
@@ -392,14 +407,14 @@ def ficha(ruta, paquete):
 ORDENES = {
     "autoprueba": (autoprueba, 0, 0), "copia": (copia, 2, 2),
     "nodo": (pantalla(nodo), 3, 9), "empieza": (pantalla(empieza), 3, 3), "acaba": (pantalla(acaba), 3, 3), "nombra": (pantalla(nombra), 3, 3),
-    "campo": (pantalla(campo), 3, 3), "enfocado": (pantalla(enfocado), 3, 3), "unico": (pantalla(unico), 2, 2), "sin_nombre": (pantalla(sin_nombre), 2, 2), "donde": (pantalla(lambda *args: donde(*args, fijos=textos_fijos())), 3, 99), "instalado": (ficha, 2, 2),
+    "campo": (pantalla(campo), 3, 3), "enfocado": (pantalla(enfocado), 3, 3), "unico": (pantalla(unico), 2, 2), "sin_nombre": (pantalla(sin_nombre), 2, 2), "aviso": (pantalla(aviso), 1, 1), "donde": (pantalla(lambda *args: donde(*args, fijos=textos_fijos())), 3, 99), "instalado": (ficha, 2, 2),
 }
 
 
 def main(args):
     orden, menos, mas = ORDENES.get(args[0] if args else "", (None, 0, 0))
     if not orden or not menos <= len(args) - 1 <= mas:
-        print("uso: subida.py autoprueba|copia|nodo|empieza|acaba|nombra|campo|enfocado|unico|sin_nombre|donde|instalado … (véase la cabecera)", file=sys.stderr)
+        print("uso: subida.py autoprueba|copia|nodo|empieza|acaba|nombra|campo|enfocado|unico|sin_nombre|aviso|donde|instalado … (véase la cabecera)", file=sys.stderr)
         sys.exit(2)
     try:
         orden(*args[1:])

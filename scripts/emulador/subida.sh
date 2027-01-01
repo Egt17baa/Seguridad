@@ -108,14 +108,55 @@ conocidos=(
 CASO="Preparación"
 PASO="empezar"
 NOTA=""
+AVISOS=0
 
 # --- Reading and touching ---
+
+# pantalla_sin_avisos: reads the screen. Android's notice that an app does not respond covers everything and takes the taps: if it is of an
+# app other than Clavero, «Wait», and that reading is one that could not be made (1), so the caller reads again. Five at most in
+# a run, and each one is told. If it is of Clavero, the case fails. Android says whose it is, in the title of its window (of all of them, if there are more); the screen is never
+# believed for it, and without that answer nothing is touched.
+pantalla_sin_avisos() {
+    local xy de
+    pantalla || return 1
+    xy="$(sub aviso "$trabajo/ui.xml" 2> /dev/null)" || return 0
+    de="$(adb_ shell dumpsys window windows 2> /dev/null | tr -d '\r' | sed -n 's/^.*Application Not Responding: \([A-Za-z0-9._:]*\).*$/\1/p' | sort -u | paste -sd ' ')" || de=""
+    sin_pantalla="hay un aviso de que ${de:-una app que no se sabe} no responde"
+    case "$de" in
+        "") return 1 ;;
+        *"$antigua"* | *"$nueva"*) aqui_falla "Clavero no responde, según Android" ;;
+    esac
+    AVISOS=$((AVISOS + 1))
+    [ "$AVISOS" -le 5 ] || aqui_falla "Android ha avisado más de 5 veces de que otra app no responde; la última, $de"
+    # shellcheck disable=SC2086
+    adb_ shell input tap $xy > /dev/null 2>&1 || aqui_falla "Android no admite un toque"
+    di "$CASO, paso «$PASO»: Android avisa de que $de no responde; se toca «Wait» ($AVISOS de 5)."
+    sleep 2
+    return 1
+}
+
+# espera_calma: what Android does by itself after starting leaves the apps without a processor, and then it says that they do not
+# respond. Until its load of the last minute is below its processors, 180 s at most; it goes on anyway, and says so.
+espera_calma() {
+    local inicio=$SECONDS carga="" nucleos=""
+    PASO="esperar a que Android se calme"
+    while :; do
+        read -r carga nucleos <<< "$(adb_ shell 'echo "$(cut -d " " -f 1 /proc/loadavg) $(nproc)"' 2> /dev/null | tr -d '\r')" || true
+        if [[ "$carga" =~ ^[0-9]+[.][0-9]+$ ]] && [[ "$nucleos" =~ ^[1-9][0-9]*$ ]] && [ "${carga%.*}" -lt "$nucleos" ]; then
+            di "Android, en calma tras $((SECONDS - inicio)) s (carga $carga, $nucleos procesadores)."
+            return 0
+        fi
+        [ $((SECONDS - inicio)) -lt 180 ] || break
+        sleep 5
+    done
+    di "Android no se ha calmado en 180 s (carga ${carga:-sin leer}, ${nucleos:-sin leer} procesadores); se sigue."
+}
 
 # mira <nodo|empieza|acaba|nombra|campo|enfocado|unico> <package> <text>...: reads the screen now. 0, it is there (X, Y and DATO); 1, read and it is
 # not; 2, it could not be read.
 mira() {
     local sale r=0
-    pantalla || return 2
+    pantalla_sin_avisos || return 2
     sale="$(sub "$1" "$trabajo/ui.xml" "${@:2}" 2> /dev/null)" || r=$?
     [ "$r" != 1 ] || return 1
     [ "$r" = 0 ] && [[ "$sale" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] || return 2
@@ -227,10 +268,24 @@ apaga_teclados() {
     done <<< "$lista"
 }
 
-# escribe <label> <text>: in the empty field with that label. How long the field is afterwards goes into the reason of a
-# later failure; it decides nothing.
+# escribe <label> <text>: in the empty field with that label. An Android that has just started loses some keys: a field that ends with
+# another length is emptied and written again, twice at most, and it is told. If its length is still another, it goes into the reason
+# of a later failure, and there it stays although the next field is well written.
 escribe() {
-    local r visto="no se ha podido leer"
+    local visto="no se ha podido leer" vez borrar
+    for vez in 1 2 3; do
+        if escribe_una_vez "$1" "$2"; then return 0; fi
+        if [ "$vez" = 3 ] || [[ "$visto" != enseñaba* ]] || ! mira enfocado "$paquete" "$1"; then break; fi
+        if [ "$DATO" = 0 ]; then toca_ahi; sleep 1; fi
+        di "$CASO, paso «$PASO»: el campo «$1» $visto caracteres de ${#2}; se vacía y se escribe otra vez."
+        printf -v borrar 'KEYCODE_DEL %.0s' {1..60}
+        adb_ shell "input keyevent KEYCODE_MOVE_END && input keyevent $borrar" > /dev/null 2>&1 || aqui_falla "Android no admite borrar"
+    done
+    NOTA=" (Antes, el campo «$1» $visto después de escribir ${#2} caracteres.)"
+}
+# escribe_una_vez <label> <text>: 0 if the field ends with that length. In `visto`, of escribe, what it showed.
+escribe_una_vez() {
+    local r
     espera_ver cualquiera campo "$paquete" "$1"
     toca_ahi
     sleep 1
@@ -241,11 +296,11 @@ escribe() {
     for _ in 1 2 3 4 5; do
         r=0
         mira campo "$paquete" "$1" || r=$?
-        if [ "$r" = 0 ] && [ "$DATO" = "${#2}" ]; then NOTA=""; return 0; fi
+        if [ "$r" = 0 ] && [ "$DATO" = "${#2}" ]; then return 0; fi
         if [ "$r" = 0 ]; then visto="enseñaba $DATO"; elif [ "$r" = 1 ]; then visto="ya no se veía"; fi
         sleep 1
     done
-    NOTA=" (Antes, el campo «$1» $visto después de escribir ${#2} caracteres.)"
+    return 1
 }
 
 # --- Android and its files ---
@@ -745,6 +800,7 @@ medida="$(adb_ shell wm size 2> /dev/null | tr -d '\r' | sed -n 's/^.* size: \([
 [[ "$medida" =~ ^[1-9][0-9]*\ [1-9][0-9]*$ ]] || falla "Android no dice cuánto mide la pantalla."
 read -r ANCHO ALTO <<< "$medida"
 apaga_teclados
+espera_calma
 VECES=0
 caso_d
 di "Caso D: bien."

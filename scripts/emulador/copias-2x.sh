@@ -66,26 +66,45 @@ medida="$(adb_ shell wm size | tr -d '\r' | sed -n 's/^.* size: \([0-9]*\)x\([0-
 read -r ANCHO ALTO <<< "$medida"
 apaga_teclados
 CASO="Copia de la $version"
+espera_calma
 papelera="$(texto_de MOVE_TO_TRASH app/src/main/java/app/seguridad/vault/TrashTexts.kt)"
 # The card of «Ana», the invented contact of app/src/test/resources/formatos/boveda-v4-contactos.json.
 TARJETA="SGK1:U0cCAQG36RBCK22CwC_3IUSGL9TFXwig42Qufx_7lNGmNIXZnipQyhIIRelor1kUiT_3jUgRMv8nQpRSKPZ1Ax8KT08RMC42jSewRGqkqKmqClSHzoyVlPMphFSrEIMDE5i6JE9sswbDLK0iZv2llTz7HLBXaxzBXMRSuHaSEcLCpNRZoa7KRZ44P4z6pmnruFT7AfY6vQ0Myx71UIqTPAerVCUycKjknGO5BiGiggL6y3JQfiWMNeEghu20B0rHHRlysygCPc-ydossW9rZTjqHdWXERbpqzQSAyYA1WEWZN5bqWAcoSIWzZghyPOlIdkwBq_HAADNByV1bG00VQxtgLeTmhWPCoOjRnyQZjvf5i1RFKoljRn0jYOi8fZmsXlKQwquIvcxsY59XM3PnlwfGbe_LXEksCmIJzPgAbjLyZZI2Aa7pHmaiPtEGayAMcAUkxAFxM2wnavpksgCgq1Z0B0S8FaHki2P6rCHLeVbTxFcJO_gZi5e1PFvXihMDd98WsOFCUZNpt332Roz5PuZKQvJqW8FxjHcLcdwxpZPifz2SWnJxxN5zXqaKRj5pjbULObdke1gyGo7xmNqgCdZDQwvqVagpQBWsLjrAyGUCoNLBhmp0JGZ7iuukLq_6bmOmu-IbIWUXmVaggmO0FDa7HXYaETosV4HGctSDeQzqL40yvPoZFSxVyN3VfgVUz1IgJfEMlFWpCd7FQloDYMX5Z_wDmk2qxEpFiMW4lXxQsyTDTaE6exIMiDrSUWZWMfqZUZBUn5XMfP0cjJTWRDQmNR3YXy4TQlicUaHKCn9Uy-R1b6MEy3o6ZxYzFfVrNvpSl-cTlr-AnXIxm8IVntiQI8klDm-mYLiVoJBSkqBwVPYcRNUnVoi3atViPfHJg6AFpewBPNIpIc3XjY0MYXiXFVGic8Q5mkfSg8sbclhLDJtDMOwBXP_DjoSGNV0ixpP0FN_3iRE2BvgXh7jVbLikBNwcbI_Vg9m7TCLcuCH6fnRjaycJkNA1nYglsvAUMpDJzl1VK-IwMqdXRVFmPMRKu4yEMSi0jF4Wb0cxHrGZjyHjpH53ZdkpW3gol5akgJcMO6dFOGarBz5Yr_gDY4q4ybxlcWZyfdXExNgFLXAaN2snXQxkcvOqVjjWTpwaCmhkEjL4zIysOxC1otwaGU4HKC4pVHVBY0yGS7t1QODQiihCX_BTlTTajqsmoNlFjkQbDoCSS29pWHZWBZKZubCgBjXArYfIV2WWJ-dcVYr8GQS4H-tIPp7ZXuYlsdVaQFCRphbbcaD3fdX0Z335xZvRwBsqNHeTTGokKdr3tm7AMzLVvqfof1o8U3exYCwgJ6z0bZdXF_9xPvGIfyOzGHzqsm9FuHiUegElxziLOZ-Sm8gpHGjEHjlzSL-JnoM4cVTQT5hIIvDsRQSsMEU1B8vyNpT2ba7oRXToxE3Fk6L4Kah2sYSnJz65gAmWQTGXDYA3YKKrBb-LxQrmSI9xT8Lxkw-VgDoRTvV3yIsjoXESYvoTQb-RZ6p0xAk0FS2qOnICSbRpj1lClEPbbBd6IOQKSW6QZoCGR1_pGtvhX4H6bJoqVkbxF8cKyWl0lwWMoGsAoi1KWFRTife2dJNWlIE7QeacZnu-a-VlZLouyHy2f2TobEIk-OzTwic3AzH9YglGcAMDQW5hpH8MF6-IlEprVxeIGoaXDoX-C54YqNrbvXlq5WhzuD6LpGVcAkOEd8tHfq3fo92ipws1HyBp2LleQE8GaztzAA"
 
 # copia_la_tarjeta: to the clipboard, from Android's own search, which opens with the text given: typing 1 767 characters in Clavero is so
 # slow that the vault locks. Android 13 clears the clipboard after an hour.
+# en_el_buscador <abrir|cortar|pegar>: does it and waits until the search has what it should: the card, nothing and the card. A key that
+# another window took is lost: it is done again, twice at most. All three can be repeated: pasting goes over everything.
+en_el_buscador() {
+    local hay debe=1 tecla inicio buenas=0
+    if [ "$1" = cortar ]; then debe=0; fi
+    for _ in 1 2 3; do
+        case "$1" in
+            abrir) adb_ shell am start -W -a android.search.action.GLOBAL_SEARCH --es query "$TARJETA" > /dev/null 2>&1 || aqui_falla "Android no abre su buscador" ;;
+            *)
+                for tecla in KEYCODE_A "$([ "$1" = cortar ] && echo KEYCODE_X || echo KEYCODE_V)"; do
+                    adb_ shell input keycombination KEYCODE_CTRL_LEFT "$tecla" > /dev/null 2>&1 || aqui_falla "Android no admite copiar"
+                done ;;
+        esac
+        inicio=$SECONDS
+        while [ $((SECONDS - inicio)) -lt $((ESPERA / 3)) ]; do
+            sleep "$((ESPERA / 30))"
+            # The field being empty is believed only if it is the search that was read.
+            if pantalla_sin_avisos && grep -qF "package=\"$buscador\"" "$trabajo/ui.xml"; then
+                buenas=$((buenas + 1))
+                hay="$(grep -cF "\"$TARJETA\"" "$trabajo/ui.xml" || true)"
+                if [ "$hay" = "$debe" ]; then return 0; fi
+            fi
+        done
+    done
+    aqui_falla "el buscador no tiene lo que se esperaba al $1 la tarjeta ($buenas lecturas suyas)"
+}
+
 copia_la_tarjeta() {
     local que
     PASO="copiar la tarjeta del contacto"
-    adb_ shell am start -W -a android.search.action.GLOBAL_SEARCH --es query "$TARJETA" > /dev/null 2>&1 || aqui_falla "Android no abre su buscador"
     # What is seen after cutting and pasting is what the clipboard has.
-    for que in "" "KEYCODE_A KEYCODE_X" "KEYCODE_V"; do
-        for tecla in $que; do adb_ shell input keycombination KEYCODE_CTRL_LEFT "$tecla" > /dev/null 2>&1 || aqui_falla "Android no admite copiar"; done
-        sleep "$((ESPERA / 30))"
-        pantalla || aqui_falla "no se puede leer el buscador"
-        case "$que:$(grep -cF "\"$TARJETA\"" "$trabajo/ui.xml" || true)" in
-            :1 | KEYCODE_V:1 | *X:0) ;;
-            *) aqui_falla "el buscador no tiene lo que se esperaba tras «$que»" ;;
-        esac
-    done
+    for que in abrir cortar pegar; do en_el_buscador "$que"; done
     adb_ shell am force-stop "$buscador" > /dev/null 2>&1 || aqui_falla "Android no cierra su buscador"
 }
 
