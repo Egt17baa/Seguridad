@@ -99,3 +99,69 @@ Solo he leído; no he ejecutado nada. Las rutas salen de `/home/user/clavero-par
 **Textos para el Abogado Digital (revisión final):** ningún texto nuevo. Sigue pendiente lo que apuntó R92: `AUTO_BACKUP_TEMP_LEFT` dice «a medio escribir» de un archivo que puede estar entero (`AutoBackup.kt:193-195`).
 
 **Decisiones pendientes:** T-1, del director. En B-2, arreglar el texto o dejarlo dicho en el comentario.
+
+---
+
+### Segunda vuelta de la 3.11 ter
+
+**Veredicto: se une.** R92-7 está bien hecha y B-1 a B-5 están cerrados. Quedan dos detalles de severidad baja, de comentarios y de un test; no cambian el comportamiento ni piden otra vuelta. Solo he leído, no he ejecutado nada. Las rutas salen de `/home/user/clavero-parte-3/`.
+
+### Lo que pediste comprobar
+
+**1. R92-7: correcta** (`app/src/main/java/app/seguridad/vault/AutoBackup.kt`).
+
+| Lista con nombres viejos | Qué se borra por el nombre | A6 |
+|---|---|---|
+| La de antes (`:1441`) | Nada | Los temporales no la frenan (`:1463-1464`) y se cuentan |
+| Solo la de después | Los restos que la de antes daba como temporales, cuando enseñaba bien la copia nueva | Lo que siga en la carpeta se cuenta; lo ya borrado no está en `last` y no se cuenta |
+| Las dos | Nada | Como la primera fila |
+
+- **Solo la de después:** lo borrado antes salió de una lista cuyos nombres valían. El riesgo que queda es el que L-3.3b-5 ya nombra. Si la carpeta no dejó borrar un resto, A6 termina, lo cuenta, y la rotación normal lo reintenta.
+- **Sin contar de más:** se recorre `last` una sola vez (`:1467-1471`), así que cada archivo cuenta una vez. La copia nueva se excluye por su id, y las apuntadas, por `ownedIds` e `importIds`.
+
+**2. `done` y el caso normal: correctos.**
+- `done` sigue pidiendo `targetsLeft` vacío (`:1473`), y `targetsLeft` sale de los ids, no de los nombres (`:1472`).
+- Sin nombres viejos, `namesLost` es falso: `toDelete`, `temps(last)`, el recuento, `done` y el error salen igual que en `fdff1467`. Sin A6 se vuelve antes de llegar a lo nuevo (`:1459-1461`).
+
+**3. El texto es cierto en cada caso.**
+- **Termina con archivos sin apuntar:** el texto de hecho solo habla de las copias apuntadas, y `autoBackupUnlistedText` dice que las otras no se han borrado y que «puede» que se abran con una contraseña anterior. También es cierto si se intentó borrar un resto y la carpeta no dejó.
+- **Queda un destino:** sale `AUTO_BACKUP_OLD_NOT_DELETED`, y la petición sigue pendiente.
+- **`AUTO_BACKUP_TEMP_LEFT`** ya solo sale con los nombres bien, así que sus comentarios (`:188-192` y `:1406-1409`) vuelven a ser ciertos.
+
+**4. B-1 a B-5: cerrados.**
+- **B-1:** está el caso tras importar con la carpeta compartida.
+- **B-2:** resuelto al mirar las dos listas, con un test para cada una.
+- **B-3:** corregidos los cuatro comentarios que pide la adenda.
+- **B-4:** el comentario de la medida dice que falta que Kotlin escriba el JSON y que se copie a Rust (`nucleo/benches/medidas.rs:571`).
+- **B-5:** con Miri, hasta 20 unidades (`nucleo/src/boveda/texto.rs`); fuera de Miri siguen las 70.
+
+**Los cuatro tests caen al quitar cada parte.** La tabla de rojos del informe encaja con el código; no la he reproducido. Solo cambian de valor esperado los dos tests de R92. En `cuandoLosNombresVuelvenSeLimpianLosRestos` ya no se mira `replaced` en la copia siguiente, y es correcto: la petición terminó en la anterior.
+
+T-1 queda cerrado: `conNombresViejosA6NoRepiteCopias` comprueba seis desbloqueos sin copias nuevas. El plan ya lleva L-3.3b-5 corregido y L-3.3b-6.
+
+### Hallazgos
+
+**Críticos, altos y medios:** ninguno.
+
+**C-1 (Baja). Otros comentarios aún dicen que A6 solo termina sin ningún temporal.** Con R92-7 hay una excepción: con nombres viejos termina y los cuenta.
+- `AutoBackup.kt:275-278`, `:378-379`, `:1050-1051` y `:1278`, y `settings/Settings.kt:434`.
+- `AutoBackup.kt:297` dice que `unlistedLeft` cuenta archivos con «exactly a copy's name»; ahora también los que se enseñan con `.tmp`.
+- **Arreglo:** «or counted as unlisted (R92)» en cada uno.
+
+**C-2 (Baja). Ningún test comprueba que una copia apuntada que se queda no se cuenta cuando hay nombres viejos.**
+- En `siLaNuevaSale…`, A6 borra todas las apuntadas, así que al final no queda ninguna que se pudiera contar por error.
+- `unaCopiaApuntadaConNombreTemporalNoSeBorra`, en su caso «new» con A6, sí deja dos automáticas y una de antes de importar, pero no mira `unlistedLeft` (`AutoBackupTest.kt:2791-2796`).
+- Hoy el código lo hace bien, porque la exclusión es la misma que con nombres normales (`AutoBackup.kt:1470`).
+- **Arreglo:** añadir ahí `assertEquals(que, 0, results.last().unlistedLeft)`. No cambia ningún valor esperado.
+
+### Sin comprobar
+
+- Las pruebas que R92 pide antes de unir: `:app:testDebugUnitTest :app:lintDebug`, `jvm-check` y la lista de `nucleo-rust.md`, con 0 fallos. El informe solo trae 18 clases de `:app`.
+- La medida de arm64, en la CI siguiente. Las de x86_64 del informe quedan por debajo de 1,75; la más alta, 1,45.
+
+**Revisión experto-seguridad-cripto:** sin cambios en primitivas, claves ni formatos. El arreglo no añade ningún borrado por nombre (`AutoBackup.kt:1441`), y una copia apuntada con la maestra de antes sigue dejando A6 pendiente (`:1472-1473`).
+**Revisión Ingeniero Móvil Senior:** sin estado, ajustes ni llamadas nuevas a la carpeta. Se quita la repetición de copias en cada apertura por nombres viejos.
+**Revisión Doctor Rust PhD:** en Rust solo cambian un test y comentarios.
+**Textos para el Abogado Digital (revisión final):** `autoBackupUnlistedText` no cambia, pero ahora cuenta también archivos que la carpeta enseña con `.tmp`, como ya apunta la adenda.
+
+**Decisiones pendientes:** ninguna.
