@@ -23,18 +23,28 @@ internal class SesionBoveda private constructor(private val id: Long, private va
     private var siguiente: SesionBoveda? = null
     private var pedida = false
 
-    /** Runs [block] with the number, on the core's thread. If the caller is cancelled meanwhile, the array it gave is wiped. */
-    suspend fun <T> usar(block: (Long) -> T): T {
-        var hecho: Any? = null
+    /**
+     * Runs [block] with the number, on the core's thread. If it cannot be handed back, because the caller was cancelled meanwhile, [borrar]
+     * wipes what it gave.
+     */
+    suspend fun <T> usar(borrar: (T) -> Unit, block: (Long) -> T): T {
+        var valor: T? = null
+        var hecho = false
         try {
-            return withContext(hilo) { block(id).also { hecho = it } }
+            return withContext(hilo) {
+                block(id).also {
+                    valor = it
+                    hecho = true
+                }
+            }
         } catch (e: Throwable) {
-            borrar(hecho)
+            @Suppress("UNCHECKED_CAST")
+            if (hecho) borrar(valor as T)
             throw e
         }
     }
 
-    /** [usar] for what derives: under [KdfLock]. [borrar] wipes what [block] gives when it cannot be handed back. */
+    /** [usar] for what derives: under [KdfLock]. A caller cancelled once [block] has started gets what it gives all the same, and wipes it. */
     suspend fun <T> derivar(borrar: (T) -> Unit, block: (Long) -> T): T = KdfLock.derive(hilo, borrar) { block(id) }
 
     /** Nobody else reads the vault; with a save under way ([guarda]), that one ends. From any thread: it does not wait and never throws. */
@@ -55,14 +65,6 @@ internal class SesionBoveda private constructor(private val id: Long, private va
             proceso.launch(hilo) { vaciarCola() }
         } catch (_: Throwable) {
             // It stays in the queue.
-        }
-    }
-
-    private fun borrar(hecho: Any?) {
-        when (hecho) {
-            is ByteArray -> hecho.fill(0)
-            is CharArray -> hecho.fill('\u0000')
-            is LongArray -> hecho.fill(0)
         }
     }
 

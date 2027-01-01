@@ -144,7 +144,7 @@ class CryptoInventarioTest {
      * used past `crypto/`. The lanes of part 2 are called from the formats themselves, so only their other names, their members
      * imported and their values hide a call; each call is listed ([inicioDeDerivacion]).
      */
-    private fun escondites(de: Map<String, String>): List<String> {
+    internal fun escondites(de: Map<String, String>): List<String> {
         val suelto = Regex("""(?<!\bobject )\bVaultCrypto\b(?!\s*(\.|::)\s*(${miembrosDeVaultCrypto(de).joinToString("|")})\b)""")
         return lineasDeCodigo(de).filter { it.first !in delNucleo }.mapNotNull { (ruta, l) -> escondite(ruta, l, suelto) }
     }
@@ -601,7 +601,7 @@ class CryptoInventarioTest {
         assertEquals(derivan, metodos.filterValues { it.tomaContrasena() }.keys)
         assertEquals(23, metodos.size)
         // Releasing one is no call of a lane at all (SOLO_SUELTAN).
-        for (m in metodos.keys - "sesionSoltar") assertEquals(m, m !in derivan, sinContrasena("s.usar { NucleoSesion.$m(it) }", fuentes))
+        for (m in metodos.keys - "sesionSoltar") assertEquals(m, m !in derivan, sinContrasena("s.usar({ }) { NucleoSesion.$m(it) }", fuentes))
     }
 
     /** What is not a call stays out: a comment that names one, and a listed call with a comment or in two lines. */

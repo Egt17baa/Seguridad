@@ -19,7 +19,7 @@ internal object NucleoHilos {
     val sesion: ExecutorCoroutineDispatcher = run {
         val hechos = AtomicInteger()
         Executors.newFixedThreadPool(CUANTOS) { trabajo ->
-            // A thread that replaces another one takes its name again.
+            // One made to replace a dead one takes the next name in turn, which may be that of the one still alive.
             val n = 1 + hechos.getAndIncrement() % CUANTOS
             Thread(null, trabajo, "clavero-nucleo-$n", PILA).apply { isDaemon = true }
         }.asCoroutineDispatcher()

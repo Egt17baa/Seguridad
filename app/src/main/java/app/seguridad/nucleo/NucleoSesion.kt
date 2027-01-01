@@ -17,7 +17,8 @@ internal object NucleoSesion {
     // the returned ones too. `archivo` is a whole file, of 40 MiB at most (DEMASIADO_GRANDE); `coste`, memory (KiB), passes and lanes;
     // [Bloque] reads and writes the blocks. Those that derive run under `KdfLock` (AD-07).
     //
-    // `sucesos` (6 places) gets, also when it throws: 1 if the file's cost was kept for lack of memory, how many entries left the trash
+    // `sucesos`, `resultado` and `revision` are set to zero first, so what is there after an error is of that call. `sucesos` (6 places)
+    // gets, also when it throws: 1 if the file's cost was kept for lack of memory, how many entries left the trash
     // for good, 1 if the trash was not emptied because the clock looks ahead, 1 if the key was wrapped again at a higher cost, 1 if the master
     // was right, and the detail of the error: the limit of NO_CABE, or what is wrong in a copy, COPIA_CON_MALA_FORMA (`MalaCopia` in
     // `nucleo/src/boveda/limites.rs`). `resultado` (2 places) gets the number of the draft and the limit of NO_CABE, for [Nucleo.conSuLimite].

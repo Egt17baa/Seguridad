@@ -1043,7 +1043,13 @@ impl Sesiones {
         Ok(())
     }
 
-    /// Para los tramos largos de una apertura, una creación o una importación: [`Codigo::Bloqueada`] si ya no hay que seguir.
+    /// Que `id` es el número de una sesión que no se ha soltado, bloqueada o no: [`Codigo::Bloqueada`] si se soltó.
+    pub(crate) fn existe(&self, id: i64) -> Result<(), Codigo> {
+        self.tomar().busca(id).map(|_| ())
+    }
+
+    /// Para los tramos largos de una creación, una importación o un guardado: [`Codigo::Bloqueada`] si ya no hay que seguir. Abrir no es
+    /// ninguno de los tres, y mira [`Sesiones::sigue`].
     pub(crate) fn sigue_abriendo(&self, id: i64) -> Result<(), Codigo> {
         let t = self.tomar();
         if t.sitios[t.busca(id)?].marca == Marca::Bloqueada {
@@ -1068,7 +1074,7 @@ impl Sesiones {
         marca: i64,
         maestra_buena: &mut bool,
     ) -> Result<(Sesion, Sucesos), Codigo> {
-        let sigue = || self.sigue_abriendo(id);
+        let sigue = || self.sigue(id);
         abrir_con_maestra_si(
             sigue,
             archivo,
@@ -1090,7 +1096,7 @@ impl Sesiones {
         ahora: i64,
         marca: i64,
     ) -> Result<(Sesion, Sucesos), Codigo> {
-        abrir_con_clave_si(|| self.sigue_abriendo(id), archivo, clave, ahora, marca)
+        abrir_con_clave_si(|| self.sigue(id), archivo, clave, ahora, marca)
     }
 
     /// [`importar_si`], mirando la marca de `id`.
@@ -1126,7 +1132,7 @@ impl Sesiones {
         )
     }
 
-    /// Para los tramos largos de una lectura: [`Codigo::Bloqueada`] si se ha bloqueado, de la forma que sea.
+    /// Para los tramos largos de una lectura o de una apertura: [`Codigo::Bloqueada`] si se ha bloqueado, de la forma que sea.
     pub(crate) fn sigue(&self, id: i64) -> Result<(), Codigo> {
         let t = self.tomar();
         if t.sitios[t.busca(id)?].marca == Marca::Libre {
@@ -2817,6 +2823,24 @@ mod tests_de_la_tabla {
     #[cfg_attr(miri, ignore = "deriva")]
     fn con_la_mala_no_lo_dice() {
         assert_eq!(con_la_maestra("otra"), (Some(Codigo::Autenticacion), false));
+    }
+
+    /// Abrir no es un guardado: con [`Marca::Cerrando`] se corta igual que con la otra, en cuanto se sabe si la maestra era buena.
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn abrir_se_corta_con_las_dos_marcas() {
+        let bytes = archivo(&datos(), VERSION, Some(MAESTRA));
+        let m = utf16(MAESTRA);
+        for guardando in [false, true] {
+            let t = Sesiones::nueva();
+            let id = t.reservar_numero().expect("hay sitio");
+            t.bloquear(id, guardando);
+            let buena = &mut false;
+            let r = t.abrir_con_maestra(id, &bytes, &m, MONTON, MINIMO, 9, 9, buena);
+            assert_eq!((r.err(), *buena), (Some(Codigo::Bloqueada), true));
+            let r = t.abrir_con_clave(id, &bytes, &DEK, 9, 9);
+            assert_eq!(r.err(), Some(Codigo::Bloqueada));
+        }
     }
 
     /// La de una bóveda que se ha abierto no entra con ninguna de las dos marcas.

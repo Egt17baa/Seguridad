@@ -420,13 +420,14 @@ class NucleoFuenteTest {
             assertTrue(de, mira(dueno.replace(de, a), "vault/SesionBoveda.kt").isNotEmpty())
         }
         mal("a vault by hand", "val id = NucleoSesion.sesionReservar()")
-        assertEquals(emptyList<String>(), mira("s.usar { id -> NucleoSesion.sesionNuevaClave(id, a, k, 1, 2, x) }"))
+        assertEquals(emptyList<String>(), mira("s.usar({ }) { id -> NucleoSesion.sesionNuevaClave(id, a, k, 1, 2, x) }"))
     }
 
     /** The Kotlin of the app that calls the session, without comments or texts. */
     private fun llamadasALaSesion(fuentes: Map<String, String>): List<String> {
         val ruido = Regex("\"\"\".*?\"\"\"|\"(?:\\\\.|[^\"\\\\\n])*\"|'(?:\\\\.|[^'\\\\\n])+'|/\\*.*?\\*/|//[^\n]*", RegexOption.DOT_MATCHES_ALL)
-        val problemas = mutableListOf<String>()
+        // Without the name next to the dot, as CryptoInventarioTest sees it.
+        val problemas = CryptoInventarioTest().escondites(fuentes).toMutableList()
         for ((ruta, original) in fuentes) {
             if (ruta == "nucleo/NucleoSesion.kt") continue
             val t = original.replace(ruido) { if (it.value.startsWith("/")) " " else "\"\"" }
@@ -461,18 +462,23 @@ class NucleoFuenteTest {
         val raiz = repoFile("app/src/main/java/app/seguridad")
         val fuentes = raiz.walk().filter { it.isFile && it.extension == "kt" }.associate { it.relativeTo(raiz).invariantSeparatorsPath to it.readText() }
         assertEquals(emptyList<String>(), llamadasALaSesion(fuentes))
-        fun mira(t: String, ruta: String = "vault/VaultStore.kt") = llamadasALaSesion(mapOf(ruta to t))
+        val conVault = fuentes.filterKeys { it == "vault/Vault.kt" }
+        fun mira(t: String, ruta: String = "vault/VaultStore.kt") = llamadasALaSesion(conVault + (ruta to t))
         for (bien in listOf(
-            "s.usar { id -> Nucleo.llamar(c) { NucleoSesion.sesionEstado(id) } }",
+            "s.usar({ }) { id -> Nucleo.llamar(c) { NucleoSesion.sesionEstado(id) } }",
             "s.derivar({ }) { NucleoSesion.sesionNuevaMaestra(it, a) }",
             "KdfLock.derive(hiloSesion, { it.fill(0) }) { NucleoSesion.sesionNombreConMaestra(a, m, k) }",
             "withContext(NucleoHilos.sesion) { NucleoSesion.archivoCabecera(a) }",
             "import app.seguridad.nucleo.NucleoSesion\n// NucleoSesion.sesionEstado(id)",
         )) assertEquals(bien, emptyList<String>(), mira(bien))
         for (mal in listOf(
-            "NucleoSesion.sesionEstado(id)", "s.usar { } + NucleoSesion.sesionEstado(id)", "s.usar(NucleoSesion::sesionEstado)",
+            "NucleoSesion.sesionEstado(id)", "s.usar({ }) { } + NucleoSesion.sesionEstado(id)", "s.usar({ }, NucleoSesion::sesionEstado)",
             "withContext(Dispatchers.Default) { NucleoSesion.archivoCabecera(a) }", "NucleoSesion.sesionBloquear(id, true)",
-            "s.usar { NucleoSesion.sesionBloquear(it, true) }",
+            "s.usar({ }) { NucleoSesion.sesionBloquear(it, true) }",
+            // The ways to call it without its name next to the dot: those CryptoInventarioTest knows.
+            "with(NucleoSesion) { sesionEstado(id) }", "NucleoSesion.run { sesionEstado(id) }", "val n = NucleoSesion\n n.sesionEstado(id)",
+            "import app.seguridad.nucleo.NucleoSesion as N\n N.sesionEstado(id)", "import app.seguridad.nucleo.NucleoSesion.sesionEstado\n sesionEstado(id)",
+            "import app.seguridad.nucleo.NucleoSesion.*\n sesionEstado(id)", "typealias N = app.seguridad.nucleo.NucleoSesion",
         )) assertTrue(mal, mira(mal).isNotEmpty())
         val dueno = fuentes.getValue("vault/SesionBoveda.kt")
         for ((de, a) in listOf(
@@ -514,7 +520,7 @@ class NucleoFuenteTest {
         for ((f, c) in funciones) if (Regex("""\bSESIONES\s*\.\s*con(_adjuntos)?\(""").containsMatchIn(c) && Regex("""-> J\w+Array""").containsMatchIn(c) && f != "sesion_sellar") {
             if (!Regex("""\bdar_(leido|bytes)\(""").containsMatchIn(c) || "_from_slice(" in c) problemas += "$f gives what it read by itself"
         }
-        if ("if let Err(e) = llenar(env, &array).and_then(|()| vale()) {\n        poner_a_cero(env, &array, n)?;" !in funciones["dar_leido"].orEmpty()) problemas += "dar_leido does not wipe"
+        if ("if let Err(e) = llenar(env, &array).and_then(|()| vale()) {\n        let _ = poner_a_cero(env, &array, n);" !in funciones["dar_leido"].orEmpty()) problemas += "dar_leido does not wipe, or hides its error"
         return problemas
     }
 
@@ -533,7 +539,8 @@ class NucleoFuenteTest {
         mal("SESIONES.con_adjuntos(id, |_| Ok(()))", "SESIONES.con(id, |_| Ok(()))")
         mal("SESIONES.con(id, Sesion::copia_de_la_clave)", "SESIONES.con(id, |s| { SESIONES.soltar(id); s.copia_de_la_clave() })")
         mal("        dar_bytes(env, id, &clave[..])", "        Ok(env.byte_array_from_slice(&clave[..])?)")
-        mal("        poner_a_cero(env, &array, n)?;\n", "")
+        mal("        let _ = poner_a_cero(env, &array, n);\n", "")
+        mal("        let _ = poner_a_cero(env, &array, n);\n", "        poner_a_cero(env, &array, n)?;\n")
         mal("let bytes = s.entregar(borrador)?;\n            array_sellado(env, &bytes)", "let bytes = s.entregar(borrador)?;\n            dar_bytes(env, id, &bytes)")
     }
 
@@ -886,7 +893,8 @@ class NucleoFuenteTest {
         if (Regex("""impl (cerrado::Cerrado|SinSecreto) for""").findAll(rust.values.joinToString("\n")).count() != 2) problemas += "another type without secrets"
         val puenteMod = rust.getValue("jni/mod.rs")
         if ("-> R {\n    con_borrado(|| atender(env, f))\n}\n" !in puenteMod) problemas += "entrada does not wipe"
-        for (f in listOf("anadir_tramo", "escribir_tramo")) if ("#[inline(never)]\nfn $f(" !in puenteMod) problemas += "$f may go in line"
+        for ((donde, f) in listOf("mod" to "anadir_tramo", "mod" to "escribir_tramo", "sesion" to "escribir_utf16"))
+            if (!Regex("""#\[inline\(never\)]\n(pub\(super\) )?fn $f\(""").containsMatchIn(rust.getValue("jni/$donde.rs"))) problemas += "$f may go in line"
         val codigo = rust.filterKeys { it != "pila.rs" }.mapValues { (_, t) -> t.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n") }
         for ((que, veces) in mapOf("con_borrado(" to 1, "borrar_pila(" to 0)) {
             val hay = codigo.values.sumOf { t -> t.split(Regex("""(?<![\w])${Regex.escape(que)}""")).size - 1 }
@@ -920,6 +928,7 @@ class NucleoFuenteTest {
         mal("jni/mod.rs", "    entrada_sin_borrar(&mut env, |env| Ok(", "    entrada(&mut env, |env| Ok(")
         mal("jni/mod.rs", "con_borrado(|| atender(env, f))", "atender(env, f)")
         for (f in listOf("anadir_tramo", "escribir_tramo")) mal("jni/mod.rs", "#[inline(never)]\nfn $f(", "fn $f(")
+        mal("jni/sesion.rs", "#[inline(never)]\nfn escribir_utf16(", "fn escribir_utf16(")
         mal("pila.rs", "    borrar_pila();\n", "    #[cfg(not(feature = \"test-rng\"))]\n    borrar_pila();\n")
         mal("pila.rs", "    borrar_pila();\n", "    if ZONA > 0 {\n        borrar_pila();\n    }\n")
         mal("pila.rs", "        poner_a_cero();\n", "")

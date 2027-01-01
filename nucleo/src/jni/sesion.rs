@@ -68,13 +68,12 @@ fn copiar_coste(env: &Env<'_>, array: &JIntArray<'_>) -> Result<Coste, Codigo> {
     Coste::del_puente(v[0], v[1], v[2])
 }
 
-/// Que `array`, donde se van a dejar `n` números, los mide: se mira antes de hacer nada.
-fn mide(env: &Env<'_>, array: &JLongArray<'_>, n: usize) -> Result<(), Codigo> {
-    if array.len(env)? == n {
-        Ok(())
-    } else {
-        Err(Codigo::ArgumentoInvalido)
+/// Pone a cero `array`, donde se van a dejar `n` números, si los mide. Va antes que nada: si la llamada falla, Kotlin no lee los de otra.
+fn vaciar(env: &Env<'_>, array: &JLongArray<'_>, n: usize) -> Result<(), Codigo> {
+    if array.len(env)? != n {
+        return Err(Codigo::ArgumentoInvalido);
     }
+    poner_a_cero(env, array, n)
 }
 
 /// Un array nuevo de Kotlin. En los tests puede fallar, como una reserva.
@@ -100,7 +99,8 @@ fn array_sellado<'local>(
 }
 
 /// El array de Kotlin con lo que se ha leído de una sesión: `n` elementos, que pone `llenar`. Se llama **sin** el turno, que no debe
-/// esperar a la JVM. Si al acabar la sesión ya no `vale`, o algo falla, el array se pone a cero antes de dar el error.
+/// esperar a la JVM. Si al acabar la sesión ya no `vale`, o algo falla, el array se pone a cero antes de dar el error,
+/// que es el suyo aunque borrarlo también falle.
 fn dar_leido<'local, T: TypeArray + Copy + Default + PartialEq>(
     env: &mut Env<'local>,
     n: usize,
@@ -109,7 +109,7 @@ fn dar_leido<'local, T: TypeArray + Copy + Default + PartialEq>(
 ) -> Result<JPrimitiveArray<'local, T>, Codigo> {
     let array = array_nuevo(env, n)?;
     if let Err(e) = llenar(env, &array).and_then(|()| vale()) {
-        poner_a_cero(env, &array, n)?;
+        let _ = poner_a_cero(env, &array, n);
         #[cfg(feature = "test-rng")]
         prueba::apuntar(env, &array, n)?;
         return Err(e);
@@ -287,8 +287,9 @@ extern "system" fn sesion_nueva_maestra<'local>(
     sucesos: JLongArray<'local>,
 ) -> jlong {
     entrada(&mut env, |env| {
-        mide(env, &sucesos, SUCESOS)?;
-        SESIONES.sigue(id)?;
+        vaciar(env, &sucesos, SUCESOS)?;
+        // No se mira si está bloqueada: antes hay que saber si la maestra era buena (§3.2).
+        SESIONES.existe(id)?;
         let archivo = copiar_hasta(env, &archivo, ARCHIVO)?;
         let coste = copiar_coste(env, &coste)?;
         let maestra = copiar_contrasena(env, &maestra)?;
@@ -326,7 +327,7 @@ extern "system" fn sesion_nueva_clave<'local>(
     sucesos: JLongArray<'local>,
 ) -> jlong {
     entrada(&mut env, |env| {
-        mide(env, &sucesos, SUCESOS)?;
+        vaciar(env, &sucesos, SUCESOS)?;
         SESIONES.sigue(id)?;
         let archivo = copiar_hasta(env, &archivo, ARCHIVO)?;
         let clave = copiar_dek(env, &clave)?;
@@ -356,7 +357,7 @@ extern "system" fn sesion_nueva_importada<'local>(
     sucesos: JLongArray<'local>,
 ) -> jlong {
     entrada(&mut env, |env| {
-        mide(env, &sucesos, SUCESOS)?;
+        vaciar(env, &sucesos, SUCESOS)?;
         SESIONES.sigue_abriendo(id)?;
         let archivo = copiar_hasta(env, &archivo, ARCHIVO)?;
         let coste = copiar_coste(env, &coste)?;
@@ -570,7 +571,7 @@ extern "system" fn sesion_cambiar_maestra<'local>(
     resultado: JLongArray<'local>,
 ) -> JByteArray<'local> {
     entrada(&mut env, |env| {
-        mide(env, &resultado, RESULTADO)?;
+        vaciar(env, &resultado, RESULTADO)?;
         SESIONES.con_y_termina(id, |s| s.admite_un_cambio())?;
         let coste = copiar_coste(env, &coste)?;
         let maestra = copiar_contrasena(env, &maestra)?;
@@ -666,7 +667,8 @@ extern "system" fn sesion_cambiar<'local>(
     resultado: JLongArray<'local>,
 ) -> JByteArray<'local> {
     entrada(&mut env, |env| {
-        mide(env, &resultado, RESULTADO)?;
+        vaciar(env, &resultado, RESULTADO)?;
+        SESIONES.sigue_abriendo(id)?;
         let datos = copiar_hasta(env, &datos, DATOS)?;
         let cambio = leer_cambio(que, &datos)?;
         Ok(guardar(env, id, cambio, ahora, &resultado)?.unwrap_or_default())
@@ -681,7 +683,7 @@ extern "system" fn entradas_para_kotlin_temporal<'local>(
     revision: JLongArray<'local>,
 ) -> JCharArray<'local> {
     entrada(&mut env, |env| {
-        mide(env, &revision, 1)?;
+        vaciar(env, &revision, 1)?;
         let (json, n) = SESIONES.con(id, |s| {
             Ok((escribir_datos_para_kotlin(&s.confirmado()?)?, s.revision()))
         })?;
@@ -708,7 +710,8 @@ extern "system" fn reemplazar_datos_temporal<'local>(
     resultado: JLongArray<'local>,
 ) -> JByteArray<'local> {
     entrada(&mut env, |env| {
-        mide(env, &resultado, RESULTADO)?;
+        vaciar(env, &resultado, RESULTADO)?;
+        SESIONES.sigue_abriendo(id)?;
         let json = copiar_hasta(env, &json, JSON)?;
         let datos = leer_datos(&json, VERSION)?;
         drop(json);
