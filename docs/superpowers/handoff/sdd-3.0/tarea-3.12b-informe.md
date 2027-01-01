@@ -83,6 +83,64 @@ Los guardianes de fuente llevan sus propios casos malos dentro del test.
 
 Marcado el paso 1, y D-6. Sin marcar: el 2, porque la señal natural con la glibc de la CI no la he visto; el 3, por la cifra de arm64; y el 4, que espera a las dos.
 
+## Ronda de arreglos (sobre `d87e1ff8`, la revisión)
+
+Arreglado todo, con la prueba de R94-2 dentro. Ningún fallo pide cambiar la §3.2 ni la §3.3. Los *commits* son los tres siguientes a `d87e1ff8`. Lo de esta sección manda sobre lo de arriba: `SesionBovedaTest` tiene ahora 23 tests, `usar` pide `borrar`, y las dos decisiones pendientes las aceptó el director (R94).
+
+**Visto en rojo antes de arreglar**
+
+| Punto | Arreglo | Test, y lo que decía |
+|---|---|---|
+| M1 | `sesionNuevaMaestra` mira solo que el número exista (`Sesiones::existe`) | `unBloqueoDeAntesDiceSiLaMaestraEraBuena` y `bloquearMientrasEsperaParaDerivar`, con `KdfLock` ocupado: `maestraBuena`, 0 en vez de 1 |
+| B1 | `sesionCambiar` y `reemplazarDatosTemporal` miran la marca antes de copiar | `bloqueadaNoMiraLosDatos`: `DANADO` en vez de `BLOQUEADA` |
+| B2 | `borrar` es obligatorio en `usar` | `cancelarBorraLoDevuelto`, con la lista y su revisión en un `Pair`: 431 elementos sin borrar |
+| B3 | `mide` pasa a ser `vaciar`, que pone a cero `sucesos`, `resultado` y `revision` antes que nada | `losNumerosDeAntesNoSeQuedan`: seguían los 7 de antes |
+| El error tapado | `dar_leido` da siempre el suyo | `losTurnosDeLaSesion` (de fuente) |
+| Al abrir con `Cerrando` | abrir mira `sigue` y no `sigue_abriendo` | `abrir_se_corta_con_las_dos_marcas` (Rust): abría |
+| `laSesionSoloEnSusHilos` | usa `escondites`, de `CryptoInventarioTest` | sus siete casos nuevos: no veía `with(NucleoSesion)` |
+
+**Por qué `sigue`:** es una palabra en dos sitios, sin estado nuevo. Abrir no está en la lista cerrada de la §3.2, y así las dos marcas cortan en el mismo punto, también después de saber si la maestra era buena. `meter_abierta` se queda como última puerta.
+
+El comentario de `NucleoHilos.kt` dice ahora lo que pasa; no lleva test.
+
+**Los siete huecos.** Aquí el código ya era correcto, así que el test nace en verde y lo prueba su mutante. Todos caen:
+
+| Mutante | Lo caza |
+|---|---|
+| 1. `sesionComprobarMaestra` no mira la marca al final | `bloquearMientrasSeCompruebaLaMaestra`: «3 de 8», sale un resultado |
+| 2. `poner_a_cero` borra solo los 1024 primeros | `unArrayLargoQuedaACero`: quedan 8793 |
+| 3. `ahora` y `marcaPapelera` cruzados, con la maestra y con la clave | `laHoraYLaMarcaNoSeCruzan`: vacía 1 y no 2 |
+| 4. `sucesos` cruzados, en tres parejas, o sin el detalle | `cadaSucesoEnSuSitio` o `laHoraYLaMarcaNoSeCruzan`, según la pareja |
+| 5. sin tope en creada, maestra, clave, importada y nombre | `losTopesYLosLimites`, los cinco |
+| 6. `escribir_utf16` sin `#[inline(never)]` | `NucleoFuenteTest` y `comprobar-pila-so.sh`: «no está aparte». La medida de la pila **no** lo caza: baja unos 6 KB más, 26 048 como mucho en las tres ABI, y cabe |
+| 7. `sesionCambiarMaestra` entrega tras el bloqueo (R94-2) | `bloquearEnCadaPuntoDeUnGuardado`, solo con ese guardado: «cambiar la maestra, 8 de 18». Otro, solo en esa entrada: «1 de 18» |
+| 7. `sesionCambiarMaestra` sin memoria deja el borrador | `sinMemoriaEnCadaPuntoDeUnGuardado`, solo con ese guardado: `CAMBIO_MIENTRAS` |
+
+También caen los mutantes de los arreglos: M1 (2), B1 (3), B3 y abrir con `Cerrando`. Este último, solo en el test de Rust: por el puente lo tapa `meter_abierta`.
+
+**Falta de memoria punto por punto:** cambiar, reemplazar, cambiar la maestra, crear e importar. Sale barata: la clase entera tarda 0,6 s. Si falla al derivar, el código puede ser `KDF_NO_CABE`.
+
+**Fuera de la revisión**
+- **Dos tests del asignador fallaban con `canario`** (`el_global_pone_a_cero_al_soltar_y_al_crecer` y `tamano_cero_no_se_llama`), siempre en ese binario. El compilador quitaba una reserva que el test no usa. Llevan `black_box`, como sus vecinos; el asignador no cambia.
+- **`BorradosTest` pierde las tres líneas de `SesionBoveda.kt`:** ese borrado lo da ahora quien llama. La 3.13 apuntará los suyos.
+
+**Pruebas de la ronda**
+
+| Qué | Salida |
+|---|---|
+| Lista de Rust | 0 las ocho; «pasan 1870 fallan 0» |
+| `comprobar-so.sh` y `comprobar-pila-so.sh`, las tres ABI | OK: 66 entradas, 60 borran y 6 no, y el mismo `.text` (1 173 912, 916 612 y 1 503 539 bytes). `AlSoltar`, 0 |
+| `pila-puente.sh`, las tres ABI | salida 0; «No cabe», 0; lo más hondo, igual: 70 432, 69 264 y 70 608 |
+| `PilaDelPuente` en la JVM, con CheckJNI y sin él | `FIN`, sin quejas; 70 736. De la sesión, 23 160 |
+| `cargo test --release --test pila`, x86_64 | salida 0; «tras borrar, 0 fallos» |
+| `SesionBovedaTest`, 150 pasadas seguidas | «mal 0» |
+| `NucleoCargaTest` 6, `LimiteDelNucleoTest` 3, `BloqueTest` 6, `SesionDiferencialTest` 14, `JuicioTest` 16, `EntradasDelPuenteTest` 6, y `SesionBovedaTest` en `jvm-check` | 0 fallos |
+| `SesionBovedaTest` 23, `NucleoFuenteTest` 38, `CryptoInventarioTest` 14, `BorradosTest` 3 y `app.seguridad.tools.*` | `BUILD SUCCESSFUL`; 824 tests, 0 fallos |
+
+Las cifras de la CI #228 (ART, 70 768 bytes y 229 de margen; arm64, 3,98 µs) son de antes de las entradas de la sesión: la próxima tiene que repetirlas. Siguen sin ejecutarse ART, arm64 real, Miri y la batería entera.
+
+**Al plan:** los avisos para la 3.13, con lo de `sinBorrar`, y la firma de `usar`. Los de la 3.17 ya estaban en la línea principal (R94).
+
 ## Evidencias por especialista
 
 **Revisión experto-seguridad-cripto.** Sin cambios de formato, parámetros ni dependencias (`Cargo.toml` y `Cargo.lock`, iguales). Lo que entra tiene tope antes de reservar (`jni/sesion.rs:39`). Un bloqueo a mitad no da un resultado tardío: probado antes de cada reserva de cuatro guardados y de las dos formas de abrir. La clave solo sale por `sesionCopiaClave`, para la huella.
