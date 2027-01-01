@@ -56,8 +56,12 @@ impl Texto {
     /// porque los dos son de la bóveda abierta. Una etiqueta, un MAC o una clave que llegan de fuera se comprueban con la
     /// verificación de su crate, no con esto.
     pub(crate) fn igual(&self, otro: &Self) -> bool {
-        let distintas = |a: u16, (x, y): (u16, u16)| core::hint::black_box(a | (x ^ y));
-        self.0.len() == otro.0.len() && self.unidades().zip(otro.unidades()).fold(0, distintas) == 0
+        let distintas = || {
+            let pares = self.unidades().zip(otro.unidades());
+            // Sobre lo acumulado, no sobre el `== 0`: así hay que calcularlo entero, y el bucle se puede vectorizar.
+            core::hint::black_box(pares.fold(0, |a, (x, y)| a | (x ^ y)))
+        };
+        self.0.len() == otro.0.len() && distintas() == 0
     }
 
     pub(crate) fn es_vacio(&self) -> bool {
@@ -149,6 +153,30 @@ mod tests {
                 !t(&uno).igual(&t(otro)) && !t(otro).igual(&t(&uno)),
                 "{otro:?}"
             );
+        }
+    }
+
+    /// Una sola diferencia se ve en cualquier sitio de cualquier largo, y dos iguales no se anulan. Hasta 70 unidades, para pasar por
+    /// el bucle vectorizado y por lo que le sobra.
+    #[test]
+    fn iguales_en_cada_sitio() {
+        for largo in 0..=70 {
+            let uno: Vec<u16> = (0x61..).take(largo).collect();
+            let t = |u: &[u16]| Texto::de(u.iter().copied()).expect("cabe");
+            let a = t(&uno);
+            assert!(a.igual(&t(&uno)), "{largo}");
+            for i in 0..largo {
+                let bit = 1 << ((largo + i) % 16);
+                let mut otro = uno.clone();
+                otro[i] ^= bit;
+                let b = t(&otro);
+                assert!(!a.igual(&b) && !b.igual(&a), "{largo}, {i}");
+                if largo > 1 {
+                    let j = (i + 1) % largo;
+                    otro[j] ^= bit;
+                    assert!(!a.igual(&t(&otro)), "{largo}, {i} y {j}");
+                }
+            }
         }
     }
 
