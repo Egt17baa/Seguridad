@@ -11,6 +11,9 @@
 #   subida.py nombra <ui.xml> <package> <word>   the same, of a text with that word in it
 #   subida.py campo <ui.xml> <package> <label>   «x y length» of the text field with that label
 #   subida.py enfocado <ui.xml> <package> <label>  «x y 1|0»: whether that field has the focus
+#   subida.py ver <ui.xml> <package> <label>     «x y 1|0» of the button of that field that shows or hides what it has
+#   subida.py difiere <ui.xml> <package> <label> <expected>  what that field shows against what it should: the lengths, the first
+#                                                place that is not the same and of which kind it is. Never what there is
 #   subida.py unico <ui.xml> <package>           «x y length» of the only text field of that package
 #   subida.py sin_nombre <ui.xml> <package>      «x y 1|0» of its lowest button with no text of its own nor of a child
 #   subida.py aviso <ui.xml>                     «x y» of «Wait», in Android's notice that an app does not respond
@@ -166,6 +169,31 @@ def enfocado(raiz, paquete, etiqueta):
     return *medio(caja(n)), int(n.get("focused") == "true")
 
 
+def ver(raiz, paquete, etiqueta):
+    x1, y1, x2, y2 = caja(halla_campo(raiz, paquete, etiqueta))
+    for n, activo in recorre(raiz):
+        if n.get("package") == paquete and n.get("class") != CAMPO and caja(n) and any(t in ("ver", "ocultar") for t in textos(n)):
+            x, y = medio(caja(n))
+            if x1 <= x <= x2 and y1 <= y <= y2:
+                return x, y, int(activo)
+    raise No("No está")
+
+
+def clase(c):
+    return "nada" if not c else "una mayúscula" if c.isupper() else "una minúscula" if c.islower() else "una cifra" if c.isdigit() else "otro signo"
+
+
+def difiere(raiz, paquete, etiqueta, esperado):
+    visto = halla_campo(raiz, paquete, etiqueta).get("text") or ""
+    largos = f"{len(visto)} caracteres de {len(esperado)}"
+    if visto == esperado:
+        return f"{largos}, todos iguales",
+    if visto and set(visto) == {"\u2022"}:
+        return f"{largos}, tapados",
+    i = next((i for i, (a, b) in enumerate(zip(visto, esperado)) if a != b), min(len(visto), len(esperado)))
+    return f"{largos}; el primero distinto, el {i + 1}: {clase(visto[i:i + 1])} en vez de {clase(esperado[i:i + 1])}",
+
+
 def unico(raiz, paquete):
     campos = [n for n, _ in recorre(raiz) if n.get("package") == paquete and n.get("class") == CAMPO and caja(n)]
     if len(campos) != 1:
@@ -280,6 +308,12 @@ APP = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rota
 <node text="USE THIS FOLDER" content-desc="" package="app.selector" resource-id="android:id/button1" clickable="true" class="android.widget.Button" enabled="false" bounds="[0,1900][1000,2000]" />
 <node text="Allow Prueba to access files in Copias-1?" content-desc="" package="app.selector" class="android.widget.TextView" enabled="true" bounds="[0,900][1000,1000]" />
 </node></hierarchy>"""
+def maestras(una, otra):
+    campo_de = lambda y, e, t: (f'<node package="app.prueba" class="{CAMPO}" text="{t}" hint="{e}" bounds="[0,{y}][1000,{y + 100}]"><node package="app.prueba" '
+                                f'class="android.view.View" clickable="true" bounds="[800,{y}][1000,{y + 100}]"><node package="app.prueba" text="Ver" bounds="[800,{y}][1000,{y + 100}]" /></node></node>')
+    return ET.fromstring(f'<h>{campo_de(100, "Maestra", una)}{campo_de(300, "Repítela", otra)}</h>')
+
+
 AVISO = """<h><node package="android" class="android.widget.FrameLayout" bounds="[0,700][1000,1000]">
 <node package="android" resource-id="android:id/aerr_close" text="Close app" clickable="true" bounds="[0,800][1000,900]" />
 <node package="android" resource-id="android:id/aerr_wait" text="Wait" clickable="true" bounds="[0,900][1000,1000]" /></node></h>"""
@@ -363,6 +397,14 @@ def autoprueba():
         ("unico", sale(unico, ET.fromstring(BOTONES), "app.prueba"), (4, 4, 7)),
         ("enfocado", sale(enfocado, app, "app.prueba", "Clave"), (500, 150, 1)),
         ("enfocado, no", sale(enfocado, app, "app.prueba", "Repítela"), (500, 350, 0)),
+        ("ver, el de su campo", [sale(ver, maestras("ab", "ab"), "app.prueba", e) for e in ("Maestra", "Repítela")], [(900, 150, 1), (900, 350, 1)]),
+        ("ver, sin él", sale(ver, app, "app.prueba", "Clave"), "no"),
+        ("difiere, iguales", sale(difiere, maestras("ab-1", ""), "app.prueba", "Maestra", "ab-1"), ("4 caracteres de 4, todos iguales",)),
+        ("difiere, tapado", sale(difiere, maestras("\u2022\u2022", ""), "app.prueba", "Maestra", "ab"), ("2 caracteres de 2, tapados",)),
+        ("difiere, uno de más", sale(difiere, maestras("ab-1x", ""), "app.prueba", "Maestra", "ab-1"), ("5 caracteres de 4; el primero distinto, el 5: una minúscula en vez de nada",)),
+        ("difiere, una tecla perdida", sale(difiere, maestras("ab1", ""), "app.prueba", "Maestra", "ab-1"), ("3 caracteres de 4; el primero distinto, el 3: una cifra en vez de otro signo",)),
+        ("difiere, una mayúscula", sale(difiere, maestras("Ab-1", ""), "app.prueba", "Maestra", "ab-1"), ("4 caracteres de 4; el primero distinto, el 1: una mayúscula en vez de una minúscula",)),
+        ("difiere, sin el campo", sale(difiere, app, "app.prueba", "Maestra", "ab"), "no"),
         ("donde", donde(app, "app.prueba", "Crear", "Correo", "Use this folder", "Allow"), ("En la ventana: app.prueba (10 nodos, 3 campos), app.selector (2 nodos, 0 campos); "
          "de los textos conocidos: «Crear» (desactivado), «Use this folder» (desactivado); botones: android:id/button1 (desactivado)",)),
         ("donde, los botones propios", donde(ET.fromstring(BOTONES), "app.prueba", "x", fijos={"Bloquear", "Más", "Guardar", "Etiqueta"})[0].partition("ninguno; ")[2],
@@ -407,14 +449,14 @@ def ficha(ruta, paquete):
 ORDENES = {
     "autoprueba": (autoprueba, 0, 0), "copia": (copia, 2, 2),
     "nodo": (pantalla(nodo), 3, 9), "empieza": (pantalla(empieza), 3, 3), "acaba": (pantalla(acaba), 3, 3), "nombra": (pantalla(nombra), 3, 3),
-    "campo": (pantalla(campo), 3, 3), "enfocado": (pantalla(enfocado), 3, 3), "unico": (pantalla(unico), 2, 2), "sin_nombre": (pantalla(sin_nombre), 2, 2), "aviso": (pantalla(aviso), 1, 1), "donde": (pantalla(lambda *args: donde(*args, fijos=textos_fijos())), 3, 99), "instalado": (ficha, 2, 2),
+    "campo": (pantalla(campo), 3, 3), "enfocado": (pantalla(enfocado), 3, 3), "ver": (pantalla(ver), 3, 3), "difiere": (pantalla(difiere), 4, 4), "unico": (pantalla(unico), 2, 2), "sin_nombre": (pantalla(sin_nombre), 2, 2), "aviso": (pantalla(aviso), 1, 1), "donde": (pantalla(lambda *args: donde(*args, fijos=textos_fijos())), 3, 99), "instalado": (ficha, 2, 2),
 }
 
 
 def main(args):
     orden, menos, mas = ORDENES.get(args[0] if args else "", (None, 0, 0))
     if not orden or not menos <= len(args) - 1 <= mas:
-        print("uso: subida.py autoprueba|copia|nodo|empieza|acaba|nombra|campo|enfocado|unico|sin_nombre|aviso|donde|instalado … (véase la cabecera)", file=sys.stderr)
+        print("uso: subida.py autoprueba|copia|nodo|empieza|acaba|nombra|campo|enfocado|ver|difiere|unico|sin_nombre|aviso|donde|instalado … (véase la cabecera)", file=sys.stderr)
         sys.exit(2)
     try:
         orden(*args[1:])
