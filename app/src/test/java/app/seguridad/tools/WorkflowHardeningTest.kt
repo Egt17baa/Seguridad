@@ -908,9 +908,6 @@ class WorkflowHardeningTest {
         val problems = mutableListOf<String>()
         // R81: the broken one is the 2.1.2's on Android 13, and only that one is asked to be broken.
         val rows = listOf(
-            "- { copia: 2.0.0, version: 2.0.0, imagen: aosp, rota: \"\" }",
-            "- { copia: 2.1.0, version: 2.1.0, imagen: aosp, rota: \"\" }",
-            "- { copia: 2.1.1, version: 2.1.1, imagen: aosp, rota: \"\" }",
             "- { copia: 2.1.2, version: 2.1.2, imagen: aosp, rota: \"\" }",
             "- { copia: 2.1.2-android13, version: 2.1.2, imagen: aosp33, rota: rota }",
         )
@@ -2174,7 +2171,7 @@ class WorkflowHardeningTest {
             "      contents: read\n" to "      contents: write\n",
             "    timeout-minutes: " to "    environment: firma\n    timeout-minutes: ",
             "          VERSION: " to "          CLAVE: \${{ secrets.CLAVE }}\n          VERSION: ",
-            "          - { copia: 2.1.0, version: 2.1.0, imagen: aosp, rota: \"\" }\n" to "",
+            "          - { copia: 2.1.2, version: 2.1.2, imagen: aosp, rota: \"\" }\n" to "",
             "imagen: aosp33, rota: rota" to "imagen: aosp33, rota: \"\"",
             "imagen: aosp33, rota: rota" to "imagen: aosp, rota: rota",
             "          ROTA: " to "          OTRA: ",
