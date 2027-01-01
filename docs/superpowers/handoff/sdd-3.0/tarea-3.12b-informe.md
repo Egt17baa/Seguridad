@@ -148,3 +148,12 @@ Las cifras de la CI #228 (ART, 70 768 bytes y 229 de margen; arm64, 3,98 µs) so
 **Revisión Doctor Rust PhD.** Ningún `unsafe` nuevo fuera del registro de los métodos, cada uno con su `SAFETY`. Los arrays de lo leído se crean sin el turno tomado; ningún `soltar` dentro de un `con` (`NucleoFuenteTest.kt:522`).
 
 **Revisión Ingeniero Móvil Senior.** En el hilo principal solo `sesionBloquear`, que ni espera ni borra la pila. `soltarLuego` va en un ámbito del proceso y no lanza ni sin memoria (`SesionBoveda.kt:47`).
+
+## Tras la comprobación
+
+Los cuatro puntos del verificador (`tarea-3.12b-revision.md`, segunda parte), cerrados por quien orquesta:
+
+- **Bajo 1:** `laSesionSoloEnSusHilos` no admite `sesionCopiaClave` ni `entradasParaKotlinTemporal` con un `borrar` vacío, ni fuera de `usar` y `derivar`. Y un aviso en la 3.13.
+- **Menor 2:** `sesionCambiar` y `reemplazarDatosTemporal` miran antes de copiar lo mismo que `sesionCambiarMaestra`. Con la sesión ya entregada, unos datos mal hechos daban `DANADO`; ahora, `BLOQUEADA` (`loQuePasaMientrasSeCierra`, rojo antes). Con un guardado en curso se dice `CAMBIO_MIENTRAS` antes de mirar los datos.
+- **Menor 3:** los cuatro tests de su parche.
+- **Menor 4:** el aviso de `DEMASIADO_GRANDE`, en la 3.13.

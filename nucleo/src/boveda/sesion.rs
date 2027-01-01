@@ -307,8 +307,8 @@ impl Sesion {
         self.disco.sobre.copiar()
     }
 
-    /// Si ahora se puede preparar un cambio; si no, [`Codigo::CambioMientras`]. Para no derivar en balde: [`Sesion::preparar`] lo vuelve a
-    /// mirar.
+    /// Si ahora se puede preparar un cambio; si no, [`Codigo::CambioMientras`]. Para no derivar ni copiar en balde: [`Sesion::preparar`]
+    /// lo vuelve a mirar.
     pub(crate) fn admite_un_cambio(&self) -> Result<(), Codigo> {
         if self.guardada && self.borrador.is_none() {
             Ok(())
@@ -1048,8 +1048,8 @@ impl Sesiones {
         self.tomar().busca(id).map(|_| ())
     }
 
-    /// Para los tramos largos de una creación, una importación o un guardado: [`Codigo::Bloqueada`] si ya no hay que seguir. Abrir no es
-    /// ninguno de los tres, y mira [`Sesiones::sigue`].
+    /// Para los tramos largos de una creación o una importación: [`Codigo::Bloqueada`] si ya no hay que seguir. Abrir no es ninguna de las
+    /// dos, y mira [`Sesiones::sigue`]; un guardado mira [`Sesion::admite_un_cambio`].
     pub(crate) fn sigue_abriendo(&self, id: i64) -> Result<(), Codigo> {
         let t = self.tomar();
         if t.sitios[t.busca(id)?].marca == Marca::Bloqueada {

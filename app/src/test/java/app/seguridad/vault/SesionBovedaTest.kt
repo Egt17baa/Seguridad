@@ -203,6 +203,9 @@ class SesionBovedaTest {
             NucleoSesion.sesionConfirmar(id, 2)
             // Confirmado o no, la sesión se borró al entregar: un segundo guardado no entra.
             assertEquals(cambio, Codigo.BLOQUEADA, codigo { llamadas.getValue(cambio)(id) })
+            // Ni mira lo que se le da: con algo mal hecho, tampoco es otro error.
+            assertEquals(cambio, Codigo.BLOQUEADA, codigo { reemplazar(id, "{", 1) })
+            assertEquals(cambio, Codigo.BLOQUEADA, codigo { NucleoSesion.sesionCambiar(id, USADA, ByteArray(3), 9, LongArray(2)) })
             NucleoSesion.sesionSoltar(id)
         }
         for (nueva in listOf<(Long) -> Long>(::crear, { importar(it, archivo) })) {
@@ -344,6 +347,20 @@ class SesionBovedaTest {
         NucleoNativo.probarBloquearEnReserva(n, false, puntos)
         assertEquals(Codigo.BLOQUEADA, codigo { conMaestra(n, archivo, sucesos = sucesos) })
         assertEquals(1L, sucesos[4])
+    }
+
+    /** Lo que mide justo el tope entra: un tope más corto dejaría fuera una bóveda que hoy cabe. */
+    @Test fun loQueMideElTopeEntra() {
+        val id = abierta()
+        val lista = ByteArray(24 * MIB + 4096) { ' '.code.toByte() }
+        DATOS.replace("uno", "otro").toByteArray().copyInto(lista)
+        val resultado = LongArray(2)
+        assertNotNull(NucleoSesion.reemplazarDatosTemporal(id, 1, lista, 9, resultado))
+        NucleoSesion.sesionDescartar(id, resultado[0])
+        // Un id que no está, con el que el bloque mide 512 KiB.
+        val datos = nombre("x".repeat((MIB / 2 - 8) / 2))
+        assertEquals(MIB / 2, datos.size)
+        assertNull(NucleoSesion.sesionCambiar(id, A_LA_PAPELERA, datos, 50, resultado))
     }
 
     /** Cuántas reservas hace `f`, contando los arrays de Kotlin. */
@@ -504,12 +521,20 @@ class SesionBovedaTest {
             assertEquals("$n de $puntos, $guardando", Codigo.BLOQUEADA, codigo { comprueba(id) })
             NucleoSesion.sesionSoltar(id)
         }
+        // Tampoco dice que es la mala: ese `false` sería «contraseña incorrecta» con la bóveda ya bloqueada.
+        for (guardando in listOf(true, false)) {
+            val id = abierta()
+            NucleoNativo.probarBloquearEnReserva(id, guardando, puntos)
+            assertEquals("mala, $guardando", Codigo.BLOQUEADA, codigo { NucleoSesion.sesionComprobarMaestra(id, maestra("mala"), MONTON) })
+            NucleoSesion.sesionSoltar(id)
+        }
     }
 
     /** Una bloqueada, o un número viejo, no mira lo que se le da: ni lo copia ni lo lee. Con el guardado en curso, sí. */
     @Test fun bloqueadaNoMiraLosDatos() {
         val malos = mapOf<String, (Long) -> Any?>(
             "reemplazar" to { id -> reemplazar(id, "{", 1) },
+            "reemplazar, larga" to { id -> NucleoSesion.reemplazarDatosTemporal(id, 1, ByteArray(24 * MIB + 4097), 9, LongArray(2)) },
             "cambiar, otro" to { id -> NucleoSesion.sesionCambiar(id, 30, nombre("a"), 9, LongArray(2)) },
             "cambiar, mal hecho" to { id -> NucleoSesion.sesionCambiar(id, USADA, ByteArray(3), 9, LongArray(2)) },
             "cambiar, largo" to { id -> NucleoSesion.sesionCambiar(id, USADA, ByteArray(MIB / 2 + 1), 9, LongArray(2)) },

@@ -433,14 +433,20 @@ class NucleoFuenteTest {
             val t = original.replace(ruido) { if (it.value.startsWith("/")) " " else "\"\"" }
             if (ruta != "vault/SesionBoveda.kt") {
                 // Who works on the core's threads: the owner's `usar` and `derivar`, or what has no vault, given those threads.
+                // What gives a key or the whole list, only through the owner and with a `borrar` that does something.
+                val borran = mutableListOf<IntRange>()
                 val dentro = Regex("""\.\s*(?:usar|derivar)\b|\b(?:KdfLock\s*\.\s*derive|withContext)\s*\(\s*(?:hiloSesion|NucleoHilos\s*\.\s*sesion)\b""").findAll(t).mapNotNull { m ->
                     val parentesis = if (m.value.contains('(')) m.range.first + m.value.indexOf('(') else Regex("""\G\s*\(""").find(t, m.range.last + 1)?.range?.last
                     val desde = parentesis?.let { cierra(t, it) } ?: (m.range.last + 1)
-                    Regex("""\G\s*\{""").find(t, desde)?.range?.last?.let { it until cierra(t, it) }
+                    Regex("""\G\s*\{""").find(t, desde)?.range?.last?.let { it until cierra(t, it) }?.also {
+                        val nada = parentesis == null || Regex("""\{\s*(?:\w+\s*->\s*)?(?:Unit\s*)?\}""").containsMatchIn(t.substring(parentesis, desde))
+                        if (m.value.startsWith(".") && !nada) borran += it
+                    }
                 }.toList()
                 for (m in Regex("""\bNucleoSesion\s*(\.|::)\s*(\w+)""").findAll(t)) {
                     if (t.substring(0, m.range.first).substringAfterLast('\n').trimStart().startsWith("import ")) continue
                     if (m.groupValues[1] == "::" || m.groupValues[2] == "sesionBloquear" || dentro.none { m.range.first in it }) problemas += "$ruta: ${m.value}"
+                    if (m.groupValues[2] in setOf("sesionCopiaClave", "entradasParaKotlinTemporal") && borran.none { m.range.first in it }) problemas += "$ruta: nobody wipes ${m.value}"
                 }
             } else {
                 // The owner: each call, where it has to be.
@@ -470,11 +476,17 @@ class NucleoFuenteTest {
             "KdfLock.derive(hiloSesion, { it.fill(0) }) { NucleoSesion.sesionNombreConMaestra(a, m, k) }",
             "withContext(NucleoHilos.sesion) { NucleoSesion.archivoCabecera(a) }",
             "import app.seguridad.nucleo.NucleoSesion\n// NucleoSesion.sesionEstado(id)",
+            "s.usar({ it.fill(0) }) { NucleoSesion.sesionCopiaClave(it) }",
+            "s.usar({ (json, _) -> json.fill('0') }) { val n = LongArray(1); NucleoSesion.entradasParaKotlinTemporal(it, n) to n[0] }",
         )) assertEquals(bien, emptyList<String>(), mira(bien))
         for (mal in listOf(
             "NucleoSesion.sesionEstado(id)", "s.usar({ }) { } + NucleoSesion.sesionEstado(id)", "s.usar({ }, NucleoSesion::sesionEstado)",
             "withContext(Dispatchers.Default) { NucleoSesion.archivoCabecera(a) }", "NucleoSesion.sesionBloquear(id, true)",
             "s.usar({ }) { NucleoSesion.sesionBloquear(it, true) }",
+            // A key or the list that nobody wipes if the caller is cancelled.
+            "s.usar({ }) { NucleoSesion.sesionCopiaClave(it) }", "s.derivar({ _ -> }) { NucleoSesion.sesionCopiaClave(it) }",
+            "s.usar({ Unit }) { NucleoSesion.entradasParaKotlinTemporal(it, n) }", "s.usar({ /* fill */ }) { NucleoSesion.sesionCopiaClave(it) }",
+            "withContext(NucleoHilos.sesion) { NucleoSesion.sesionCopiaClave(id) }",
             // The ways to call it without its name next to the dot: those CryptoInventarioTest knows.
             "with(NucleoSesion) { sesionEstado(id) }", "NucleoSesion.run { sesionEstado(id) }", "val n = NucleoSesion\n n.sesionEstado(id)",
             "import app.seguridad.nucleo.NucleoSesion as N\n N.sesionEstado(id)", "import app.seguridad.nucleo.NucleoSesion.sesionEstado\n sesionEstado(id)",
@@ -502,7 +514,7 @@ class NucleoFuenteTest {
         fun quien(metodo: String) = funciones.flatMap { (f, c) -> Regex("""\bSESIONES\s*\.\s*$metodo\(""").findAll(c).map { f } }.sorted()
         // Who goes on with a save under way; `guardar` is the end of the three that change the vault.
         for ((metodo, deben) in mapOf(
-            "con_y_termina" to listOf("guardar", "sesion_borrador", "sesion_cambiar_maestra"),
+            "con_y_termina" to listOf("guardar", "reemplazar_datos_temporal", "sesion_borrador", "sesion_cambiar", "sesion_cambiar_maestra"),
             "con_adjuntos" to listOf("sesion_adjuntos", "sesion_adjuntos"),
             "confirmar" to listOf("sesion_confirmar"), "descartar" to listOf("sesion_descartar"), "soltar" to listOf("sesion_soltar"), "bloquear" to listOf("sesion_bloquear"),
         )) if (quien(metodo) != deben) problemas += "$metodo is used by ${quien(metodo)}"

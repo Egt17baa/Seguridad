@@ -668,7 +668,8 @@ extern "system" fn sesion_cambiar<'local>(
 ) -> JByteArray<'local> {
     entrada(&mut env, |env| {
         vaciar(env, &resultado, RESULTADO)?;
-        SESIONES.sigue_abriendo(id)?;
+        // Antes de copiar nada en claro: también si ya se entregó y la sesión no está.
+        SESIONES.con_y_termina(id, |s| s.admite_un_cambio())?;
         let datos = copiar_hasta(env, &datos, DATOS)?;
         let cambio = leer_cambio(que, &datos)?;
         Ok(guardar(env, id, cambio, ahora, &resultado)?.unwrap_or_default())
@@ -711,7 +712,8 @@ extern "system" fn reemplazar_datos_temporal<'local>(
 ) -> JByteArray<'local> {
     entrada(&mut env, |env| {
         vaciar(env, &resultado, RESULTADO)?;
-        SESIONES.sigue_abriendo(id)?;
+        // Antes de copiar nada en claro: también si ya se entregó y la sesión no está.
+        SESIONES.con_y_termina(id, |s| s.admite_un_cambio())?;
         let json = copiar_hasta(env, &json, JSON)?;
         let datos = leer_datos(&json, VERSION)?;
         drop(json);

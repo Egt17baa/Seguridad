@@ -104,3 +104,152 @@ Dos dudas resueltas leyendo, que no son defectos:
 - **Archivos cambiados:** ninguno. **Pruebas ejecutadas:** ninguna, por encargo.
 - **Decisiones pendientes del director:** las dos dudas del autor, y si la prueba de `sesionCambiarMaestra` entra en esta ronda (yo la pediría).
 - **Textos para el Abogado Digital:** no he visto textos visibles nuevos.
+
+---
+
+# Verificación de la 3.12b tras su ronda de arreglos (`1a19abed`)
+
+**Veredicto: se une con arreglos menores.** Son tests, dos líneas del plan y un rincón de B1. No hace falta otra ronda de revisión.
+
+- Los puntos de la revisión están arreglados en el código. El de B1 deja un rincón sin cubrir (Menor 2).
+- No he encontrado nada Crítico, Alto ni Medio, ni fallos de memoria o de `unsafe`.
+- Nada de lo que sigue lo alcanza hoy la app, porque nadie llama aún a la sesión.
+- Los tests que faltan ya están escritos y probados en `tests-del-verificador.patch`. El parche solo toca `SesionBovedaTest.kt` y se aplica limpio sobre `1a19abed`.
+
+Abreviaturas, en `/home/user/clavero-verif`:
+- `J` = `nucleo/src/jni/sesion.rs`
+- `B` = `nucleo/src/boveda/sesion.rs`
+- `SB` = `app/src/main/java/app/seguridad/vault/SesionBoveda.kt`
+- `ST` = `app/src/test/java/app/seguridad/vault/SesionBovedaTest.kt`
+- `plan` = `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`
+
+## Hallazgos
+
+### Bajo 1. Nada exige que el `borrar` de `usar` borre de verdad (`SB:30`; `plan:1389-1396`) — comprobado
+- **Precondición:** la 3.13 escribe `s.usar({ }) { NucleoSesion.sesionCopiaClave(it) }`, o lo mismo con la lista, y se cancela a quien llama.
+- **Consecuencia:** la clave o la lista quedan en el montón de Java. Antes de la ronda, `usar` borraba por sí solo un array suelto; ahora depende de quien llama.
+- **Evidencia:** el guardián `laSesionSoloEnSusHilos` acepta esa línea (sonda: `[]`). `BorradosTest` solo vigila los borrados que ya están en su lista. El informe dice que «la 3.13 apuntará los suyos», pero el plan no lo recoge.
+- **Arreglo mínimo:** un aviso más en el plan: «`usar` y `derivar` de `sesionCopiaClave` y de `entradasParaKotlinTemporal` llevan un `borrar` que borra, con su fila en `BorradosTest`; `{ }`, solo si no devuelve un secreto». Mejor aún, que el guardián rechace `{ }` con esas dos.
+
+### Menor 2. Queda un rincón de B1 (`J:671`, `J:714`) — comprobado
+- **Precondición:** la marca es `Cerrando`, los bytes ya se entregaron (confirmados o no) y llega otro guardado con el mismo número antes de `bloquear(false)` o `soltar`. El `mutex` de la §3.2 lo impide en la app.
+- **Consecuencia:** la sesión ya no existe, pero la marca sigue en `Cerrando` y `sigue_abriendo` deja pasar. Se copian y analizan hasta 24 MiB en claro. Con `{` sale `DANADO`, y con un cambio mal hecho, `ARGUMENTO_INVALIDO`, no `BLOQUEADA`. Bien hecho, sí da `BLOQUEADA`: no sale ningún byte.
+- **Arreglo mínimo:** mirar antes como hace `sesionCambiarMaestra`, con `SESIONES.con_y_termina(id, |s| s.admite_un_cambio())?`, y ponerlo en la lista de `losTurnosDeLaSesion`. No lo he probado. Si no se cambia, decirlo en el comentario.
+
+### Menor 3. Cuatro cambios a propósito que ningún test veía — comprobado, con parche
+Los cazan `ST` y `NucleoFuenteTest` después del parche, no antes. El código actual es correcto en los cuatro.
+
+| Mutante | Qué dejaría pasar |
+|---|---|
+| `J:714` mira la marca después de copiar los 24 MiB | Lo que arregló B1, solo en `reemplazar` |
+| `J:511` mira la marca solo si la maestra es la buena | Un `false` tardío: «contraseña incorrecta» con la bóveda ya bloqueada |
+| `J:43`, tope sin los 4 KiB de margen | Una lista que mide justo el tope se rechazaría |
+| `J:41`, tope de un cambio a la mitad | Lo mismo con los cambios |
+
+### Menor 4. Un riesgo del informe no ha llegado al plan
+- `tarea-3.12b-informe.md:78` dice que `reemplazarDatosTemporal` da `DEMASIADO_GRANDE` antes de mirar los límites, y que la 3.13 debe dar ahí el texto de siempre.
+- No está en los avisos del plan. **Arreglo:** añadirlo.
+
+### Informativo
+- El guardián de los hilos no ve `` `NucleoSesion`.sesionEstado(id) `` (con acentos graves), `s.usar({ }) { scope.launch(Dispatchers.Main) { … } }` ni un `val n = NucleoSesion` escrito dentro de `nucleo/Nucleo.kt`. Son formas rebuscadas, y las siete que pedía la revisión sí las ve.
+- Si `usar` borrara solo con `CancellationException`, no caería ningún test. Coincide con lo que dice su KDoc.
+
+## Punto por punto
+
+| Punto | Estado |
+|---|---|
+| M1 | Arreglado (`J:292`, `B:1047`). Con un bloqueo anterior: buena, `BLOQUEADA` y `sucesos[4]=1`; mala, `AUTENTICACION`; número suelto, sin derivar |
+| B1 | Arreglado, salvo el rincón del Menor 2 |
+| B2 | Arreglado, también con un `Pair`. Deja el Bajo 1 |
+| B3 | Arreglado (`J:72`): se pone a cero antes que nada en las siete entradas que escriben números |
+| `dar_leido` | Arreglado (`J:112`): da siempre su error |
+| Abrir con `Cerrando` | Arreglado (`B:1077`, `B:1099`) |
+| Comentario de `NucleoHilos` | Ahora es cierto |
+| Siete huecos | Los siete tienen un test que falla con un mutante mío |
+| `laSesionSoloEnSusHilos` | Arreglado, con sus siete casos |
+
+**Códigos que podrían confundirse.** Con un bloqueo anterior, un archivo `{}` da `FORMATO_NO_COMPATIBLE`. Unos datos dañados con la maestra buena dan `BLOQUEADA` y `maestraBuena=1`. Las dos respuestas siguen la §3.2.
+
+## Los cambios fuera del encargo
+- **Abrir mira `sigue`:** cumple la §3.2. Abrir no está en la lista cerrada de `Cerrando`. Corta en el mismo punto que antes, después de saber si la maestra era buena, y `meter_abierta` ya rechazaba el resultado. Con la clave de la huella solo lo caza el test de Rust: por el puente lo tapa `meter_abierta`.
+- **`black_box` en `asignador.rs`:** hacía falta, y los tests prueban lo mismo.
+  - Los de antes pasan sin `canario` y fallan dos con él; los de ahora pasan en los dos.
+  - Con cuatro mutantes del asignador (soltar no borra, borra la mitad, crecer no borra el viejo, no contar), caen en los dos modos.
+- **Las tres líneas de `BorradosTest`:** que `usar` llame a `borrar` lo exige `cancelarBorraLoDevuelto`: sin esa llamada quedan 32 bytes. Que el `borrar` borre no lo exige nadie hasta la 3.13 (Bajo 1).
+
+## Los avisos del plan para la 3.13
+- **Ciertos, ejecutados:**
+  - `derivar` cancelada entrega su resultado y no llama a `borrar`.
+  - `sesionNombreConMaestra` da `AUTENTICACION` con la maestra mala, y también con la buena y los datos dañados. Al abrir sí se distinguen, por `sucesos[4]`.
+  - Una sal de 15 bytes y una tercera reserva dan las dos `ARGUMENTO_INVALIDO`.
+  - Un JSON mal hecho da `DANADO`.
+- **Ciertos, leyendo:** la ventana entre la última mirada del núcleo y la vuelta, y que `sinBorrar` solo admite los hilos `clavero-nucleo-`.
+- **Sin comprobar:** el tiempo de las 149 medidas en `pila.sh`.
+- **Faltan dos:** los del Bajo 1 y el Menor 4.
+
+## Mutantes
+Son 37 de Rust por el puente (14 de ellos también con `cargo test boveda::sesion`), 4 de Kotlin, 4 del asignador y 3 de fuente o de la `.so`.
+
+| Qué cambia | Lo caza |
+|---|---|
+| M1: `existe` por `sigue_abriendo`; `maestra_buena` después de mirar; la mala bloqueada da `BLOQUEADA` | `unBloqueoDeAntesDiceSiLaMaestraEraBuena`, `bloquearMientrasEsperaParaDerivar` |
+| M1: sin `existe`; `existe` acepta uno soltado | `cadaEntradaConNumeroViejo`, `losNumerosDeAntesNoSeQuedan` |
+| B1: `cambiar` mira tras copiar | `bloqueadaNoMiraLosDatos` |
+| B1: `reemplazar` mira tras copiar | **Sobrevive**; con el parche, `bloqueadaNoMiraLosDatos` |
+| B1: `sigue` en `reemplazar` | `loQuePasaMientrasSeCierra` |
+| B3: deja el último; se vacía tarde en clave y en importada; `revision` sin vaciar | `losNumerosDeAntesNoSeQuedan` |
+| `dar_leido` da el error de borrar | `losTurnosDeLaSesion` |
+| La clave mira `sigue_abriendo` | `abrir_se_corta_con_las_dos_marcas` (solo Rust) |
+| La clave entra con `Cerrando` | `bloquearMientrasSeAbre` |
+| Hueco 1: `sigue_abriendo` al final; mirar solo antes de derivar | `bloquearMientrasSeCompruebaLaMaestra` |
+| Hueco 1: mirar solo si es la buena | **Sobrevive**; con el parche, el mismo |
+| Hueco 2: el borrado para a los 16 K; escribe siempre al principio | `unArrayLargoQuedaACero` (quedan 1751 y 5504) |
+| Hueco 3: la clave pasa la hora como marca | `laHoraYLaMarcaNoSeCruzan` |
+| Hueco 4: sin detalle; sin `subida`; `subida` con coste mantenido | `cadaSucesoEnSuSitio` |
+| Hueco 5: la creada con el tope del archivo | `losTopesYLosLimites` |
+| Hueco 5: topes más cortos (2) | **Sobreviven**; con el parche, `loQueMideElTopeEntra` |
+| Hueco 6: sin `inline(never)`; en línea a la fuerza | `cadaEntradaBorraSuPila`; `comprobar-pila-so.sh` («no está aparte») |
+| Hueco 6: pierde una unidad por trozo | `laListaTemporalVaYVuelve` |
+| Hueco 7: cambiar la maestra sin la mirada de antes, o sin el turno | `losTurnosDeLaSesion` |
+| Hueco 7: un error no descarta lo entregado | `sinMemoriaEnCadaPuntoDeUnGuardado`, `sinMemoriaAlEntregarElBorrador` y Rust |
+| Hueco 7: la marca no se mira al terminar | `bloquearEnCadaPuntoDeUnGuardado` y Rust |
+| Hueco 7: la sesión queda tras entregar | `loQuePasaMientrasSeCierra` y Rust |
+| Un error no descarta lo preparado | `una_llamada_que_falla_no_cambia_nada` (solo Rust) |
+| Abrir no mira antes de la A8, tras descifrar o antes de descifrar (3) | `la_marca_se_mira_en_cada_tramo_al_abrir` (solo Rust) |
+| `bloquear` no borra la clave | `dos_bloqueos_seguidos` y otros (solo Rust) |
+| `usar` no borra | `cancelarBorraLoDevuelto` |
+| `usar` borra sin tener nada | `bloquearMientrasSeAbre` y otros |
+| `derivar` no pasa `borrar` | `CryptoInventarioTest`, 4 tests |
+| `usar` borra solo con `CancellationException` | **Sobrevive**; sin consecuencia conocida |
+
+## Pruebas
+- **Árbol sin tocar:** `BUILD SUCCESSFUL in 4m 23s`. `SesionBovedaTest` 23, `NucleoFuenteTest` 38, `CryptoInventarioTest` 14 y `BorradosTest` 3, con `failures="0" errors="0"`.
+- **`cargo test --locked --lib boveda::sesion`:** `ok. 84 passed; 0 failed`.
+- **`asignador::`:** `ok. 4 passed`; con `canario`, `ok. 5 passed`.
+- **`comprobar-pila-so.sh`, solo x86_64:** `OK x86_64, 66 entradas: 60 borran, 6 no, y el mismo .text (1503539 bytes)`. Para limitarla a esa arquitectura usé una copia modificada del script.
+- **Carrera desde otro hilo:** 4 000 bóvedas y 24 000 lecturas de la clave: `{BLOQUEADA=21374, la clave=2626}`. Nunca salió otra cosa.
+- **Con el parche:** `SesionBovedaTest` 24, 0 fallos, y los cuatro supervivientes que cubre caen.
+- **No repetido:** la lista entera de Rust, `pila-puente.sh` y las otras dos ABI. Después de la ronda del autor no cambió nada en `nucleo/src`.
+
+## Sin comprobar
+- ART (`pila.sh` y su tiempo, `EntradasDelPuente`, el canario), arm64 real, armv7 y Miri.
+- La batería entera.
+- Un `OutOfMemoryError` de verdad al crear el array de Kotlin: los tests lo simulan.
+
+## Revisión experto-seguridad-cripto
+- Sin cambios de formato, nonces, primitivas ni parámetros.
+- No hay resultado tardío en lo ejecutado: la marca se mira al terminar el turno (`B`, `ejecutar`) y otra vez con el array hecho (`J:111`).
+- Lo que queda por vigilar es el borrado en Kotlin cuando la 3.13 conecte la sesión (Bajo 1).
+
+## Revisión Doctor Rust PhD
+- Ningún `unsafe` nuevo. `vaciar` comprueba el largo antes de escribir.
+- `existe`, `sigue` y `sigue_abriendo` toman y sueltan el cerrojo sin nada largo dentro. Por corregir, el Menor 2.
+- `escribir_utf16` queda fuera del marco de su entrada en x86_64.
+
+## Revisión Ingeniero Móvil Senior
+- `usar` y `derivar` se comportan distinto al cancelar. Está escrito en el KDoc y en el plan, y lo he comprobado.
+- `sesionBloquear` sigue siendo la única entrada para el hilo principal.
+
+## Estado del árbol
+- El suyo, sin cambios. Los tests del parche están ya en `SesionBovedaTest.kt`.
+- **Textos para el Abogado Digital:** no hay textos visibles nuevos.
