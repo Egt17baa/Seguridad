@@ -12,6 +12,7 @@
 #   subida.py campo <ui.xml> <package> <label>   «x y length» of the text field with that label
 #   subida.py enfocado <ui.xml> <package> <label>  «x y 1|0»: whether that field has the focus
 #   subida.py unico <ui.xml> <package>           «x y length» of the only text field of that package
+#   subida.py sin_nombre <ui.xml> <package>      «x y 1|0» of its lowest button with no text of its own nor of a child
 #   subida.py donde <ui.xml> <package> <text>... which screen it is: the packages, how many nodes and fields they have,
 #                                                which of those fixed texts are there, the buttons of that package by the
 #                                                texts written in the app's code (the others are only counted, and one with
@@ -213,6 +214,14 @@ def botones_propios(raiz, propio, fijos):
     return "; botones de Clavero: " + (", ".join(dichos) or "ninguno conocido") + (f"; y {ajenos} con un texto que no es fijo" if ajenos else "")
 
 
+def sin_nombre(raiz, paquete):
+    suyos = [(caja(n), activo) for n, activo in recorre(raiz) if n.get("package") == paquete and n.get("clickable") == "true" and n.get("class") != CAMPO and caja(n) and not rotulos(n)]
+    if not suyos:
+        raise No("No está")
+    mas_bajo, activo = max(suyos, key=lambda s: medio(s[0])[1])
+    return *medio(mas_bajo), int(activo)
+
+
 def donde(raiz, propio, *conocidos, fijos=frozenset()):
     cuenta, vistos, botones = {}, [], []
     for n, activo in recorre(raiz):
@@ -315,6 +324,8 @@ def autoprueba():
         ("copia, bóveda vacía", sale(copia_de, z(copia), b""), "ilegible"),
         ("copia cortada", sale(copia_de, z(copia[:-30]), b"{boveda}"), "ilegible"),
         ("copia dañada", sale(copia_de, z(danada), contenido), "ilegible"),
+        ("el botón sin nombre", sale(sin_nombre, lee_ventana(BOTONES.encode()), "app.prueba"), (800, 1850, 1)),
+        ("ningún botón sin nombre", sale(sin_nombre, app, "app.prueba"), "no"),
         ("nodo desactivado por su botón", sale(nodo, app, "app.prueba", "Crear"), (500, 750, 0)),
         ("nodo por su descripción", sale(nodo, app, "app.prueba", "Añadir"), (850, 1850, 1)),
         ("nodo, en mayúsculas", sale(nodo, app, "app.selector", "Usar esta carpeta", "Use this folder"), (500, 1950, 0)),
@@ -381,14 +392,14 @@ def ficha(ruta, paquete):
 ORDENES = {
     "autoprueba": (autoprueba, 0, 0), "copia": (copia, 2, 2),
     "nodo": (pantalla(nodo), 3, 9), "empieza": (pantalla(empieza), 3, 3), "acaba": (pantalla(acaba), 3, 3), "nombra": (pantalla(nombra), 3, 3),
-    "campo": (pantalla(campo), 3, 3), "enfocado": (pantalla(enfocado), 3, 3), "unico": (pantalla(unico), 2, 2), "donde": (pantalla(lambda *args: donde(*args, fijos=textos_fijos())), 3, 99), "instalado": (ficha, 2, 2),
+    "campo": (pantalla(campo), 3, 3), "enfocado": (pantalla(enfocado), 3, 3), "unico": (pantalla(unico), 2, 2), "sin_nombre": (pantalla(sin_nombre), 2, 2), "donde": (pantalla(lambda *args: donde(*args, fijos=textos_fijos())), 3, 99), "instalado": (ficha, 2, 2),
 }
 
 
 def main(args):
     orden, menos, mas = ORDENES.get(args[0] if args else "", (None, 0, 0))
     if not orden or not menos <= len(args) - 1 <= mas:
-        print("uso: subida.py autoprueba|copia|nodo|empieza|acaba|nombra|campo|enfocado|unico|donde|instalado … (véase la cabecera)", file=sys.stderr)
+        print("uso: subida.py autoprueba|copia|nodo|empieza|acaba|nombra|campo|enfocado|unico|sin_nombre|donde|instalado … (véase la cabecera)", file=sys.stderr)
         sys.exit(2)
     try:
         orden(*args[1:])
