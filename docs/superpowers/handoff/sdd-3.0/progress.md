@@ -1094,3 +1094,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **CI #223, el paso 2 bis de la 3.6 (R42-1), bien:** en `emulador-subida`, la 3.0 de *release* comprueba sin importarla `backup-2.1.2.sgbak`: 4 entradas, una por tipo, y su adjunto coincide.
 - **CI #223, `nucleo`: 49 min,** 30 de ellos de Miri, y la 3.11 ter le suma casi 3: se aplica R90 y Miri pasa a su propio trabajo.
 - **3.11 ter, hecha** (`1e0c8f08` y `b7141e88`, `local/parte-3-ter`), en revisión. 516 tests de las clases tocadas, 0 fallos. Faltan la medida y la batería.
+- **CI #224** (`53095752205`, `1d88cb6e`), lanzada con `copias_2x`: las dos copias que faltan de la 2.1.2, con los guiones arreglados. Antes: `jvm-check` entero y los tests de `tools`, en verde.
