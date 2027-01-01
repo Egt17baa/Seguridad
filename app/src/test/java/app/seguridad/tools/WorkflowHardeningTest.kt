@@ -809,7 +809,7 @@ class WorkflowHardeningTest {
      */
     @Test fun theExamOfTheSoSeesEveryJumpAndTheWholeZone() {
         fun objdump(nombre: String, lineas: List<String>) = "\n00001000 <clavero_nucleo::$nombre>:\n" + lineas.joinToString("") { l ->
-            "    ${l.substringBefore(' ')}: 0000     \t${l.substringAfter(' ').replaceFirst(" ", "\t")}\n"
+            "    ${l.substringBefore(' ')}: ${if (" bmi " in l) "d4d4" else "0000"}     \t${l.substringAfter(' ').replaceFirst(" ", "\t")}\n"
         }
         val trabajo = "0x50 <clavero_nucleo::pila::trabajo::<(), clavero_nucleo::jni::entrada<(), clavero_nucleo::jni::una::{closure#0}>::{closure#0}>>"
         val borrar = "0x60 <clavero_nucleo::pila::borrar_pila>"
@@ -830,6 +830,13 @@ class WorkflowHardeningTest {
         // The same two calls, but one of them only sometimes.
         for (si in listOf("blne $borrar", "bne $borrar", "b.eq $borrar", "je $borrar")) assertTrue(si, noBorra("1000 bl $trabajo", "1004 $si", "1008 ret").isNotEmpty())
 
+        // S-3: d4d4 is `bmi`, and the filler of the linker only where nothing arrives.
+        val relleno = "bmi 0xfbc <clavero_nucleo::otra+0x8>"
+        for (acaba in listOf(armv7, armv7.dropLast(1) + "100e bx lr", listOf("1000 bl $trabajo", "1004 b.w $borrar"))) {
+            assertEquals("$acaba", "", noBorra(*(acaba + "1010 $relleno" + "1012 $relleno").toTypedArray()))
+        }
+        for (i in 1 until armv7.size) assertTrue("$i", noBorra(*(armv7.take(i) + "1007 $relleno" + armv7.drop(i)).toTypedArray()).isNotEmpty())
+
         val zona = bash("source scripts/nucleo/pila-entradas.sh; zona_de_la_pila").second.toInt()
         val x = { n: Int -> "0x" + n.toString(16) }
         fun mal(lineas: List<String>): String {
@@ -849,9 +856,17 @@ class WorkflowHardeningTest {
         )
         for (bien in listOf(arm64(zona shr 12), thumb(zona), x86(zona - 128), x86(zona))) assertEquals("$bien", "", mal(bien))
         for (corto in listOf(arm64((zona shr 12) - 1), thumb(zona - 8), x86(zona - 136))) assertTrue("$corto", "marco" in mal(corto))
-        for ((lineas, guarda) in listOf(arm64(zona shr 12) to "str xzr, [x9", thumb(zona) to "strd", x86(zona - 128) to "movq \$0x0, -0x80")) {
+        for ((lineas, guarda) in listOf(arm64(zona shr 12) to "str xzr, [x9", thumb(zona) to "strd", x86(zona) to "movq \$0x0, -0x80")) {
             assertTrue(guarda, "bucle" in mal(lineas.filter { guarda !in it }))
         }
+        // S-4: the red zone, only if it is written; and one way out, or two halves would add up to a zone.
+        val sinRoja = { n: Int -> x86(n).map { it.replace("-0x80(%rsp,", "0x80(%rsp,") } }
+        assertEquals("", mal(sinRoja(zona)))
+        assertTrue("marco" in mal(sinRoja(zona - 128)))
+        for ((mitad, vuelve) in listOf(arm64(zona shr 13) to "ret", thumb(zona / 2) to "bx lr", thumb(zona / 2) to "pop {r4, pc}", x86(zona / 2) to "retq")) {
+            assertTrue(vuelve, "salidas" in mal(mitad.dropLast(1) + "1034 $vuelve" + mitad.takeLast(2).first() + "103c $vuelve"))
+        }
+        assertTrue("salidas" in mal(arm64(zona shr 12).dropLast(1)))
         // Once, and not in a loop.
         assertTrue("bucle" in mal(arm64(zona shr 12).filter { "1028" !in it }))
         assertTrue("está" in bash("source scripts/nucleo/pila-saltos.sh; no_pone_a_cero $zona", objdump("otra", thumb(zona))).second)
