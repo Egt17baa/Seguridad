@@ -296,9 +296,9 @@ class PublicarTest {
         val list = read("README.md").lines().filter { it.startsWith("- **") }.joinToString("\n") { it.replace(":**", "**").substringBefore(":") }
         assertEquals(emptyList<String>(), jobs.keys.filter { "**$it**" !in list })
         // R37-3: with the input fila_18, only the job of that row.
-        val only = Regex("""\n    if: github\.event_name == 'workflow_dispatch' && github\.ref != 'refs/heads/main'(?: && inputs\.fila_18 [!=]= '')?\n""")
+        val only = Regex("""\n    if: github\.event_name == 'workflow_dispatch' && github\.ref != 'refs/heads/main'(?: && inputs\.(?:fila_18 [!=]= ''|copias_2x))?\n""")
         val offMain = jobs.filterValues { only in "\n$it" }.keys
-        assertEquals(setOf("medidas-arm64", "prueba-abort", "prueba-campo", "emulador", "emulador-16k", "emulador-subida", "emulador-campo", "emulador-fila-18", "canario", "emulador-canario"), offMain)
+        assertEquals(setOf("medidas-arm64", "prueba-abort", "prueba-campo", "emulador", "emulador-16k", "emulador-subida", "emulador-campo", "emulador-fila-18", "canario", "emulador-canario", "copias-2x"), offMain)
         val row = read("README.md").lines().single { it.startsWith("| A mano desde otra rama o desde una etiqueta |") }
         assertEquals(emptyList<String>(), offMain.filter { "**$it**" !in row })
     }
@@ -374,7 +374,8 @@ class PublicarTest {
         val old = OLD_UPLOAD_CERT.lowercase()
         for (doc in listOf("README.md", "docs/PUBLICAR.md", "scripts/publicar/bloque-notas.md", "docs/versiones/README.md")) assertFalse(doc, old in read(doc))
         val trees = listOf("scripts", ".github").flatMap { File(repo, it).walkTopDown().filter { f -> f.isFile && f.extension in setOf("sh", "py", "yml", "md") }.toList() }
-        assertEquals(listOf("apk-2.1.2.sh"), trees.filter { it.readText().contains(old, ignoreCase = true) }.map { it.name })
+        // The two scripts that download a 2.x: the update of case D and, by hand, the copies of task 3.6 of part 3.
+        assertEquals(listOf("apk-2.1.2.sh", "copias-2x.sh"), trees.filter { it.readText().contains(old, ignoreCase = true) }.map { it.name }.sorted())
     }
 
     private fun upload() = Regex("(?m)^\\s*UPLOAD_CERT_SHA256:\\s*([0-9A-Fa-f]{64})\\s*$").find(read(".github/workflows/build-apk.yml"))!!.groupValues[1].lowercase()
