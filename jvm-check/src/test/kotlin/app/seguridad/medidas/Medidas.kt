@@ -20,12 +20,20 @@ import app.seguridad.nucleo.Nucleo
 import app.seguridad.vault.EntryType
 import app.seguridad.vault.VaultCrypto
 import app.seguridad.vault.VaultEntry
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.runBlocking
 import org.bouncycastle.crypto.digests.SHA512Digest
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
+import java.lang.management.ManagementFactory
+import java.nio.file.Files
+import java.util.Base64
 import java.util.Locale
+import kotlin.coroutines.CoroutineContext
 import kotlin.system.exitProcess
 import app.seguridad.oraculo.crypto.Aead as AeadOraculo
 import app.seguridad.oraculo.crypto.KdfParams as KdfParamsOraculo
@@ -42,16 +50,26 @@ import app.seguridad.oraculo.crypto.pk.decryptMessage as decryptMessageOraculo
 import app.seguridad.oraculo.crypto.pk.encryptFileFor as encryptFileForOraculo
 import app.seguridad.oraculo.crypto.pk.encryptMessage as encryptMessageOraculo
 import app.seguridad.oraculo.crypto.pk.verify as verifyOraculo
+import app.seguridad.oraculo.vault.EntryType as EntryTypeOraculo
 import app.seguridad.oraculo.vault.VaultCrypto as VaultCryptoOraculo
+import app.seguridad.oraculo.vault.VaultEntry as VaultEntryOraculo
+import app.seguridad.oraculo.vault.VaultFile as VaultFileOraculo
+import app.seguridad.oraculo.vault.VaultKdf as VaultKdfOraculo
+import app.seguridad.oraculo.vault.VaultState as VaultStateOraculo
+import app.seguridad.oraculo.vault.VaultStore as VaultStoreOraculo
+import app.seguridad.oraculo.vault.dataAad as dataAadOraculo
+import app.seguridad.oraculo.vault.keyAad as keyAadOraculo
 
 /*
- * The measurements of 3.0 (task 1.9 of part 1, 2.5 and 2.14 of part 2) in the JVM: the app's own calls through the Rust core (its RELEASE .so)
+ * The measurements of 3.0 (task 1.9 of part 1, 2.5 and 2.14 of part 2, 3.11 bis of part 3) in the JVM: the app's own calls through the Rust core (its RELEASE .so)
  * against the oracle of v2.1.2 (Bouncy Castle, and javax.crypto for AES). Not a test: no suite runs it. From the root:
  *
  *   ./gradlew -p jvm-check medidas --no-daemon                          every section
  *   ./gradlew -p jvm-check medidas --no-daemon -Pmedidas=argon2,puente  some of them
  *
  * Sections: carga, argon2, puente (one call of 16 MiB), archivo (100 MB, «Cifrar archivo»), boveda (24 MiB of entries),
+ * bloqueo (from the lock to the key wiped, only v2.1.2: the core's side is `cargo bench --locked --bench medidas -- bloqueo`, and
+ * nothing divides one by the other: to compare them, run only these two, one right after the other; the CI runs other sections in between),
  * contactos (an identity, a message and a file of 100 MB), diagnostico (the oracle on arm64; there, by itself), memoria and memoria-archivo (its files only).
  *
  * It measures a desktop JVM, never ART: on a phone, AES is Conscrypt's in 2.1.x, and Bouncy Castle goes through R8 and
@@ -81,7 +99,14 @@ private class Medida(val segundos: List<Double>, val descartadas: Int, val conRu
 private fun datos(n: Int) = ByteArray(n) { ((it * 31L + 7) % 251).toByte() }
 
 /** [muestras] clean samples of [hacer] (3 if one takes over 20 s), after warming up for 3 s (the JIT) and at least once. */
-private fun medir(muestras: Int, hacer: () -> Unit): Medida {
+private fun medir(muestras: Int, hacer: () -> Unit) = medirLoQueDice(muestras) {
+    val t = System.nanoTime()
+    hacer()
+    (System.nanoTime() - t) / 1e9
+}
+
+/** [medir] of the part of [hacer] that it times itself, in seconds. The noise is looked for in all of it. */
+private fun medirLoQueDice(muestras: Int, hacer: () -> Double): Medida {
     val t0 = System.nanoTime()
     hacer()
     val n = if (System.nanoTime() - t0 > 20_000_000_000) 3 else muestras
@@ -92,11 +117,11 @@ private fun medir(muestras: Int, hacer: () -> Unit): Medida {
         System.gc()
         val antes = espera()
         val t = System.nanoTime()
-        hacer()
-        val s = (System.nanoTime() - t) / 1e9
+        val s = hacer()
+        val total = (System.nanoTime() - t) / 1e9
         val sinCpu = (espera() - antes) / 1e9
         todas += s
-        if (sinCpu <= 0.02 * s) limpias += s
+        if (sinCpu <= 0.02 * total) limpias += s
     }
     val conRuido = limpias.size < n
     return Medida((if (conRuido) todas else limpias).sorted(), todas.size - limpias.size, conRuido)
@@ -229,6 +254,119 @@ private fun boveda() {
     calentarElAesDeLaJvm()
     comparar("guardar", null, 9, { VaultCryptoOraculo.write(deLa212, nueva.dek, datosDeLa212) }, { VaultCrypto.write(archivo, nueva.dek, datos) })
     comparar("leer", null, 9, { VaultCryptoOraculo.read(deLa212, nueva.dek) }, { VaultCrypto.read(archivo, nueva.dek) })
+}
+
+/** Runs each block at once, on the caller's thread; the one number [en] since it was set, right after calling [antes]. */
+private class AlMomento : CoroutineDispatcher() {
+    var en = 0
+    var antes = {}
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        if (en > 0 && --en == 0) antes()
+        block.run()
+    }
+}
+
+/** The JSON of `boveda_de_24_mib` of `medidas.rs`, byte by byte. */
+private fun bovedaDe24MiB(notas: Int): String {
+    val json = StringBuilder("""{"entries":[""")
+    val texto = "x".repeat(notas)
+    for (i in generateSequence(0) { it + 1 }) {
+        val una = """{"id":"e$i","type":"NOTE","title":"t$i","notes":"$texto","createdAt":1,"updatedAt":1}"""
+        if (json.length + una.length > 24 * MIB - 1024) break
+        if (i > 0) json.append(',')
+        json.append(una)
+    }
+    return json.append("""],"vaultTag":"00112233445566778899aabbccddeeff"}""").toString()
+}
+
+private const val MAESTRA = "aaaa"
+private val costeNormal = KdfParamsOraculo(64 * 1024, 3, 1)
+
+/** `sellada` of `medidas.rs`: the vault's file with [json], under [clave] and [MAESTRA]. */
+private fun sellada(json: String): String {
+    fun b64(b: ByteArray) = Base64.getEncoder().encodeToString(b)
+    val sal = ByteArray(16) { 3 }
+    val f = VaultFileOraculo(
+        VaultFileOraculo.FORMAT, 4, VaultKdfOraculo(costeNormal.memoryKiB, costeNormal.iterations, costeNormal.parallelism),
+        salt = b64(sal), wrappedKey = "", data = "", masterCheckedAt = 1, revision = 5,
+    )
+    fun sella(con: ByteArray, n: Byte, aad: ByteArray, claro: ByteArray) =
+        ByteArray(12) { n }.let { b64(it + aeadOraculo(AeadOraculo.AES_256_GCM, true, con, it, aad, claro)) }
+    val kek = argon2idOraculo(MAESTRA.toCharArray(), sal, costeNormal, use = PasswordUseOraculo.NEW)
+    return VaultCryptoOraculo.encodeFile(f.copy(wrappedKey = sella(kek, 4, keyAadOraculo(f, 4), clave), data = sella(clave, 5, dataAadOraculo(f, 4), json.toByteArray())))
+}
+
+/**
+ * From `lock()` to `key.fill(0)` in v2.1.2, with the lock right at the start of each operation, as `medir_bloqueo` of `medidas.rs`: the same two
+ * JSON and the same cost, the median of 20. Neither side writes to the disk. The end is the call that would write the
+ * file: the oracle wipes the key after it. What comes in between is left out: a counter or, on opening, putting the file's date back.
+ */
+private fun bloqueo() {
+    println("\n## Del bloqueo a la clave borrada, en la v2.1.2 (el núcleo: cargo bench --locked --bench medidas -- bloqueo)")
+    calentarElAesDeLaJvm()
+    for ((que, notas) in listOf("entradas de 60 KB" to 60_000, "entradas de 1 KB" to 1_000)) {
+        val carpeta = Files.createTempDirectory("medidas").toFile()
+        try {
+            val json = bovedaDe24MiB(notas)
+            println("bloqueo, $que: ${json.length} bytes de JSON")
+            bloqueo(carpeta, sellada(json))
+        } finally {
+            carpeta.deleteRecursively()
+        }
+    }
+}
+
+private fun bloqueo(carpeta: File, sellada: String) {
+    val conBoveda = File(carpeta, "vault.json").apply { writeText(sellada) }
+    val sinBoveda = File(carpeta, "nada/vault.json").apply { parentFile.mkdirs() }
+
+    /** One lock: at the block number [en] of [hace] or, with 0, when the store asks for the mark of the clock. */
+    fun uno(archivo: File, abierta: Boolean, en: Int, hace: suspend (VaultStoreOraculo) -> Unit): Double {
+        var bloquea: (() -> Unit)? = null
+        var empieza = 0L
+        var fin = 0L
+        val hilo = AlMomento()
+        val tienda = VaultStoreOraculo(
+            archivo, Dispatchers.Unconfined, hilo, now = { 9 }, kdf = { costeNormal }, idleLockMs = { 0 }, keptOpen = { false },
+            clockHighWater = { bloquea?.invoke(); 9 }, trashClockMark = { 9 }, elapsed = { 0 }, writeFile = { _, _ -> fin = System.nanoTime() },
+        )
+        runBlocking {
+            tienda.load()
+            if (abierta) {
+                tienda.unlockWithKey(clave.copyOf())
+                check(tienda.state.value is VaultStateOraculo.Unlocked)
+            }
+            System.gc()
+            fin = 0
+            val alBloquear = {
+                bloquea = null
+                empieza = System.nanoTime()
+                tienda.lock()
+            }
+            if (en == 0) bloquea = alBloquear
+            hilo.antes = alBloquear
+            hilo.en = en
+            hace(tienda)
+        }
+        check(empieza in 1..<fin && tienda.state.value is VaultStateOraculo.Locked) { "the lock did not come in the middle" }
+        return (fin - empieza) / 1e9
+    }
+
+    fun mide(que: String, archivo: File, abierta: Boolean, en: Int, hace: suspend (VaultStoreOraculo) -> Unit) =
+        println("  $que: clave borrada, ${medirLoQueDice(20) { uno(archivo, abierta, en, hace) }.texto()}")
+
+    val otra = VaultEntryOraculo("e7", EntryTypeOraculo.NOTE, "t7", notes = "otra", createdAt = 1, updatedAt = 2)
+    mide("guardar una", conBoveda, true, 1) { check(it.upsert(otra)) }
+    println("  reemplazar los datos: no existe en la v2.1.2, y se compara con guardar una")
+    mide("otra maestra", conBoveda, true, 1) { check(it.changeMaster(MAESTRA.toCharArray())) }
+    mide("crear (vacía)", sinBoveda, false, 1) { it.create(MAESTRA.toCharArray()) }
+    // The first block, once the bytes are read: the core gets them read.
+    val bytes = sellada.toByteArray()
+    mide("importar", sinBoveda, false, 1) { it.importReplace(bytes.inputStream(), MAESTRA.toCharArray(), newTag = true) }
+    // Opening, just before decrypting: with the master, once its key is derived; with the fingerprint's, when its clock is looked at.
+    mide("abrir con la maestra", conBoveda, false, 2) { it.unlock(MAESTRA.toCharArray()) }
+    mide("abrir con la huella", conBoveda, false, 0) { it.unlockWithKey(clave.copyOf()) }
 }
 
 /** The public key: opening an identity, a signed message of 1 KB and a signed file of 100 MB, in memory. */
@@ -403,6 +541,9 @@ private fun hijoMemoria(cual: String, que: String, alg: String, mib: Int) {
     println(File("/proc/self/status").readLines().first { it.startsWith("VmHWM") }.substringAfter(':').trim())
 }
 
+/** Those that change a measurement, wherever they come from (`_JAVA_OPTIONS` too): `-XX:` and the heap's. Never a `-D`: it may hold the proxy's. */
+private fun opcionesDeLaJvm() = ManagementFactory.getRuntimeMXBean().inputArguments.filter { Regex("-XX:.*|-Xm[nsx].*").matches(it) }
+
 fun main(args: Array<String>) {
     when (args.firstOrNull()) {
         "hijo-carga" -> {
@@ -423,7 +564,8 @@ fun main(args: Array<String>) {
     }
     check(Nucleo.cargar()) { "the release .so of the core does not load: ${Nucleo.estado()}" }
     println("arquitectura: ${System.getProperty("os.arch")}; Java ${System.getProperty("java.version")}; montón ${Runtime.getRuntime().maxMemory() / MIB} MiB")
-    val secciones = mapOf("carga" to ::carga, "argon2" to ::argon2, "puente" to ::puente, "archivo" to ::archivo, "boveda" to ::boveda, "contactos" to ::contactos, "diagnostico" to ::diagnostico, "memoria" to { memoria() }, "memoria-archivo" to ::memoriaDeArchivos)
+    println("opciones de la JVM: ${opcionesDeLaJvm().joinToString(" ").ifEmpty { "ninguna" }}")
+    val secciones = mapOf("carga" to ::carga, "argon2" to ::argon2, "puente" to ::puente, "archivo" to ::archivo, "boveda" to ::boveda, "bloqueo" to { bloqueo() }, "contactos" to ::contactos, "diagnostico" to ::diagnostico, "memoria" to { memoria() }, "memoria-archivo" to ::memoriaDeArchivos)
     for (pedida in args) require(pedida in secciones) { "no such section: $pedida (${secciones.keys})" }
     for ((nombre, seccion) in secciones) if (nombre in args || (args.isEmpty() && nombre != "memoria-archivo" && (nombre != "diagnostico" || System.getProperty("os.arch") == "aarch64"))) {
         seccion()

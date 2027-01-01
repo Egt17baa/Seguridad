@@ -24,6 +24,7 @@ use crate::boveda::modelo::{Adjunto, Archivo, Datos, Entrada, FORMATO};
 use crate::boveda::sesion::{Sesion, Sesiones, abrir_con_maestra_si, crear};
 use crate::boveda::texto::Texto;
 use crate::error::Codigo;
+use crate::formato::base64::{leer_de_siempre, leer_por_grupos};
 use crate::formato::cabecera::{
     Cabecera, Clase, Derivacion, LARGO_ARCHIVO, Nonce, Secreta, derivar,
 };
@@ -757,13 +758,29 @@ fn archivo_escrito(a: &Archivo<'_>) -> Vec<u8> {
     .concat()
 }
 
-/// El JSON de la bóveda: en el 0, el archivo; en el 1, los datos de la versión 4, y en el 2, la lista de las de antes. Lo que se
-/// escribe se vuelve a leer y da los mismos bytes.
+/// El Base64 de un texto llano por los dos lectores: el mismo código, los mismos bytes y la misma capacidad.
+fn base64_por_los_dos(texto: &[u8]) {
+    let (mut uno, mut otro) = (Vec::new(), Vec::new());
+    let hoy = leer_de_siempre(texto.iter().map(|&b| b.into()), texto.len(), &mut uno);
+    assert_eq!(leer_por_grupos(texto, &mut otro), hoy);
+    assert!(uno == otro && uno.capacity() == otro.capacity());
+}
+
+/// El JSON de la bóveda: en el 0, el archivo, con sus tres Base64 por los dos lectores; en el 1, los datos de la versión 4, y en el
+/// 2, la lista de las de antes. Lo que se escribe se vuelve a leer y da los mismos bytes.
 pub fn json_boveda(datos: &[u8]) -> bool {
     let (m, json) = modo(datos, 3);
     if m == 0 {
         return match leer_archivo(json) {
             Ok(a) => {
+                [
+                    Some(&a.sal_texto[..]),
+                    Some(&a.envuelta_texto),
+                    a.datos_llanos(),
+                ]
+                .into_iter()
+                .flatten()
+                .for_each(base64_por_los_dos);
                 let otra = archivo_escrito(&a);
                 let otra = leer_archivo(&otra).expect("lo escrito se lee");
                 assert_eq!(a.formato, otra.formato);
@@ -1197,6 +1214,11 @@ fn firma_de_archivo(nombre: &[u8], datos: &[u8]) -> [u8; 64] {
 /// El archivo de una bóveda inventada. Los datos van los últimos.
 const ARCHIVO: &[u8] = br#"{"format":"seguridad-vault","version":4,"kdf":{"memoryKiB":65536,"iterations":3,"parallelism":1},"salt":"AQID\/w==","wrappedKey":"Zm9v","masterCheckedAt":1800000000000,"revision":7,"data":"Zm8="}"#;
 
+/// [`ARCHIVO`] con ese Base64 en los datos, que es lo último.
+fn archivo_con_datos(base64: &[u8]) -> Vec<u8> {
+    [&ARCHIVO[..ARCHIVO.len() - 6], base64, b"\"}"].concat()
+}
+
 /// Unos datos con todos los campos.
 const DATOS: &[u8] = br#"{"entries":[{"id":"i","type":"LOGIN","title":"t\u00e9","username":"u","password":"p","url":"l","notes":"n\n","seedWords":"s","totp":{"secret":"S","issuer":"e","account":"c","algorithm":"SHA256","digits":8,"period":60},"createdAt":1,"updatedAt":2,"favorite":true,"tags":["x","y"],"passwordHistory":[{"password":"v","changedAt":3}],"attachments":[{"id":"d","name":"f","size":4,"sha256":"h","key":"k"}],"identitySeed":"m","card":"b","verified":true,"verifiedAt":5,"verifiedBy":"qr","folderId":"c","fields":[{"id":"1","name":"2","kind":"HIDDEN","value":"3","expires":true}],"notesFormat":"LIMITED","history":[{"savedAt":11,"entry":{"id":"i","type":"NOTE","title":"a","createdAt":1,"updatedAt":2}}],"deletedAt":6,"expiresAt":7,"rotateMonths":8,"lastUsedAt":9,"passwordChangedAt":10}],"folders":[{"id":"c","name":"C","parentId":"d","order":3}],"views":[{"id":"v","name":"V","filter":{"text":"q","types":["CARD"],"tags":["z"],"folderId":"c","includeSubfolders":false,"favorites":true,"weak":true,"noTotp":true,"expiringSoon":true,"sort":"USED"}}],"tagColors":{"x":"RED"},"lastCheckedBackupAt":13,"lastUnlockAt":14,"trashPurgeSkipped":true,"vaultTag":"0a","templatesVersion":2,"name":"Casa"}"#;
 
@@ -1397,6 +1419,16 @@ pub fn semillas() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             con(1, b"\x02ab\0\xd8\x01\x02\x03\x04\x05\x06"),
         ),
         ("json_boveda", "vale-archivo", con(0, ARCHIVO)),
+        (
+            "json_boveda",
+            "vale-archivo-largo",
+            con(0, &archivo_con_datos(&b"+/9zZm9v".repeat(6))),
+        ),
+        (
+            "json_boveda",
+            "mal-archivo-largo",
+            con(0, &archivo_con_datos(b"+/9zZm9vZm9v-_9vZm9vZm9vZm8=")),
+        ),
         (
             "json_boveda",
             "mal-archivo-base64",
