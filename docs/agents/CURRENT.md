@@ -54,6 +54,8 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 ## Siguientes pasos
 
+**Pausa pedida por el dueño (1-1-2027):** se acaba lo que está en marcha y no se empieza nada más hasta que él lo diga.
+
 1. Acabar la segunda mitad de la 3.12.
 2. El paso 4 de la 3.6 (R94) y, después, la 3.13, sola.
 3. La 3.6 bis, antes de la puerta 1.
