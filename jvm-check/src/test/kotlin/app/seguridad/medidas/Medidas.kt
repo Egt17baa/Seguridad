@@ -362,7 +362,7 @@ private fun boveda3(tamanos: List<Pair<String, () -> List<VaultEntry>>> = TAMANO
                     porQue = errorDelHijo
                     no = si
                     si *= 2
-                    check(si <= 4096) { "$que, $cual: it does not fit in 2 GiB: $porQue" }
+                    check(si <= 4096) { "$que, $cual: it does not fit in 4 GiB: $porQue" }
                 }
                 while (si - no > 1) ((si + no) / 2).let { if (cabe(it)) si = it else { no = it; porQue = errorDelHijo } }
                 println("montón mínimo para todo seguido | ${if (cual == "nucleo") "hoy" else cual}: $si MiB | con $no: ${porQue.ifEmpty { "sin probar" }}")
