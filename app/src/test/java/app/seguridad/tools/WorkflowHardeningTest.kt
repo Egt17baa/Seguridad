@@ -818,6 +818,14 @@ class WorkflowHardeningTest {
             fi
             grep -F 'must be built with panic = "unwind"' "@RUNNER_TEMP/abort.txt"
         """,
+        // Part 3, task 3.12: the two gates of the wiping of the stack, without an emulator.
+        "The stack through the bridge, without ART" to "run: bash scripts/nucleo/pila-puente.sh",
+        "Every entry of the .so wipes its stack" to """
+            working-directory: nucleo
+            run: |
+            export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="@RNUCLEO_RUSTFLAGS" CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="@RNUCLEO_RUSTFLAGS" CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="@RNUCLEO_RUSTFLAGS"
+            bash ../scripts/nucleo/comprobar-pila-so.sh "@RUNNER_TEMP/jniLibs"
+        """.replace("@RNUCLEO", "${'$'}NUCLEO"),
         // RA-9 of the branch review.
         "Licences, bans, sources and advisories (cargo-deny)" to """
             working-directory: nucleo
@@ -837,6 +845,9 @@ class WorkflowHardeningTest {
             "            exit 1\n          fi\n          grep -F 'must be built" to "          fi\n          grep -F 'must be built",
             "          cargo test --locked --features prueba-campo\n" to "",
             "bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --features canario" to "cargo test --locked --features canario",
+            "        run: bash scripts/nucleo/pila-puente.sh\n" to "        run: bash scripts/nucleo/pila-puente.sh || true\n",
+            "        run: bash scripts/nucleo/pila-puente.sh\n" to "        if: false\n        run: bash scripts/nucleo/pila-puente.sh\n",
+            "          bash ../scripts/nucleo/comprobar-pila-so.sh \"\$RUNNER_TEMP/jniLibs\"\n" to "          true\n",
             // RA-9: the licences and the sources have no other check.
             "        run: cargo deny --locked check\n" to "        run: cargo deny --locked check || true\n",
             "        run: cargo deny --locked check\n" to "        run: cargo deny --locked check bans\n",
@@ -888,7 +899,7 @@ class WorkflowHardeningTest {
     /** What Miri ran when it was a step of nucleo (run 223): between all the rows, all of it, and each filter once. */
     private val miriTests = listOf(
         "--test asignador", "--lib secreto", "--lib prim::kdf", "--lib borra", "--lib manejador", "--lib flujo", "--lib formato::sobre", "--lib pk::identidad",
-        "--lib prim::contrasena", "--lib prim::resumen", "--lib boveda::", "--lib bloque::", "--features prueba-campo --lib campo", "--features prueba-campo --lib secreto",
+        "--lib prim::contrasena", "--lib prim::resumen", "--lib boveda::", "--lib bloque::", "--lib pila", "--features prueba-campo --lib campo", "--features prueba-campo --lib secreto",
     )
 
     private fun miriProblems(y: String): List<String> {
