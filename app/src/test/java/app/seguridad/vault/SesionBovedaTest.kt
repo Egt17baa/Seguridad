@@ -571,16 +571,21 @@ class SesionBovedaTest {
         abre().soltarLuego()
         // Y si se cancela dentro de la propia reserva, la suelta ella.
         repeat(5) {
-            // Se cancela con el número ya reservado, justo antes de que `reservar` siga.
+            // Se cancela con el número ya reservado, justo antes de que `reservar` siga. El núcleo no empieza hasta que ella espera: si acabara
+            // antes, seguiría sin volver a pasar por aquí.
+            val espera = CountDownLatch(1)
             val alVolver = object : CoroutineDispatcher() {
                 var veces = 0
 
                 override fun dispatch(context: CoroutineContext, block: Runnable) {
                     if (++veces == 2) context.job.cancel()
-                    NucleoHilos.sesion.dispatch(context, block)
+                    NucleoHilos.sesion.dispatch(context) {
+                        block.run()
+                        espera.countDown()
+                    }
                 }
             }
-            val r = launch(alVolver) { SesionBoveda.reservar(AlDespachar()) }
+            val r = launch(alVolver) { SesionBoveda.reservar(AlDespachar(espera::await)) }
             r.join()
             assertEquals(2, alVolver.veces)
             assertTrue(r.isCancelled)
@@ -641,7 +646,7 @@ class SesionBovedaTest {
     }
 
     /** El hilo del núcleo, que apunta dónde corre cada trabajo y puede no admitirlo, como sin memoria. */
-    private class AlDespachar : CoroutineDispatcher() {
+    private class AlDespachar(private val antes: () -> Unit = {}) : CoroutineDispatcher() {
         val hechos = CopyOnWriteArrayList<Thread>()
 
         @Volatile var falla = false
@@ -651,6 +656,7 @@ class SesionBovedaTest {
             NucleoHilos.sesion.dispatch(context) {
                 // Antes: quien espera puede seguir en cuanto acaba.
                 hechos += Thread.currentThread()
+                antes()
                 block.run()
             }
         }
