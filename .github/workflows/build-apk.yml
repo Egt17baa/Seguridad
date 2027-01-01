@@ -12,6 +12,7 @@ on:
   pull_request:
   # fila_18 is only for a run by hand off main: with a number, the emulators do nothing but the job emulador-fila-18. Empty, as
   # always, it changes nothing; on main it is not looked at. No job that main asks for depends on it.
+  # copias_2x, off main too, adds the job copias-2x to the run and takes nothing out of it.
   workflow_dispatch:
     inputs:
       fila_18:
@@ -19,6 +20,11 @@ on:
         type: string
         required: false
         default: ""
+      copias_2x:
+        description: "Solo fuera de main: hace además una copia real con cada APK publicado de la 2.x (tarea 3.6)"
+        type: boolean
+        required: false
+        default: false
 
 # Read-only by default; only the job that publishes the release may write, and it never sees the signing key.
 permissions:
@@ -1352,6 +1358,51 @@ jobs:
       - name: The move from the 2.1.2 to 3.0, with the two installed, and then 3.0 on its own
         timeout-minutes: 60
         run: bash scripts/emulador/subida.sh "$RUNNER_TEMP/publicado/publicado.apk" Clavero.apk
+
+  # 3.0, part 3, task 3.6, step 2: one real copy of each of these 2.x, made by its own APK as published, with invented data. Only when it
+  # is asked for, with the input copias_2x: what it leaves is kept once in app/src/test/resources/seguridad. It needs nothing of this run.
+  # Android 16, AOSP's image: the script takes the clipboard from AOSP's own search, which Google's image does not have. The only
+  # job with an emulator that uploads something: the copy and its sum, never the image (O-6 of the Abogado), a screen or a log.
+  copias-2x:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.copias_2x
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [2.0.0, 2.1.0, 2.1.1, 2.1.2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the JDK, with its SHA-256
+        run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
+
+      - name: KVM and the emulator with AOSP's whole image
+        run: bash scripts/emulador/arrancar.sh aosp
+
+      - name: The start and adb root
+        timeout-minutes: 15
+        run: bash scripts/emulador/esperar.sh
+
+      # The script downloads the APK and checks its sum, certificate, version and commit before it installs it.
+      - name: The copy, made by the published APK
+        timeout-minutes: 90
+        env:
+          VERSION: ${{ matrix.version }}
+        run: bash scripts/emulador/copias-2x.sh "$VERSION" .
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Copia-${{ matrix.version }}
+          path: |
+            apk-${{ matrix.version }}.sgbak
+            apk-${{ matrix.version }}.sgbak.sha256
+          if-no-files-found: error
+          retention-days: 3
 
   # 3.0, task S (parts P and 0 bis): Google's image with Gboard, TalkBack and the file picker, and the probe that says what
   # can be tested on it: seven answers in one run, yes or no, and red only if one is missing or a control fails. Before it, the
