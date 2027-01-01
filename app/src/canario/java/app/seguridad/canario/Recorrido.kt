@@ -140,6 +140,9 @@ internal class Recorrido(private val app: SeguridadApp, private val avisa: (Stri
         salida += veredicto("controles", sinVer)
         salida += veredicto("portapapeles", controlDelParcel(enParcel))
         salida += veredicto("cobertura", sinCubrir)
+        val borrados = leerBorrados(nativo { NucleoCanario.borrados() })
+        salida += "La pila: la zona no cabía ${borrados.noCabe} veces. Borrada en ${borrados.hilos.entries.joinToString(", ") { (hilo, n) -> "$hilo, $n" }}."
+        salida += veredicto("pila", sinBorrar(borrados))
         val volcados = listOf("tras solo abrir" to javaAlAbrir, "al final" to java)
         salida += veredicto("claves-java", sobraEnJava(volcados) { it in CLAVES_EN_JAVA })
         salida += veredicto("bloqueada", bloqueada)

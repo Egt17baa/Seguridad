@@ -9,7 +9,8 @@
 //!
 //! Secciones: `autoprueba` (R8-4), `argon2` (con AD-17), `cifrados` (los seis), `cascada` (por capas, R-14) y `memoria`
 //! (el pico de memoria nativa, AD-15 y R-11), `flujo` (V3 de la parte 2: un `.sgenc` por lotes) y `bloqueo` (tareas 3.11, 3.11 bis y 3.11 ter: de
-//! bloquear a la clave borrada y al fin de soltar, con una bóveda de 24 MiB; `bloqueo` de `Medidas.kt` es lo mismo en la 2.1.2).
+//! bloquear a la clave borrada y al fin de soltar, con una bóveda de 24 MiB; `bloqueo` de `Medidas.kt` es lo mismo en la 2.1.2)
+//! y `pila` (tarea 3.12: lo que cuesta borrarla al salir de cada entrada).
 //!
 //! - Compila los mismos archivos de `src/` dentro de este binario (`#[path]`), con el perfil de *release* del APK: así
 //!   llega a lo que es `pub(crate)` sin abrir nada en el núcleo ni añadirle una *feature*.
@@ -34,10 +35,11 @@ mod asignador;
 mod azar;
 #[path = "../src/boveda/mod.rs"]
 mod boveda;
-/// El gancho de `formato/sobre.rs` con la *feature* `canario` (R66): aquí no apunta nada.
+/// Los ganchos de `formato/sobre.rs` y `pila.rs` con la *feature* `canario` (R66): aquí no apuntan nada.
 #[cfg(feature = "canario")]
 mod canario {
     pub(crate) fn apuntar_claves(_: &[u8; 32], _: &[u8]) {}
+    pub(crate) fn antes_de_borrar() {}
 }
 #[path = "../src/error.rs"]
 mod error;
@@ -45,6 +47,8 @@ mod error;
 mod formato;
 #[path = "../src/manejador.rs"]
 mod manejador;
+#[path = "../src/pila.rs"]
+mod pila;
 #[path = "../src/pk/mod.rs"]
 mod pk;
 #[path = "../src/prim/mod.rs"]
@@ -712,6 +716,36 @@ fn medir_bloqueo_al_abrir(archivo: &[u8]) {
     }
 }
 
+/// Lo que añade a cada entrada borrar su pila (R69-2: como mucho, 20 µs en arm64). La primera de un hilo cuenta además mirar dónde acaba su
+/// pila y las páginas de la zona que nadie había tocado; las demás, solo el borrado.
+fn medir_pila() {
+    const SEGUIDAS: u32 = 1000;
+    let [primera, demas] = medianas(|| {
+        let hilo = std::thread::Builder::new().stack_size(1 << 20).spawn(|| {
+            let t = Instant::now();
+            pila::borrar_pila();
+            let primera = t.elapsed().as_secs_f64();
+            let t = Instant::now();
+            for _ in 0..SEGUIDAS {
+                pila::borrar_pila();
+            }
+            [primera, t.elapsed().as_secs_f64() / f64::from(SEGUIDAS)]
+        });
+        hilo.expect("hay hilo").join().expect("acaba")
+    });
+    assert_eq!(pila::NO_CABE.load(Ordering::Relaxed), 0);
+    println!("pila: borrar {} KiB", pila::ZONA / 1024);
+    for (que, m) in [("la primera de un hilo", primera), ("las demás", demas)] {
+        let ruido = if m.con_ruido { ", CON RUIDO" } else { "" };
+        println!(
+            "  {que}: {:.2} µs ({:.2} a {:.2}{ruido})",
+            m.mediana() * 1e6,
+            m.limpias[0] * 1e6,
+            m.limpias[m.limpias.len() - 1] * 1e6
+        );
+    }
+}
+
 /// La séptima, con otra nota.
 fn nueva_entrada() -> Entrada {
     let json = r#"{"entries":[{"id":"e7","type":"NOTE","title":"t7","notes":"y","createdAt":1,"updatedAt":2}]}"#;
@@ -731,7 +765,7 @@ fn main() {
         return;
     }
     println!("arquitectura: {}", std::env::consts::ARCH);
-    let secciones: [(&str, fn()); 7] = [
+    let secciones: [(&str, fn()); 8] = [
         ("autoprueba", medir_autoprueba),
         ("memoria", medir_memoria),
         ("flujo", medir_flujo),
@@ -739,6 +773,7 @@ fn main() {
         ("cascada", medir_cascada),
         ("cifrados", medir_cifrados),
         ("bloqueo", medir_bloqueo),
+        ("pila", medir_pila),
     ];
     for (nombre, seccion) in secciones {
         if args.is_empty() || args.iter().any(|a| a == nombre) {

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! Las entradas de las identidades, los mensajes, las firmas y las tarjetas (desde la tarea 2.8), las de `NucleoPk` en Kotlin.
 //!
-//! Cada una pasa por `super::entrada`, y un secreto entra y sale como dice `mod.rs`.
+//! Cada una pasa por `super::entrada` o, las tres que no tratan ningún secreto, por `super::entrada_sin_borrar`, y un secreto entra y sale como dice `mod.rs`.
 
 use core::ffi::c_void;
 
@@ -12,8 +12,8 @@ use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 use zeroize::Zeroizing;
 
 use super::{
-    anadir_tramo, copiar_bytes, copiar_fijo, copiar_utf16, entrada, escribir_tramo,
-    formatos::FLUJOS,
+    anadir_tramo, copiar_bytes, copiar_fijo, copiar_utf16, entrada, entrada_sin_borrar,
+    escribir_tramo, formatos::FLUJOS,
 };
 use crate::error::Codigo;
 use crate::manejador::Tabla;
@@ -161,7 +161,7 @@ extern "system" fn firma_archivo_nueva<'local>(
     mut env: EnvUnowned<'local>,
     _: JClass<'local>,
 ) -> jlong {
-    entrada(&mut env, |_| {
+    entrada_sin_borrar(&mut env, |_| {
         FIRMAS_DE_ARCHIVO.meter(ArchivoFirmado::para_firmar())
     })
 }
@@ -172,7 +172,7 @@ extern "system" fn firma_archivo_nueva_verificar<'local>(
     _: JClass<'local>,
     sgsig: JByteArray<'local>,
 ) -> jlong {
-    entrada(&mut env, |env| {
+    entrada_sin_borrar(&mut env, |env| {
         // Un byte de más basta para ver que sobra, y la cabecera, que va antes, está en los cinco primeros.
         let mut suelta = [0i8; FIRMA_SUELTA + 1];
         let n = sgsig.len(env)?.min(suelta.len());
@@ -304,7 +304,7 @@ extern "system" fn huella_entrada<'local>(
     ed: JByteArray<'local>,
     kem: JByteArray<'local>,
 ) -> JByteArray<'local> {
-    entrada(&mut env, |env| {
+    entrada_sin_borrar(&mut env, |env| {
         let ed = copiar_fijo(env, &ed)?;
         let kem = copiar_fijo(env, &kem)?;
         Ok(env.byte_array_from_slice(&huella(&ed, &kem))?)

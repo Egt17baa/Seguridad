@@ -93,7 +93,7 @@ class WorkflowHardeningTest {
         |  firma:
         |    if: TRUST
         |    environment: firma
-        |    needs: [build, nucleo, miri, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
+        |    needs: [build, nucleo, misma-so, miri, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
         |    runs-on: ubuntu-26.04
         |    timeout-minutes: 15
         |    permissions:
@@ -444,7 +444,7 @@ class WorkflowHardeningTest {
         if (code.any { (_, l) -> "bundleRelease" in l || ".aab" in l || "play-" in l }) problems += "a job of Google Play"
         // build runs always, so the signing never waits for a job that was skipped, and what it gives is the sum of its APK.
         val build = code.filter { it.first == "build" }.map { it.second }.takeWhile { it != "    steps:" }
-        if (build != listOf("  build:", "    runs-on: ubuntu-26.04", "    timeout-minutes: 45", "    outputs:", "      sha256: \${{ steps.sin-firmar.outputs.sha256 }}")) problems += "build: $build"
+        if (build != listOf("  build:", "    runs-on: ubuntu-26.04", "    timeout-minutes: 45", "    outputs:", "      sha256: \${{ steps.sin-firmar.outputs.sha256 }}", "      text: \${{ steps.text.outputs.text }}")) problems += "build: $build"
         // Task P.8: the token of the run is given by name only to the steps that need it, and only one of them can write.
         val tokens = code.filter { (_, l) -> Regex("""github\s*(\.\s*token|\[)|toJSON\(\s*github\s*\)""", RegexOption.IGNORE_CASE).containsMatchIn(l) }.map { it.first }
         if (tokens != listOf("puerta", "firma", "publicar", "publicar", "comprobar-publicada")) problems += "github.token: $tokens"
@@ -751,7 +751,8 @@ class WorkflowHardeningTest {
 
     /**
      * Part 3, task 3.5 (P-3): what pila-entradas.sh, which both measures of the stack use, says of a list made up here: the names must be the
-     * ones it has, no more and no fewer, and both controls must go down what they go down on purpose.
+     * ones it has, no more and no fewer, and both controls must go down what they go down on purpose. And, since task 3.12, the gate: no entry
+     * that wipes goes down more than the zone over 1.5 (R74), no copy is left and the zone always fits.
      */
     @Test fun theMeasureOfTheStackIsBelievedOnlyWhole() {
         fun corre(orden: String, entra: String = ""): String {
@@ -763,7 +764,8 @@ class WorkflowHardeningTest {
         assertEquals(nombres.size, nombres.toSet().size)
         val lineas = nombres.associateWith { "$it: 9000 a 9000; sin filtro, 9000" } +
             mapOf("Control de 64 KiB" to "Control de 64 KiB: 65560 a 65560; sin filtro, 65560", "Control disperso" to "Control disperso: 4096 a 4096; sin filtro, 65528")
-        fun mal(de: Collection<String>) = corre("mal_la_pila \"$(cat)\" NewByteArray", de.joinToString("\n"))
+        val borrado = listOf("Copias sin borrar: 4", "Copias tras borrar: 0", "No cabe: 0")
+        fun mal(de: Collection<String>, antes: List<String> = borrado) = corre("mal_la_pila \"$(cat)\" NewByteArray", (antes + de).joinToString("\n"))
         val otra = "NewByteArray: 9000 a 9000; sin filtro, 9000"
         assertEquals("", mal(lineas.values + otra))
         assertTrue("falta NewByteArray" in mal(lineas.values))
@@ -776,12 +778,159 @@ class WorkflowHardeningTest {
             "Control disperso" to "4096 a 4096; sin filtro, 4096", "Control de 64 KiB" to "4096 a 4096; sin filtro, 65560",
             "Control de 64 KiB" to "65560 a 65560; sin filtro, 81928", "Control de 64 KiB" to "65560 a 65560; sin filtro, 4096",
         )) assertTrue("$que: $sale", mal((lineas + (que to "$que: $sale")).values + otra).startsWith(que))
+        // The wiping: a line missing, twice or with another number.
+        for (l in borrado) for (antes in listOf(borrado - l, borrado + l, borrado - l + (l.dropLast(1) + "1"))) {
+            assertTrue("$antes", mal(lineas.values + otra, antes).startsWith("el borrado: falta «$l»"))
+        }
+        val zona = corre("zona_de_la_pila").toInt()
+        assertTrue("above 128 KiB it is the director's: $zona", zona in 4096..128 * 1024 && zona % 4096 == 0)
+        fun conLaMas(nombre: String, baja: Int) = lineas + (nombre to "$nombre: 9000 a $baja; sin filtro, 90000")
+        val cabe = zona * 2 / 3
+        assertEquals("", mal(conLaMas("Argon2id", cabe).values + otra))
+        assertEquals("pasan de la zona ($zona bytes) entre 1,5: ${cabe + 1} Argon2id", mal(conLaMas("Argon2id", cabe + 1).values + otra))
+        // Those that do not wipe do not count, and only those.
+        val noBorran = corre("medidas_que_no_borran").lines()
+        assertEquals(listOf("Versión", "Autoprueba, que no borra", "Huella", "Archivo firmado, nuevo", "Archivo firmado, empezar a comprobar"), noBorran)
+        for (n in nombres.filterNot { it.startsWith("Control ") }) assertEquals(n, n in noBorran, mal(conLaMas(n, 200_000).values + otra).isEmpty())
+        assertEquals("La más honda de las que borran: Argon2id, 70000 bytes; por 1,5, a 4 KiB: 104 KiB", corre("la_mas_honda \"$(cat)\"", conLaMas("Argon2id", 70_000).values.joinToString("\n")))
+    }
+
+    private fun bash(orden: String, entra: String = ""): Pair<Int, String> {
+        val p = ProcessBuilder("bash", "-c", orden).directory(repo).redirectErrorStream(true).start()
+        p.outputStream.use { it.write(entra.toByteArray()) }
+        val dice = p.inputStream.readBytes().decodeToString().trim()
+        return p.waitFor() to dice
+    }
+
+    /**
+     * B-3 and B-4 of the review of task 3.12: what comprobar-pila-so.sh reads in the .so (pila-saltos.sh), with what llvm-objdump says of
+     * the real functions. In an entry that wipes, every jump, every condition and everything that writes `pc` and is not a return counts;
+     * and poner_a_cero has the whole zone in its frame and writes it in a loop, which is not the one that touches the new pages.
+     */
+    @Test fun theExamOfTheSoSeesEveryJumpAndTheWholeZone() {
+        fun objdump(nombre: String, lineas: List<String>) = "\n00001000 <clavero_nucleo::$nombre>:\n" + lineas.joinToString("") { l ->
+            "    ${l.substringBefore(' ')}: ${if (" bmi " in l) "d4d4" else "0000"}     \t${l.substringAfter(' ').replaceFirst(" ", "\t")}\n"
+        }
+        val trabajo = "0x50 <clavero_nucleo::pila::trabajo::<(), clavero_nucleo::jni::entrada<(), clavero_nucleo::jni::una::{closure#0}>::{closure#0}>>"
+        val borrar = "0x60 <clavero_nucleo::pila::borrar_pila>"
+        fun noBorra(vararg lineas: String): String {
+            val (sale, dice) = bash("set -euo pipefail; source scripts/nucleo/pila-saltos.sh; t=\"\$(mktemp)\"; trap 'rm -f \"\$t\"' EXIT; saltos_de > \"\$t\"; no_borra \"\$t\" jni::una", objdump("jni::una", lineas.toList()))
+            return dice.also { assertEquals(it, 0, sale) }
+        }
+        val armv7 = listOf("1000 push {r4, lr}", "1002 bl $trabajo", "1006 mov r4, r0", "1008 bl $borrar @ imm = #-0xa1dc", "100c mov r0, r4", "100e pop {r4, pc}")
+        for (bien in listOf(
+            armv7, listOf("1000 callq $trabajo", "1005 popq %rax", "1006 jmp $borrar"), listOf("1000 bl $trabajo", "1004 b $borrar"), armv7.dropLast(1) + "100e ldr pc, [sp], #4",
+            armv7.dropLast(1) + "100e bx lr", armv7.dropLast(1) + "100e ldm sp!, {r4, pc}", listOf("1000 bl $trabajo", "1004 bl $borrar", "1008 ret"), armv7 + "1010 str r0, [r1]",
+        )) assertEquals("$bien", "", noBorra(*bien.toTypedArray()))
+        val dentro = "0x100c <clavero_nucleo::jni::una+0xc>"
+        for (mal in listOf(
+            "ldr pc, [r0]", "ldr.w pc, [pc, r0, lsl #2]", "mov pc, r0", "add pc, r0", "ldm r0!, {r4, pc}", "popne {r4, pc}", "blx r3", "blxeq r3", "bxne lr", "bxeq r0", "it ne", "itt eq", "bne $dentro",
+            "b $dentro", "cbz r0, $dentro", "b.ne $dentro", "b.w $dentro", "tbnz w0, #0x0, $dentro", "blr x8", "br x8", "jne $dentro", "jmp $dentro", "jmpq *%rax", "notrack jmpq *%rax", "loop $dentro", "tbb [pc, r0]",
+        )) assertTrue(mal, noBorra(*(armv7.take(3) + "1007 $mal" + armv7.drop(3)).toTypedArray()).isNotEmpty())
+        // The same two calls, but one of them only sometimes.
+        for (si in listOf("blne $borrar", "bne $borrar", "b.eq $borrar", "je $borrar")) assertTrue(si, noBorra("1000 bl $trabajo", "1004 $si", "1008 ret").isNotEmpty())
+
+        // S-3: d4d4 is `bmi`, and the filler of the linker only where nothing arrives.
+        val relleno = "bmi 0xfbc <clavero_nucleo::otra+0x8>"
+        for (acaba in listOf(armv7, armv7.dropLast(1) + "100e bx lr", listOf("1000 bl $trabajo", "1004 b.w $borrar"))) {
+            assertEquals("$acaba", "", noBorra(*(acaba + "1010 $relleno" + "1012 $relleno").toTypedArray()))
+        }
+        for (i in 1 until armv7.size) assertTrue("$i", noBorra(*(armv7.take(i) + "1007 $relleno" + armv7.drop(i)).toTypedArray()).isNotEmpty())
+
+        val zona = bash("source scripts/nucleo/pila-entradas.sh; zona_de_la_pila").second.toInt()
+        val x = { n: Int -> "0x" + n.toString(16) }
+        fun mal(lineas: List<String>): String {
+            val (sale, dice) = bash("set -euo pipefail; source scripts/nucleo/pila-saltos.sh; no_pone_a_cero $zona", objdump("pila::poner_a_cero", lineas) + objdump("otra", listOf("2000 ret")))
+            return dice.also { assertEquals(it, 0, sale) }
+        }
+        val yo = "<clavero_nucleo::pila::poner_a_cero+0x8>"
+        fun arm64(k: Int) = listOf(
+            "1000 sub x9, sp, #${x(k)}, lsl #12  // =${x(k shl 12)}", "1008 sub sp, sp, #0x1, lsl #12   // =0x1000", "100c str xzr, [sp]", "1010 cmp sp, x9", "1014 b.ne 0x1008 $yo", "1018 mov x9, sp",
+            "1020 str xzr, [x9, x8]", "1024 add x8, x8, #0x8", "1028 b.ne 0x1020 $yo", "1030 add sp, sp, #${x(k)}, lsl #12  // =${x(k shl 12)}", "1034 ret",
+        )
+        fun thumb(n: Int) = listOf("1000 sub.w sp, sp, #${x(n)}", "1008 adds r3, r1, r2", "100c strd r0, r0, [r3]", "1010 bne 0x1008 $yo @ imm = #-0x10", "1014 add.w sp, sp, #${x(n)}", "1018 bx lr")
+        // On x86_64 the last 128 bytes are the red zone, which is also of this frame.
+        fun x86(n: Int) = listOf(
+            "1000 subq \$0x1000, %rsp           # imm = 0x1000", "1004 movq \$0x0, (%rsp)", "1008 jne 0x1000 $yo", "1010 movq \$0x0, -0x80(%rsp,%rax,8)", "1014 addq \$0x8, %rax", "1018 jne 0x1010 $yo",
+            "1020 addq \$${x(n)}, %rsp          # imm = ${x(n)}", "1028 retq",
+        )
+        for (bien in listOf(arm64(zona shr 12), thumb(zona), x86(zona - 128), x86(zona))) assertEquals("$bien", "", mal(bien))
+        for (corto in listOf(arm64((zona shr 12) - 1), thumb(zona - 8), x86(zona - 136))) assertTrue("$corto", "marco" in mal(corto))
+        for ((lineas, guarda) in listOf(arm64(zona shr 12) to "str xzr, [x9", thumb(zona) to "strd", x86(zona) to "movq \$0x0, -0x80")) {
+            assertTrue(guarda, "bucle" in mal(lineas.filter { guarda !in it }))
+        }
+        // S-4: the red zone, only if it is written; and one way out, or two halves would add up to a zone.
+        val sinRoja = { n: Int -> x86(n).map { it.replace("-0x80(%rsp,", "0x80(%rsp,") } }
+        assertEquals("", mal(sinRoja(zona)))
+        assertTrue("marco" in mal(sinRoja(zona - 128)))
+        for ((mitad, vuelve) in listOf(arm64(zona shr 13) to "ret", thumb(zona / 2) to "bx lr", thumb(zona / 2) to "pop {r4, pc}", x86(zona / 2) to "retq")) {
+            assertTrue(vuelve, "salidas" in mal(mitad.dropLast(1) + "1034 $vuelve" + mitad.takeLast(2).first() + "103c $vuelve"))
+        }
+        assertTrue("salidas" in mal(arm64(zona shr 12).dropLast(1)))
+        // Once, and not in a loop.
+        assertTrue("bucle" in mal(arm64(zona shr 12).filter { "1028" !in it }))
+        assertTrue("está" in bash("source scripts/nucleo/pila-saltos.sh; no_pone_a_cero $zona", objdump("otra", thumb(zona))).second)
+    }
+
+    /**
+     * M-1 of the review of task 3.12: the .so of the APK is made by build, and the one that is examined, by nucleo. Both give the SHA-256 of
+     * each .text, and misma-so, which firma waits for, wants them the same. Without one of the three sums it does not pass.
+     */
+    @Test fun theSoOfTheApkIsTheOneThatIsExamined() {
+        fun head(y: String, job: String) = lines(y).filter { it.first == job }.map { it.second }.filter { it.isNotBlank() && !it.trimStart().startsWith("#") }
+        fun problems(y: String): List<String> {
+            val cabeza = head(y, "misma-so").takeWhile { it != "    steps:" }
+            val esperada = listOf("  misma-so:", "    needs: [build, nucleo]", "    runs-on: ubuntu-26.04", "    timeout-minutes: 5", "    permissions: {}")
+            val pasos = head(y, "misma-so").dropWhile { it != "    steps:" }.drop(1)
+            return listOfNotNull(
+                "misma-so: $cabeza".takeIf { cabeza != esperada },
+                "its steps: $pasos".takeIf { pasos.count { it.startsWith("      - ") } != 1 || pasos.take(5).map { it.trim() } != listOf("- name: The .so of the APK is the one that was examined", "env:", "DEL_APK: \${{ needs.build.outputs.text }}", "EXAMINADA: \${{ needs.nucleo.outputs.text }}", "run: |") },
+                "nucleo does not give it".takeIf { "    outputs:\n      text: \${{ steps.text.outputs.text }}\n" !in head(y, "nucleo").takeWhile { it != "    steps:" }.joinToString("\n", postfix = "\n") },
+                "the sum of nucleo is not after the exam".takeIf { stepIndex(y, "nucleo", "The .text of the .so that were examined") <= stepIndex(y, "nucleo", "Every entry of the .so wipes its stack") },
+                "the sum of build is not of the APK".takeIf { stepIndex(y, "build", "The .text of the .so in the APK") <= stepIndex(y, "build", "Check the core's .so in the APK") },
+            ) + fixedStepProblems(y) + nucleoStepProblems(y)
+        }
+        assertEquals(emptyList<String>(), problems(yaml))
+        for ((from, to) in listOf(
+            "    needs: [build, nucleo]\n" to "    needs: [build]\n", "EXAMINADA: \${{ needs.nucleo.outputs.text }}" to "EXAMINADA: \${{ needs.build.outputs.text }}",
+            "    needs: [build, nucleo]\n" to "    needs: [build, nucleo]\n    if: always()\n", "suma-text.sh \"\$RUNNER_TEMP/so/lib\"" to "suma-text.sh \"\$RUNNER_TEMP/jniLibs\"",
+            "suma-text.sh \"\$RUNNER_TEMP/jniLibs\"" to "suma-text.sh \"\$RUNNER_TEMP/so/lib\"", "    permissions: {}\n" to "",
+        )) assertTrue(to, from in yaml && problems(yaml.replaceFirst(from, to)).isNotEmpty())
+
+        val script = step(yaml, "misma-so", "The .so of the APK is the one that was examined")!!.dropWhile { it.trim() != "run: |" }.drop(1).joinToString("\n")
+        fun run(apk: String, examined: String) = ProcessBuilder("bash", "-e", "-c", script).redirectErrorStream(true).redirectOutput(File(tmp.root, "log"))
+            .apply { environment() += mapOf("DEL_APK" to apk, "EXAMINADA" to examined) }.start().waitFor()
+        val (a, b, c) = listOf("a", "b", "c").map { it.repeat(64) }
+        val good = "arm64-v8a=$a armeabi-v7a=$b x86_64=$c"
+        assertEquals(0, run(good, good))
+        for (bad in listOf("", "x", good.substringBeforeLast(" "), "arm64-v8a=$a armeabi-v7a=$b x86_64=", "$good\n$good", "$good ")) assertTrue("«$bad»", run(bad, bad) != 0)
+        for (i in listOf(a, b, c)) assertTrue(i, run(good.replace(i, "d".repeat(64)), good) != 0 && run(good, good.replace(i, "d".repeat(64))) != 0)
+
+        // And the sum itself: one line, of the .text of each, and nothing when it cannot be read.
+        val ndk = File(tmp.root, "ndk/toolchains/llvm/prebuilt/linux-x86_64/bin").apply { mkdirs() }
+        File(ndk, "llvm-objcopy").apply { writeText("#!/usr/bin/env bash\n[ \"\$1\" = --dump-section ] && [ \"\$4\" = /dev/null ] && cp \"\$3\" \"\${2#.text=}\"\n"); setExecutable(true) }
+        val so = File(tmp.root, "jniLibs")
+        for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86_64")) File(so, "$abi/libclavero_nucleo.so").apply { parentFile!!.mkdirs(); writeText(abi) }
+        fun suma() = bash("ANDROID_NDK_HOME='${File(tmp.root, "ndk").path}' bash scripts/nucleo/suma-text.sh '${so.path}'")
+        fun sha(t: String) = java.security.MessageDigest.getInstance("SHA-256").digest(t.toByteArray()).joinToString("") { "%02x".format(it) }
+        assertEquals(0 to listOf("arm64-v8a", "armeabi-v7a", "x86_64").joinToString(" ") { "$it=${sha(it)}" }, suma())
+        File(so, "x86_64/libclavero_nucleo.so").writeText("")
+        assertTrue(suma().first != 0)
+        File(so, "x86_64/libclavero_nucleo.so").delete()
+        assertTrue(suma().first != 0)
     }
 
     /**
      * 3.0, end of part 1: steps of the nucleo job, these lines and no other. Info-1 of the review of task 1.7 ter: with
      * `panic = "abort"` the core does not build, and for that reason (NucleoFuenteTest only reads the guard).
      */
+    private fun sumOfTheText(from: String) = """
+            id: text
+            run: |
+            text="${'$'}(bash scripts/nucleo/suma-text.sh "$from")"
+            echo "text=${'$'}text" >> "${'$'}GITHUB_OUTPUT"
+        """
+
     private val nucleoSteps = mapOf(
         // Part 0 bis: the buffer of the test field too, whose code only exists with its feature (here and in [miriJob]).
         "Tests" to """
@@ -801,6 +950,15 @@ class WorkflowHardeningTest {
             fi
             grep -F 'must be built with panic = "unwind"' "@RUNNER_TEMP/abort.txt"
         """,
+        // Part 3, task 3.12: the two gates of the wiping of the stack, without an emulator.
+        "The stack through the bridge, without ART" to "run: bash scripts/nucleo/pila-puente.sh",
+        "Every entry of the .so wipes its stack" to """
+            working-directory: nucleo
+            run: |
+            export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="@RNUCLEO_RUSTFLAGS" CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="@RNUCLEO_RUSTFLAGS" CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="@RNUCLEO_RUSTFLAGS"
+            bash ../scripts/nucleo/comprobar-pila-so.sh "@RUNNER_TEMP/jniLibs"
+        """.replace("@RNUCLEO", "${'$'}NUCLEO"),
+        "The .text of the .so that were examined" to sumOfTheText("@RUNNER_TEMP/jniLibs"),
         // RA-9 of the branch review.
         "Licences, bans, sources and advisories (cargo-deny)" to """
             working-directory: nucleo
@@ -820,6 +978,9 @@ class WorkflowHardeningTest {
             "            exit 1\n          fi\n          grep -F 'must be built" to "          fi\n          grep -F 'must be built",
             "          cargo test --locked --features prueba-campo\n" to "",
             "bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --features canario" to "cargo test --locked --features canario",
+            "        run: bash scripts/nucleo/pila-puente.sh\n" to "        run: bash scripts/nucleo/pila-puente.sh || true\n",
+            "        run: bash scripts/nucleo/pila-puente.sh\n" to "        if: false\n        run: bash scripts/nucleo/pila-puente.sh\n",
+            "          bash ../scripts/nucleo/comprobar-pila-so.sh \"\$RUNNER_TEMP/jniLibs\"\n" to "          true\n",
             // RA-9: the licences and the sources have no other check.
             "        run: cargo deny --locked check\n" to "        run: cargo deny --locked check || true\n",
             "        run: cargo deny --locked check\n" to "        run: cargo deny --locked check bans\n",
@@ -871,7 +1032,7 @@ class WorkflowHardeningTest {
     /** What Miri ran when it was a step of nucleo (run 223): between all the rows, all of it, and each filter once. */
     private val miriTests = listOf(
         "--test asignador", "--lib secreto", "--lib prim::kdf", "--lib borra", "--lib manejador", "--lib flujo", "--lib formato::sobre", "--lib pk::identidad",
-        "--lib prim::contrasena", "--lib prim::resumen", "--lib boveda::", "--lib bloque::", "--features prueba-campo --lib campo", "--features prueba-campo --lib secreto",
+        "--lib prim::contrasena", "--lib prim::resumen", "--lib boveda::", "--lib bloque::", "--lib pila", "--features prueba-campo --lib campo", "--features prueba-campo --lib secreto",
     )
 
     private fun miriProblems(y: String): List<String> {
@@ -1202,6 +1363,7 @@ class WorkflowHardeningTest {
                 exit 1
                 fi
             """,
+            "The .text of the .so in the APK" to sumOfTheText("@RUNNER_TEMP/so/lib"),
             "No code of the test field in the APK" to """
                 run: bash scripts/comprobar-dex.sh app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/mapping/release/mapping.txt
             """,
@@ -1776,7 +1938,7 @@ class WorkflowHardeningTest {
             // R81: the copies with files, there and back on this Android.
             "app.seguridad.pruebaabort.CopiaIdaYVuelta /data/local/tmp/copias ", "\n[ \"\$salida\" = \"\$bien\"\$'\\nsalida 0' ] || falla ",
         )
-        // Task 3.5, step 2: it judges no figure, only whether the measure can be trusted, and nothing but names and numbers reaches the log.
+        // Task 3.5, step 2, and task 3.12: what it judges is in pila-entradas.sh, and nothing but names and numbers reaches the log.
         needs(
             "pila.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\ntope=\"\${EMULADOR_ESPERA:-180}\"\nfor opcion in \"\" -Xcheck:jni; do", "ADB_TOPE=\$((tope + 30)) ", "timeout -s KILL \$tope ", "= \$'FIN\\nsalida 0' ] || falla ",
             "\n    mal=\"\$(mal_la_pila \"\$lineas\" GetByteArrayRegion SetByteArrayRegion NewByteArray)\"\n    [ -z \"\$mal\" ] || falla ",
@@ -1796,7 +1958,7 @@ class WorkflowHardeningTest {
         // Part 3, task 3.4: the canary. Without its needles, its controls and an end, nothing it says counts; the leaks are only told until the
         // gate of each stretch moves them to `exige`. Nothing but the lines of its result reaches the log, and no dump is left.
         needs(
-            "canario.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\nexige=\"agujas controles portapapeles contaminacion cobertura claves-java\"\ninforma=\"bloqueada java\"\n",
+            "canario.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "\nexige=\"agujas controles portapapeles contaminacion pila cobertura claves-java\"\ninforma=\"bloqueada java\"\n",
             "[ \"\$(tail -n 1 \"\$resultado\")\" = FIN ] || falla", "        *) falla \"El resultado tiene una línea que no se espera.\" ;;\n",
             "    \"VEREDICTO \$que: MAL. \"*) falla ", "        *) falla \"No hay veredicto de «\$que».\" ;;\n",
             // B-4 of its review: a list that could not be read does not say that nothing is left; I-4: a green nobody expected is said.
@@ -2269,6 +2431,7 @@ class WorkflowHardeningTest {
         assertTrue(emulatorScripts(without("fa0-10.sh", "for n in 1 2 3; do", "for n in 1; do")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", " cobertura claves-java\"", "\"")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "controles portapapeles ", "controles ")).isNotEmpty())
+        assertTrue(emulatorScripts(without("canario.sh", " pila cobertura ", " cobertura ")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "<<< \"\$listado\" || falla", "<<< \"\$listado\" || di")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "echo \"::warning::El canario", "true \"El canario")).isNotEmpty())
         assertTrue(emulatorScripts(without("canario.sh", "    (set -e; una)\n    acaba=\$?", "    una && acaba=0 || acaba=1")).isNotEmpty())
@@ -2499,9 +2662,9 @@ class WorkflowHardeningTest {
 
     /** RA-9: no continue-on-error and no other shell by default, anywhere in the jobs firma needs (the lines of the others are fixed, [signingJobs]) or for the whole workflow. */
     private fun hiddenFailures(y: String): List<String> = lines(y).filter { (job, l) ->
-        (job == null || job in listOf("build", "nucleo", "miri", "jvm-check")) &&
+        (job == null || job in listOf("build", "nucleo", "misma-so", "miri", "jvm-check")) &&
             ("continue-on-error" in l || "defaults" in l || Regex("""^\s*(- )?["']?(if|shell)["']?\s*:""").containsMatchIn(l) || Regex("""\bset\s+(-\S+\s+)*\+|(?<![&>])&(?!&)(?=\s|;|$)""").containsMatchIn(l) || Regex("""\|\|\s*(true|:|exit 0|echo)(\s|$|\))|\bset \+e|;\s*(true|:)\s*$""").containsMatchIn(l) && l.trim() !in forgiven)
-    }.map { (job, l) -> "$job: ${l.trim()}" } + listOf("build", "nucleo", "miri", "jvm-check").flatMap { job -> steps(y, job).flatMap { hiddenByAPipe(it) }.map { "$job: $it" } }
+    }.map { (job, l) -> "$job: ${l.trim()}" } + listOf("build", "nucleo", "misma-so", "miri", "jvm-check").flatMap { job -> steps(y, job).flatMap { hiddenByAPipe(it) }.map { "$job: $it" } }
 
     /** RP5-5 of the repaso of P.5: the pipes whose first command may fail with no one knowing, because something after sees it. */
     private val forgivenPipes = listOf(
@@ -2644,7 +2807,7 @@ class WorkflowHardeningTest {
             assertTrue(from, from in yaml)
             assertTrue(to, hiddenFailures(yaml.replaceFirst(from, to)).isNotEmpty())
         }
-        for (job in listOf("build", "nucleo", "miri", "jvm-check")) {
+        for (job in listOf("build", "nucleo", "misma-so", "miri", "jvm-check")) {
             val at = yaml.indexOf("\n  $job:\n") + 1
             fun altered(from: String, to: String) = yaml.substring(0, at) + yaml.substring(at).replaceFirst(from, to)
             val head = "  $job:\n"
@@ -2886,7 +3049,7 @@ class WorkflowHardeningTest {
         found
     }
 
-    private val withoutJava = setOf("puerta", "publicar", "dependency-metadata", "nucleo", "miri")
+    private val withoutJava = setOf("puerta", "publicar", "dependency-metadata", "nucleo", "misma-so", "miri")
 
     /**
      * R72 and R74 of the director: one JDK, the one of sdk-versions.properties, checked with its SHA-256 by scripts/jdk.sh, in every
@@ -3092,7 +3255,7 @@ class WorkflowHardeningTest {
 
     @Test fun nothingOfTheChainChangesOrGoesAwayWhileItWaits() {
         assertEquals(
-            setOf("build", "nucleo", "miri", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta", "firma", "comprobar-firma", "publicar", "comprobar-publicada"),
+            setOf("build", "nucleo", "misma-so", "miri", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta", "firma", "comprobar-firma", "publicar", "comprobar-publicada"),
             chain(yaml, "publicar", "comprobar-publicada"),
         )
         assertEquals(emptyList<String>(), acrossTheApproval(yaml))
@@ -3163,14 +3326,14 @@ class WorkflowHardeningTest {
             assertTrue("$job: $to", secrets(yaml.substring(0, at) + yaml.substring(at).replaceFirst(from, to)).isNotEmpty())
         }
         val steps = "    steps:\n"
-        for (job in listOf("build", "miri", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta", "comprobar-firma", "publicar", "comprobar-publicada")) {
+        for (job in listOf("build", "misma-so", "miri", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta", "comprobar-firma", "publicar", "comprobar-publicada")) {
             refused(job, steps, "    environment: firma\n$steps")
             refused(job, steps, "    env:\n      X: \${{ secrets.SEGURIDAD_KEY_PASSWORD }}\n$steps")
             refused(job, steps, "    env:\n      X: \${{ toJSON(secrets) }}\n$steps")
         }
         refused("build", steps, "    if: github.event_name != 'push'\n$steps")
-        val needs = "    needs: [build, nucleo, miri, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]\n"
-        for (without in listOf("build", "nucleo", "miri", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta")) refused("firma", needs, needs.replace(Regex("$without, |, $without"), ""))
+        val needs = "    needs: [build, nucleo, misma-so, miri, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]\n"
+        for (without in listOf("build", "nucleo", "misma-so", "miri", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta")) refused("firma", needs, needs.replace(Regex("$without, |, $without"), ""))
         refused("firma", "    environment: firma\n", "")
         refused("firma", "    if: ${trust.removeSurrounding("(", ")")}\n", "    if: always()\n")
         for (run in listOf("./gradlew :app:assembleRelease", "cargo build", "rustup show", "bash scripts/android-sdk.sh \"\$RUNNER_TEMP/android-sdk\"")) {

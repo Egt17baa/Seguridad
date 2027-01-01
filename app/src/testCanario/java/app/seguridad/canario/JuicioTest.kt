@@ -229,4 +229,20 @@ class JuicioTest {
         // N-5: una pila no es un bloque del núcleo, diga lo que diga el anillo de su dirección.
         assertTrue("  KEK: pilas 3 (y, bytes)" in lineas("Paso", informe("1 0 p y s 0 1", "1 0 p y - 0 2")))
     }
+
+    /** Tarea 3.12: la pila se ha borrado siempre que hacía falta, y solo en los hilos de la lista. */
+    @Test
+    fun laPilaSeBorraEnLosHilosDeLaLista() {
+        assertEquals(setOf("DefaultDispatch", "canario", "recorrido"), HILOS_QUE_BORRAN)
+        fun juzga(texto: String) = sinBorrar(leerBorrados(texto.toByteArray()))
+        assertEquals(emptyList<String>(), juzga("0\nDefaultDispatch 7\ncanario 2\nrecorrido 1\n"))
+        assertEquals(listOf("la zona no cabía 2 veces"), juzga("2\nDefaultDispatch 7\n"))
+        assertEquals(listOf("la app no ha borrado la pila ninguna vez"), juzga("0\ncanario 7\n"))
+        assertEquals(listOf("se ha borrado en un hilo que no está en la lista: principal"), juzga("0\nDefaultDispatch 7\nprincipal 1\n"))
+        assertEquals(listOf("se ha borrado en un hilo que no está en la lista: otro"), juzga("0\notro 7\nDefaultDispatch 7\n"))
+        assertEquals(2, juzga("1\n").size)
+        for (malo in listOf("", "\n", "x\n", "0\ncanario\n", "0\ncanario 0\n", "0\ncanario 1\ncanario 2\n", "0\nun hilo 2\n")) {
+            assertThrows(malo, IllegalArgumentException::class.java) { leerBorrados(malo.toByteArray()) }
+        }
+    }
 }

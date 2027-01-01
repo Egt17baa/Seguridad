@@ -6,9 +6,9 @@
 #
 #   bash scripts/emulador/pila.sh Clavero-canario.apk
 #
-# It only measures: no figure of an entry fails it. What fails it is a measure that cannot be trusted (pila-entradas.sh): a control that
-# does not go down what it goes down on purpose, or a list that is not, name by name, the one that must come. The app writes names and
-# numbers, never a datum.
+# What fails it is in pila-entradas.sh. A measure that cannot be trusted: a control that does not go down what it goes down on purpose, or a
+# list that is not, name by name, the one that must come. And, since task 3.12, the wiping of the stack: an entry that wipes and goes down
+# more than the zone over 1.5, a copy that is still there, or a zone that does not fit. The app writes names and numbers, never a datum.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
@@ -31,6 +31,7 @@ for opcion in "" -Xcheck:jni; do
     di "$que: $((SECONDS - desde)) s, con $tope de tope."
     [ "$(tail -n 2 <<< "$salida")" = $'FIN\nsalida 0' ] || falla "$que: no acaba bien ($(grep -x -E 'FALLO [A-Za-z]+' <<< "$salida" || echo "sin motivo"); $(grep -x -E 'salida [0-9]+' <<< "$salida" || echo "sin salida"))."
     lineas="$(sed '$d' <<< "$salida" | sed '$d')"
+    di "$que. $(la_mas_honda "$lineas")"
     mal="$(mal_la_pila "$lineas" GetByteArrayRegion SetByteArrayRegion NewByteArray)"
     [ -z "$mal" ] || falla "$que: $mal."
     di "$que, en bytes, de menos a más en cinco veces:"
