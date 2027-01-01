@@ -15,7 +15,7 @@ Unidas: de la 3.1 a la 3.11 ter, con la 3.3 bis, y la 3.12 entera (a falta de su
 
 | Tarea | Árbol y rama aquí | Copia | Qué falta |
 |---|---|---|---|
-| 3.6, paso 4 (cómo se mide `boveda3`, R94) | aún no | no | Un agente nuevo, antes de la 3.13. Solo `Medidas.kt`, `MedidasTest.kt` y `medidas-parte-3.md` |
+| 3.6, paso 4 (cómo se mide `boveda3`, R94) | `clavero-parte-3b`, `local/parte-3-medidas` (`e407daed`) | no | Hecho y medido, sin revisar. Falta un revisor y unirlo, antes de la 3.13 (`tarea-3.6-paso4-informe.md`) |
 | 3.6 bis | aún no | no | Copias STORED, `listaAMedias`, la rotación del caso D en Android 16 y R82, R83, R85, R91, R92 y R93 |
 | 3.12 (la sesión por el puente) | unida en la línea principal | no | Falta la CI con ella: las cifras de la pila en ART y en arm64, y el tiempo de `pila.sh`. Después, la 3.13, sola |
 
@@ -57,7 +57,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 **Pausa pedida por el dueño (1-1-2027):** se acaba lo que está en marcha y no se empieza nada más hasta que él lo diga.
 
 1. Lanzar la CI con la 3.12 unida y mirar sus cifras de la pila.
-2. El paso 4 de la 3.6 (R94) y, después, la 3.13, sola.
+2. Revisar y unir el paso 4 de la 3.6 (R94) y, después, la 3.13, sola.
 3. La 3.6 bis, antes de la puerta 1.
 
 ## Dónde está cada cosa
