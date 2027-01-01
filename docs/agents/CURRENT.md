@@ -11,13 +11,13 @@ Actualizado el 1-1-2027. Es el punto de entrada para retomar el trabajo, no el h
 
 ## La parte 3: la bóveda abierta, en Rust
 
-Unidas: de la 3.1 a la 3.11 ter, con la 3.3 bis, y la primera mitad de la 3.12 (la pila). En marcha o a medias:
+Unidas: de la 3.1 a la 3.11 ter, con la 3.3 bis, y la 3.12 entera (a falta de sus cifras en la CI). En marcha o a medias:
 
 | Tarea | Árbol y rama aquí | Copia | Qué falta |
 |---|---|---|---|
 | 3.6, paso 4 (cómo se mide `boveda3`, R94) | aún no | no | Un agente nuevo, antes de la 3.13. Solo `Medidas.kt`, `MedidasTest.kt` y `medidas-parte-3.md` |
 | 3.6 bis | aún no | no | Copias STORED, `listaAMedias`, la rotación del caso D en Android 16 y R82, R83, R85, R91, R92 y R93 |
-| 3.12, segunda mitad (la sesión por el puente) | `clavero-parte-3`, `local/parte-3-12b` | no | Revisada y en arreglos. Después, revisión de los arreglos, batería, CI con las cifras de la pila, y la 3.13, sola |
+| 3.12 (la sesión por el puente) | unida en la línea principal | no | Falta la CI con ella: las cifras de la pila en ART y en arm64, y el tiempo de `pila.sh`. Después, la 3.13, sola |
 
 El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`: tras la 3.13, la puerta 1, la 3.13 bis y de la 3.14 a la 3.26. La 3.12 y la 3.13 van solas, y las que tocan `VaultStore.kt`, nunca a la vez.
 
@@ -56,7 +56,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 **Pausa pedida por el dueño (1-1-2027):** se acaba lo que está en marcha y no se empieza nada más hasta que él lo diga.
 
-1. Acabar la segunda mitad de la 3.12.
+1. Lanzar la CI con la 3.12 unida y mirar sus cifras de la pila.
 2. El paso 4 de la 3.6 (R94) y, después, la 3.13, sola.
 3. La 3.6 bis, antes de la puerta 1.
 
