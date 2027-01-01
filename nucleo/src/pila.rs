@@ -17,7 +17,7 @@ use core::cell::Cell;
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use jni::objects::{JByteArray, JString};
+use jni::objects::{JByteArray, JCharArray, JLongArray, JString};
 use jni::sys::{jboolean, jint, jlong};
 
 /// Lo que se borra, en bytes: una para todas las entradas y arquitecturas (R69-2). Es la mayor profundidad de las entradas que borran, por
@@ -46,7 +46,16 @@ macro_rules! sin_secreto {
         impl SinSecreto for $tipo {}
     )*};
 }
-sin_secreto!((), jlong, jint, jboolean, JByteArray<'_>, JString<'_>);
+sin_secreto!(
+    (),
+    jlong,
+    jint,
+    jboolean,
+    JByteArray<'_>,
+    JString<'_>,
+    JCharArray<'_>,
+    JLongArray<'_>
+);
 
 /// Hace `f` y borra la pila que ha usado. `f` no puede dejar salir un *panic*: lo atrapa ella (`jni::entrada`).
 #[allow(clippy::inline_always)] // En línea en la entrada: su marco, que no se borra, es el de quien solo llama a estas dos.

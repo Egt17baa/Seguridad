@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! Los bytes aleatorios del núcleo (3.0, parte 3): los del sistema operativo, que en Android pide `getrandom` a su núcleo.
-#![cfg_attr(
-    not(any(test, feature = "test-rng", feature = "prueba-abort")),
-    expect(
-        dead_code,
-        reason = "lo usa la sesión, que el puente no llama hasta la tarea 3.12"
-    )
-)]
 
 use crate::error::Codigo;
 

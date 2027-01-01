@@ -62,7 +62,10 @@ impl Copia {
 
 /// La clave de los datos. Una que no mide 32 bytes (la que suelta la huella podría) no abre nada: es lo mismo que otra
 /// clave, como decía `aead`.
-fn copiar_dek(env: &Env<'_>, dek: &JByteArray<'_>) -> Result<Zeroizing<[u8; 32]>, Codigo> {
+pub(super) fn copiar_dek(
+    env: &Env<'_>,
+    dek: &JByteArray<'_>,
+) -> Result<Zeroizing<[u8; 32]>, Codigo> {
     copiar_fijo(env, dek).map_err(|e| match e {
         Codigo::ArgumentoInvalido => Codigo::Autenticacion,
         otro => otro,

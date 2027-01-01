@@ -168,6 +168,11 @@ fn base64(
     Ok(v)
 }
 
+/// Lo que dice un Base64 que va a la vista en el archivo, en UTF-8 ([`Archivo::sal`]).
+pub(super) fn base64_del_archivo(texto: &[u8]) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+    de_utf8(texto)
+}
+
 /// [`base64`] de un texto en UTF-8, por grupos. Lo que no es ASCII no es Base64, así que basta con ir por los bytes.
 fn de_utf8(texto: &[u8]) -> Result<Zeroizing<Vec<u8>>, Codigo> {
     let mut v = Zeroizing::new(Vec::new());

@@ -924,7 +924,9 @@ impl Prueba {
                 tabla.abrir_con_maestra(id, &archivo, &maestra, u64::MAX, MINIMO, 9, 9, buena)
             } else {
                 let (max, detalle) = (u64::MAX, &mut 0);
-                tabla.importar(id, &archivo, &maestra, max, MINIMO, 9, true, true, detalle)
+                tabla.importar(
+                    id, &archivo, &maestra, max, MINIMO, 9, true, true, detalle, &mut false,
+                )
             };
             match r {
                 Ok((s, _)) => s,

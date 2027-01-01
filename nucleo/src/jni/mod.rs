@@ -13,7 +13,7 @@
 //!   El array de Kotlin lo pone a cero quien lo creó, en su `finally`
 //!   (`Nucleo.conSecreto` hace justo eso).
 //! - Las entradas de los formatos van en un archivo por carril de la parte 2, cada uno con su clase de Kotlin:
-//!   `formatos.rs`, `boveda.rs` y `pk.rs`. Aquí se quedan las de las primitivas (`NucleoNativo`) y lo común.
+//!   `formatos.rs`, `boveda.rs`, `pk.rs` y, desde la parte 3, `sesion.rs`. Aquí se quedan las de las primitivas (`NucleoNativo`) y lo común.
 
 use core::any::Any;
 use core::ffi::c_void;
@@ -43,6 +43,7 @@ use crate::secreto::Secreto;
 mod boveda;
 mod formatos;
 mod pk;
+mod sesion;
 
 /// La clase de `NucleoException`, guardada en `JNI_OnLoad` (con el cargador de
 /// clases de la app, que es el que ve `System.loadLibrary`).
@@ -564,7 +565,7 @@ mod prueba {
     //! (`NucleoPuenteTest`) y nunca están en la `.so` de *release*.
     use core::ffi::c_void;
     use jni::objects::{JByteArray, JCharArray, JClass};
-    use jni::sys::{jint, jlong};
+    use jni::sys::{jboolean, jint, jlong};
 
     use jni::{Env, EnvUnowned, NativeMethod, jni_str};
 
@@ -662,6 +663,27 @@ mod prueba {
             crate::prim::fallos::fallar_la(n);
             Ok(())
         });
+    }
+
+    /// Tarea 3.12: la sesión se bloquea justo antes de una reserva de este hilo ([`super::sesion::prueba::bloquear_en`]).
+    pub(super) extern "system" fn probar_bloquear_en_reserva<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+        id: jlong,
+        guardando: jboolean,
+        n: jint,
+    ) -> jint {
+        entrada(&mut env, |_| {
+            super::sesion::prueba::bloquear_en(id, guardando, n)
+        })
+    }
+
+    /// Tarea 3.12: lo que no se ha puesto a cero en el último array que se ha retirado en este hilo; -1, ninguno.
+    pub(super) extern "system" fn probar_sin_borrar<'local>(
+        mut env: EnvUnowned<'local>,
+        _: JClass<'local>,
+    ) -> jlong {
+        entrada(&mut env, |_| Ok(super::sesion::prueba::quedan()))
     }
 
     /// Tarea 2.6 (B-3): los bytes que el asignador ha puesto a cero en este hilo. La diferencia entre dos llamadas es lo
@@ -889,9 +911,9 @@ mod prueba {
                 5 => {
                     let (monton, coste) = coste(&mut numero)?;
                     let (ahora, nueva, con) = (numero()?, numero()? != 0, numero()? != 0);
-                    let d = &mut detalle;
+                    let (d, b) = (&mut detalle, &mut buena);
                     importar_si(
-                        libre, archivo, &maestra, monton, coste, ahora, nueva, con, d,
+                        libre, archivo, &maestra, monton, coste, ahora, nueva, con, d, b,
                     )
                 }
                 6 => {
@@ -1076,7 +1098,8 @@ mod prueba {
     }
 
     /// Las entradas de prueba, que `registrar` añade solo con `test-rng`.
-    pub(super) fn metodos() -> [NativeMethod<'static>; 13] {
+    #[expect(clippy::too_many_lines, reason = "es la lista de los métodos")]
+    pub(super) fn metodos() -> [NativeMethod<'static>; 15] {
         [
             // SAFETY: (EnvUnowned, JClass, JByteArray) -> JByteArray, estático `([B)[B`.
             unsafe {
@@ -1148,6 +1171,22 @@ mod prueba {
                     jni_str!("probarReservaFalla"),
                     jni_str!("(I)V"),
                     probar_reserva_falla as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass, jlong, jboolean, jint) -> jint, estático `(JZI)I`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarBloquearEnReserva"),
+                    jni_str!("(JZI)I"),
+                    probar_bloquear_en_reserva as *mut c_void,
+                )
+            },
+            // SAFETY: (EnvUnowned, JClass) -> jlong, estático `()J`.
+            unsafe {
+                NativeMethod::from_raw_parts(
+                    jni_str!("probarSinBorrar"),
+                    jni_str!("()J"),
+                    probar_sin_borrar as *mut c_void,
                 )
             },
             // SAFETY: (EnvUnowned, JClass) -> jlong, estático `()J`.
@@ -1310,6 +1349,10 @@ fn registrar_carriles(env: &mut Env<'_>) -> Result<(), Codigo> {
             boveda::metodos_boveda(),
         ),
         (jni_str!("app/seguridad/nucleo/NucleoPk"), pk::metodos_pk()),
+        (
+            jni_str!("app/seguridad/nucleo/NucleoSesion"),
+            sesion::metodos_sesion(),
+        ),
     ];
     for (nombre, metodos) in carriles {
         let clase = env.find_class(nombre)?;

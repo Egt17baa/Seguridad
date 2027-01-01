@@ -11,7 +11,7 @@ use super::modelo::{
     Adjunto, Campo, Carpeta, ContrasenaAntigua, DatosRef, Entrada, Ficha, Filtro, FormatoNotas,
     Orden, Organizacion, Totp, Version, Vista,
 };
-use super::texto::{Texto, caracteres};
+use super::texto::Texto;
 use crate::error::Codigo;
 use crate::formato::base64::{escribir_con_relleno, largo_con_relleno};
 use crate::formato::sobre::{Campos, SITIO};
@@ -21,15 +21,27 @@ use crate::prim::reservar;
 ///
 /// Un índice de `orden` sin entrada es [`Codigo::Interno`].
 pub(crate) fn escribir_datos(d: &DatosRef<'_>) -> Result<Zeroizing<Vec<u8>>, Codigo> {
-    let mut medida = Medida(0);
-    datos(&mut medida, d)?;
     let mut v = Zeroizing::new(Vec::new());
-    reservar(
-        &mut v,
-        medida.0.checked_add(SITIO).ok_or(Codigo::SinMemoria)?,
-    )?;
+    let largo = medir_datos(d)?;
+    reservar(&mut v, largo.checked_add(SITIO).ok_or(Codigo::SinMemoria)?)?;
     datos(&mut Escrito(&mut v), d)?;
-    if v.len() == medida.0 {
+    del_todo(v, largo)
+}
+
+/// Como [`escribir_datos`], para la lista temporal de Kotlin, y nunca para un archivo: un sustituto suelto va escapado (`\ud83d`) y no
+/// cambiado por un `?`. No deja sitio para sellarlo.
+pub(crate) fn escribir_datos_para_kotlin(d: &DatosRef<'_>) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+    let mut medida = ConSueltos(Medida(0));
+    datos(&mut medida, d)?;
+    let largo = medida.0.0;
+    let mut v = Zeroizing::new(Vec::new());
+    reservar(&mut v, largo)?;
+    datos(&mut ConSueltos(Escrito(&mut v)), d)?;
+    del_todo(v, largo)
+}
+
+fn del_todo(v: Zeroizing<Vec<u8>>, largo: usize) -> Result<Zeroizing<Vec<u8>>, Codigo> {
+    if v.len() == largo {
         Ok(v)
     } else {
         Err(Codigo::Interno)
@@ -150,7 +162,39 @@ trait Salida {
 
     /// Los `bytes`, en Base64 con relleno.
     fn pon_base64(&mut self, bytes: &[u8]) -> Result<(), Codigo>;
+
+    /// Un sustituto suelto. Un `?`, como lo que escribe Java al pasar a UTF-8.
+    fn pon_suelto(&mut self, _: u16) -> Result<(), Codigo> {
+        self.pon(b"?")
+    }
 }
+
+/// Otra salida, con los sustitutos sueltos escapados.
+struct ConSueltos<S>(S);
+
+impl<S: Salida> Salida for ConSueltos<S> {
+    fn pon(&mut self, bytes: &[u8]) -> Result<(), Codigo> {
+        self.0.pon(bytes)
+    }
+
+    fn pon_base64(&mut self, bytes: &[u8]) -> Result<(), Codigo> {
+        self.0.pon_base64(bytes)
+    }
+
+    fn pon_suelto(&mut self, unidad: u16) -> Result<(), Codigo> {
+        let [a, b] = unidad.to_be_bytes().map(usize::from);
+        self.pon(&[
+            b'\\',
+            b'u',
+            HEX[a >> 4],
+            HEX[a & 15],
+            HEX[b >> 4],
+            HEX[b & 15],
+        ])
+    }
+}
+
+const HEX: &[u8; 16] = b"0123456789abcdef";
 
 /// Solo cuenta.
 struct Medida(usize);
@@ -219,7 +263,7 @@ impl<'a, S: Salida> Objeto<'a, S> {
     /// Un texto que ya está en UTF-8.
     fn utf8(&mut self, nombre: &str, t: &[u8]) -> Result<(), Codigo> {
         let t = core::str::from_utf8(t).map_err(|_| Codigo::Interno)?;
-        cadena(self.campo(nombre)?, t.chars())
+        cadena(self.campo(nombre)?, t.chars().map(Ok))
     }
 
     /// Un texto que por defecto está vacío.
@@ -296,13 +340,21 @@ fn entre_comillas<S: Salida>(s: &mut S, nombre: &str) -> Result<(), Codigo> {
 }
 
 fn texto<S: Salida>(s: &mut S, t: &Texto) -> Result<(), Codigo> {
-    cadena(s, caracteres(t.unidades()))
+    let letras = char::decode_utf16(t.unidades());
+    cadena(s, letras.map(|c| c.map_err(|e| e.unpaired_surrogate())))
 }
 
-fn cadena<S: Salida>(s: &mut S, t: impl Iterator<Item = char>) -> Result<(), Codigo> {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
+/// Un texto entre comillas: sus caracteres, o la unidad de cada sustituto suelto.
+fn cadena<S: Salida>(s: &mut S, t: impl Iterator<Item = Result<char, u16>>) -> Result<(), Codigo> {
     s.pon(b"\"")?;
     for c in t {
+        let c = match c {
+            Ok(c) => c,
+            Err(suelto) => {
+                s.pon_suelto(suelto)?;
+                continue;
+            }
+        };
         match c {
             '"' => s.pon(b"\\\"")?,
             '\\' => s.pon(b"\\\\")?,
@@ -509,7 +561,7 @@ fn filtro<S: Salida>(s: &mut S, f: &Filtro) -> Result<(), Codigo> {
 
 #[cfg(test)]
 mod tests {
-    use super::escribir_datos;
+    use super::{escribir_datos, escribir_datos_para_kotlin};
     use crate::asignador::pruebas::borrados;
     use crate::boveda::json_leer::leer_datos;
     use crate::boveda::modelo::{Datos, Ficha, Hueco, Tipo};
@@ -553,6 +605,26 @@ mod tests {
             "{\"name\":\"\u{10000}??a\"}"
         );
         assert_eq!(con_nombre(&[0xD800]), r#"{"name":"?"}"#);
+    }
+
+    /// Para Kotlin, lo mismo salvo los sustitutos sueltos, que al leerlo otra vez son los mismos.
+    #[test]
+    fn para_kotlin_los_sueltos_van_escapados() {
+        let unidades = [0xD800, 0xDC00, 0xDC00, 0xD83D, 0x61, 0x22, 0x1F, 0xDFFF];
+        let mut d = leer("{}");
+        d.organizacion.nombre = Texto::de(unidades.into_iter()).expect("cabe");
+        let json = escribir_datos_para_kotlin(&d.prestados()).expect("se escribe");
+        let esperado = "{\"name\":\"\u{10000}\\udc00\\ud83da\\\"\\u001f\\udfff\"}";
+        assert_eq!(core::str::from_utf8(&json), Ok(esperado));
+        let otra = leer_datos(&json, 4).expect("se lee");
+        assert!(otra.organizacion.nombre.unidades().eq(unidades));
+        // Sin ninguno suelto, los mismos bytes que en el archivo.
+        d.organizacion.nombre = Texto::de("añ€\u{1F511}\"\n".encode_utf16()).expect("cabe");
+        let (a, b) = (d.prestados(), d.prestados());
+        assert_eq!(
+            **escribir_datos_para_kotlin(&a).expect("se escribe"),
+            **escribir_datos(&b).expect("se escribe")
+        );
     }
 
     /// El orden es el de `orden`, no el del almacén, y un índice que no lleva a ninguna entrada no se escribe callando.

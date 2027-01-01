@@ -660,7 +660,9 @@ fn medir_bloqueo_sin_abrir(archivo: &[u8]) {
             t.bloquear(id, true);
             let max = u64::MAX;
             let s = if importa {
-                let r = t.importar(id, archivo, &MAESTRA, max, NORMAL, 9, true, true, &mut 0);
+                let r = t.importar(
+                    id, archivo, &MAESTRA, max, NORMAL, 9, true, true, &mut 0, &mut false,
+                );
                 r.expect("se importa").0
             } else {
                 let nombre = Texto::de(core::iter::empty()).expect("cabe");

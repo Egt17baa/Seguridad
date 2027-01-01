@@ -33,6 +33,16 @@ pub(crate) mod fallos {
     thread_local! {
         /// Cuántas reservas faltan para la que falla (contándola); 0 es ninguna.
         static CUENTA_ATRAS: Cell<u32> = const { Cell::new(0) };
+        /// Cuántas faltan para la que, antes de hacerse, corre una función; 0 es ninguna.
+        static AL_RESERVAR: Cell<(u32, fn())> = const { Cell::new((0, nada)) };
+    }
+
+    fn nada() {}
+
+    /// Antes de la reserva número `n` de este hilo, contando desde la siguiente, corre `f`, que no reserva; 0 lo apaga. Da las que le
+    /// faltaban a la de antes: 0 si ya corrió, o si no había.
+    pub(crate) fn al_reservar(n: u32, f: fn()) -> u32 {
+        AL_RESERVAR.replace((n, f)).0
     }
 
     /// La reserva número `n` de este hilo, contando desde la siguiente, falla; las anteriores y las posteriores salen
@@ -44,6 +54,12 @@ pub(crate) mod fallos {
 
     /// Si la reserva que se va a hacer es la que debe fallar; avanza la cuenta atrás.
     pub(crate) fn toca_fallar() -> bool {
+        if let (n @ 1.., f) = AL_RESERVAR.get() {
+            AL_RESERVAR.set((n - 1, f));
+            if n == 1 {
+                f();
+            }
+        }
         match CUENTA_ATRAS.get() {
             0 => false,
             1 => {

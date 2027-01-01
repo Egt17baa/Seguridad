@@ -130,7 +130,7 @@ impl Sobre {
         }
     }
 
-    fn copiar(&self) -> Result<Self, Codigo> {
+    pub(super) fn copiar(&self) -> Result<Self, Codigo> {
         Ok(Self {
             kdf: self.kdf,
             sal_texto: copiar(&self.sal_texto, |b| Ok(*b))?,
