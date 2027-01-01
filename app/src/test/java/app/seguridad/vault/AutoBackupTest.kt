@@ -2794,6 +2794,154 @@ class AutoBackupTest {
             assertEquals(que, listOf(importada), request.importCopies)
             assertNull(que, results.last().error)
             assertEquals(que, a6, results.last().replaced)
+            assertEquals("$que: a listed one is not told as unlisted", 0, results.last().unlistedLeft)
+        }
+    }
+
+    /** R92: a provider that keeps the ids and shows every file with the name of before the rename. */
+    private val conNombresDeAntes = { l: List<BackupEntry> -> l.map { if (it.name.endsWith(".tmp")) it else BackupEntry(it.id, it.name + ".tmp") } }
+
+    /** An A6 request for the copies listed now, saved with the vault locked and done by the copy of the next unlock. */
+    private suspend fun TestScope.a6AlDesbloquear(s: VaultStore, a: AutoBackup) {
+        s.lock()
+        runCurrent()
+        a.replaceOldCopies()
+        assertTrue(replaceFlag)
+        clock += 60_000
+        s.unlock(master.toCharArray())
+        esperaLasListas()
+    }
+
+    /**
+     * R92: if the folder shows the copy just written with a temporary name, the names of that list say nothing: whole copies
+     * on no list (of the vault before an import, or of another vault) are not deleted as temporary ones. A6 ends and says how many.
+     */
+    @Test fun siLaNuevaSaleConNombreTemporalNoSeBorraNingunTemporal() = runTest {
+        for ((importada, compartida) in listOf(true to false, true to true, false to true)) {
+            val que = if (importada) "after an import, shared: $compartida" else "another vault's, days old"
+            limpia()
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget().apply {
+                idsEstables = true
+                alListar = conNombresDeAntes
+            }
+            val a = auto(s, target, shared = compartida)
+            val ajenas = if (importada) {
+                val export = s.exportText()!!
+                val own = threeCopies(s, target)
+                clock += 60_000
+                copies = emptyList() // As the settings do with an import: every list is forgotten.
+                s.importReplace(export, master.toCharArray())
+                own
+            } else {
+                setOf("seguridad-auto-20261020-100000.sgbak", "seguridad-antes-de-importar-20261021-100000.sgbak").onEach { target.files[it] = byteArrayOf(1) }
+            }
+            s.upsert(note("x"))
+            settle()
+            esperaLasListas()
+            assertEquals("$que: nothing asked to be deleted", emptyList<String>(), target.pedidos)
+            assertTrue(que, results.all { it.error == null })
+            assertEquals("$que: only the new ones are listed", target.files.size - ajenas.size, copies.size)
+            val destinos = copies
+            assertTrue(que, destinos.isNotEmpty())
+            a6AlDesbloquear(s, a)
+            assertEquals("$que: only its targets", destinos, target.pedidos)
+            assertEquals(que, ajenas + nombreDeAhora(), target.files.keys.toSet())
+            assertEquals(que, clock, results.last().writtenAt)
+            assertNull(que, results.last().error)
+            assertTrue("$que: it ends", results.last().replaced)
+            assertEquals("$que: the others are told", ajenas.size, results.last().unlistedLeft)
+            assertFalse(que, replaceFlag)
+        }
+    }
+
+    /** The name of a copy made at [clock]. */
+    private fun nombreDeAhora() =
+        "seguridad-auto-" + java.time.format.DateTimeFormatter.ofPattern("uuuuMMdd-HHmmss").format(java.time.Instant.ofEpochMilli(clock).atZone(ZoneOffset.UTC)) + ".sgbak"
+
+    /** R92: an A6 that ends with names of before asks for no copy more: the ones made after the change are not pushed out. */
+    @Test fun conNombresViejosA6NoRepiteCopias() = runTest {
+        val s = opened()
+        val target = MemoryTarget().apply {
+            idsEstables = true
+            alListar = conNombresDeAntes
+        }
+        val a = auto(s, target, keep = { 5 })
+        threeCopies(s, target)
+        target.files["seguridad-auto-20261020-100000.sgbak"] = byteArrayOf(1)
+        a6AlDesbloquear(s, a)
+        val escritas = target.writes
+        val quedan = target.files.keys.toSet()
+        assertEquals(setOf("seguridad-auto-20261020-100000.sgbak", nueva), quedan)
+        repeat(6) { i ->
+            s.lock()
+            runCurrent()
+            clock += 60_000
+            s.unlock(master.toCharArray())
+            settle()
+            esperaLasListas()
+            assertEquals("unlock $i", escritas, target.writes)
+        }
+        assertEquals(quedan, target.files.keys.toSet())
+    }
+
+    /** R92: whatever names the folder shows, a target still there keeps the request. */
+    @Test fun unDestinoSinBorrarDejaA6PendienteAunqueLosNombresNoValgan() = runTest {
+        val s = opened()
+        val target = MemoryTarget().apply {
+            idsEstables = true
+            alListar = conNombresDeAntes
+        }
+        val a = auto(s, target)
+        val own = threeCopies(s, target).sorted()
+        val destinos = copies
+        target.undeletable = { it == own.first() }
+        a6AlDesbloquear(s, a)
+        assertEquals("reached", destinos, target.pedidos)
+        assertEquals(setOf(own.first(), nueva), target.files.keys.toSet())
+        assertEquals(AUTO_BACKUP_OLD_NOT_DELETED, results.last().error)
+        assertFalse(results.last().replaced)
+        assertTrue(replaceFlag)
+        assertEquals(destinos.take(1), request.replaceTargets)
+    }
+
+    /**
+     * R92: names of before in only one of the two lists of an A6 are enough: it ends and the leftover counts as a copy on no
+     * list. With the names right again, the next copy deletes it.
+     */
+    @Test fun cuandoLosNombresVuelvenSeLimpianLosRestos() = runTest {
+        for (enLaPrimera in listOf(true, false)) {
+            val que = "names of before in the ${if (enLaPrimera) "first" else "second"} list"
+            limpia()
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget().apply { idsEstables = true }
+            val a = auto(s, target)
+            threeCopies(s, target)
+            val destinos = copies
+            val resto = "seguridad-auto-20200101-000000.sgbak.tmp"
+            target.files[resto] = byteArrayOf(1)
+            // With the names right in the first list it is tried: it has to be refused to be there still.
+            target.undeletable = { it == resto }
+            val deAntes = mutableListOf<Boolean>()
+            target.alListar = { l ->
+                deAntes += target.pedidos.isEmpty() == enLaPrimera
+                if (deAntes.last()) conNombresDeAntes(l) else l
+            }
+            a6AlDesbloquear(s, a)
+            assertEquals("$que: reached", listOf(enLaPrimera, !enLaPrimera), deAntes)
+            assertEquals("$que: tried only with the names right", destinos.size + if (enLaPrimera) 0 else 1, target.pedidos.size)
+            assertEquals(que, setOf(resto, nueva), target.files.keys.toSet())
+            assertNull(que, results.last().error)
+            assertTrue("$que: it ends", results.last().replaced)
+            assertEquals("$que: the leftover is told", 1, results.last().unlistedLeft)
+            assertFalse(que, replaceFlag)
+            target.alListar = null
+            target.undeletable = { false }
+            clock += 60_000
+            s.upsert(note("y"))
+            settle()
+            assertEquals(que, setOf(nueva, nombreDeAhora()), target.files.keys.toSet())
+            assertNull(que, results.last().error)
         }
     }
 

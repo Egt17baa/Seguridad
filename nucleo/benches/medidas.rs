@@ -8,7 +8,7 @@
 //! ```
 //!
 //! Secciones: `autoprueba` (R8-4), `argon2` (con AD-17), `cifrados` (los seis), `cascada` (por capas, R-14) y `memoria`
-//! (el pico de memoria nativa, AD-15 y R-11), `flujo` (V3 de la parte 2: un `.sgenc` por lotes) y `bloqueo` (tareas 3.11 y 3.11 bis: de
+//! (el pico de memoria nativa, AD-15 y R-11), `flujo` (V3 de la parte 2: un `.sgenc` por lotes) y `bloqueo` (tareas 3.11, 3.11 bis y 3.11 ter: de
 //! bloquear a la clave borrada y al fin de soltar, con una bóveda de 24 MiB; `bloqueo` de `Medidas.kt` es lo mismo en la 2.1.2).
 //!
 //! - Compila los mismos archivos de `src/` dentro de este binario (`#[path]`), con el perfil de *release* del APK: así
@@ -565,6 +565,10 @@ fn medianas<const N: usize>(mut f: impl FnMut() -> [f64; N]) -> [Medida; N] {
 ///
 /// Queda fuera el puente, que todavía no existe: al importar y al abrir, copiar el archivo de Java a Rust, y al entregar, crear el array
 /// de Java con lo sellado, con la clave aún viva. Son unos 32 MiB cada uno. Tampoco se escribe en el disco.
+///
+/// «Reemplazar los datos» da dos cifras (R92, L-3.11b). La primera recibe los datos ya leídos: cuenta compararlos con los que hay, soltar
+/// los que sobran, ajustar y sellar. «Con la lectura» cuenta además leer el JSON entero, que es lo que hará `reemplazarDatosTemporal`.
+/// Tampoco es la operación completa: falta que Kotlin escriba ese JSON y que se copie a Rust, unos 24 MiB.
 fn medir_bloqueo() {
     for (que, notas) in [("entradas de 60 KB", 60_000), ("entradas de 1 KB", 1_000)] {
         let json = boveda_de_24_mib(notas);
@@ -598,12 +602,17 @@ fn medir_bloqueo() {
             datos.almacen[7] = boveda::modelo::Hueco(Some(nueva_entrada()));
             Cambio::Reemplazar { datos, revision: 5 }
         };
-        for (nombre, cambio) in [("guardar una", una), ("reemplazar los datos", todos)] {
+        for (nombre, cambio, lectura) in [
+            ("guardar una", una, false),
+            ("reemplazar los datos", todos, false),
+            ("reemplazar los datos, con la lectura", todos, true),
+        ] {
             let [clave, fin] = medianas(|| {
                 let (t, id) = abierta();
-                let cambio = cambio(&json);
+                let ya = (!lectura).then(|| cambio(&json));
                 let empieza = Instant::now();
                 t.bloquear(id, true);
+                let cambio = ya.unwrap_or_else(|| cambio(&json));
                 let bytes = t.con_y_termina(id, |s| {
                     let n = s.preparar(cambio, 9, &mut 0)?.expect("cambia");
                     s.entregar(n)
@@ -632,35 +641,40 @@ fn medir_bloqueo() {
         });
         println!("  otra maestra: clave borrada, {}", clave.texto());
         println!("  otra maestra: fin de soltar, {}", fin.texto());
-        for importa in [false, true] {
-            let [clave, fin] = medianas(|| {
-                let t = Sesiones::nueva();
-                let id = t.reservar_numero().expect("hay sitio");
-                let empieza = Instant::now();
-                t.bloquear(id, true);
-                let max = u64::MAX;
-                let s = if importa {
-                    let r = t.importar(id, &archivo, &MAESTRA, max, NORMAL, 9, true, true, &mut 0);
-                    r.expect("se importa").0
-                } else {
-                    let nombre = Texto::de(core::iter::empty()).expect("cabe");
-                    crear(&MAESTRA, max, NORMAL, 9, nombre, &mut 0).expect("se crea")
-                };
-                t.meter(id, s).expect("entra");
-                black_box(t.con_y_termina(id, |s| s.entregar(1)).expect("se entrega"));
-                let clave = empieza.elapsed().as_secs_f64();
-                t.soltar(id);
-                [clave, empieza.elapsed().as_secs_f64()]
-            });
-            let nombre = if importa {
-                "importar"
-            } else {
-                "crear (vacía)"
-            };
-            println!("  {nombre}: clave borrada, {}", clave.texto());
-            println!("  {nombre}: fin de soltar, {}", fin.texto());
-        }
+        medir_bloqueo_sin_abrir(&archivo);
         medir_bloqueo_al_abrir(&archivo);
+    }
+}
+
+/// Lo mismo al importar una copia y al crear una bóveda, que empiezan sin ninguna abierta.
+fn medir_bloqueo_sin_abrir(archivo: &[u8]) {
+    for importa in [false, true] {
+        let [clave, fin] = medianas(|| {
+            let t = Sesiones::nueva();
+            let id = t.reservar_numero().expect("hay sitio");
+            let empieza = Instant::now();
+            t.bloquear(id, true);
+            let max = u64::MAX;
+            let s = if importa {
+                let r = t.importar(id, archivo, &MAESTRA, max, NORMAL, 9, true, true, &mut 0);
+                r.expect("se importa").0
+            } else {
+                let nombre = Texto::de(core::iter::empty()).expect("cabe");
+                crear(&MAESTRA, max, NORMAL, 9, nombre, &mut 0).expect("se crea")
+            };
+            t.meter(id, s).expect("entra");
+            black_box(t.con_y_termina(id, |s| s.entregar(1)).expect("se entrega"));
+            let clave = empieza.elapsed().as_secs_f64();
+            t.soltar(id);
+            [clave, empieza.elapsed().as_secs_f64()]
+        });
+        let nombre = if importa {
+            "importar"
+        } else {
+            "crear (vacía)"
+        };
+        println!("  {nombre}: clave borrada, {}", clave.texto());
+        println!("  {nombre}: fin de soltar, {}", fin.texto());
     }
 }
 

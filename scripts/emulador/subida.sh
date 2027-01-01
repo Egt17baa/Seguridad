@@ -269,6 +269,28 @@ teclado_a_la_vista() {
     estado="$(adb_ shell dumpsys input_method 2> /dev/null | tr -d '\r')" || return 1
     grep -Eq '(^|[[:space:]])mInputShown=true([[:space:]]|$)' <<< "$estado"
 }
+# quita_la_camara: on a phone with a camera in its screen (the pixel_6 that arrancar.sh asks for), Android 13 takes its height off that
+# of the apps, and uiautomator cuts at that height from the top: what is in the last 128 pixels above the navigation bar loses its text
+# or is not there at all (the tabs of Clavero, «Save» of the picker). Without the made-up camera, the two are the same. Only on Android 13.
+quita_la_camara() {
+    local puestas="" id alto=""
+    [ "$(adb_ shell getprop ro.build.version.release 2> /dev/null | tr -d '\r')" = 13 ] || return 0
+    for _ in 1 2 3 4 5; do
+        puestas="$(adb_ shell cmd overlay list 2> /dev/null | tr -d '\r' | sed -n 's/^\[x\] \(com[.]android[.]internal[.]emulation[.][a-z0-9_]*\)$/\1/p')" || puestas=""
+        while read -r id; do
+            if [ -n "$id" ]; then adb_ shell cmd overlay disable "$id" < /dev/null > /dev/null 2>&1 || true; fi
+        done <<< "$puestas"
+        sleep 6
+        puestas="$(adb_ shell cmd overlay list 2> /dev/null | tr -d '\r' | grep -F '[x] com.android.internal.emulation.')" || puestas=""
+        alto="$(adb_ shell dumpsys window displays 2> /dev/null | tr -d '\r' | sed -n 's/^.* app=[0-9]*x\([0-9]*\) .*$/\1/p' | sed -n 1p)" || alto=""
+        if [ -z "$puestas" ] && [ -n "$alto" ]; then
+            di "Android 13, sin cámara simulada: las apps tienen $alto píxeles de alto."
+            return 0
+        fi
+    done
+    aqui_falla "Android 13 no deja quitar la cámara simulada"
+}
+
 # apaga_teclados: seconds after starting, Android 13 turns its own on again if it was turned off too soon. So until a reading some
 # seconds later still has none, five times at most; if one stays, cierra_teclado closes it each time.
 apaga_teclados() {
