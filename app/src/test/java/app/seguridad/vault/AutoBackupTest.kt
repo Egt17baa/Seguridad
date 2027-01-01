@@ -2794,6 +2794,7 @@ class AutoBackupTest {
             assertEquals(que, listOf(importada), request.importCopies)
             assertNull(que, results.last().error)
             assertEquals(que, a6, results.last().replaced)
+            assertEquals("$que: a listed one is not told as unlisted", 0, results.last().unlistedLeft)
         }
     }
 

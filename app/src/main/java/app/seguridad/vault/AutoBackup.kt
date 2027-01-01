@@ -273,8 +273,9 @@ data class AutoBackupResult(
     val copies: List<String>? = null,
     /**
      * This copy replaced the old ones ([AutoBackup.replaceOldCopies]): written, and every target and every leftover
-     * temporary copy (which may be a complete one under the old password) deleted (CR-1, M3). Once recorded, the saved
-     * request is done. False when any was left ([error] then says so): the request stays.
+     * temporary copy (which may be a complete one under the old password) deleted (CR-1, M3), or, where the
+     * folder shows the names of before, counted in [unlistedLeft] (R92). Once recorded, the saved request is done. False
+     * when any was left ([error] then says so): the request stays.
      */
     val replaced: Boolean = false,
     /** Nothing was written: [AutoBackup.replaceOldCopies] was asked while the vault was locked, to be done after the next unlock. */
@@ -294,8 +295,8 @@ data class AutoBackupResult(
      */
     val generation: Long? = null,
     /**
-     * After [replaced]: the files left in the folder with exactly a copy's name that are not on the list (made before
-     * 1.2.1, before choosing another folder and coming back, by another vault, or by someone else). Never deleted, only
+     * After [replaced]: the files left in the folder with exactly a copy's name (R92: or with its temporary one, where the
+     * folder shows the new copy so) that are not on the list (made before 1.2.1, before choosing another folder and coming back, by another vault, or by someone else). Never deleted, only
      * counted, so the text does not claim more than was done (COPIAS-2).
      */
     val unlistedLeft: Int = 0,
@@ -376,8 +377,8 @@ sealed interface CopyResult {
  * [onResult] ([AutoBackupResult.replaceRequested]) to be saved with the ids listed at that moment, its targets (M4); the
  * first copy of that target after the next unlock, even after a restart, whatever its calendar, deletes them. The request
  * is done in a target ([AutoBackupResult.replaced], which clears it there) only when every target and every leftover
- * temporary copy is gone (CR-1, M3), and the target then saves its result for the request ([BackupTargetSettings.replaceDone],
- * with the request's id, round 4). What is told comes from [a6Summary] and [a6Text] only, kept in [replaceOutcome] until the
+ * temporary copy is gone (CR-1, M3) or, R92, counted as unlisted, and the target then saves its result for the
+ * request ([BackupTargetSettings.replaceDone], with the request's id, round 4). What is told comes from [a6Summary] and [a6Text] only, kept in [replaceOutcome] until the
  * user has been told ([replaceOutcomeShown]); each different failure is told once per request (M2).
  *
  * Nothing here can close the app or touch the vault: every outcome goes to [onResult], failures as a fixed Spanish
@@ -1048,8 +1049,8 @@ class AutoBackup(
                     val done = rotation.replaceDone && stillAsked
                     val error = if (replaceAll && rotation.error == null && !stillAsked) AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY else rotation.error
                     // CR-1: «replaced» (which clears the saved request) only when every target and every leftover temporary
-                    // copy went. Otherwise the request stays with the targets left, and the next copy (after a change, or
-                    // the next unlock) tries again.
+                    // copy went, or was counted as unlisted (R92). Otherwise the request stays with the targets
+                    // left, and the next copy (after a change, or the next unlock) tries again.
                     AutoBackupResult(
                         uri, at, error, rotation.mine, replaced = replaceAll && done,
                         generation = generation, unlistedLeft = rotation.unlistedLeft,
@@ -1275,7 +1276,8 @@ class AutoBackup(
 
     /**
      * What [rotate] did: [mine] null when the vault was replaced meanwhile (it stopped deleting). For a replacement,
-     * [targetsLeft] the targets still in the folder and [replaceDone] whether every target and leftover temporary copy went.
+     * [targetsLeft] the targets still in the folder and [replaceDone] whether every target and leftover temporary copy went,
+     * or these were counted as unlisted (R92).
      */
     private class Rotation(
         val error: String?,
