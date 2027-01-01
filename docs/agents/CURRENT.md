@@ -11,15 +11,12 @@ Actualizado el 31-12-2026. Es el punto de entrada para retomar el trabajo, no el
 
 ## La parte 3: la bóveda abierta, en Rust
 
-Unidas y subidas: 3.1, 3.4, 3.5, 3.7, 3.8 y 3.9. En la pausa del 27-12-2026 quedaron así, cada una con su copia en GitHub:
+Unidas y subidas: de la 3.1 a la 3.5, la 3.3 bis y de la 3.7 a la 3.11. En marcha o a medias:
 
 | Tarea | Árbol y rama aquí | Copia | Qué falta |
 |---|---|---|---|
-| 3.2 (sin memoria, un texto y no un cierre) | `local/parte-3-k` (`6510853c`) | `pausa/3.2` | Cerrada y revisada. Unida en la línea principal |
-| 3.3 (qué se sabe cuando falla el núcleo) | `clavero-parte-3`, `local/parte-3-k33` | no | Cerrada y revisada (R89). Unida en la línea principal. La 3.3 bis, hecha en `local/parte-3-k33bis`, revisada y arreglada (R91); falta su batería |
-| 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` (`9bb8794f`, y cuatro archivos) | `pausa/3.6` | Las cuatro copias en Android 16, la rota con tres adjuntos, el paso 2 bis y las medidas; luego 3.6 bis (R82, R83, R85) |
-| 3.10 (límites, historial y papelera) | `local/parte-3-r` (`0c7babb4`) | `pausa/3.10` | Acabada y revisada, con R87. Unida en la línea principal |
-| 3.11 (la sesión) | `clavero-parte-3r`, `local/parte-3-s` | no | Hecha, revisada y comprobada ejecutando (R90). En `local/bloque-4`, con las pruebas en marcha; luego la 3.11 bis |
+| 3.6 (copias reales de las 2.x) | `clavero-parte-3b`, `local/parte-3-b` (`9bb8794f`, y cuatro archivos) | `pausa/3.6` | En marcha: las cuatro copias en Android 16, la rota con tres adjuntos, el paso 2 bis y las medidas; luego 3.6 bis (R82, R83, R85) |
+| 3.11 bis (el Base64 de la bóveda, más deprisa; R90) | `clavero-parte-3`, `local/parte-3-s11b` | no | En marcha. Tras ella, la 3.12 y la 3.13, solas |
 
 El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`: tras la 3.13, la puerta 1, la 3.13 bis y de la 3.14 a la 3.26. La 3.12 y la 3.13 van solas, y las que tocan `VaultStore.kt`, nunca a la vez.
 
@@ -47,7 +44,7 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 ## Cómo se trabaja en la 3.0
 
 - Nada se une sin `./gradlew -p jvm-check test` entero en verde sobre el árbol unido (R42-5) y, si toca Rust, las comprobaciones de `nucleo-rust.md`.
-- La CI se lanza a mano y cada número se apunta en el registro (la última, #221).
+- La CI se lanza a mano y cada número se apunta en el registro (la última, #222, en verde).
 - Un arreglo urgente sale de la etiqueta `v2.1.3`; ese nombre no admite otra *release*. Si `main` lo recibe, se fusiona `main` en la rama el mismo día.
 - «Pendientes para la parte …», del plan general, es puerta del cierre de cada parte.
 - Los hashes de documentos anteriores al 10-11-2026 son del historial previo a la reescritura.
@@ -56,9 +53,9 @@ El orden completo está en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-
 
 ## Siguientes pasos
 
-1. Mirar la CI #221.
-2. Unir la 3.11: revisión de los tests añadidos y batería entera en `local/bloque-4`.
-3. Acabar la 3.3 y hacer la 3.3 bis; acabar la 3.6 y la 3.6 bis.
+1. La CI #222 (la 3.3 bis y la 3.11), entera en verde.
+2. Acabar la 3.11 bis y su revisión; medirla con la máquina tranquila y en `medidas-arm64`.
+3. Acabar la 3.6 y la 3.6 bis, con `listaAMedias` y la rotación del caso D (R91).
 
 ## Dónde está cada cosa
 
