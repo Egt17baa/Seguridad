@@ -139,7 +139,7 @@ private fun medirLoQueDice(muestras: Int, hacer: () -> Double): Medida {
 }
 
 /** What failed of the oracle, to say it again at the end. */
-private val fallosDelOraculo = mutableListOf<String>()
+internal val fallosDelOraculo = mutableListOf<String>()
 
 private class FalloDelOraculo(val causa: Exception) : Exception(causa)
 
@@ -291,6 +291,21 @@ private val PASOS = listOf("abrir", "guardar", "ordenar, con el índice de la pr
 /** What somebody would type: a whole word, a beginning, two words, one with a typo and one that is not there. */
 private val BUSQUEDAS = listOf("correo", "ban", "tienda 42", "ejenplo", "zzzz")
 
+internal const val NO_CABE = "no cabe"
+internal const val SIN_MEDIR = "sin medir"
+
+/**
+ * What to write in place of the figures of [cual], whose process ended with [error]: it does not fit, or its fault, which is kept and told again at
+ * the end. Only the oracle's: one of the core that is not the heap ends the measurements in red, as in [comparar].
+ */
+internal fun sinMedir(cual: String, donde: String, error: String): String {
+    if (faltaMonton(error)) return NO_CABE
+    check(cual == "v2.1.2") { "$donde, $cual: $error" }
+    fallosDelOraculo += "$donde: $error"
+    println("  FALLO DEL ORÁCULO, SIN MEDIR: ${fallosDelOraculo.last()}")
+    return SIN_MEDIR
+}
+
 private fun entradaInventada(i: Int) = VaultEntry(
     "$i", EntryType.LOGIN, "${listOf("Correo", "Banco", "Tienda", "Foro", "Árbol", "ñandú", "Única", "Éxito")[i % 8]} de ejemplo ${i * 7919 % 10_007}", username = "usuaria$i@example.org",
     password = "clave-inventada-$i", url = "https://www.sitio$i.example/entrar", notes = "nota inventada ".repeat(3), tags = listOf("etiqueta ${i % 20}"), createdAt = 1, updatedAt = 1L + i,
@@ -319,12 +334,11 @@ private fun boveda3(tamanos: List<Pair<String, () -> List<VaultEntry>>> = TAMANO
             File(carpeta, "dek").writeBytes(nueva.dek)
             println("\n### $que (${f("%.1f", texto.length / 1e6)} MB en el disco)")
             val cuales = listOf("v2.1.2", "nucleo")
-            // The ones that do not fit in 256 MiB, and the error of the process: they are not measured, and the other one is.
+            // The ones without figures, because they do not fit in 256 MiB or the oracle fails, and what is written instead: the other one is measured.
             val noCabe = mutableMapOf<String, String>()
             fun conLaReferencia(cual: String, modo: String): String? = hijo(256, "hijo-boveda3", cual, carpeta.path, modo)?.trim() ?: run {
-                check(faltaMonton(errorDelHijo)) { "$que, $cual, $modo: $errorDelHijo" }
-                println("$cual, $modo: NO CABE en 256 MiB ($errorDelHijo)")
-                noCabe[cual] = errorDelHijo
+                noCabe[cual] = sinMedir(cual, "$que, $modo", errorDelHijo)
+                if (noCabe[cual] == NO_CABE) println("$cual, $modo: NO CABE en 256 MiB ($errorDelHijo)")
                 null
             }
             // By turns, so what the machine does in those minutes falls on both.
@@ -336,9 +350,9 @@ private fun boveda3(tamanos: List<Pair<String, () -> List<VaultEntry>>> = TAMANO
                 (if (una[0] <= 0.02) frias else sucias).getValue(cual) += una.drop(1)
             }
             fun mediana(ms: List<Double>) = ms.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
-            fun di(ms: List<Double>?) = ms?.sorted()?.let { f("%.2f ms (%.2f a %.2f; p95 %.2f; n = %d)", mediana(it), it.first(), it.last(), it[(it.size * 95 + 99) / 100 - 1], it.size) } ?: "no cabe"
+            fun di(cual: String, ms: List<Double>?) = ms?.sorted()?.let { f("%.2f ms (%.2f a %.2f; p95 %.2f; n = %d)", mediana(it), it.first(), it.last(), it[(it.size * 95 + 99) / 100 - 1], it.size) } ?: noCabe[cual]
             fun fila(paso: String, viejo: List<Double>?, nuevo: List<Double>?, ruido: Boolean) = println(
-                "$paso | v2.1.2: ${di(viejo)} | hoy: ${di(nuevo)} | hoy / v2.1.2: ${if (viejo == null || nuevo == null) "sin comparar" else f("%.2f", mediana(nuevo) / mediana(viejo))}${if (ruido) " CON RUIDO" else ""}",
+                "$paso | v2.1.2: ${di("v2.1.2", viejo)} | hoy: ${di("nucleo", nuevo)} | hoy / v2.1.2: ${if (viejo == null || nuevo == null) "sin comparar" else f("%.2f", mediana(nuevo) / mediana(viejo))}${if (ruido) " CON RUIDO" else ""}",
             )
             val conRuido = cuales.any { it !in noCabe && frias.getValue(it).size < MUESTRAS_DE_BOVEDA3 }
             val enFrio = cuales.associateWith { c -> if (c in noCabe) null else frias.getValue(c).let { if (it.size < MUESTRAS_DE_BOVEDA3) it + sucias.getValue(c) else it } }
@@ -349,22 +363,24 @@ private fun boveda3(tamanos: List<Pair<String, () -> List<VaultEntry>>> = TAMANO
                 fila("en caliente, $paso", viejo?.drop(1), nuevo?.drop(1), (viejo?.get(0) ?: 0.0) + (nuevo?.get(0) ?: 0.0) > 0)
             }
             for ((i, m) in listOf("el pico del montón de Java, con su basura", "la memoria residente máxima, Java y nativa").withIndex()) {
-                val (viejo, nuevo) = cuales.map { c -> enFrio[c]?.map { it[PASOS.size + i] }?.sorted()?.let { f("%.1f MiB (%.1f a %.1f)", mediana(it), it.first(), it.last()) } ?: "no cabe" }
+                val (viejo, nuevo) = cuales.map { c -> enFrio[c]?.map { it[PASOS.size + i] }?.sorted()?.let { f("%.1f MiB (%.1f a %.1f)", mediana(it), it.first(), it.last()) } ?: noCabe[c] }
                 println("en frío, todo seguido, $m | v2.1.2: $viejo | hoy: $nuevo")
             }
             // The smallest heap with which it ends, and why the one just below does not: above 256 MiB too, up to 4 GiB.
-            for (cual in cuales) {
-                fun cabe(mib: Int) = (hijo(mib, "hijo-boveda3", cual, carpeta.path, "frio") != null).also { if (!it) check(faltaMonton(errorDelHijo)) { "$que, $cual, $mib MiB: $errorDelHijo" } }
+            buscar@ for (cual in cuales) {
+                var falla = false
+                fun cabe(mib: Int) = (hijo(mib, "hijo-boveda3", cual, carpeta.path, "frio") != null).also { if (!it) falla = sinMedir(cual, "$que, $mib MiB", errorDelHijo) == SIN_MEDIR }
                 var no = 1
                 var si = 256
                 var porQue = ""
                 while (!cabe(si)) {
+                    if (falla) continue@buscar
                     porQue = errorDelHijo
                     no = si
                     si *= 2
                     check(si <= 4096) { "$que, $cual: it does not fit in 4 GiB: $porQue" }
                 }
-                while (si - no > 1) ((si + no) / 2).let { if (cabe(it)) si = it else { no = it; porQue = errorDelHijo } }
+                while (si - no > 1) ((si + no) / 2).let { if (cabe(it)) si = it else { if (falla) continue@buscar; no = it; porQue = errorDelHijo } }
                 println("montón mínimo para todo seguido | ${if (cual == "nucleo") "hoy" else cual}: $si MiB | con $no: ${porQue.ifEmpty { "sin probar" }}")
             }
         }
@@ -416,10 +432,12 @@ private class BovedaDeLa212(private val texto: String, private val dek: ByteArra
 
 /**
  * Cold: one line, the share of the time without a processor, the milliseconds of each step, the most Java heap used and the most resident
- * memory, in MiB. Hot: a line for each step, 1 if there were too few clean samples or 0, and the milliseconds of each sample.
+ * memory, in MiB. Hot, with the JVM's AES compiled first in both: a line for each step, 1 if there were too few clean samples or 0, and the milliseconds of each sample.
  */
 private fun hijoBoveda3(cual: String, carpeta: String, modo: String) {
-    check(Nucleo.cargar())
+    // The 2.1.2 does not carry the core: its memory and its times are without it. Today's process loads it before the clock starts, as the app does
+    // on starting; the section «carga» says what that takes.
+    if (cual != "v2.1.2") check(Nucleo.cargar())
     val texto = File(carpeta, "vault").readText()
     val dek = File(carpeta, "dek").readBytes()
     val pasos = if (cual == "v2.1.2") BovedaDeLa212(texto, dek).pasos else BovedaDeHoy(texto, dek).pasos
@@ -431,6 +449,7 @@ private fun hijoBoveda3(cual: String, carpeta: String, modo: String) {
         throw e
     }
     if (modo == "caliente") {
+        calentarElAesDeLaJvm()
         pasos.indices.forEach(::haz)
         for (paso in pasos) medir(MUESTRAS_DE_BOVEDA3, paso).let { m -> println((listOf(if (m.conRuido) 1 else 0) + m.segundos.map { it * 1e3 }).joinToString(" ")) }
         return

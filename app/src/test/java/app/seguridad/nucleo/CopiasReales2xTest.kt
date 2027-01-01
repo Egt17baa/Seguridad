@@ -47,6 +47,9 @@ class CopiasReales2xTest {
     private val rotas = mapOf("apk-2.0.0-android13.sgbak" to 1, "apk-2.1.2-android13.sgbak" to 3)
     private val adjunto = (5083..5999).joinToString("\n", postfix = "\n")
 
+    /** The three of the note of the last one, as the script makes them: each with its own text. */
+    private val adjuntos = mapOf("Adjunto-inventado.txt" to adjunto) + (2..3).associate { n -> "Adjunto-inventado-$n.txt" to (n * 10_000..n * 10_000 + 900).joinToString("\n", postfix = "\n") }
+
     private fun recurso(nombre: String) = javaClass.getResourceAsStream("/seguridad/$nombre")!!.use { it.readBytes() }
 
     @Test
@@ -122,7 +125,7 @@ class CopiasReales2xTest {
 
     /**
      * R81: made on Android 13, where the 2.x broke the first file of each copy. Reading or checking it says it is damaged, and what is
-     * lost is only that file: the vault and the other files are whole, by the central directory.
+     * lost is only that file: the marker, the vault and the other files are whole, by the central directory. Importing it leaves nothing behind.
      */
     @Test
     fun laRotaDeAndroid13() = runTest {
@@ -133,18 +136,28 @@ class CopiasReales2xTest {
             val comprueba = runCatching { checkBackup(copia.inputStream(), MAESTRA.toCharArray(), tmp.newFolder(), Dispatchers.Unconfined, Dispatchers.Unconfined) }
             assertEquals(v, BACKUP_DAMAGED, (comprueba.exceptionOrNull() as CryptoFailure).message)
 
+            val carpeta = tmp.newFolder()
+            val tienda = VaultStore(File(carpeta, "vault.bin"), Dispatchers.Unconfined, Dispatchers.Unconfined, kdf = { KdfParams(1024, 1, 1) }, elapsed = { 1_000L })
+            tienda.load()
+            val importa = runCatching { tienda.importReplace(copia.inputStream(), MAESTRA.toCharArray()) }
+            assertEquals(v, BACKUP_DAMAGED, (importa.exceptionOrNull() as CryptoFailure).message)
+            assertEquals(v, VaultState.NoVault, tienda.state.value)
+            assertEquals(v, emptyList<String>(), carpeta.walk().filter { it.isFile }.map { it.name }.toList())
+            assertEquals("$v: the folder of the import", emptyList<String>(), carpeta.list()!!.filter { it.startsWith("import-") })
+
             ZipFile(tmp.newFile().apply { writeBytes(copia) }).use { zip ->
                 val dentro = zip.entries().toList().map { it.name }
                 val file = VaultCrypto.decodeFile(zip.getInputStream(zip.getEntry("vault.json")).readBytes().decodeToString())
                 val refs = VaultCrypto.read(file, VaultCrypto.unlock(file, MAESTRA.toCharArray())).entries.flatMap { it.attachments }.sortedBy { it.id }
-                assertEquals(v, cuantos, refs.size)
+                assertEquals(v, adjuntos.keys.take(cuantos).toSet(), refs.map { it.name }.toSet())
+                assertEquals("$v: the marker is not what is broken", "3\n", zip.getInputStream(zip.getEntry("seguridad-backup")).readBytes().decodeToString())
                 assertEquals(v, listOf("seguridad-backup", "vault.json") + refs.map { "att/${it.id}.bin" }, dentro)
                 val primero = zip.getEntry("att/${refs.first().id}.bin")
                 assertThrows(v, ZipException::class.java) { zip.getInputStream(primero).readBytes() }
                 val dir = tmp.newFolder()
                 for (ref in refs.drop(1)) {
                     File(dir, "${ref.id}.bin").writeBytes(zip.getInputStream(zip.getEntry("att/${ref.id}.bin")).readBytes())
-                    assertTrue("$v, ${ref.name}", AttachmentStore(dir).open(ref).isNotEmpty())
+                    assertEquals("$v, ${ref.name}", adjuntos.getValue(ref.name), AttachmentStore(dir).open(ref).decodeToString())
                 }
             }
         }

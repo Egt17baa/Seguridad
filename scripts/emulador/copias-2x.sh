@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 3.0, part 3, task 3.6, step 2 (R28-5, point 3): one real copy of each published 2.x, made by its own APK as downloaded from Releases,
-# with invented data. By hand and once (here or in the job copias-2x, which only runs if it is asked for): what it leaves is kept in app/src/test/resources/seguridad and read by
-# CopiasReales2xTest. What the oracle of the JVM's tests cannot see is R8 and Android writing them.
+# with invented data. It is run by hand, in an emulator; no job of the CI does it. The copies kept in app/src/test/resources/seguridad, which
+# CopiasReales2xTest reads, were made with it. What the oracle of the JVM's tests cannot see is R8 and Android writing them.
 #
 #   ANDROID_HOME=… RUNNER_TEMP=… bash scripts/emulador/copias-2x.sh <2.0.0|2.1.0|2.1.1|2.1.2> <folder> [rota]
 #
@@ -226,7 +226,11 @@ else
     nombre="apk-$version-android13.sgbak"
     espera_archivo "$COPIA_UNA"
     trae "$RUTA" "$copia"
-    if sale="$(sub copia "$copia" "$boveda_una" 2>&1)"; then aqui_falla "la copia ha salido entera: $sale"; fi
+    lectura=0
+    sale="$(sub copia "$copia" "$boveda_una" 2>&1)" || lectura=$?
+    [ "$lectura" != 0 ] || aqui_falla "la copia ha salido entera: $sale"
+    # 3, and no other: a file of the copy that cannot be read.
+    [ "$lectura" = 3 ] || aqui_falla "la copia no está dañada como se esperaba (código $lectura): $sale"
 fi
 mv "$copia" "$destino/$nombre"
 (cd "$destino" && sha256sum "$nombre" > "$nombre.sha256")

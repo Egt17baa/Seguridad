@@ -272,23 +272,40 @@ teclado_a_la_vista() {
 # quita_la_camara: on a phone with a camera in its screen (the pixel_6 that arrancar.sh asks for), Android 13 takes its height off that
 # of the apps, and uiautomator cuts at that height from the top: what is in the last 128 pixels above the navigation bar loses its text
 # or is not there at all (the tabs of Clavero, «Save» of the picker). Without the made-up camera, the two are the same. Only on Android 13.
+# A version or a list that could not be read is never taken for another Android or for no camera: after five tries, it fails and says so.
 quita_la_camara() {
-    local puestas="" id alto=""
-    [ "$(adb_ shell getprop ro.build.version.release 2> /dev/null | tr -d '\r')" = 13 ] || return 0
+    local version_de_android="" lista id alto="" leida=""
     for _ in 1 2 3 4 5; do
-        puestas="$(adb_ shell cmd overlay list 2> /dev/null | tr -d '\r' | sed -n 's/^\[x\] \(com[.]android[.]internal[.]emulation[.][a-z0-9_]*\)$/\1/p')" || puestas=""
+        version_de_android="$(adb_ shell getprop ro.build.version.release 2> /dev/null | tr -d '\r')" || version_de_android=""
+        if [[ "$version_de_android" =~ ^[0-9]+([.][0-9]+)*$ ]]; then break; fi
+        version_de_android=""
+        sleep 2
+    done
+    [ -n "$version_de_android" ] || aqui_falla "Android no dice su versión"
+    [ "$version_de_android" = 13 ] || return 0
+    for _ in 1 2 3 4 5; do
+        lista="$(lista_de_capas)" || lista=""
         while read -r id; do
             if [ -n "$id" ]; then adb_ shell cmd overlay disable "$id" < /dev/null > /dev/null 2>&1 || true; fi
-        done <<< "$puestas"
+        done <<< "$(sed -n 's/^\[x\] \(com[.]android[.]internal[.]emulation[.][a-z0-9_]*\)$/\1/p' <<< "$lista")"
         sleep 6
-        puestas="$(adb_ shell cmd overlay list 2> /dev/null | tr -d '\r' | grep -F '[x] com.android.internal.emulation.')" || puestas=""
+        lista="$(lista_de_capas)" || continue
+        leida=1
         alto="$(adb_ shell dumpsys window displays 2> /dev/null | tr -d '\r' | sed -n 's/^.* app=[0-9]*x\([0-9]*\) .*$/\1/p' | sed -n 1p)" || alto=""
-        if [ -z "$puestas" ] && [ -n "$alto" ]; then
+        if ! grep -qF '[x] com.android.internal.emulation.' <<< "$lista" && [ -n "$alto" ]; then
             di "Android 13, sin cámara simulada: las apps tienen $alto píxeles de alto."
             return 0
         fi
     done
+    [ -n "$leida" ] || aqui_falla "no se ha podido leer si Android 13 simula una cámara"
     aqui_falla "Android 13 no deja quitar la cámara simulada"
+}
+# lista_de_capas: Android's overlays, one a line, «[x]» the ones in use. Fails if Android does not answer or names none: it always has some.
+lista_de_capas() {
+    local sale
+    sale="$(adb_ shell cmd overlay list 2> /dev/null | tr -d '\r')" || return 1
+    grep -Eq '^\[[x ]\] [a-z]' <<< "$sale" || return 1
+    echo "$sale"
 }
 
 # apaga_teclados: seconds after starting, Android 13 turns its own on again if it was turned off too soon. So until a reading some
@@ -916,6 +933,7 @@ medida="$(adb_ shell wm size 2> /dev/null | tr -d '\r' | sed -n 's/^.* size: \([
 read -r ANCHO ALTO <<< "$medida"
 apaga_teclados
 espera_calma
+quita_la_camara
 VECES=0
 caso_d
 di "Caso D: bien."

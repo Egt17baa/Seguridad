@@ -482,11 +482,6 @@ class WorkflowHardeningTest {
         |        type: string
         |        required: false
         |        default: ""
-        |      copias_2x:
-        |        description: "Solo fuera de main: hace además una copia real con cada APK publicado de la 2.x (tarea 3.6)"
-        |        type: boolean
-        |        required: false
-        |        default: false
         |permissions:
         |  contents: read
         |env:
@@ -963,30 +958,13 @@ class WorkflowHardeningTest {
             emulatorJob(
                 y, "emulador-canario", "[canario]", listOf("Clavero-canario"),
                 listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "canario.sh Clavero-canario.apk 5", "pila.sh Clavero-canario.apk", "listas.sh Clavero-canario.apk"),
-            ) +
-            // Part 3, task 3.6, step 2: the only one that uploads, and only if it is asked for.
-            emulatorJob(
-                y, "copias-2x", null, emptyList(), listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "copias-2x.sh \"\$VERSION\" . \"\$ROTA\""),
-                "$offMain && inputs.copias_2x", "Copia-${'$'}{{ matrix.copia }}",
-            ) + copiesOf2x(y) + inputOfRow18(y)
+            ) + stepsThatDoNotFit(y) + inputOfRow18(y)
 
-    /** Task 3.6: the published versions, each to the end, and the one step that uploads, whole: the copy and its sum, for three days. */
-    private fun copiesOf2x(y: String): List<String> {
-        val code = lines(y).filter { it.first == "copias-2x" }.map { it.second.trim() }
-        val problems = mutableListOf<String>()
-        // R81: the broken one is the 2.1.2's on Android 13, and only that one is asked to be broken.
-        val rows = listOf(
-            "- { copia: 2.1.2-android13, version: 2.1.2, imagen: aosp33, rota: rota }",
-        )
-        if (code.dropWhile { it != "include:" }.drop(1).takeWhile { it.startsWith("- {") } != rows) problems += "copias-2x, its rows"
-        for (needed in listOf("fail-fast: false", "IMAGEN: ${'$'}{{ matrix.imagen }}", "VERSION: ${'$'}{{ matrix.version }}", "ROTA: ${'$'}{{ matrix.rota }}")) if (needed !in code) problems += "copias-2x without: $needed"
-        if (code.count { it.startsWith("if:") || it.startsWith("- if:") } != 1) problems += "copias-2x, a step with if:"
-        val upload = listOf(
-            "with:", "name: Copia-${'$'}{{ matrix.copia }}", "path: |", "apk-${'$'}{{ matrix.copia }}.sgbak", "apk-${'$'}{{ matrix.copia }}.sgbak.sha256",
-            "if-no-files-found: error", "retention-days: 3",
-        )
-        if (code.takeLast(upload.size) != upload) problems += "copias-2x uploads: ${code.takeLast(upload.size)}"
-        return problems
+    /** I-3 of the review of task 3.6: the limits of the steps of a job with an emulator fit in its own, with what has none (starting it). */
+    private fun stepsThatDoNotFit(y: String): List<String> {
+        fun sum(job: String, indent: String) = lines(y).filter { it.first == job }.mapNotNull { Regex("^${indent}timeout-minutes: ([0-9]+)$").find(it.second)?.groupValues?.get(1)?.toInt() }.sum()
+        return lines(y).mapNotNull { it.first }.distinct().filter { it.startsWith("emulador") }
+            .filter { sum(it, " ".repeat(4)) < sum(it, " ".repeat(8)) + if (it == "emulador-canario") 20 else 5 }.map { "$it: its steps do not fit in its time" }
     }
 
     /**
@@ -996,10 +974,10 @@ class WorkflowHardeningTest {
     private fun inputOfRow18(y: String): List<String> {
         val problems = mutableListOf<String>()
         val on = y.substringAfter("\non:\n").substringBefore("\npermissions:").lines().filter { it.isNotBlank() && !it.trim().startsWith("#") }.dropWhile { it != "  workflow_dispatch:" }
-        if (on.filter { "description:" !in it } != listOf("  workflow_dispatch:", "    inputs:", "      fila_18:", "        type: string", "        required: false", "        default: \"\"", "      copias_2x:", "        type: boolean", "        required: false", "        default: false")) problems += "the inputs: $on"
+        if (on.filter { "description:" !in it } != listOf("  workflow_dispatch:", "    inputs:", "      fila_18:", "        type: string", "        required: false", "        default: \"\"")) problems += "the inputs: $on"
         val used = lines(y).filter { (_, l) -> "inputs" in l.substringBefore(" #") && l != "    inputs:" }.map { (job, l) -> job to l.trim() }.toSet()
         val expected = listOf("medidas-arm64", "prueba-abort", "emulador", "emulador-16k", "emulador-subida", "emulador-campo", "canario", "emulador-canario").map { it to "if: $wholeRun" } +
-            listOf("copias-2x" to "if: $offMain && inputs.copias_2x", "emulador-fila-18" to "if: $offMain && inputs.fila_18 != ''", "emulador-fila-18" to "VECES: ${'$'}{{ inputs.fila_18 }}")
+            listOf("emulador-fila-18" to "if: $offMain && inputs.fila_18 != ''", "emulador-fila-18" to "VECES: ${'$'}{{ inputs.fila_18 }}")
         if (used != expected.toSet()) problems += "the input is used in: ${used - expected.toSet()}, and not in ${expected.toSet() - used}"
         val row = lines(y).filter { it.first == "emulador-fila-18" }.map { it.second.trim() }
         // R39-6: Android 13, where the cause was, and Android 16, both to the end; and the whole pass in the two as well.
@@ -1022,7 +1000,6 @@ class WorkflowHardeningTest {
         val campo = "    if: $wholeRun\n    needs: [build, prueba-campo]\n"
         for ((from, to) in listOf(
             "        default: \"\"\n" to "        default: \"30\"\n",
-            "        default: false\n" to "        default: true\n",
             "        required: false\n" to "        required: true\n",
             "    inputs:\n" to "    inputs:\n      otra:\n        type: string\n",
             "campo-contrato.sh Clavero-prueba-campo.apk \"\$VECES\"" to "campo-contrato.sh Clavero-prueba-campo.apk ${'$'}{{ inputs.fila_18 }}",
@@ -1066,8 +1043,7 @@ class WorkflowHardeningTest {
             listOf("path: |", "Clavero-sin-firmar.apk", "Clavero-sin-firmar.apk.sha256"), listOf("path: Clavero.apk"),
             listOf("path: ${'$'}{{ runner.temp }}/fuentes"), listOf("path: ${'$'}{{ runner.temp }}/otra-carpeta-para-compilar/Clavero-recompilado.apk"),
             listOf("path: ${'$'}{{ runner.temp }}/Clavero.apk"), listOf("path: Clavero-prueba-abort.apk"),
-            listOf("path: |", "apk-${'$'}{{ matrix.copia }}.sgbak", "apk-${'$'}{{ matrix.copia }}.sgbak.sha256"), listOf("path: Clavero-prueba-campo.apk"),
-            listOf("path: Clavero-canario.apk"),
+            listOf("path: Clavero-prueba-campo.apk"), listOf("path: Clavero-canario.apk"),
         )
         assertEquals(expected, uploads(yaml))
         for ((from, to) in listOf(
@@ -1122,13 +1098,13 @@ class WorkflowHardeningTest {
         return if (found == expected) emptyList() else listOf("emulador-campo, conditions: $found")
     }
 
-    private fun emulatorJob(y: String, job: String, needs: String?, downloads: List<String>, expected: List<String>, condition: String = wholeRun, uploads: String? = null): List<String> {
+    private fun emulatorJob(y: String, job: String, needs: String, downloads: List<String>, expected: List<String>, condition: String = wholeRun): List<String> {
         val code = lines(y).filter { it.first == job }.map { it.second.trimEnd() }
         if (code.isEmpty()) return listOf("no $job job")
         val problems = mutableListOf<String>()
-        fun alone(key: String, expected: String?) {
+        fun alone(key: String, expected: String) {
             val found = code.filter { it.startsWith("    $key:") }.map { it.trim() }
-            if (found != listOfNotNull(expected).map { "$key: $it" }) problems += "$key: $found"
+            if (found != listOf("$key: $expected")) problems += "$key: $found"
         }
         alone("if", condition)
         alone("needs", needs)
@@ -1136,13 +1112,13 @@ class WorkflowHardeningTest {
         val at = code.indexOf("    permissions:")
         if (at < 0 || code.drop(at + 1).takeWhile { it.startsWith("      ") }.map { it.trim() } != listOf("contents: read")) problems += "permissions"
         if (code.none { it.startsWith("    timeout-minutes:") }) problems += "no time limit"
-        for (bad in listOf("environment:", "secrets.", "github.token", "continue-on-error", "|| true", "SEGURIDAD_", "always()") + if (uploads == null) listOf("upload-artifact") else emptyList()) {
+        for (bad in listOf("environment:", "secrets.", "github.token", "continue-on-error", "|| true", "upload-artifact", "SEGURIDAD_", "always()")) {
             if (code.any { bad in it }) problems += "the job has $bad"
         }
         val uses = code.mapNotNull { Regex("""uses:\s*([^@\s]+)@""").find(it)?.groupValues?.get(1) }
-        if (uses != listOf("actions/checkout") + downloads.map { "actions/download-artifact" } + listOfNotNull(uploads).map { "actions/upload-artifact" }) problems += "uses: $uses"
+        if (uses != listOf("actions/checkout") + downloads.map { "actions/download-artifact" }) problems += "uses: $uses"
         val names = code.filter { it.startsWith("          name: ") }.map { it.trim().removePrefix("name: ") }
-        if (names != downloads + listOfNotNull(uploads)) problems += "downloads: $names"
+        if (names != downloads) problems += "downloads: $names"
         val runs = code.map { it.trim() }.filter { it.startsWith("run:") }
         if (runs != listOf(jdkStep.last()) + expected.map { "run: bash scripts/emulador/$it" }) problems += "runs: $runs"
         return problems
@@ -1786,11 +1762,11 @@ class WorkflowHardeningTest {
             "listas.sh", "comprobar_apk \"\$apk\" \"\$paquete\"", "[ \"\$(tail -n 1 \"\$sale\")\" = FIN ] || falla ", "= \"# plainTitle|# titulo|# hosts|\" ] || falla ",
             "    elif ! cmp -s \"\$una\" \"\$guardadas/\$nombre\"; then\n        falla ",
         )
-        // Step 2: only if it is asked for (the job copias-2x), on the image that has AOSP's search, and only with the APKs published, whole and signed with the key of then.
+        // Step 2: by hand (no job runs it), on the image that has AOSP's search, and only with the APKs published, whole and signed with the key of then.
         needs(
             "copias-2x.sh", "\nquita_la_camara\n", "echo \"\$suma  \$publicado\" | sha256sum --check --status || falla ", "[ \"\$huella\" = $OLD_UPLOAD_CERT ] || falla ",
             "github.com/Egt17baa/Seguridad/releases/download/v\$version/Clavero-v\$version.apk\" || falla ", "revision: \\\"\$commit\\\"\\\$\" <<< ",
-            "[[ \"\$esta_en_la_imagen\" == package:* ]] || falla ", "\ntrap di_donde EXIT\n", "\nespera_calma\n", "if pantalla_sin_avisos && grep -qF \"package=", "ro.build.version.release | tr -d '\\r')\" = 13 ] || aqui_falla ", "; then aqui_falla \"la copia ha salido entera: ", "\n(cd \"\$destino\" && sha256sum \"\$nombre\" > \"\$nombre.sha256\")\n",
+            "[[ \"\$esta_en_la_imagen\" == package:* ]] || falla ", "\ntrap di_donde EXIT\n", "\nespera_calma\n", "if pantalla_sin_avisos && grep -qF \"package=", "ro.build.version.release | tr -d '\\r')\" = 13 ] || aqui_falla ", "    [ \"\$lectura\" != 0 ] || aqui_falla \"la copia ha salido entera: ", "\n    [ \"\$lectura\" = 3 ] || aqui_falla ", "\n(cd \"\$destino\" && sha256sum \"\$nombre\" > \"\$nombre.sha256\")\n",
         )
         needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
             "adb_ shell 'rm -f /data/tombstones/*'\ndropbox=\"\$(en_dropbox)\"\nadb_ shell kill -ABRT \"\$pid\"\nsin_informe ")
@@ -2150,7 +2126,7 @@ class WorkflowHardeningTest {
         for ((name, once) in listOf("desde_cero" to 1, "desinstala_la_antigua" to 1, "instala_al_lado" to 1, "la_30_por_su_cuenta" to 1)) if (Regex("(?m)^ +$name$").findAll(update).count() != once) problems += "subida.sh does $name another number of times"
         if (Regex("adb_ install (\\S+)").findAll(update).map { it.groupValues[1] }.toList() != listOf("\"\$@\"") || Regex("(?m)^ +pon (.*)$").findAll(update).map { it.groupValues[1] }.toList() != listOf("\"\$publicado\"", "\"\$nuevo\"")) problems += "subida.sh installs in another way"
         for (bad in listOf("pm clear \"\$paquete\"", "pm clear \"\$nueva\"", "pm clear \"\$antigua\"", "pm uninstall", "    instala ", "/data/data/\$paquete/files -", "cat \"\$trabajo", "di \"\$(cat", " pull ")) if (bad in update) problems += "subida.sh uses $bad"
-        if ("\napaga_teclados\nespera_calma\n" !in update) problems += "subida.sh does not wait for Android to calm down"
+        if ("\napaga_teclados\nespera_calma\nquita_la_camara\nVECES=0\ncaso_d\n" !in update) problems += "subida.sh does not wait for Android to calm down, or leaves the made-up camera of Android 13"
         if (!update.trimEnd().endsWith("\nVECES=0\ncaso_d\ndi \"Caso D: bien.\"")) problems += "subida.sh does not run the case"
         // The invented master passwords are only typed, never said.
         if (update.lines().any { l -> ("\$MAESTRA" in l || "\$GUARDADA_MAESTRA" in l || "\$OTRA_MAESTRA" in l || "\$TERCERA_MAESTRA" in l) && listOf("di ", "falla ", "echo ").any { it in l } }) problems += "subida.sh says a password"
@@ -2219,6 +2195,7 @@ class WorkflowHardeningTest {
             "canario.sh Clavero-canario.apk 5" to "canario.sh Clavero-canario.apk 5 || true",
             "canario.sh Clavero-canario.apk 5" to "canario.sh Clavero-canario.apk",
             "imagen: [4k33, 4k]" to "imagen: [4k]",
+            "    timeout-minutes: 90\n" to "    timeout-minutes: 65\n",
             "needs: [canario]" to "needs: [canario, build]",
             "actions/download-artifact@" to "actions/upload-artifact@",
         )) {
@@ -2237,30 +2214,6 @@ class WorkflowHardeningTest {
         )) {
             assertTrue(from, from in subida)
             assertTrue("emulador-subida: $to", emulator(yaml.replace(subida, subida.replaceFirst(from, to))).isNotEmpty())
-        }
-        val copias = yaml.substring(yaml.indexOf("  copias-2x:\n"), yaml.indexOf("  emulador-campo:\n"))
-        for ((from, to) in listOf(
-            " && github.ref != 'refs/heads/main'" to "",
-            " && inputs.copias_2x" to "",
-            "    runs-on: ubuntu-latest\n" to "    needs: [firma]\n    runs-on: ubuntu-latest\n",
-            "      contents: read\n" to "      contents: write\n",
-            "    timeout-minutes: " to "    environment: firma\n    timeout-minutes: ",
-            "          VERSION: " to "          CLAVE: \${{ secrets.CLAVE }}\n          VERSION: ",
-            "          - { copia: 2.1.2-android13, version: 2.1.2, imagen: aosp33, rota: rota }\n" to "",
-            "imagen: aosp33, rota: rota" to "imagen: aosp33, rota: \"\"",
-            "imagen: aosp33, rota: rota" to "imagen: aosp, rota: rota",
-            "          ROTA: " to "          OTRA: ",
-            "fail-fast: false" to "fail-fast: true",
-            "arrancar.sh \"\$IMAGEN\"" to "arrancar.sh google",
-            "copias-2x.sh \"\$VERSION\" . \"\$ROTA\"" to "copias-2x.sh \"\$VERSION\" . \"\$ROTA\" || true",
-            "copias-2x.sh \"\$VERSION\" . \"\$ROTA\"" to "copias-2x.sh \${{ matrix.version }} . \"\$ROTA\"",
-            "            apk-\${{ matrix.copia }}.sgbak.sha256\n" to "            apk-\${{ matrix.copia }}.sgbak.sha256\n            \${{ runner.temp }}/emulador\n",
-            "if-no-files-found: error" to "if-no-files-found: ignore",
-            "retention-days: 3" to "retention-days: 35",
-            "      - uses: actions/upload-artifact@" to "      - if: failure()\n        uses: actions/upload-artifact@",
-        )) {
-            assertTrue(from, from in copias)
-            assertTrue("copias-2x: $to", emulator(yaml.replace(copias, copias.replaceFirst(from, to))).isNotEmpty())
         }
         assertTrue(emulator(altered("    needs: [build]\n", "    needs: [firma]\n")).isNotEmpty())
         assertTrue(emulator(altered("actions/download-artifact@", "someone/android-emulator-runner@")).isNotEmpty())
@@ -2359,6 +2312,7 @@ class WorkflowHardeningTest {
             "    cierra_teclado\n    if maestras_distintas" to "    if maestras_distintas",
             "    if maestras_distintas; then aqui_falla" to "    if false; then aqui_falla",
             "apaga_teclados\nespera_calma\n" to "apaga_teclados\n",
+            "espera_calma\nquita_la_camara\n" to "espera_calma\n",
             " && [ \"\${alli%% *}\" = \"\${aqui%% *}\" ] || aqui_falla" to " || aqui_falla",
             "\ncomprobar_apk \"\$nuevo\" \"\$nueva\"\n" to "\n",
             "\ncaso_d\n" to "\nexit 0\ncaso_d\n",
@@ -3077,8 +3031,7 @@ class WorkflowHardeningTest {
      * AP-6 and AP-7 of the audit of part P. Days can go by between two jobs of the chain, waiting for an approval: with ubuntu-latest
      * the second could have another image, and another gzip, and comprobar-firma would refuse the source archive after the signing.
      * GitHub gives a run 35 days, with 30 at most for an approval: no artifact goes away before. AP-2: the test apps, which look like
-     * the real one, are not made on main, and nothing that signs or publishes waits for them. The copies of task 3.6 go away sooner
-     * (copiesOf2x says when), and nothing waits for them either.
+     * the real one, are not made on main, and nothing that signs or publishes waits for them.
      */
     private fun acrossTheApproval(y: String): List<String> {
         val code = lines(y)
@@ -3088,8 +3041,8 @@ class WorkflowHardeningTest {
             val image = code.filter { it.first == job && it.second.startsWith("    runs-on:") }.map { it.second.trim() }
             if (image != listOf("runs-on: ubuntu-26.04")) problems += "$job: $image"
         }
-        for ((job, l) in code.filter { it.first != "copias-2x" }) Regex("""retention-days:\s*(.*)""").find(l)?.let { if ((it.groupValues[1].trim().toIntOrNull() ?: 0) < 35) problems += "$job: ${l.trim()}" }
-        for ((job, condition) in listOf("prueba-abort" to wholeRun, "prueba-campo" to offMain, "canario" to wholeRun, "copias-2x" to "$offMain && inputs.copias_2x")) {
+        for ((job, l) in code) Regex("""retention-days:\s*(.*)""").find(l)?.let { if ((it.groupValues[1].trim().toIntOrNull() ?: 0) < 35) problems += "$job: ${l.trim()}" }
+        for ((job, condition) in listOf("prueba-abort" to wholeRun, "prueba-campo" to offMain, "canario" to wholeRun)) {
             if (code.filter { it.first == job && it.second.startsWith("    if:") }.map { it.second.trim() } != listOf("if: $condition")) problems += "$job on main"
             if (job in jobs) problems += "the chain waits for $job"
         }
@@ -3109,7 +3062,7 @@ class WorkflowHardeningTest {
         for (job in chain(yaml, "publicar", "comprobar-publicada")) assertTrue(job, acrossTheApproval(altered(job, "runs-on: ubuntu-26.04", "runs-on: ubuntu-latest")).isNotEmpty())
         for (days in listOf("7", "34", "0", "\${{ vars.X }}")) assertTrue(days, acrossTheApproval(altered("firma", "retention-days: 35", "retention-days: $days")).isNotEmpty())
         assertTrue(acrossTheApproval(altered("build", "          if-no-files-found: error\n", "          if-no-files-found: error\n          retention-days: 5\n")).isNotEmpty())
-        for (job in listOf("prueba-abort", "prueba-campo", "canario", "copias-2x")) {
+        for (job in listOf("prueba-abort", "prueba-campo", "canario")) {
             assertTrue(job, acrossTheApproval(altered(job, " && github.ref != 'refs/heads/main'", "")).isNotEmpty())
             assertTrue(job, acrossTheApproval(altered("firma", "ensayo-publicar, puerta]", "ensayo-publicar, puerta, $job]")).isNotEmpty())
         }

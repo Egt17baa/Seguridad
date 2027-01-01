@@ -13,3 +13,6 @@ de títulos empatados: en hexadecimal de UTF-16BE, separados por un espacio y or
 partes es el título, no lo que da plainTitle. El título vacío no está: no se podría escribir.
 
 hosts-*.txt: una línea por enlace, con el enlace, un tabulador y lo que da searchHost, los dos en hexadecimal; «-» es nulo.
+
+En qué difieren las dos API: en «ᶉ», las comillas tipográficas, seis números romanos, «₧» y «₨». Sin ellos, el orden es idéntico,
+en los títulos y en los contactos. Los dos archivos de hosts son iguales.

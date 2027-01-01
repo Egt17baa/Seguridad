@@ -98,6 +98,13 @@ class MaestraDelEmuladorTest {
             adb_() {
                 local n
                 n="§(cat "§trabajo/camara")"
+                case "§MAL: §*" in
+                    "version: shell getprop "*) return 1 ;;
+                    "lista: shell cmd overlay list") return 1 ;;
+                    "lista vacia: shell cmd overlay list") return 0 ;;
+                    "lista a medias: shell cmd overlay list") echo "[x] com.android.networkstack.tethering.emulator"; return 1 ;;
+                    "lista una vez: shell cmd overlay list") if [ ! -e "§trabajo/fallo" ]; then touch "§trabajo/fallo"; return 1; fi ;;
+                esac
                 case "§*" in
                     "shell getprop ro.build.version.release") echo "§VERSION_DE_ANDROID" ;;
                     "shell cmd overlay list") echo "[ ] com.android.internal.emulation.pixel_5"; if [ "§n" -gt 0 ]; then echo "[x] com.android.internal.emulation.pixel_6"; fi; echo "[x] com.android.networkstack.tethering.emulator" ;;
@@ -126,12 +133,12 @@ class MaestraDelEmuladorTest {
     """.trimIndent().replace("§", "${'$'}")
 
     /** The code and what it says, which never has the master. */
-    private fun elige(dumpsys: String = ANDROID_16, teclado: Int = 0, tuerce: String = "0", leeMal: Int = 0, vuelve: String = "no", camara: String = "no", quita: String = "si", version: String = "13"): Pair<Int, String> {
+    private fun elige(dumpsys: String = ANDROID_16, teclado: Int = 0, tuerce: String = "0", leeMal: Int = 0, vuelve: String = "no", camara: String = "no", quita: String = "si", version: String = "13", mal: String = "no"): Pair<Int, String> {
         val guion = tmp.newFile().apply { writeText(android) }
         val p = ProcessBuilder("bash", guion.path).directory(repo).redirectErrorStream(true).also {
             it.environment() += mapOf(
                 "RUNNER_TEMP" to tmp.newFolder().path, "ANDROID_HOME" to "/no-existe", "EMULADOR_ESPERA" to "3", "LANG" to "C.UTF-8", "LC_ALL" to "C.UTF-8", "DUMPSYS" to dumpsys,
-                "HAY_TECLADO" to "$teclado", "TUERCE" to tuerce, "LEE_MAL" to "$leeMal", "LA_MAESTRA" to maestra, "VUELVE" to vuelve, "CAMARA" to camara, "QUITA" to quita, "VERSION_DE_ANDROID" to version,
+                "HAY_TECLADO" to "$teclado", "TUERCE" to tuerce, "LEE_MAL" to "$leeMal", "LA_MAESTRA" to maestra, "VUELVE" to vuelve, "CAMARA" to camara, "QUITA" to quita, "VERSION_DE_ANDROID" to version, "MAL" to mal,
             )
             it.environment() -= "GITHUB_STEP_SUMMARY"
         }.start()
@@ -189,6 +196,22 @@ class MaestraDelEmuladorTest {
         assertTrue(queda, "Android 13 no deja quitar la cámara simulada" in queda)
         // Any other Android is left as it is.
         assertEquals(0 to "en Contactos\n", elige(camara = "0", version = "16"))
+    }
+
+    /** B-1 of its review: what could not be read is never taken for «there is no camera» nor for «it is not Android 13». */
+    @Test fun aCameraThatCannotBeLookedForIsNotTakenForNone() {
+        for (mal in listOf("lista", "lista vacia", "lista a medias")) for (camara in listOf("0", "1")) {
+            val (codigo, dice) = elige(camara = camara, mal = mal)
+            assertEquals("$mal: $dice", 1, codigo)
+            assertTrue("$mal: $dice", "no se ha podido leer si Android 13 simula una cámara" in dice && "sin cámara simulada" !in dice)
+        }
+        for ((version, mal) in listOf("13" to "version", "16" to "version", "" to "no", "trece" to "no")) {
+            val (codigo, dice) = elige(camara = "1", version = version, mal = mal)
+            assertEquals("$version, $mal: $dice", 1, codigo)
+            assertTrue("$version, $mal: $dice", "Android no dice su versión" in dice)
+        }
+        // One reading that fails is made again.
+        assertEquals(0 to "Android 13, sin cámara simulada: las apps tienen 2274 píxeles de alto.\nen Contactos\n", elige(camara = "1", mal = "lista una vez"))
     }
 
     private companion object {
