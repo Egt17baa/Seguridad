@@ -365,16 +365,17 @@ pub(crate) mod pruebas {
     /// bloque y hacerlo crecer pasa por `poner_a_cero` con todos sus bytes.
     #[test]
     fn el_global_pone_a_cero_al_soltar_y_al_crecer() {
+        // Con `black_box`, para que el compilador no quite una reserva que no se usa.
         let antes = borrados();
-        let v = vec![0xA5u8; 1000];
+        let v = core::hint::black_box(vec![0xA5u8; 1000]);
         drop(v);
         assert!(
             borrados() - antes >= 1000,
             "soltar pone a cero el bloque entero"
         );
-        let mut v = vec![0x5Au8; 1000];
+        let mut v = core::hint::black_box(vec![0x5Au8; 1000]);
         let antes = borrados();
-        v.reserve_exact(1_000_000);
+        core::hint::black_box(&mut v).reserve_exact(1_000_000);
         assert!(
             borrados() - antes >= 1000,
             "crecer pone a cero el bloque viejo"
@@ -446,7 +447,7 @@ pub(crate) mod pruebas {
         let b: Box<[u8]> = Box::default();
         drop((v, s, b));
         assert_eq!(reservas(), antes, "lo vacío no llega al asignador");
-        let v: Vec<u8> = Vec::with_capacity(1);
+        let v: Vec<u8> = core::hint::black_box(Vec::with_capacity(1));
         drop(v);
         assert_eq!(reservas(), antes + 1, "y lo demás sí");
     }
