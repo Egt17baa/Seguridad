@@ -2,7 +2,7 @@
 
 Árbol `/home/user/clavero-parte-3`, rama `local/parte-3-s11b`, encima de `3c846107`. Sin subir.
 
-**Resultado:** el lector está hecho y revisado. **El paso 4 no está cerrado:** las medidas de abajo se tomaron con los intrínsecos de Base64 de la JVM apagados. Faltan la repetición con ellos encendidos y `medidas-arm64`.
+**Resultado:** el lector está hecho y revisado. En x86_64, las cinco operaciones quedan por debajo de 1,25; la más alta, 1,18. **Del paso 4 falta `medidas-arm64`.**
 
 ## Qué cambia
 
@@ -53,17 +53,19 @@
 
 ## Paso 4: las medidas
 
-**La medida que vale,** sin `_JAVA_OPTIONS`, los dos lados seguidos y con la máquina tranquila: **PENDIENTE**, la hace la sesión principal.
+**La medida que vale** (1-1-2027, x86_64, `c22bfacf`): con los intrínsecos encendidos (`opciones de la JVM: -Xmx1g`), los dos lados seguidos y sin Gradle, cargo ni emuladores de otros. Medianas de 20, en ms. El núcleo, antes y después de la 2.1.2; en cada celda, las dos.
 
 | Operación | 60 KB: 2.1.2 | 60 KB: ahora | Veces | 1 KB: 2.1.2 | 1 KB: ahora | Veces |
 |---|---|---|---|---|---|---|
-| Guardar una | | | | | | |
-| `reemplazarDatosTemporal` | | | | | | |
-| Otra maestra | | | | | | |
-| Crear | | | | | | |
-| **Importar** | | | | | | |
-| Abrir con la maestra | | | | | | |
-| Abrir con la huella | | | | | | |
+| Guardar una | 302 | 269 y 270 | 0,89 y 0,89 | 332 | 290 y 288 | 0,87 y 0,87 |
+| `reemplazarDatosTemporal` | 302 | 335 y 346 | 1,11 y 1,14 | 332 | 381 y 393 | 1,15 y 1,18 |
+| Otra maestra | 550 | 386 y 391 | 0,70 y 0,71 | 575 | 398 y 371 | 0,69 y 0,65 |
+| Crear | 171 | 147 y 153 | 0,86 y 0,90 | 167 | 150 y 139 | 0,90 y 0,83 |
+| **Importar** | 668 | 730 y 753 | 1,09 y 1,13 | 723 | 768 y 746 | 1,06 y 1,03 |
+| Abrir con la maestra | 406 | 166 y 171 | 0,41 y 0,42 | 415 | 206 y 195 | 0,50 y 0,47 |
+| Abrir con la huella | 463 | 171 y 170 | 0,37 y 0,37 | 477 | 208 y 206 | 0,44 y 0,43 |
+
+`reemplazarDatosTemporal` no existe en la 2.1.2 y se compara con guardar una. Ninguna pide el barrido de `cadena()`.
 
 ### Con los intrínsecos apagados: no vale para el cierre
 
