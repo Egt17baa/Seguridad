@@ -29,6 +29,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
+import java.lang.management.ManagementFactory
 import java.nio.file.Files
 import java.util.Base64
 import java.util.Locale
@@ -67,7 +68,8 @@ import app.seguridad.oraculo.vault.keyAad as keyAadOraculo
  *   ./gradlew -p jvm-check medidas --no-daemon -Pmedidas=argon2,puente  some of them
  *
  * Sections: carga, argon2, puente (one call of 16 MiB), archivo (100 MB, «Cifrar archivo»), boveda (24 MiB of entries),
- * bloqueo (from the lock to the key wiped, only v2.1.2: the core's side is `cargo bench --locked --bench medidas -- bloqueo`, run right after),
+ * bloqueo (from the lock to the key wiped, only v2.1.2: the core's side is `cargo bench --locked --bench medidas -- bloqueo`, and
+ * nothing divides one by the other: to compare them, run only these two, one right after the other; the CI runs other sections in between),
  * contactos (an identity, a message and a file of 100 MB), diagnostico (the oracle on arm64; there, by itself), memoria and memoria-archivo (its files only).
  *
  * It measures a desktop JVM, never ART: on a phone, AES is Conscrypt's in 2.1.x, and Bouncy Castle goes through R8 and
@@ -297,8 +299,8 @@ private fun sellada(json: String): String {
 
 /**
  * From `lock()` to `key.fill(0)` in v2.1.2, with the lock right at the start of each operation, as `medir_bloqueo` of `medidas.rs`: the same two
- * JSON and the same cost, the median of 20. Neither side writes to the disk. The oracle wipes the key right after its file is
- * written, with nothing in between but a counter, so the end is the call that would write it.
+ * JSON and the same cost, the median of 20. Neither side writes to the disk. The end is the call that would write the
+ * file: the oracle wipes the key after it. What comes in between is left out: a counter or, on opening, putting the file's date back.
  */
 private fun bloqueo() {
     println("\n## Del bloqueo a la clave borrada, en la v2.1.2 (el núcleo: cargo bench --locked --bench medidas -- bloqueo)")
@@ -539,6 +541,9 @@ private fun hijoMemoria(cual: String, que: String, alg: String, mib: Int) {
     println(File("/proc/self/status").readLines().first { it.startsWith("VmHWM") }.substringAfter(':').trim())
 }
 
+/** Those that change a measurement, wherever they come from (`_JAVA_OPTIONS` too): `-XX:` and the heap's. Never a `-D`: it may hold the proxy's. */
+private fun opcionesDeLaJvm() = ManagementFactory.getRuntimeMXBean().inputArguments.filter { Regex("-XX:.*|-Xm[nsx].*").matches(it) }
+
 fun main(args: Array<String>) {
     when (args.firstOrNull()) {
         "hijo-carga" -> {
@@ -559,6 +564,7 @@ fun main(args: Array<String>) {
     }
     check(Nucleo.cargar()) { "the release .so of the core does not load: ${Nucleo.estado()}" }
     println("arquitectura: ${System.getProperty("os.arch")}; Java ${System.getProperty("java.version")}; montón ${Runtime.getRuntime().maxMemory() / MIB} MiB")
+    println("opciones de la JVM: ${opcionesDeLaJvm().joinToString(" ").ifEmpty { "ninguna" }}")
     val secciones = mapOf("carga" to ::carga, "argon2" to ::argon2, "puente" to ::puente, "archivo" to ::archivo, "boveda" to ::boveda, "bloqueo" to { bloqueo() }, "contactos" to ::contactos, "diagnostico" to ::diagnostico, "memoria" to { memoria() }, "memoria-archivo" to ::memoriaDeArchivos)
     for (pedida in args) require(pedida in secciones) { "no such section: $pedida (${secciones.keys})" }
     for ((nombre, seccion) in secciones) if (nombre in args || (args.isEmpty() && nombre != "memoria-archivo" && (nombre != "diagnostico" || System.getProperty("os.arch") == "aarch64"))) {

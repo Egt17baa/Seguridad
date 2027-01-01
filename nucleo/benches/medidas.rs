@@ -562,6 +562,9 @@ fn medianas<const N: usize>(mut f: impl FnMut() -> [f64; N]) -> [Medida; N] {
 
 /// El peor caso: el bloqueo llega justo al empezar cada operación, y la clave cae cuando se han entregado sus bytes. Lo que se mide de
 /// más es soltar el resto de la sesión, que va en la misma llamada.
+///
+/// Queda fuera el puente, que todavía no existe: al importar y al abrir, copiar el archivo de Java a Rust, y al entregar, crear el array
+/// de Java con lo sellado, con la clave aún viva. Son unos 32 MiB cada uno. Tampoco se escribe en el disco.
 fn medir_bloqueo() {
     for (que, notas) in [("entradas de 60 KB", 60_000), ("entradas de 1 KB", 1_000)] {
         let json = boveda_de_24_mib(notas);

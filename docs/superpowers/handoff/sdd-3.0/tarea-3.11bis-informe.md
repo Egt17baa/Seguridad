@@ -2,21 +2,21 @@
 
 Árbol `/home/user/clavero-parte-3`, rama `local/parte-3-s11b`, encima de `3c846107`. Sin subir.
 
-**Resultado:** hecha en x86_64. Importar pasa de 1,62 y 1,50 veces la 2.1.2 a **1,21 y 1,15** en el peor caso de la sesión tranquila, y las cinco operaciones quedan por debajo de 1,25. Falta `medidas-arm64`, que es de la CI.
+**Resultado:** el lector está hecho y revisado. **El paso 4 no está cerrado:** las medidas de abajo se tomaron con los intrínsecos de Base64 de la JVM apagados. Faltan la repetición con ellos encendidos y `medidas-arm64`.
 
 ## Qué cambia
 
 | Dónde | Qué |
 |---|---|
-| `nucleo/src/formato/base64.rs:137` | `leer_por_grupos`: reserva una vez, lee los grupos llanos y deja lo demás al lector de siempre |
-| … `:146` | `grupos_llanos`: cuatro bytes por la tabla `VALORES` (`:25`), sin contar el último grupo; se para en el primero que no es del alfabeto |
-| … `:122`, `:169` | `leer_de_siempre`, el lector de hoy del alfabeto normal. Estaba en `json_leer.rs`; se trae para compararlo con el nuevo |
-| … `:194` | `seguir`: el bucle de `leer` sin su reserva. Sin esto, pasar al lector de hoy contaba como otra reserva |
+| `nucleo/src/formato/base64.rs:139` | `leer_por_grupos`: reserva una vez, lee los grupos llanos y deja lo demás al lector de siempre |
+| … `:148` | `grupos_llanos`: cuatro bytes por la tabla `VALORES` (`:25`), sin contar el último grupo; se para en el primero que no es del alfabeto |
+| … `:124`, `:171` | `leer_de_siempre`, el lector de hoy del alfabeto normal. Estaba en `json_leer.rs`; se trae para compararlo con el nuevo |
+| … `:196` | `seguir`: el bucle de `leer` sin su reserva. Sin esto, pasar al lector de hoy contaba como otra reserva |
 | `nucleo/src/boveda/json_leer.rs:172` | `de_utf8` va por grupos. Con escapes o algo que no es ASCII, todo por el de hoy (`:67`) |
 | … `:77` | `datos_llanos`, para que el *fuzzing* vea el texto de los datos |
 | `nucleo/fuzz/src/objetivos.rs:762` | `json_boveda` compara los dos lectores en los tres textos; dos semillas más largas |
-| `nucleo/benches/medidas.rs:565`, `:666` | `bloqueo` con 20 muestras, y abrir con la maestra y con la huella |
-| `jvm-check/…/medidas/Medidas.kt:303` | la sección `bloqueo`, con el `VaultStore` de la 2.1.2 |
+| `nucleo/benches/medidas.rs:568`, `:669` | `bloqueo` con 20 muestras, y abrir con la maestra y con la huella |
+| `jvm-check/…/medidas/Medidas.kt:305` | la sección `bloqueo`, con el `VaultStore` de la 2.1.2 |
 | `JsonBovedaDiferencialTest.kt:365` | `elBase64PorGrupos` |
 
 `leer_como_el_jdk` y `leer_canonico` no se tocan. Sin `unsafe`, sin crates, sin instrucciones de un procesador y sin cambios en la CI.
@@ -25,7 +25,7 @@
 
 - **El tiempo:** con el lector de antes y la sección nueva, importar da 993 y 1 017 ms, frente a 613 y 676 de la 2.1.2: 1,62 y 1,50.
 - **El lector:** sin él, los tests no compilan (`unresolved imports`). Con `grupos_llanos` vacío, `FAILED. 6 passed; 2 failed`: `por_grupos_es_como_hoy` y `por_grupos_al_azar`.
-- **`elBase64PorGrupos` no se ha visto en rojo:** el lector de hoy también lo cumple. Es una guarda contra Java.
+- **`elBase64PorGrupos`** pasa también con el lector de antes, así que se ha visto en rojo intercambiando en `VALORES` los valores de `A` y `B`, ya deshecho: `elBase64PorGrupos FAILED`, `java.lang.AssertionError`, con los bytes de los tres Base64 distintos: se esperaba `…69cafdcc0b2f…` y salió `…69cafdcc1b2f…`.
 
 **Cambios a propósito:** 24, en una copia, con los tests de Rust. Caen 23: cinco en la tabla, dos en el último grupo, y los demás en dónde se para, el paso al lector de hoy, la reserva, el código de error y los escapes. El que aguanta es mandarlo todo al lector de hoy: da lo mismo, más despacio, y solo lo ve la medida.
 
@@ -52,6 +52,20 @@
 **Sin ejecutar:** la batería entera de `:app` y `jvm-check`, ART y `medidas-arm64`.
 
 ## Paso 4: las medidas
+
+**La medida que vale,** sin `_JAVA_OPTIONS`, los dos lados seguidos y con la máquina tranquila: **PENDIENTE**, la hace la sesión principal.
+
+| Operación | 60 KB: 2.1.2 | 60 KB: ahora | Veces | 1 KB: 2.1.2 | 1 KB: ahora | Veces |
+|---|---|---|---|---|---|---|
+| Guardar una | | | | | | |
+| `reemplazarDatosTemporal` | | | | | | |
+| Otra maestra | | | | | | |
+| Crear | | | | | | |
+| **Importar** | | | | | | |
+| Abrir con la maestra | | | | | | |
+| Abrir con la huella | | | | | | |
+
+### Con los intrínsecos apagados: no vale para el cierre
 
 x86_64, medianas de 20, en ms. El núcleo se ha medido antes y después de la 2.1.2, sin Gradle, cargo ni emuladores de otros; en cada celda, las dos.
 
@@ -81,32 +95,49 @@ x86_64, medianas de 20, en ms. El núcleo se ha medido antes y después de la 2.
 
 - **Cómo se mide la 2.1.2:** con su `VaultStore` y sin escribir en el disco. `lock()` llega en el primer bloque de la operación, ya copiada la clave; el final es la llamada que escribiría el archivo, tras la que borra la clave. Al importar, los bytes ya están leídos, como en el núcleo.
 - `reemplazarDatosTemporal` no existe en la 2.1.2 y se compara con guardar una, como en la 3.11.
-- **Al abrir,** el bloqueo llega tras mirar la marca y antes de descifrar. Queda por debajo de 1,25: no hace falta llevarlo al director.
-- **Los intrínsecos de Base64:** este entorno los apaga en la JVM (`_JAVA_OPTIONS`), y eso podía favorecernos. Medido otra vez con ellos encendidos, como en la CI, y con un emulador de otra tarea ocupando un núcleo: importar, de 0,97 a 1,13. Lo más alto es `reemplazarDatosTemporal` con 1 KB, 1,23 y 1,19.
-- **El barrido de `cadena()` no se hace:** era solo si importar seguía por encima.
+- **Al abrir,** el bloqueo llega tras mirar la marca y antes de descifrar. Aquí queda por debajo de 1,25.
+- **Los intrínsecos de Base64:** este entorno los apaga en la JVM (`_JAVA_OPTIONS`), y eso solo puede frenar a la 2.1.2. Con ellos encendidos, pero con un emulador de otra tarea ocupando un núcleo, importar dio de 0,97 a 1,13, y `reemplazarDatosTemporal` con 1 KB, 1,23 y 1,19. Importar tendría que subir y baja: manda el ruido, y tampoco vale. `Medidas.kt` imprime ahora esas opciones.
+- **Fuera de la medida del núcleo** queda el puente, que aún no existe: dos copias de unos 32 MiB. Hay que repetirla con él en la 3.12 o en la puerta 1.
+- **El barrido de `cadena()` no se hace:** es solo si importar sigue por encima en la medida que vale.
 
-**Para arm64 no hay que cambiar nada:** `medidas-arm64` lanza el banco y `medidas` enteros, y los dos llevan ya `bloqueo`. Aquí son unos 7 minutos más en un trabajo con 150 de tope. Para repetirlo a mano:
+**Para arm64 no hay que cambiar nada:** `medidas-arm64` lanza el banco y `medidas` enteros, y los dos llevan ya `bloqueo`. Aquí son unos 7 minutos más en un trabajo con 150 de tope. Entre los dos `bloqueo` corren otras secciones: si sale cerca de 1,25, se repiten solo los dos, seguidos. A mano:
 
 ```bash
 (cd nucleo && CARGO_INCREMENTAL=0 cargo bench --locked --bench medidas -- bloqueo)
-./gradlew -p jvm-check medidas -Pmedidas=bloqueo --no-daemon --max-workers=1
+env -u _JAVA_OPTIONS ./gradlew -p jvm-check medidas -Pmedidas=bloqueo --no-daemon --max-workers=1
 ```
 
 ## Riesgos y decisiones pendientes
 
-- **El margen es corto:** importar llega a 1,21, y `reemplazarDatosTemporal`, a 1,23 con ruido. En arm64 puede salir otra cosa. Si importar pasa, toca el barrido de `cadena()`; `reemplazarDatosTemporal` no lee el Base64 y no lo arregla esta tarea.
+- **El margen es corto:** con los intrínsecos apagados, importar llega a 1,21, y `reemplazarDatosTemporal`, a 1,23 con ruido. En arm64 puede salir otra cosa. Si importar pasa, toca el barrido de `cadena()`; `reemplazarDatosTemporal` no lee el Base64 y no lo arregla esta tarea.
 - La referencia de la 3.11 (733 y 812 ms al importar) era más alta que la de ahora, así que el punto de partida era peor de lo que decía: 1,62 y 1,50, no 1,33 y 1,23.
+
+## Ronda de arreglos de la revisión
+
+Veredicto: «se une con arreglos», sin cambios en la lógica del lector.
+
+| Punto | Qué se ha hecho |
+|---|---|
+| M1.1 | pendiente: la medida de arriba |
+| M1.2 | `Medidas.kt` imprime las opciones `-XX:` y las del montón, vengan de donde vengan; nunca las `-D`. Aquí: `-Xmx1g -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_base64_encodeBlock,_base64_decodeBlock` |
+| B1 | visto en rojo: «El rojo» |
+| B2 | `'?'` en lugar de un sustituto suelto, que ya llegaba como `?` |
+| B3 | `leer_de_siempre` dice que no es de tiempo constante ni para secretos; la cabecera, que lo que pasa es público o está cifrado |
+| B4 | `medidas.rs` dice que el puente queda fuera |
+| B5 | corregidas las dos frases de `Medidas.kt` |
+
+Pruebas: `cargo fmt --check` y clippy en las dos formas, bien; `cargo test --locked --lib -- formato::base64 boveda::json_leer`, `ok. 31 passed; 0 failed`; `JsonBovedaDiferencialTest` (21) y `PublishedFilesNameNoModelTest` (2), `BUILD SUCCESSFUL` en `jvm-check` y en `:app`.
 
 ## Revisión experto-seguridad-cripto
 
-- Qué se acepta lo sigue decidiendo el lector de hoy: el último grupo, el relleno y todo desde el primer byte raro (`base64.rs:137`).
+- Qué se acepta lo sigue decidiendo el lector de hoy: el último grupo, el relleno y todo desde el primer byte raro (`base64.rs:139`).
 - No es de tiempo constante, y el comentario lo dice. Solo recibe la sal, la clave envuelta y los datos sellados (`json_leer.rs:58`, `:63`, `:67`), que son públicos o están cifrados.
 - Un Base64 malo sigue dando `Autenticacion` (`json_leer.rs:179`), y lo decodificado va en `Zeroizing`.
 - La única reserva es la misma de antes, y depende solo del largo del texto.
 
 ## Revisión Doctor Rust PhD
 
-- `resize` no reserva: cabe siempre en lo reservado (`base64.rs:146`), y `por_grupos` falla si hay una segunda reserva.
+- `resize` no reserva: cabe siempre en lo reservado (`base64.rs:148`), y `por_grupos` falla si hay una segunda reserva.
 - Sin índices que puedan salirse: la tabla tiene 256 y se indexa con un `u8`; los grupos salen de `as_chunks`.
 
 ## Textos para el Abogado Digital (revisión final)

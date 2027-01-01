@@ -365,7 +365,7 @@ class JsonBovedaDiferencialTest {
     @Test fun elBase64PorGrupos() {
         val azar = Random(311)
         val alfabeto = ('A'..'Z') + ('a'..'z') + ('0'..'9') + listOf('+', '/')
-        val otros = listOf('=', '-', '_', ' ', '\t', '\u0000', '\u007f', '%', '.', ',', '@', '[', '`', '{', ':', 'ñ', '\u0100', '\u0141', '\uFF21', '\uD800')
+        val otros = listOf('=', '-', '_', ' ', '\t', '\u0000', '\u007f', '%', '.', ',', '@', '[', '`', '{', ':', 'ñ', '\u0100', '\u0141', '\uFF21', '?')
         fun lee(t: String): Boolean {
             val f = archivo("""{"format":"seguridad-vault","kdf":{"memoryKiB":1,"iterations":1,"parallelism":1},"salt":"$t","wrappedKey":"$t","data":"$t"}""".toByteArray())!!
             return runCatching { Base64.getDecoder().decode(f.data) }.isSuccess

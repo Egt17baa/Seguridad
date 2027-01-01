@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! Base64url (RFC 4648, §5) de los formatos de texto, y el de siempre (§4) para el archivo de la bóveda. Es
-//! codificación, no cifrado: lo que pasa por aquí es público.
+//! codificación, no cifrado: lo que pasa por aquí es público o ya está cifrado. Ningún lector es de tiempo constante.
 //!
 //! De Base64url hay dos lecturas, y no son intercambiables. [`leer_como_el_jdk`] acepta lo mismo que
 //! `Base64.getUrlDecoder()` de Java, que es con lo que se han abierto siempre los `SG1:`. [`leer_canonico`] solo acepta la
@@ -119,6 +119,8 @@ pub(crate) fn leer_canonico(
 }
 
 /// Lee como `Base64.getDecoder().decode` de Java: el alfabeto de siempre, con las reglas de [`leer_como_el_jdk`].
+///
+/// Tampoco es de tiempo constante: [`valor`] va por ramas. **No se usa con un secreto,** como la clave de un adjunto.
 pub(crate) fn leer_de_siempre(
     texto: impl Iterator<Item = u16>,
     cuantos: usize,
