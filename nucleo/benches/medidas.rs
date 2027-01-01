@@ -8,8 +8,8 @@
 //! ```
 //!
 //! Secciones: `autoprueba` (R8-4), `argon2` (con AD-17), `cifrados` (los seis), `cascada` (por capas, R-14) y `memoria`
-//! (el pico de memoria nativa, AD-15 y R-11), `flujo` (V3 de la parte 2: un `.sgenc` por lotes) y `bloqueo` (tarea 3.11: de bloquear
-//! a la clave borrada y al fin de soltar, con una bóveda de 24 MiB).
+//! (el pico de memoria nativa, AD-15 y R-11), `flujo` (V3 de la parte 2: un `.sgenc` por lotes) y `bloqueo` (tareas 3.11 y 3.11 bis: de
+//! bloquear a la clave borrada y al fin de soltar, con una bóveda de 24 MiB; `bloqueo` de `Medidas.kt` es lo mismo en la 2.1.2).
 //!
 //! - Compila los mismos archivos de `src/` dentro de este binario (`#[path]`), con el perfil de *release* del APK: así
 //!   llega a lo que es `pub(crate)` sin abrir nada en el núcleo ni añadirle una *feature*.
@@ -53,6 +53,7 @@ mod prim;
 mod secreto;
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::hint::black_box;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
@@ -62,8 +63,9 @@ use boveda::cambios::{Cambio, Maestra};
 use boveda::json_escribir::escribir_archivo;
 use boveda::json_leer::leer_datos;
 use boveda::modelo::{Entrada, FORMATO};
-use boveda::sesion::{Sesiones, crear};
+use boveda::sesion::{Sesiones, abrir_con_clave_si, abrir_con_maestra_si, crear};
 use boveda::texto::Texto;
+use error::Codigo;
 use formato::flujo::{De, Flujo, Sentido};
 use formato::sobre::{self, Campos};
 use prim::aead::{Alg, abrir, sellar};
@@ -115,6 +117,8 @@ const MIB: usize = 1024 * 1024;
 /// Un registro de «Cifrar archivo» (`CHUNK_BYTES` de `FileCrypto.kt`).
 const REGISTRO: usize = 64 * 1024;
 const MUESTRAS: usize = 9;
+/// Las de `bloqueo`, que se comparan con las de `Medidas.kt`: tantas como allí.
+const MUESTRAS_BLOQUEO: usize = 20;
 const CLAVE: [u8; 32] = [0x42; 32];
 const NONCE: [u8; 12] = [0x24; 12];
 const AAD: &[u8] = b"cabecera inventada";
@@ -533,7 +537,7 @@ fn medianas<const N: usize>(mut f: impl FnMut() -> [f64; N]) -> [Medida; N] {
     let mut todas = Vec::new();
     let mut limpias = Vec::new();
     f();
-    while limpias.len() < MUESTRAS && todas.len() < 4 * MUESTRAS {
+    while limpias.len() < MUESTRAS_BLOQUEO && todas.len() < 4 * MUESTRAS_BLOQUEO {
         let (antes, t) = (espera(), Instant::now());
         let tiempos = f();
         let sin_cpu = espera().saturating_sub(antes) as f64 / 1e9;
@@ -543,7 +547,7 @@ fn medianas<const N: usize>(mut f: impl FnMut() -> [f64; N]) -> [Medida; N] {
         }
     }
     let descartadas = todas.len() - limpias.len();
-    let con_ruido = limpias.len() < MUESTRAS;
+    let con_ruido = limpias.len() < MUESTRAS_BLOQUEO;
     let que = if con_ruido { &todas } else { &limpias };
     core::array::from_fn(|i| {
         let mut limpias: Vec<f64> = que.iter().map(|m| m[i]).collect();
@@ -653,6 +657,41 @@ fn medir_bloqueo() {
             println!("  {nombre}: clave borrada, {}", clave.texto());
             println!("  {nombre}: fin de soltar, {}", fin.texto());
         }
+        medir_bloqueo_al_abrir(&archivo);
+    }
+}
+
+/// Al abrir, el bloqueo llega justo después de mirar la marca antes de descifrar, que es lo que más tarda en notarse. Se apunta; no tiene
+/// tope.
+fn medir_bloqueo_al_abrir(archivo: &[u8]) {
+    for con_maestra in [true, false] {
+        let [clave] = medianas(|| {
+            let t = Sesiones::nueva();
+            let id = t.reservar_numero().expect("hay sitio");
+            let empieza = Cell::new(None);
+            let sigue = || {
+                let r = t.sigue(id);
+                if empieza.get().is_none() {
+                    empieza.set(Some(Instant::now()));
+                    t.bloquear(id, false);
+                }
+                r
+            };
+            let r = if con_maestra {
+                let max = u64::MAX;
+                abrir_con_maestra_si(sigue, archivo, &MAESTRA, max, NORMAL, 9, 9, &mut false)
+            } else {
+                abrir_con_clave_si(sigue, archivo, &CLAVE, 9, 9)
+            };
+            assert_eq!(r.map(drop), Err(Codigo::Bloqueada));
+            [empieza.get().expect("se mira").elapsed().as_secs_f64()]
+        });
+        let con = if con_maestra {
+            "la maestra"
+        } else {
+            "la huella"
+        };
+        println!("  abrir con {con}: clave borrada, {}", clave.texto());
     }
 }
 

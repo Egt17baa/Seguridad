@@ -20,7 +20,7 @@ use super::modelo::{
 use super::poner;
 use super::texto::Texto;
 use crate::error::Codigo;
-use crate::formato::base64::leer_como_el_jdk;
+use crate::formato::base64::{leer_de_siempre, leer_por_grupos};
 use crate::prim::reservar;
 
 /// Lo que da el lector ante un JSON que no se lee. [`leer_archivo`] lo cambia por el suyo.
@@ -65,12 +65,17 @@ impl Archivo<'_> {
     }
 
     pub(crate) fn datos(&self) -> Result<Zeroizing<Vec<u8>>, Codigo> {
-        let c = &self.datos_texto;
-        if c.llana {
-            de_utf8(c.crudo)
+        if let Some(llano) = self.datos_llanos() {
+            de_utf8(llano)
         } else {
+            let c = &self.datos_texto;
             base64(c.unidades(), c.unidades().count())
         }
+    }
+
+    /// El texto de los datos, si es todo ASCII y sin escapes.
+    pub(crate) fn datos_llanos(&self) -> Option<&[u8]> {
+        self.datos_texto.llana.then_some(self.datos_texto.crudo)
     }
 }
 
@@ -153,29 +158,29 @@ pub(super) fn cuantos(json: &[u8], minimo: usize) -> Result<usize, Codigo> {
     }
 }
 
-/// `Base64.getDecoder().decode` de Java: el alfabeto normal, con las reglas de [`leer_como_el_jdk`].
+/// [`leer_de_siempre`]. Un texto malo es [`Codigo::Autenticacion`].
 fn base64(
     unidades: impl Iterator<Item = u16>,
     cuantas: usize,
 ) -> Result<Zeroizing<Vec<u8>>, Codigo> {
-    // Al alfabeto de Base64url. Un `-` y un `_` no son de este: cualquier otra unidad que tampoco lo sea.
-    let unidades = unidades.map(|u| match u {
-        0x2B => 0x2D,
-        0x2F => 0x5F,
-        0x2D | 0x5F => 0,
-        u => u,
-    });
     let mut v = Zeroizing::new(Vec::new());
-    leer_como_el_jdk(unidades, cuantas, &mut v).map_err(|e| match e {
-        Codigo::Danado => Codigo::Autenticacion,
-        e => e,
-    })?;
+    leer_de_siempre(unidades, cuantas, &mut v).map_err(sin_distinguir)?;
     Ok(v)
 }
 
-/// [`base64`] de un texto en UTF-8. Lo que no es ASCII no es Base64, así que basta con ir por los bytes.
+/// [`base64`] de un texto en UTF-8, por grupos. Lo que no es ASCII no es Base64, así que basta con ir por los bytes.
 fn de_utf8(texto: &[u8]) -> Result<Zeroizing<Vec<u8>>, Codigo> {
-    base64(texto.iter().map(|&b| b.into()), texto.len())
+    let mut v = Zeroizing::new(Vec::new());
+    leer_por_grupos(texto, &mut v).map_err(sin_distinguir)?;
+    Ok(v)
+}
+
+/// Un Base64 malo no se distingue de lo que no se abre (R73).
+fn sin_distinguir(e: Codigo) -> Codigo {
+    match e {
+        Codigo::Danado => Codigo::Autenticacion,
+        e => e,
+    }
 }
 
 /// Un texto que está a la vista en el archivo, en UTF-8.
