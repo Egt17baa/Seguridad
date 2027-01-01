@@ -209,3 +209,25 @@ En Android 13, cambiar el nivel de un `Deflater` ya usado y seguir escribiendo d
 - **Falta** el caso de 510 bytes delante de dos de 4 613 y el de cinco de 100: la ejecución se cortó por tiempo (`salida 124`). No se repite: la 3.6 bis guarda sin comprimir.
 
 **`copiaIdaYVuelta`, con el código de la app:** en Android 13 y con `setLevel` puesto, 12 de 16 copias rotas, las que llevan primero 512 bytes o más. Sin él, ninguna, en Android 13 y 16 (`default`).
+
+## Tarea 3.6, paso 3: la bóveda abierta, punto de partida (`medidas=boveda3`, 1-1-2027)
+
+**Máquina:** el contenedor x86_64 (4 núcleos), tranquilo, con Java 21.0.13.1 y los intrínsecos de la JVM encendidos. Cada caso, en procesos propios con 256 MiB de montón. En frío, 20 procesos nuevos; en caliente, 20 muestras tras 3 s. Todo son medianas, **v2.1.2 / hoy**, en ms si no se dice otra cosa. Es la JVM, no ART.
+
+| Qué | 100 entradas | 1 000 | 10 000 |
+|---|---|---|---|
+| en frío, abrir | 228,09 / 60,83 | 279,58 / 97,38 | 393,48 / 180,28 |
+| en frío, guardar | 16,19 / 34,01 | 38,70 / 54,20 | 165,39 / 118,54 |
+| en frío, ordenar, con el índice de la primera búsqueda | 59,85 / 68,59 | 130,88 / 123,22 | 328,37 / 342,71 |
+| en frío, buscar | 2,53 / 2,52 | 5,74 / 7,04 | 86,07 / 49,70 |
+| en caliente, abrir | 0,29 / 0,26 | 6,17 / 2,10 | 59,85 / 22,40 |
+| en caliente, guardar | 0,23 / 0,25 | 2,00 / 2,04 | 64,60 / 28,14 |
+| en caliente, ordenar, con el índice de la primera búsqueda | 1,04 / 1,06 | 8,83 / 8,80 | 117,66 / 115,33 |
+| en caliente, buscar | 0,12 / 0,13 | 1,08 / 1,11 | 10,55 / 10,77 |
+| en frío, todo seguido, el pico del montón de Java, con su basura, MiB | 41,6 / 20,8 | 67,8 / 43,7 | 97,5 / 84,1 |
+| en frío, todo seguido, la memoria residente máxima, Java y nativa, MiB | 101,4 / 73,7 | 138,7 / 104,5 | 198,1 / 183,5 |
+| montón mínimo para todo seguido, MiB | 13 / 3 | 15 / 7 | 55 / 55 |
+
+**Con 24 MiB de entradas (33,5 MB en el disco) ninguna de las dos cabe en 256 MiB.** Abren, pero guardar da `OutOfMemoryError`; no es un tope de tiempo, porque la medida no lo tiene. El montón mínimo para abrir, guardar, ordenar y buscar seguido es de **475 MiB en la v2.1.2 y de 375 MiB hoy**. Con 1 MiB menos, las dos fallan al guardar. No hay tiempos de este tamaño: la referencia de 256 MiB no se cambia.
+
+En arm64, sin medir.

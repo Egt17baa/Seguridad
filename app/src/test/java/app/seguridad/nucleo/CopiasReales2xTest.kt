@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -108,7 +109,8 @@ class CopiasReales2xTest {
             val ahora = data.trash.single().deletedAt!! + 86_400_000L
             val tienda = VaultStore(File(tmp.newFolder(), "vault.bin"), Dispatchers.Unconfined, Dispatchers.Unconfined, now = { ahora }, kdf = { KdfParams(1024, 1, 1) }, elapsed = { 1_000L })
             tienda.load()
-            assertTrue(v, tienda.importReplace(copia.inputStream(), MAESTRA.toCharArray()))
+            // False: with no vault before, there was no request to replace the old automatic copies to drop.
+            assertFalse(v, tienda.importReplace(copia.inputStream(), MAESTRA.toCharArray()))
             tienda.lock()
             tienda.unlock(MAESTRA.toCharArray())
             val abierta = (tienda.state.value as VaultState.Unlocked).data
