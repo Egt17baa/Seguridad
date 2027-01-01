@@ -125,6 +125,13 @@ fn o_nada(mirado: Option<usize>) -> usize {
     mirado.unwrap_or(usize::MAX)
 }
 
+/// El final de una pila que empieza en `base`. Su guarda puede estar dentro o fuera de lo que dice `base`, según la libc: se cuenta como
+/// dentro.
+#[cfg(any(test, all(any(target_os = "android", target_os = "linux"), not(miri))))]
+fn sin_la_guarda(base: usize, guarda: usize) -> usize {
+    base.saturating_add(guarda)
+}
+
 #[cfg(all(any(target_os = "android", target_os = "linux"), not(miri)))]
 #[cold]
 #[inline(never)]
@@ -144,8 +151,7 @@ fn mirar_suelo() -> Option<usize> {
         libc::pthread_attr_destroy(atributos.as_mut_ptr());
         bien
     };
-    // La guarda puede estar dentro o fuera de lo que dice `base`, según la libc: se cuenta como dentro.
-    (bien && !base.is_null()).then(|| base.addr().saturating_add(guarda))
+    (bien && !base.is_null()).then(|| sin_la_guarda(base.addr(), guarda))
 }
 
 /// Miri no tiene pilas de verdad: cabe siempre. En otro sistema no se sabe, y no se borra; el núcleo solo se publica para Android.
@@ -174,6 +180,8 @@ mod tests {
         assert!(!cabe(suelo - 1, suelo), "por debajo del final");
         assert!(!cabe(usize::MAX - 1, o_nada(None)), "no se sabe");
         assert_eq!(o_nada(Some(suelo)), suelo);
+        assert_eq!(sin_la_guarda(suelo, 4096), suelo + 4096, "la guarda");
+        assert_eq!(sin_la_guarda(usize::MAX - 1, 4096), usize::MAX);
     }
 
     /// En una pila corta no se borra, no se sale de ella y se cuenta; en una larga, se borra y no se cuenta. Un solo test: la cuenta es de
@@ -196,8 +204,9 @@ mod tests {
         assert_eq!(cuenta(), antes + 2, "sin margen");
     }
 
-    /// El final de la pila que se mira es el de verdad: donde empieza, en el mapa del proceso, la región en la que está este marco, más lo
-    /// que mide la guarda, que aquí ya no es de esa región y se cuenta siempre. No se compara con lo que se pide: glibc puede dar la pila de otro hilo, más grande.
+    /// El final que se mira es el de la pila de este hilo: por debajo de este marco, en su misma región del mapa del proceso y con sitio para
+    /// casi todo lo que se ha pedido. Nada más exacto vale siempre: la región puede llevar dentro la guarda y la pila de al lado (glibc 2.43
+    /// con un Linux nuevo), y la pila puede ser la de otro hilo que acabó, más grande.
     #[test]
     #[cfg(target_os = "linux")]
     #[cfg_attr(miri, ignore = "Miri no tiene pilas de verdad")]
@@ -213,9 +222,8 @@ mod tests {
                 (desde..hasta).contains(&aqui).then_some(desde)
             });
             let suelo = suelo();
-            let sobra = suelo - empieza.expect("está en una región");
-            assert!(suelo < aqui, "{sobra}");
-            assert!((4096..=64 * 1024).contains(&sobra), "la guarda: {sobra}");
+            assert!(empieza.expect("está en una región") <= suelo);
+            assert!(suelo < aqui && aqui - suelo > 512 * 1024, "{aqui} {suelo}");
             assert_eq!(SUELO.get(), suelo, "se guarda");
         });
     }
