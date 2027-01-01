@@ -1061,8 +1061,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # R90 of the director (from 50 min on): Miri, apart from nucleo, on the allocator, the secrets, the key derivations and
-  # the rest below (M-8, AD-06). It runs whenever nucleo does, and firma waits for both; the emulators do not wait for it.
-  # Two rows that do not depend on each other, of about 15 min each in run 223: `boveda::` is cut in two by the same filter,
+  # the rest below (M-8, AD-06). It runs whenever nucleo does, and firma waits for both. The test variants
+  # (prueba-abort, prueba-campo and canario) and the emulators do not wait for it: nothing of theirs is published.
+  # Two rows that do not depend on each other, of about 15 min each, by the times of run 223: `boveda::` is cut in two by the same filter,
   # `boveda::sesion`, so a new module of it is always in one of them. WorkflowHardeningTest has the whole list. The
   # required checks of main carry the name of the row: a new row has to be added there too (docs/PUBLICAR.md, section 5).
   #
