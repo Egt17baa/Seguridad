@@ -2053,6 +2053,8 @@ class WorkflowHardeningTest {
         )
         if ("importa " in body(update, "comprueba_una_copia") || "\nGUARDADA=\"backup-2.1.2.sgbak\"\n" !in update) problems += "subida.sh checks another copy, or imports it"
         // B-4 of the review of the block: what the cases of task P.1 saw of 3.0 in the release APK, now at the end of this one.
+        inOrder("escribe_una_vez", "con_foco \"\$1\" || aqui_falla ", "adb_ shell input text \"\$2\"")
+        inOrder("elige_maestra", "    escribe \"\$una\" \"\$1\"", "    escribe \"Repítela\" \"\$1\"", "    if ! mira nodo \"\$paquete\" \"No coinciden\"", "    [ \"\$vez\" != 3 ] || aqui_falla ", "pulsa \"\$paquete\" \"\$2\"")
         inOrder("crea_otra", "abre_bovedas\n", "pulsa \"\$paquete\" \"\$boveda_nueva\"", "escribe \"\$nombre_boveda\" \"\$1\"", "elige_maestra \"\$2\" \"\$crear\"")
         inOrder(
             "la_30_por_su_cuenta", "apunta_bovedas\n", "crea_otra \"\$TERCERA\" \"\$TERCERA_MAESTRA\"", "crea_entrada \"Nota\" \"\$TRES\" \"Nota\" \"\$TEXTO_TRES\"",
@@ -2279,6 +2281,8 @@ class WorkflowHardeningTest {
             "    pantalla_sin_avisos || return 2\n" to "    pantalla || return 2\n",
             "aqui_falla \"Clavero no responde, según Android\"" to "true",
             "[ \"\$AVISOS\" -le 5 ] || aqui_falla" to "true || aqui_falla",
+            "    con_foco \"\$1\" || aqui_falla" to "    con_foco \"\$1\" || true || aqui_falla",
+            "[ \"\$vez\" != 3 ] || aqui_falla" to "true || aqui_falla",
             "apaga_teclados\nespera_calma\n" to "apaga_teclados\n",
             " && [ \"\${alli%% *}\" = \"\${aqui%% *}\" ] || aqui_falla" to " || aqui_falla",
             "\ncomprobar_apk \"\$nuevo\" \"\$nueva\"\n" to "\n",

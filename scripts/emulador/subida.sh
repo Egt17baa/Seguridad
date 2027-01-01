@@ -269,28 +269,53 @@ apaga_teclados() {
 }
 
 # escribe <label> <text>: in the empty field with that label. An Android that has just started loses some keys: a field that ends with
-# another length is emptied and written again, twice at most, and it is told. If its length is still another, it goes into the reason
-# of a later failure, and there it stays although the next field is well written.
+# another length is emptied and written again, twice at most, and it is told: the lengths and the keyboard, never the text. If its
+# length is still another, it goes into the reason of a later failure, and there it stays although the next field is well written.
 escribe() {
-    local visto="no se ha podido leer" vez borrar
+    local visto="no se ha podido leer" vez
     for vez in 1 2 3; do
         if escribe_una_vez "$1" "$2"; then return 0; fi
-        if [ "$vez" = 3 ] || [[ "$visto" != enseñaba* ]] || ! mira enfocado "$paquete" "$1"; then break; fi
-        if [ "$DATO" = 0 ]; then toca_ahi; sleep 1; fi
-        di "$CASO, paso «$PASO»: el campo «$1» $visto caracteres de ${#2}; se vacía y se escribe otra vez."
-        printf -v borrar 'KEYCODE_DEL %.0s' {1..60}
-        adb_ shell "input keyevent KEYCODE_MOVE_END && input keyevent $borrar" > /dev/null 2>&1 || aqui_falla "Android no admite borrar"
+        if [ "$vez" = 3 ] || [[ "$visto" != enseñaba* ]]; then break; fi
+        di "$CASO, paso «$PASO»: el campo «$1» $visto caracteres de ${#2} ($(teclado)); se vacía y se escribe otra vez."
+        vacia "$1" || break
     done
     NOTA=" (Antes, el campo «$1» $visto después de escribir ${#2} caracteres.)"
 }
+
+# con_foco <label>: touches that field until a reading says that it has the focus, three times at most. What is typed without it
+# goes to another field, or to none.
+con_foco() {
+    for _ in 1 2 3; do
+        espera_ver cualquiera campo "$paquete" "$1"
+        toca_ahi
+        sleep 1
+        if mira enfocado "$paquete" "$1" && [ "$DATO" = 1 ]; then return 0; fi
+    done
+    return 1
+}
+
+# vacia <label>: no text here is longer than 60.
+vacia() {
+    local borrar
+    con_foco "$1" || return 1
+    printf -v borrar 'KEYCODE_DEL %.0s' {1..60}
+    adb_ shell "input keyevent KEYCODE_MOVE_END && input keyevent $borrar" > /dev/null 2>&1 || aqui_falla "Android no admite borrar"
+    cierra_teclado
+}
+
+# teclado: the keyboard that Android has chosen, if any, and whether it is shown.
+teclado() {
+    local cual visible=no
+    cual="$(adb_ shell settings get secure default_input_method 2> /dev/null | tr -d '\r')" || cual=""
+    if [[ ! "$cual" =~ ^[A-Za-z0-9._]+/[A-Za-z0-9._]+$ ]]; then cual="ninguno"; fi
+    if adb_ shell dumpsys input_method 2> /dev/null | tr -d '\r' | grep -E '^ *mInputShown=true *$' > /dev/null; then visible="sí"; fi
+    echo "teclado: $cual; a la vista: $visible"
+}
+
 # escribe_una_vez <label> <text>: 0 if the field ends with that length. In `visto`, of escribe, what it showed.
 escribe_una_vez() {
     local r
-    espera_ver cualquiera campo "$paquete" "$1"
-    toca_ahi
-    sleep 1
-    # A lost touch is repeated once, only if a new reading says that the field has not got the focus.
-    if mira enfocado "$paquete" "$1" && [ "$DATO" = 0 ]; then toca_ahi; sleep 1; fi
+    con_foco "$1" || aqui_falla "el campo «$1» no recibe el foco ($(teclado))"
     adb_ shell input text "$2" > /dev/null 2>&1 || aqui_falla "Android no admite escribir"
     cierra_teclado
     for _ in 1 2 3 4 5; do
@@ -478,12 +503,21 @@ primera_vez() {
     pulsa "$paquete" "$saltar" nodo "$paquete" "Crea tu bóveda"
 }
 
-# elige_maestra <master> <button>: the two fields, the notice and the button that makes a vault; it ends in the empty list.
+# elige_maestra <master> <button>: the two fields, the notice and the button that makes a vault; it ends in the empty list. The app
+# itself says if the two are not the same, which the lengths cannot tell: then both are emptied and written again, twice at most.
 elige_maestra() {
-    baja_hasta campo "$paquete" "Contraseña maestra (mínimo 10 caracteres)"
-    escribe "Contraseña maestra (mínimo 10 caracteres)" "$1"
-    baja_hasta campo "$paquete" "Repítela"
-    escribe "Repítela" "$1"
+    local vez una="Contraseña maestra (mínimo 10 caracteres)"
+    for vez in 1 2 3; do
+        NOTA=""
+        baja_hasta campo "$paquete" "$una"
+        escribe "$una" "$1"
+        baja_hasta campo "$paquete" "Repítela"
+        escribe "Repítela" "$1"
+        if ! mira nodo "$paquete" "No coinciden"; then break; fi
+        [ "$vez" != 3 ] || aqui_falla "las dos maestras no coinciden tras escribirlas 3 veces ($(teclado))"
+        di "$CASO, paso «$PASO»: las dos maestras no coinciden ($(teclado)); se vacían y se escriben otra vez."
+        vacia "Repítela" && vacia "$una" || aqui_falla "no se han podido vaciar los campos de la maestra"
+    done
     baja_hasta nodo "$paquete" "Entiendo que si olvido la contraseña maestra nadie puede recuperar lo que guarde."
     toca_ahi
     baja_hasta nodo "$paquete" "$2"
