@@ -1359,8 +1359,9 @@ jobs:
         timeout-minutes: 60
         run: bash scripts/emulador/subida.sh "$RUNNER_TEMP/publicado/publicado.apk" Clavero.apk
 
-  # 3.0, part 3, task 3.6, step 2: one real copy of each of these 2.x, made by its own APK as published, with invented data. Only when it
+  # 3.0, part 3, task 3.6, step 2: one real copy of each of these, made by its own APK as published, with invented data. Only when it
   # is asked for, with the input copias_2x: what it leaves is kept once in app/src/test/resources/seguridad. It needs nothing of this run.
+  # Only the ones still missing: those of the 2.0.0, the 2.1.0 and the 2.1.1 came out in the run #223 and are not made again.
   # Android 16, and one with Android 13, where the 2.x broke its copies (R81): that one has to come out broken. AOSP's image: the script takes the clipboard from AOSP's own search, which Google's image does not have. The only
   # job with an emulator that uploads something: the copy and its sum, never the image (O-6 of the Abogado), a screen or a log.
   copias-2x:
@@ -1373,9 +1374,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { copia: 2.0.0, version: 2.0.0, imagen: aosp, rota: "" }
-          - { copia: 2.1.0, version: 2.1.0, imagen: aosp, rota: "" }
-          - { copia: 2.1.1, version: 2.1.1, imagen: aosp, rota: "" }
           - { copia: 2.1.2, version: 2.1.2, imagen: aosp, rota: "" }
           - { copia: 2.1.2-android13, version: 2.1.2, imagen: aosp33, rota: rota }
     steps:

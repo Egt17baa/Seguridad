@@ -908,9 +908,6 @@ class WorkflowHardeningTest {
         val problems = mutableListOf<String>()
         // R81: the broken one is the 2.1.2's on Android 13, and only that one is asked to be broken.
         val rows = listOf(
-            "- { copia: 2.0.0, version: 2.0.0, imagen: aosp, rota: \"\" }",
-            "- { copia: 2.1.0, version: 2.1.0, imagen: aosp, rota: \"\" }",
-            "- { copia: 2.1.1, version: 2.1.1, imagen: aosp, rota: \"\" }",
             "- { copia: 2.1.2, version: 2.1.2, imagen: aosp, rota: \"\" }",
             "- { copia: 2.1.2-android13, version: 2.1.2, imagen: aosp33, rota: rota }",
         )
@@ -2058,6 +2055,8 @@ class WorkflowHardeningTest {
         )
         if ("importa " in body(update, "comprueba_una_copia") || "\nGUARDADA=\"backup-2.1.2.sgbak\"\n" !in update) problems += "subida.sh checks another copy, or imports it"
         // B-4 of the review of the block: what the cases of task P.1 saw of 3.0 in the release APK, now at the end of this one.
+        inOrder("escribe_una_vez", "con_foco \"\$1\" || aqui_falla ", "adb_ shell input text \"\$2\"")
+        inOrder("elige_maestra", "    escribe \"\$una\" \"\$1\"", "    escribe \"Repítela\" \"\$1\"", "    if ! mira nodo \"\$paquete\" \"No coinciden\"", "    [ \"\$vez\" != 3 ] || aqui_falla ", "pulsa \"\$paquete\" \"\$2\"")
         inOrder("crea_otra", "abre_bovedas\n", "pulsa \"\$paquete\" \"\$boveda_nueva\"", "escribe \"\$nombre_boveda\" \"\$1\"", "elige_maestra \"\$2\" \"\$crear\"")
         inOrder(
             "la_30_por_su_cuenta", "apunta_bovedas\n", "crea_otra \"\$TERCERA\" \"\$TERCERA_MAESTRA\"", "crea_entrada \"Nota\" \"\$TRES\" \"Nota\" \"\$TEXTO_TRES\"",
@@ -2177,7 +2176,7 @@ class WorkflowHardeningTest {
             "      contents: read\n" to "      contents: write\n",
             "    timeout-minutes: " to "    environment: firma\n    timeout-minutes: ",
             "          VERSION: " to "          CLAVE: \${{ secrets.CLAVE }}\n          VERSION: ",
-            "          - { copia: 2.1.0, version: 2.1.0, imagen: aosp, rota: \"\" }\n" to "",
+            "          - { copia: 2.1.2, version: 2.1.2, imagen: aosp, rota: \"\" }\n" to "",
             "imagen: aosp33, rota: rota" to "imagen: aosp33, rota: \"\"",
             "imagen: aosp33, rota: rota" to "imagen: aosp, rota: rota",
             "          ROTA: " to "          OTRA: ",
@@ -2285,6 +2284,8 @@ class WorkflowHardeningTest {
             "    pantalla_sin_avisos || return 2\n" to "    pantalla || return 2\n",
             "aqui_falla \"Clavero no responde, según Android\"" to "true",
             "[ \"\$AVISOS\" -le 5 ] || aqui_falla" to "true || aqui_falla",
+            "    con_foco \"\$1\" || aqui_falla" to "    con_foco \"\$1\" || true || aqui_falla",
+            "[ \"\$vez\" != 3 ] || aqui_falla" to "true || aqui_falla",
             "apaga_teclados\nespera_calma\n" to "apaga_teclados\n",
             " && [ \"\${alli%% *}\" = \"\${aqui%% *}\" ] || aqui_falla" to " || aqui_falla",
             "\ncomprobar_apk \"\$nuevo\" \"\$nueva\"\n" to "\n",
