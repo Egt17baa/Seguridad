@@ -1,16 +1,15 @@
-# Tarea 3.6: las copias de la 2.x y el punto de partida, a medias (1-1-2027)
+# Tarea 3.6: las copias de la 2.x y el punto de partida (1-1-2027)
 
 **Hecho**
 - **Copias de la 2.0.0, la 2.1.0, la 2.1.1 y la 2.1.2 en Android 16,** por su APK publicado, en la CI #223 y, la última, en la #224 (`copias-2x`). Sus sumas, en `README.txt`. La 3.0 las lee, las comprueba y las importa enteras, y el oráculo lee lo mismo.
 - **La rota de Android 13 de la 2.0.0,** con un adjunto: `BACKUP_DAMAGED`, y fuera de ese adjunto está entera.
 - **Las medidas de `boveda3`,** en `medidas-parte-3.md`. Con 24 MiB ninguna de las dos versiones cabe en 256 MiB.
+- **La rota de la 2.1.2 en Android 13, con tres adjuntos,** hecha con el mismo guion en un emulador del contenedor (`android-33;default`, sin KVM, 80 min), el camino entero. Está roto el primer adjunto; la bóveda y los otros dos están enteros.
+- **El paso 2 bis** (`emulador-subida`) y `medidas-arm64`, en verde en la CI #223.
 
-**Falta**
-- **La rota de la 2.1.2 en Android 13, con tres adjuntos.** Falló en la CI #223 y en la #224, al crear la bóveda. Causa, reproducida en un emulador con Android 13 (`android-33;default`) con el mismo error:
-  - El guion apaga el teclado recién arrancado Android, y Android 13 lo vuelve a encender a los pocos segundos.
-  - `cierra_teclado` no lo veía: Android 13 escribe `mInputShown` en medio de una línea, y el guion lo buscaba en una línea suya.
-  - El volcado de la pantalla no enseña el teclado. El toque en «Crear bóveda» caía en una tecla y añadía una letra a «Repítela».
-- **El paso 2 bis** y `medidas-arm64`: en la CI.
+**Por qué falló la rota en la CI,** reproducido en ese emulador:
+- **#223 y #224, al crear la bóveda:** el guion apaga el teclado recién arrancado Android, y Android 13 lo vuelve a encender. `cierra_teclado` no lo veía, porque Android 13 escribe `mInputShown` en medio de una línea. El toque en «Crear bóveda» caía en una tecla y añadía una letra a «Repítela».
+- **#225, al abrir «Contactos»:** el `pixel_6` simula una cámara en la pantalla. Android 13 descuenta su alto (128 píxeles) del de las apps, y `uiautomator` corta por abajo a esa altura: 2146 en vez de 2274. El texto de las pestañas, desde 2179, se queda sin caja. `copias-2x.sh` quita esa cámara, solo en Android 13.
 
 **Los guiones, tras los fallos de la #223 y la #224:**
 - **El teclado:** se apaga hasta que sigue apagado unos segundos después, se reconoce en las dos formas de decirlo y se cierra antes de tocar «Crear bóveda». En el emulador con Android 13 y el teclado encendido, el guion viejo falla y el nuevo crea la bóveda a la primera.
@@ -22,4 +21,4 @@
 
 **`seCompruebanYSeImportan`** esperaba `true` de `importReplace`, que dice si se descartó una petición pendiente, no si ha ido bien (`VaultStore.kt:1702`). En una bóveda nueva es `false`. El test no había corrido nunca con copias.
 
-**En rojo hasta que entre la rota de la 2.1.2:** dos tests de `CopiasReales2xTest` (`laRotaDeAndroid13` y `susSumasSonLasDelReadme`) y `DatosAnterioresPorRustTest.cadaArchivoRealTieneSusTests`. Sin ella en la lista, los 4 tests del primero pasan en la app y en `jvm-check`.
+**Tests:** `CopiasReales2xTest`, `DatosAnterioresPorRustTest` y `DatosFijosTest` pasan en la app y en `jvm-check`, con las seis copias en la lista.

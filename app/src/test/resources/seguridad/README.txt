@@ -20,3 +20,5 @@ apk-2.1.1.sgbak: ccea5ae2d636d80aa4bbd287886dc1dd3186d2bd930d4a57eafd1e216cc77c9
 apk-2.1.2.sgbak: 114df66107b91ff12042ea1107a64a4093e778d566a99ec4a9c0d13e8aef4d03
 Copia rota de verdad (3.0, parte 3, tarea 3.6, R81), hecha el 27-12-2026 en un emulador con Android 13 por el APK publicado de la 2.0.0, con scripts/emulador/copias-2x.sh y datos inventados. Contraseña maestra, en CopiasReales2xTest. En Android 13, la 2.x estropeaba el primer adjunto de cada copia; este lleva uno solo. Lo demás está entero. No se vuelve a generar.
 apk-2.0.0-android13.sgbak: fcc03a6c7b6495b7f5796eebaee29b546ca35649f074e35b37600ed9a28deda6
+La misma rota, con tres adjuntos (3.0, parte 3, tarea 3.6, R81), hecha el 1-1-2027 por el APK publicado de la 2.1.2 en un emulador con Android 13 y el mismo guion. De los tres, está roto el primero. No se vuelve a generar.
+apk-2.1.2-android13.sgbak: 108d29b4c9d840fe7c04b34bdcc8d89dfec2c1e4b5e02f971e6935ec896be91c
