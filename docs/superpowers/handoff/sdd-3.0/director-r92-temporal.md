@@ -140,3 +140,77 @@ Los demás van en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`.
 ## Para `progress.md`
 
 > - **Ruling R92 (1-1-2027):** la 3.11 bis se cierra. El 1,30 de `reemplazarDatosTemporal` en arm64 no incluía leer el JSON (`medidas.rs:604`), así que el barrido de `cadena()` no lo arreglaba, y no se hace. La referencia, guardar una en la 2.1.2, es la justa. Se aplica lo que ya decía R86, un solo `black_box` en `Texto::igual`, y se mide también con la lectura. Cambia R55 y R90-7 solo para esa entrada: el 1,25 pasa a ser el límite con nombre L-3.11b, con alarma en 1,75, hasta que se borre en la parte 5; ninguna versión publicada la lleva. Lo demás sigue en 1,25, y en la puerta 1 se mide con el `VaultStore` nuevo y el puente (B4). De la 3.3 bis: si la carpeta enseña la copia recién escrita con `.tmp`, no se borra ningún temporal y A6 sigue pendiente; recordar ids en memoria no bastaba, porque importar olvida todas las listas. Límite nuevo, L-3.3b-5. Las dos cosas, en la tarea 3.11 ter, antes de la 3.12. Entero: `director-r92-temporal.md`.
+
+---
+
+
+## Adenda a R92
+
+**La petición de A6 que no terminaba (T-1, 1-1-2027)**
+
+**Veredicto: hay que evitarlo, con código mínimo.** No basta con decirlo en L-3.3b-5. El efecto lo introdujo mi regla de R92: para no borrar copias enteras, acababa echando otras. Solo he leído; no he ejecutado nada. El código está en `/home/user/clavero-parte-3/app/src/main/java/app/seguridad/vault/AutoBackup.kt`.
+
+### Decisión
+
+**R92-7. Con nombres que no valen, A6 termina y dice qué copias quedan.** Cambia la parte de A6 de R92-6 («la petición sigue pendiente»).
+- **Regla:** si la lista de antes o la de después enseña la copia nueva con `.tmp`, los `.tmp` sin apuntar no frenan A6. Cuentan como copias sin apuntar, mirando su nombre sin `.tmp`. Siguen sin borrarse.
+- **Por qué:** es lo que ya pasa con esos mismos archivos si la carpeta enseña bien sus nombres: se cuentan, no se borran y A6 termina (`:1463-1468`). El texto que sale ya existe (`autoBackupUnlistedText`): no se han borrado, puede que se abran con una contraseña anterior, y se borran a mano.
+- **Lo que no cambia:** un destino apuntado que sigue en la carpeta deja A6 pendiente, como hoy.
+- **Un resto de verdad** lo borra la rotación normal, sin A6, en la siguiente copia que vea bien los nombres.
+- **Proveedor normal:** la condición es falsa y todo queda igual.
+
+**Lo que descarto:**
+- **No copiar si no hay cambios.** Con un proveedor normal, un fallo pasajero de A6 tardaría más en reintentarse, y las copias con la maestra de antes durarían más.
+- **No rotar.** La carpeta crecería con una copia en cada apertura.
+
+**R92-8. Hay otro caso con el mismo efecto, y es de antes.** Si la carpeta no deja borrar nunca uno de los destinos, A6 también queda pendiente y cada apertura copia y rota. La 2.1.2 hace lo mismo (`oraculo/vault/AutoBackup.kt:570-583`, `:1247`, `:1303`). Se le pone nombre, L-3.3b-6, y no se toca.
+
+**T-2 se queda como está.** Exigir el nombre definitivo exacto dejaría sin limpiar restos a cualquier proveedor que retoque los nombres.
+
+### Cómo afecta a la revisión
+
+- **B-1:** el tercer caso se añade, pero con A6 terminada.
+- **B-2:** queda resuelto al mirar las dos listas.
+- **B-3:** los comentarios de `:188-191` y `:1406-1408` vuelven a ser ciertos. Se corrigen los de `:109`, `:361-363`, `:1389-1390` y `:1419-1420`.
+
+### Textos para el plan
+
+`/home/user/Seguridad/docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`, de abajo arriba.
+
+**A-1. Línea 849.** Sustituye a «Y si siempre enseña la nueva con `.tmp`, no se limpian restos y, si hay alguno sin apuntar, A6 no termina y se avisa.»:
+
+> Y si siempre enseña la nueva con `.tmp`, no se limpian restos: A6 termina y dice cuántas copias quedan sin apuntar, para borrarlas a mano.
+
+Y detrás, una línea nueva:
+
+> - **L-3.3b-6, un destino que nunca se deja borrar (R92).** A6 sigue pendiente, y cada vez que se abre la app o la bóveda se hace otra copia aunque no haya cambios. Como la rotación sigue, las hechas después de cambiar la maestra acaban siendo todas del mismo estado. Ya era así en la 2.1.2. Se avisa, y se arregla borrando ese archivo a mano.
+
+**A-2. Sustituye a las líneas 833 y 834:**
+
+>   - `siLaNuevaSaleConNombreTemporalNoSeBorraNingunTemporal` (R92): ids que no cambian y todos los nombres con `.tmp`. Tres casos: tras importar, sin otra bóveda en la carpeta; tras importar, con la carpeta compartida; y con copias de otra bóveda de hace más de 24 horas. Sin A6, ningún borrado pedido y ningún aviso. Con A6, solo se borran sus destinos, termina, y `unlistedLeft` es el número de las ajenas.
+>   - `conNombresViejosA6NoRepiteCopias` (R92): con «Conservar las 5», A6 y seis desbloqueos sin cambios: después de la copia de A6 no se escribe ninguna más, y siguen los mismos archivos.
+>   - `unDestinoSinBorrarDejaA6PendienteAunqueLosNombresNoValgan` (R92).
+>   - `cuandoLosNombresVuelvenSeLimpianLosRestos` (R92): con los nombres viejos solo en la primera lista, y solo en la segunda, A6 termina y cuenta el resto. En la copia siguiente, con los nombres bien, el resto se borra.
+
+**A-3. Sustituye a la línea 818:**
+
+> - **Si la lista enseña la copia nueva con un nombre que acaba en `.tmp`, sus nombres no valen (R92).** Se mira por el id del testigo. Con una lista así no se borra ningún temporal. Con A6, si pasa en la de antes o en la de después, los temporales sin apuntar no la frenan: se cuentan como copias sin apuntar, mirando su nombre sin `.tmp`, y salen en el texto de siempre. Un destino que sigue ahí la deja pendiente, como hoy. Lo apuntado se borra por su id.
+
+### Condiciones
+
+| Quién | Qué | Cuándo |
+|---|---|---|
+| El mismo `implementer` de la 3.11 ter | R92-7 y los arreglos de la revisión, solo en `rotate`. Visto en rojo cada test nuevo o cambiado, también mirando solo una de las dos listas | Antes de unir |
+| El mismo revisor | Ese diff. Que `done` siga pidiendo `targetsLeft` vacío, y que sin nombres viejos el resultado sea el de hoy | Antes de unir |
+| Abogado Digital | `autoBackupUnlistedText`, que ahora cuenta también archivos que la carpeta enseña con `.tmp`. Ya no hace falta mirar `AUTO_BACKUP_TEMP_LEFT` por R92 | Revisión final |
+
+Solo cambian de valor esperado los dos tests de R92. Si cambia otro, vuelve al director.
+
+### Lo que no he podido comprobar
+
+- Que exista un proveedor así: sigo sin conocer ninguno.
+- El efecto de L-3.3b-6 en la 2.1.2: leído en el oráculo, no ejecutado.
+
+### Para `progress.md`
+
+> - **Adenda a R92 (1-1-2027):** por T-1 de la revisión de la 3.11 ter cambia R92-6. Con nombres que no valen, A6 ya no se queda pendiente: termina, no borra ningún temporal y los cuenta como copias sin apuntar, con el texto de siempre. Dejarla pendiente hacía una copia en cada apertura y la rotación echaba las antiguas. Se miran las dos listas, la de antes y la de después, y eso resuelve B-2. Un destino que sigue en la carpeta la deja pendiente, como hoy. Límite nuevo, L-3.3b-6, para el destino que nunca se deja borrar, que ya era así en la 2.1.2. T-2 se queda como está.
