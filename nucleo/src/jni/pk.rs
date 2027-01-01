@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! Las entradas de las identidades, los mensajes, las firmas y las tarjetas (desde la tarea 2.8), las de `NucleoPk` en Kotlin.
 //!
-//! Cada una pasa por `super::entrada`, y un secreto entra y sale como dice `mod.rs`.
+//! Cada una pasa por `super::entrada` o, las tres que no tratan ningún secreto, por `super::entrada_sin_borrar`, y un secreto entra y sale como dice `mod.rs`.
 
 use core::ffi::c_void;
 

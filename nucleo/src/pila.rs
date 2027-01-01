@@ -87,7 +87,8 @@ fn cabe(aqui: usize, suelo: usize) -> bool {
         .is_some_and(|queda| queda >= ZONA + MARGEN)
 }
 
-/// El borrado: un marco propio de [`ZONA`] bytes, escrito palabra a palabra. Nunca se escribe por debajo del puntero de pila.
+/// El borrado: un marco propio de [`ZONA`] bytes, escrito palabra a palabra. Nunca se escribe por debajo del puntero de pila, salvo los 128
+/// bytes de la zona roja de `x86_64`, que su ABI da a una función que no llama a otra (las señales la respetan).
 #[inline(never)]
 fn poner_a_cero() {
     let mut zona = MaybeUninit::<[u64; ZONA / 8]>::uninit();
@@ -111,12 +112,17 @@ fn suelo() -> usize {
     if guardado != 0 {
         return guardado;
     }
-    let Some(suelo) = mirar_suelo() else {
-        return usize::MAX;
-    };
-    // Si el hilo ya está soltando lo suyo, se vuelve a mirar la próxima vez.
-    let _ = SUELO.try_with(|s| s.set(suelo));
-    suelo
+    let mirado = mirar_suelo();
+    if let Some(suelo) = mirado {
+        // Si el hilo ya está soltando lo suyo, se vuelve a mirar la próxima vez.
+        let _ = SUELO.try_with(|s| s.set(suelo));
+    }
+    o_nada(mirado)
+}
+
+/// Lo que se ha mirado o, si no se sabe, el final más alto que hay: no cabe nada.
+fn o_nada(mirado: Option<usize>) -> usize {
+    mirado.unwrap_or(usize::MAX)
 }
 
 #[cfg(all(any(target_os = "android", target_os = "linux"), not(miri)))]
@@ -166,7 +172,8 @@ mod tests {
         assert!(!cabe(suelo + ZONA + MARGEN - 1, suelo));
         assert!(!cabe(suelo, suelo));
         assert!(!cabe(suelo - 1, suelo), "por debajo del final");
-        assert!(!cabe(usize::MAX - 1, usize::MAX), "no se sabe");
+        assert!(!cabe(usize::MAX - 1, o_nada(None)), "no se sabe");
+        assert_eq!(o_nada(Some(suelo)), suelo);
     }
 
     /// En una pila corta no se borra, no se sale de ella y se cuenta; en una larga, se borra y no se cuenta. Un solo test: la cuenta es de
@@ -184,10 +191,13 @@ mod tests {
         assert_eq!(cuenta(), antes);
         assert_eq!(en_un_hilo(96 * 1024, || con_borrado(|| 7_i32)), 7);
         assert_eq!(cuenta(), antes + 1);
+        // La zona sí cabría; su margen, no. Es lo que la aparta de las páginas que protege ART.
+        en_un_hilo(ZONA + 48 * 1024, || con_borrado(|| ()));
+        assert_eq!(cuenta(), antes + 2, "sin margen");
     }
 
-    /// El final de la pila que se mira es el de verdad: donde empieza, en el mapa del proceso, la región en la que está este marco, o lo que
-    /// mide la guarda más arriba. No se compara con lo que se pide: glibc puede dar la pila de otro hilo, más grande.
+    /// El final de la pila que se mira es el de verdad: donde empieza, en el mapa del proceso, la región en la que está este marco, más lo
+    /// que mide la guarda, que aquí ya no es de esa región y se cuenta siempre. No se compara con lo que se pide: glibc puede dar la pila de otro hilo, más grande.
     #[test]
     #[cfg(target_os = "linux")]
     #[cfg_attr(miri, ignore = "Miri no tiene pilas de verdad")]
@@ -204,7 +214,8 @@ mod tests {
             });
             let suelo = suelo();
             let sobra = suelo - empieza.expect("está en una región");
-            assert!(suelo < aqui && sobra <= 64 * 1024, "{sobra}");
+            assert!(suelo < aqui, "{sobra}");
+            assert!((4096..=64 * 1024).contains(&sobra), "la guarda: {sobra}");
             assert_eq!(SUELO.get(), suelo, "se guarda");
         });
     }
