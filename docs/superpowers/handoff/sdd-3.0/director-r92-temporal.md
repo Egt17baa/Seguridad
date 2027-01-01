@@ -143,7 +143,6 @@ Los demás van en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`.
 
 ---
 
-#
 
 ## Adenda a R92
 
