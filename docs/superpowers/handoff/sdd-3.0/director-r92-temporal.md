@@ -143,7 +143,9 @@ Los demás van en `docs/superpowers/plans/2026-12-24-clavero-3.0-parte-3.md`.
 
 ---
 
-### Adenda a R92
+#
+
+## Adenda a R92
 
 **La petición de A6 que no terminaba (T-1, 1-1-2027)**
 
