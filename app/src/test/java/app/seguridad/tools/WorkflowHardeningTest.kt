@@ -1783,7 +1783,7 @@ class WorkflowHardeningTest {
         )
         // Part 3, task 3.6, step 2: only if it is asked for (the job copias-2x), on the image that has AOSP's search, and only with the APKs published, whole and signed with the key of then.
         needs(
-            "copias-2x.sh", "echo \"\$suma  \$publicado\" | sha256sum --check --status || falla ", "[ \"\$huella\" = $OLD_UPLOAD_CERT ] || falla ",
+            "copias-2x.sh", "\nquita_la_camara\n", "echo \"\$suma  \$publicado\" | sha256sum --check --status || falla ", "[ \"\$huella\" = $OLD_UPLOAD_CERT ] || falla ",
             "github.com/Egt17baa/Seguridad/releases/download/v\$version/Clavero-v\$version.apk\" || falla ", "revision: \\\"\$commit\\\"\\\$\" <<< ",
             "[[ \"\$esta_en_la_imagen\" == package:* ]] || falla ", "\ntrap di_donde EXIT\n", "\nespera_calma\n", "if pantalla_sin_avisos && grep -qF \"package=", "ro.build.version.release | tr -d '\\r')\" = 13 ] || aqui_falla ", "; then aqui_falla \"la copia ha salido entera: ", "\n(cd \"\$destino\" && sha256sum \"\$nombre\" > \"\$nombre.sha256\")\n",
         )
