@@ -2797,6 +2797,88 @@ class AutoBackupTest {
         }
     }
 
+    /** R92: a provider that keeps the ids and shows every file with the name of before the rename. */
+    private val conNombresDeAntes = { l: List<BackupEntry> -> l.map { if (it.name.endsWith(".tmp")) it else BackupEntry(it.id, it.name + ".tmp") } }
+
+    /** An A6 request for the copies listed now, saved with the vault locked and done by the copy of the next unlock. */
+    private suspend fun TestScope.a6AlDesbloquear(s: VaultStore, a: AutoBackup) {
+        s.lock()
+        runCurrent()
+        a.replaceOldCopies()
+        assertTrue(replaceFlag)
+        clock += 60_000
+        s.unlock(master.toCharArray())
+        esperaLasListas()
+    }
+
+    /**
+     * R92: if the folder shows the copy just written with a temporary name, the names of that list say nothing: whole copies
+     * on no list (of the vault before an import, or of another vault) are not deleted as temporary ones, and A6 does not end.
+     */
+    @Test fun siLaNuevaSaleConNombreTemporalNoSeBorraNingunTemporal() = runTest {
+        for (importada in listOf(true, false)) {
+            val que = if (importada) "after an import, no other vault" else "another vault's, days old"
+            limpia()
+            val s = opened(store(tmp.newFolder()))
+            val target = MemoryTarget().apply {
+                idsEstables = true
+                alListar = conNombresDeAntes
+            }
+            val a = auto(s, target, shared = !importada)
+            val ajenas = if (importada) {
+                val export = s.exportText()!!
+                val own = threeCopies(s, target)
+                clock += 60_000
+                copies = emptyList() // As the settings do with an import: every list is forgotten.
+                s.importReplace(export, master.toCharArray())
+                own
+            } else {
+                setOf("seguridad-auto-20261020-100000.sgbak", "seguridad-antes-de-importar-20261021-100000.sgbak").onEach { target.files[it] = byteArrayOf(1) }
+            }
+            s.upsert(note("x"))
+            settle()
+            esperaLasListas()
+            assertEquals("$que: nothing asked to be deleted", emptyList<String>(), target.pedidos)
+            assertTrue(que, results.all { it.error == null })
+            assertEquals("$que: only the new ones are listed", target.files.size - ajenas.size, copies.size)
+            val destinos = copies
+            assertTrue(que, destinos.isNotEmpty())
+            a6AlDesbloquear(s, a)
+            assertEquals("$que: only its targets", destinos, target.pedidos)
+            assertEquals(que, ajenas + nombreDeAhora(), target.files.keys.toSet())
+            assertEquals(que, clock, results.last().writtenAt)
+            assertFalse(que, results.last().replaced)
+            assertEquals(que, AUTO_BACKUP_TEMP_LEFT, results.last().error)
+            assertTrue("$que: the request stays", replaceFlag)
+        }
+    }
+
+    /** The name of a copy made at [clock]. */
+    private fun nombreDeAhora() =
+        "seguridad-auto-" + java.time.format.DateTimeFormatter.ofPattern("uuuuMMdd-HHmmss").format(java.time.Instant.ofEpochMilli(clock).atZone(ZoneOffset.UTC)) + ".sgbak"
+
+    /** R92: with the names right again, the next copy deletes a real temporary one and A6 ends. */
+    @Test fun cuandoLosNombresVuelvenSeLimpianLosRestos() = runTest {
+        val s = opened()
+        val target = MemoryTarget().apply { idsEstables = true }
+        val a = auto(s, target)
+        threeCopies(s, target)
+        val resto = "seguridad-auto-20200101-000000.sgbak.tmp"
+        target.files[resto] = byteArrayOf(1)
+        target.alListar = conNombresDeAntes
+        a6AlDesbloquear(s, a)
+        assertEquals("the targets went, the temporary one waits", setOf(resto, nueva), target.files.keys.toSet())
+        assertTrue(replaceFlag)
+        target.alListar = null
+        clock += 60_000
+        s.upsert(note("y"))
+        settle()
+        assertEquals(setOf(nueva, nombreDeAhora()), target.files.keys.toSet())
+        assertNull(results.last().error)
+        assertTrue(results.last().replaced)
+        assertFalse(replaceFlag)
+    }
+
     /** R91-7: a temporary copy the folder does not delete is told, with no A6 and no copy too many. */
     @Test fun unTemporalQueNoSeBorraSeAvisa() = runTest {
         val s = opened()

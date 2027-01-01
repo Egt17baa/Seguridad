@@ -1385,6 +1385,9 @@ class AutoBackup(
      * R91: the list may be waited for, so the target is read again after it, and before each deletion. No longer a target, or
      * not readable: IOException and nothing deleted, or no more deleted and the list of after decides. No setting is read
      * after the last deletion. A copy on a list of the app is never a temporary one, whatever name the folder shows.
+     *
+     * R92: with the new copy, by its id, shown under a temporary name, no temporary copy of that list is deleted: one may be a
+     * whole copy on no list (an import forgets them all). A replacement with any of them left does not end.
      */
     private suspend fun rotate(uri: String, folder: BackupTarget, owned: List<String>, newest: BackupEntry, targets: List<String>?, generation: Long): Rotation {
         val witness = { l: List<BackupEntry> -> l.any { it.id == newest.id } }
@@ -1413,8 +1416,10 @@ class AutoBackup(
         // Import copies: never rotated, only deleted as targets of a replacement (A6), by id from their own list.
         val imports = current.importCopies.filter { it != newest.id }.distinct()
         val listed = (others + imports + newest.id).toHashSet()
-        // The temporary copies of [list] to delete, and whether a nearer one is there.
+        // The temporary copies of [list] to delete, and whether a nearer one is there. R92: if [list] shows the copy just written
+        // with a temporary name, its names say nothing: none is deleted, and those that would be count as nearer ones.
         fun temps(list: List<BackupEntry>): Pair<List<String>, Boolean> {
+            val oldNames = list.any { it.id == newest.id && it.name.endsWith(TEMP_SUFFIX) }
             val leftovers = ArrayList<String>()
             var fresh = false
             for (temp in list) {
@@ -1428,7 +1433,7 @@ class AutoBackup(
                     else -> fresh = true
                 }
             }
-            return leftovers to fresh
+            return if (oldNames) emptyList<String>() to (fresh || leftovers.isNotEmpty()) else leftovers to fresh
         }
         val old = (others + imports).distinct().filter { it in doomed }
         val toDelete = (old.filter { it in seen } + surplus + temps(before).first).distinct()
