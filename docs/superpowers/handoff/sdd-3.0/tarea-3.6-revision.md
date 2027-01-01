@@ -148,3 +148,82 @@ El diff no toca `nucleo/` ni el puente. Lo único que afecta al núcleo es su me
 
 ## Para cerrar
 M-1, con la tabla repetida, y de B-1 a B-9. Después basta con revisar ese diff. Si `boveda3` cambia las cifras, se corrigen también `medidas-parte-3.md` y cualquier límite que ya se haya apoyado en ellas.
+
+---
+
+## Segunda vuelta (`3d3296d7`): Veredicto: **se une**
+
+Los hallazgos de la primera vuelta están cerrados en el código. Aparecen dos nuevos, los dos de gravedad Baja, y ninguno afecta a la app, a los formatos ni a un guardián. N-1 se corrige con texto y N-2 con pocas líneas; pueden ir en el mismo commit de la unión y no piden una tercera vuelta. No he ejecutado nada ni he abierto los `.sgbak`.
+
+### Hallazgos antiguos
+
+| Hallazgo | Estado | Evidencia |
+|---|---|---|
+| M-1 | Cerrado | `Medidas.kt:451-454` calienta el AES con el mismo código en los dos procesos. La tabla está rehecha; he recalculado las relaciones con las medianas y cuadran, salvo redondeo. Ver N-1 |
+| B-1 | Cerrado | `subida.sh:276-309` falla si no lee la versión o la lista. Los tests cubren lista fallida, vacía y a medias, versión fallida, vacía y no numérica, y una sola lectura mala (`MaestraDelEmuladorTest.kt:202-215`). Quitar cualquiera de las dos salvaguardas de `lista_de_capas` los hace caer |
+| B-2 | Cerrado | `subida.sh:936`. Lo fija `WorkflowHardeningTest`, con su mutante |
+| B-3 | Cerrado | `CopiasReales2xTest.kt:139-161`: la marca `"3\n"`, los nombres, el contenido de los adjuntos sanos y la importación sin restos |
+| B-4 | Cerrado | `app/src/test/resources/seguridad/README.txt:21-25` solo describe los archivos |
+| B-5 | Cerrado | No queda `copias-2x` ni `copias_2x` en `.github`, `.claude` ni `README.md`. Lo demás nombra el guion o es registro histórico |
+| B-6 | Cerrado | Están el p95, los rangos, el ruido, la carga de la `.so` (`Medidas.kt:440`) y el `git diff` de `core` y `crypto` |
+| B-7 | Cerrado | arm64 queda pendiente con nombre (`medidas-parte-3.md:285`) |
+| B-8 | Cerrado, con un resto | `sinMedir` (`Medidas.kt:301-307`). El resto es N-2 |
+| B-9 | Cerrado | El informe trae el paso 1, los riesgos, las decisiones, las salidas y las secciones por especialista |
+| I-1 | Cerrado | `copias-2x.sh:229-233`. El 3 también sale si la copia no es un ZIP o falta la bóveda (`subida.py:56,74,443`), así que el «no other» del comentario `:232` dice algo de más. El test de la copia guardada lo cubre |
+| I-3 | Cerrado | `build-apk.yml:1709` y `stepsThatDoNotFit` (`WorkflowHardeningTest.kt:964-968`) |
+| I-2, I-4 | Se quedan | Decidido por quien orquesta |
+
+### Hallazgos nuevos
+
+#### N-1 (Baja). El texto explica solo la mitad de lo que no se explica, y la cifra que va al director depende de ello
+- **Dónde:** `medidas-parte-3.md:272,281` y `tarea-3.6-informe.md:69`.
+- **Lo que falta decir:** el texto señala que guardar 1 000 sube en el lado de hoy de 2,04 a 2,47. No dice que abrir 1 000 también sube, de 2,10 a 2,35 (un 12 %, `:276`).
+- **Por qué importa:**
+  - El lado de hoy cifra en Rust, así que calentar el AES de la JVM no debería cambiarlo.
+  - Con el 2,10 de la primera medida, la relación al abrir sería 0,98 y no 1,10.
+  - El «hoy tarda 0,2 ms más en abrir» sale entero de esa subida, y el informe lleva el 1,10 y el 1,23 al director sin esa reserva.
+- **Sentido del posible sesgo:** en contra de la 3.0. No esconde una regresión.
+- **También falta en la prosa:** dice «En frío sí abre antes», pero calla que en frío guardar es más lento hoy con 100 entradas (2,10, `:229`) y con 1 000 (1,32, `:245`). Las cifras sí están en las tablas.
+- **Arreglo mínimo:** una frase en los dos documentos.
+- **Para saber la causa (hipótesis: el calentamiento cambia lo que compila la JVM):** repetir `env -u _JAVA_OPTIONS ./gradlew -p jvm-check medidas --no-daemon -Pmedidas=boveda3` calentando solo el lado `v2.1.2`. Si hoy vuelve a unos 2,10 y 2,04, era el calentamiento. No bloquea la unión.
+
+#### N-2 (Baja). Un fallo del oráculo al calentar se cuenta como fallo del núcleo
+- **Dónde:** `Medidas.kt:452` con `:226-233` y `:303`.
+- **Qué pasa:** `calentarElAesDeLaJvm()` usa `encryptStreamOraculo` y `decryptStreamOraculo`, y ahora corre también en el proceso `nucleo`. Si el oráculo lanza ahí, el proceso acaba con código 1, `sinMedir("nucleo", …)` lo da por fallo del núcleo y se cortan las medidas. Es lo que B-8 quería evitar.
+- **Alcance:** falla en rojo, nunca en verde. Que el AES del oráculo falle en arm64 es teórico: lo que falló en la CI #198 fue la firma de un mensaje (`tarea-2.14-informe.md:56`). `puente`, `boveda`, `bloqueo` y `contactos` ya calentaban sin tolerarlo.
+- **Arreglo mínimo:** capturar el fallo del calentamiento en el proceso `nucleo` y seguir, o marcar el error como del oráculo.
+
+### Lo que pedías mirar en especial
+- **Guardianes de `WorkflowHardeningTest`:** no se ha aflojado ninguno.
+  - `emulatorJob` vuelve a prohibir `upload-artifact` a todos los trabajos con emulador y a exigir `needs` (`:1101-1124`).
+  - La regla de 35 días ya no tiene excepción.
+  - La lista de artefactos y la de entradas siguen cerradas.
+  - Los mutantes retirados eran solo del trabajo eliminado, y las reglas comunes siguen con los suyos en los demás trabajos.
+- **Rojo ante un fallo del núcleo:** se mantiene.
+  - Un error que no sea de memoria salta en `Medidas.kt:303`, tanto al medir como al buscar el montón mínimo.
+  - El paso de la CI usa `pipefail` (`build-apk.yml:1159-1166`).
+  - Como antes, `SIN_MEMORIA` del núcleo cuenta como «no cabe».
+- **Privacidad y modelos:** ni datos personales ni nombres de modelos en el diff, buscados por patrones y leyéndolo entero.
+
+### Lo que los tests nuevos no harían caer
+- **`MedidasTest`:** prueba `sinMedir` y el texto del código fuente, no que `boveda3` la llame con el lado correcto.
+- **`stepsThatDoNotFit`:** no ve un paso sin tope propio. Hoy es el caso del paso largo de `emulador-fila-18`, limitado solo por su trabajo.
+
+### Solo se sabe ejecutándolo
+En la CI siguiente a la unión:
+- `listas.sh`, en verde en `4k33` y en `4k`.
+- `emulador-canario`, dentro de 90 minutos.
+- `medidas-arm64` con `boveda3`, dentro de 150 minutos.
+- `quita_la_camara` en un emulador real. Lo nuevo solo se ha probado con el Android simulado.
+
+### Revisión experto-seguridad-cripto
+Sin cambios en formatos, primitivas, claves ni permisos. La copia dañada se rechaza al leer, comprobar e importar, sin dejar restos (`CopiasReales2xTest.kt:134-146`). El flujo pierde un trabajo que subía artefactos.
+
+### Revisión Ingeniero Móvil Senior
+La app no cambia. `quita_la_camara` solo toca capas de emulación, en Android 13, y falla si no puede leer.
+
+### Revisión Doctor Rust PhD
+El diff no toca `nucleo/` ni el puente. Solo cambia su medida: N-1 y N-2.
+
+### Textos para el Abogado Digital (revisión final)
+`README.md` (el punto de `emulador-canario`, la fila «A mano desde otra rama» y la retirada de `copias-2x`) y `app/src/test/resources/seguridad/README.txt:16-25`.

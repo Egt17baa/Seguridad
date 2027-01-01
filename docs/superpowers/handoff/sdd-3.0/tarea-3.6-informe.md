@@ -66,7 +66,7 @@ Dirigidas: `app.seguridad.tools.*`, `CopiasReales2xTest`, `DatosAnterioresPorRus
 
 ## Decisiones pendientes (del director)
 
-- **«Abrir y guardar, 1 000 entradas: 1,10, o menos de 30 ms».** Sin la ventaja falsa, hoy está en 1,10 al abrir y 1,23 al guardar, y cumple solo por los 30 ms, unas doce veces lo que tarda. Si ese límite tiene que avisar de una regresión, habría que bajar los 30 ms.
+- **«Abrir y guardar, 1 000 entradas: 1,10, o menos de 30 ms».** Sin la ventaja falsa, hoy está en 1,10 al abrir y 1,23 al guardar (0,92 y 1,14 en otra pasada: la relación varía más que el propio límite, `medidas-parte-3.md`), y cumple solo por los 30 ms, unas doce veces lo que tarda. Si ese límite tiene que avisar de una regresión, habría que bajar los 30 ms.
 - **«Primera búsqueda: 1,10».** En caliente, que es lo que manda, 1,01, 0,98 y 0,98. En frío, 1,13 con 100 entradas y 1,10 con 10 000: no hay margen si alguien lo mira en frío.
 - Los de 24 MiB (1,25) no se pueden confirmar con `boveda3`: no caben en 256 MiB.
 

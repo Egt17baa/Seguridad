@@ -30,7 +30,8 @@ class MedidasTest {
         val codigo = File("src/test/kotlin/app/seguridad/medidas/Medidas.kt").readText()
         val hijo = codigo.substringAfter("\nprivate fun hijoBoveda3(").substringBefore("\n}\n")
         val caliente = hijo.substringAfter("    if (modo == \"caliente\") {\n").substringBefore("\n    }\n")
-        assertEquals("        calentarElAesDeLaJvm()", caliente.lines().first())
+        // In both, and a fault of the oracle while warming up is never taken for one of the core.
+        assertEquals("        try { calentarElAesDeLaJvm() } catch (e: Throwable) { if (cual == \"v2.1.2\") throw e }", caliente.lines().first { "//" !in it })
         assertTrue("the 2.1.2 does not carry the core", "if (cual != \"v2.1.2\") check(Nucleo.cargar())" in hijo)
     }
 }

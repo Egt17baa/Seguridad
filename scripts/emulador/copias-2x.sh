@@ -229,7 +229,7 @@ else
     lectura=0
     sale="$(sub copia "$copia" "$boveda_una" 2>&1)" || lectura=$?
     [ "$lectura" != 0 ] || aqui_falla "la copia ha salido entera: $sale"
-    # 3, and no other: a file of the copy that cannot be read.
+    # 3: something in the copy cannot be read. Which, CopiasReales2xTest says of the one that is kept.
     [ "$lectura" = 3 ] || aqui_falla "la copia no está dañada como se esperaba (código $lectura): $sale"
 fi
 mv "$copia" "$destino/$nombre"

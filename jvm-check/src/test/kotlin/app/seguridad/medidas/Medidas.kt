@@ -449,7 +449,8 @@ private fun hijoBoveda3(cual: String, carpeta: String, modo: String) {
         throw e
     }
     if (modo == "caliente") {
-        calentarElAesDeLaJvm()
+        // The same in both. Its code is the oracle's: if it fails in today's process, that is not a fault of the core, and the 2.1.2's tells it.
+        try { calentarElAesDeLaJvm() } catch (e: Throwable) { if (cual == "v2.1.2") throw e }
         pasos.indices.forEach(::haz)
         for (paso in pasos) medir(MUESTRAS_DE_BOVEDA3, paso).let { m -> println((listOf(if (m.conRuido) 1 else 0) + m.segundos.map { it * 1e3 }).joinToString(" ")) }
         return

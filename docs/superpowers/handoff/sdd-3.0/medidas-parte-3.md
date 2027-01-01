@@ -278,7 +278,19 @@ En Android 13, cambiar el nivel de un `Deflater` ya usado y seguir escribiendo d
 | abrir, 10 000 | 59,85 / 22,40 (0,37) | 23,58 / 23,58 (1,00) |
 | guardar, 10 000 | 64,60 / 28,14 (0,44) | 29,16 / 29,65 (1,02) |
 
-**En caliente, hoy no es más rápida que la 2.1.2 al abrir ni al guardar:** la ventaja de la primera medida era el AES frío. En frío sí abre antes. Con 1 000 entradas, hoy tarda 0,2 ms más en abrir y 0,45 ms más en guardar. El guardar de hoy con 1 000 sube de 2,04 a 2,47 entre las dos medidas (2,54 en la pasada con ruido): no está explicado. Puede que calentar con el código de la 2.1.2 cambie lo que compila la JVM; no se ha comprobado.
+**En caliente, hoy no es más rápida que la 2.1.2 al abrir ni al guardar:** la ventaja de la primera medida era el AES frío. En frío sí abre antes. En frío también guarda más despacio: 2,10 con 100 entradas y 1,32 con 1 000. Con 1 000 entradas en caliente, hoy tarda 0,2 ms más en abrir y 0,45 ms más en guardar. Pero el lado de hoy, que cifra en Rust, también sube entre las dos medidas: al abrir, de 2,10 a 2,35, y al guardar, de 2,04 a 2,47.
+
+**¿Es el calentamiento?** Una tercera medida, sin ruido, calentó solo el lado de la 2.1.2 (medianas en caliente, en ms; no sustituye a la tabla):
+
+| Qué | v2.1.2 / hoy |
+|---|---|
+| abrir, 1 000 | 2,37 / 2,19 (0,92) |
+| guardar, 1 000 | 2,07 / 2,36 (1,14) |
+| abrir, 10 000 | 21,93 / 23,33 (1,06) |
+| guardar, 10 000 | 29,60 / 29,49 (1,00) |
+| ordenar, 10 000 | 118,79 / 149,79 (1,26) |
+
+No lo explica: sin calentar, hoy no vuelve a 2,10 ni a 2,04. Lo que se ve es que la relación cambia de una pasada a otra sin tocar el código medido: abrir 1 000, de 1,10 a 0,92, y ordenar 10 000, de 0,98 a 1,26. Las 20 muestras en caliente de cada lado salen de un solo proceso, y eso no mide lo que cambia entre procesos. **Con una sola pasada, una relación de 1,10 no distingue una regresión de esa variación.** Guardar 1 000 ha salido siempre más lento hoy (1,02, 1,23 y 1,14).
 
 **Con 24 MiB de entradas (33,5 MB en el disco) ninguna de las dos cabe en 256 MiB.** Abren, pero guardar da `OutOfMemoryError`; no es un tope de tiempo, porque la medida no lo tiene. El montón mínimo para abrir, guardar, ordenar y buscar seguido es de **475 MiB en la v2.1.2 y de 375 MiB hoy**, como en la primera. Con 1 MiB menos, las dos fallan al guardar. No hay tiempos de este tamaño: la referencia de 256 MiB no se cambia.
 
