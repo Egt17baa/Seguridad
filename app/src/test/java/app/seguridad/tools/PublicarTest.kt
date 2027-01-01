@@ -295,6 +295,15 @@ class PublicarTest {
             .associate { it.groupValues[1] to it.groupValues[2] }
         val list = read("README.md").lines().filter { it.startsWith("- **") }.joinToString("\n") { it.replace(":**", "**").substringBefore(":") }
         assertEquals(emptyList<String>(), jobs.keys.filter { "**$it**" !in list })
+        // What runs always: without an `if:`, and without waiting for a job that has one. The table names those jobs, and no other.
+        val free = jobs.filterValues { "\n    if: " !in "\n$it" }
+        val always = free.filterValues { job -> Regex("""(?m)^    needs: \[(.*)]$""").find(job)?.groupValues?.get(1)?.split(", ").orEmpty().all { it in free } }.keys
+        val head = read("README.md").lines().single { it.startsWith("| Qué lo lanza |") }
+        assertEquals(always, Regex("""\*\*([a-z-]+)\*\*""").findAll(head).map { it.groupValues[1] }.toSet())
+        // R90: a required check has the name of the row, and «miri» alone would never arrive.
+        val rows = Regex("""(?m)^          - parte: ([a-z]+)$""").findAll(jobs.getValue("miri")).map { "`miri (${it.groupValues[1]})`" }.toList()
+        says("the required checks", read("docs/PUBLICAR.md"), "añade a mano a esas comprobaciones ${rows.joinToString(" y ")}, con la misma fuente.")
+        says("README.md", read("README.md"), "Va en dos partes a la vez, ${rows.joinToString(" y ")}.")
         // R37-3: with the input fila_18, only the job of that row.
         val only = Regex("""\n    if: github\.event_name == 'workflow_dispatch' && github\.ref != 'refs/heads/main'(?: && inputs\.(?:fila_18 [!=]= ''|copias_2x))?\n""")
         val offMain = jobs.filterValues { only in "\n$it" }.keys

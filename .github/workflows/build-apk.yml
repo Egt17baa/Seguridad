@@ -384,7 +384,7 @@ jobs:
   firma:
     if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
     environment: firma
-    needs: [build, nucleo, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
+    needs: [build, nucleo, miri, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -737,10 +737,9 @@ jobs:
         run: bash scripts/check-etiqueta-licencia.sh
 
   # 3.0, part 0: the Rust core on its own. Format and clippy, the tests (also with canario), licences, bans and sources
-  # (cargo-deny, nucleo/deny.toml), advisories (cargo-audit), Miri on the allocator, the secrets and the key
-  # derivations (M-8, AD-06), the release .so of the three ABIs checked by scripts/nucleo/comprobar-so.sh, a check that
-  # the check catches a test feature (review focus 3), and the Cargo.lock changes against the base (M-13). No secrets;
-  # every tool pinned.
+  # (cargo-deny, nucleo/deny.toml), advisories (cargo-audit), the release .so of the three ABIs checked by
+  # scripts/nucleo/comprobar-so.sh, a check that the check catches a test feature (review focus 3), and the Cargo.lock
+  # changes against the base (M-13). No secrets; every tool pinned. Miri has its own job, below.
   nucleo:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -753,7 +752,6 @@ jobs:
       - name: Install the toolchains and the tools
         run: |
           (cd nucleo && rustup toolchain install)
-          rustup toolchain install nightly-2026-11-15 --profile minimal --component miri,rust-src
           cargo install cargo-ndk --version 4.1.2 --locked
           cargo install cargo-deny --version 0.22.3 --locked
           cargo install cargo-audit --version 0.23.0 --locked
@@ -928,26 +926,6 @@ jobs:
         working-directory: nucleo
         run: cargo audit
 
-      # RA-3 and RA-4 of the branch review of part 1: also the tests that read the memory of a cipher after it is dropped,
-      # and a filter that finds no test (a module renamed) fails instead of passing. The passwords and the digests, from the
-      # audit of part 1, with 8 cases per property (2000 without Miri), given to proptest without taking Miri's isolation off.
-      # Part 0 bis: also the buffer of the test field, which only exists with its feature.
-      # Part 2: the table of handles, with its threads, the encrypted files, the envelope of the vault (what derives is
-      # skipped) and the identity's keys, wiped when it is dropped.
-      # Part 3 (task 3.8, M-8): the text, the reader and the writer of the JSON of the vault, and the block of the bridge.
-      - name: Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)
-        working-directory: nucleo
-        run: |
-          set -o pipefail
-          export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-          for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib flujo" "--lib formato::sobre" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--lib boveda::" "--lib bloque::" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
-            cargo +nightly-2026-11-15 miri test --locked $tests | tee "$RUNNER_TEMP/miri.txt"
-            if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "$RUNNER_TEMP/miri.txt"; then
-              echo "::error::Miri ran no test with «$tests»"
-              exit 1
-            fi
-          done
-
       # The same flags as cargoAndroid (gradle/nucleo.gradle.kts): 16 KB pages, and no path of the runner in the .so.
       - name: Release .so of the three ABIs, checked
         working-directory: nucleo
@@ -1081,6 +1059,70 @@ jobs:
               echo "Salen: $(comm -23 "$RUNNER_TEMP/antes.txt" "$RUNNER_TEMP/ahora.txt" | tr '\n' ',' | sed 's/,$//')"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # R90 of the director (from 50 min on): Miri, apart from nucleo, on the allocator, the secrets, the key derivations and
+  # the rest below (M-8, AD-06). It runs whenever nucleo does, and firma waits for both; the emulators do not wait for it.
+  # Two rows that do not depend on each other, of about 15 min each in run 223: `boveda::` is cut in two by the same filter,
+  # `boveda::sesion`, so a new module of it is always in one of them. WorkflowHardeningTest has the whole list. The
+  # required checks of main carry the name of the row: a new row has to be added there too (docs/PUBLICAR.md, section 5).
+  #
+  # RA-3 and RA-4 of the branch review of part 1: also the tests that read the memory of a cipher after it is dropped,
+  # and a filter that finds no test (a module renamed) fails instead of passing. The passwords and the digests, from the
+  # audit of part 1, with 8 cases per property (2000 without Miri), given to proptest without taking Miri's isolation off.
+  # Part 0 bis: also the buffer of the test field, which only exists with its feature.
+  # Part 2: the table of handles, with its threads, the encrypted files, the envelope of the vault (what derives is
+  # skipped) and the identity's keys, wiped when it is dropped.
+  # Part 3 (task 3.8, M-8): the text, the reader and the writer of the JSON of the vault, and the block of the bridge.
+  miri:
+    name: miri (${{ matrix.parte }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - parte: boveda
+            tests: |-
+              --lib boveda:: -- --skip boveda::sesion
+          - parte: resto
+            tests: |-
+              --test asignador
+              --lib secreto
+              --lib prim::kdf
+              --lib borra
+              --lib manejador
+              --lib flujo
+              --lib formato::sobre
+              --lib pk::identidad
+              --lib prim::contrasena
+              --lib prim::resumen
+              --lib boveda::sesion
+              --lib bloque::
+              --features prueba-campo --lib campo
+              --features prueba-campo --lib secreto
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the nightly with Miri
+        run: rustup toolchain install nightly-2026-11-15 --profile minimal --component miri,rust-src
+
+      - name: Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)
+        working-directory: nucleo
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          set -o pipefail
+          export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
+          mapfile -t filtros <<< "$TESTS"
+          for tests in "${filtros[@]}"; do
+            cargo +nightly-2026-11-15 miri test --locked $tests | tee "$RUNNER_TEMP/miri.txt"
+            if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "$RUNNER_TEMP/miri.txt"; then
+              echo "::error::Miri ran no test with «$tests»"
+              exit 1
+            fi
+          done
 
   # 3.0, part 1, task 1.9 (R-14): the core's tests and the measurements on a real ARM processor, without qemu, only in a
   # manual run off main (Actions → Build APK → Run workflow, on the branch to measure). GitHub's Linux arm64 runner is
