@@ -83,14 +83,15 @@ class NoMemoryTest {
      * Final review of 2.1.2, A-1: the settings as JSON without the A11 clock marks. The highest time seen is the wall
      * clock's bookkeeping, written in the background (AppContainer.saveClock, in the app's scope) whenever it is due, so
      * its first write for a vault may land during the import: every `clockHighWaterMs` goes, and then each vault of
-     * `perVault` left empty by that. Anything else of the settings (a vault, a copy target, a request) still counts.
+     * `perVault` left empty by that, and `perVault` itself if none is left. Anything else of the settings (a
+     * vault, a copy target, a request) still counts.
      */
     private fun withoutClock(bytes: ByteArray): JsonElement {
         fun strip(e: JsonElement): JsonElement = when (e) {
             is JsonObject -> JsonObject(e.filterKeys { it != "clockHighWaterMs" }.mapValues { (k, v) ->
                 val stripped = strip(v)
                 if (k == "perVault" && stripped is JsonObject) JsonObject(stripped.filterValues { it !is JsonObject || it.isNotEmpty() }) else stripped
-            })
+            }.filterNot { (k, v) -> k == "perVault" && v is JsonObject && v.isEmpty() })
             is JsonArray -> JsonArray(e.map(::strip))
             else -> e
         }
@@ -102,6 +103,9 @@ class NoMemoryTest {
         fun j(s: String) = withoutClock(s.toByteArray())
         assertEquals(j("""{"perVault":{}}"""), j("""{"perVault":{"principal":{"clockHighWaterMs":5}}}"""))
         assertEquals(j("""{"a":1}"""), j("""{"a":1,"clockHighWaterMs":7}"""))
+        // Before the first mark of all, the settings have no perVault yet: defaults are not written.
+        assertEquals(j("""{"a":1}"""), j("""{"a":1,"perVault":{"principal":{"clockHighWaterMs":5}}}"""))
+        assertFalse(j("""{"a":1}""") == j("""{"a":1,"perVault":{"principal":{"clockHighWaterMs":5,"x":1}}}"""))
         assertFalse(j("""{"perVault":{}}""") == j("""{"perVault":{"principal":{"clockHighWaterMs":5,"targets":[]}}}"""))
         assertFalse(j("""{"perVault":{"principal":{}}}""") == j("""{"perVault":{"otra":{"x":1}}}"""))
     }
