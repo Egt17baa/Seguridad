@@ -335,6 +335,40 @@ Lo que baja cada entrada de la `.so` publicada, desde quien la llama hasta la pa
 6. **La autoprueba, que baja 76 688 bytes en la JVM, queda fuera de la regla (R74):** solo usa vectores públicos y no borra.
 7. **Las llamadas de JNI** añaden menos de 1 KB en la JVM (las tres filas de `…Region` y `NewByteArray`, menos la vacía). Lo que añade Android, sin medir.
 
+## Con la bóveda y el borrado (tarea 3.12, primera mitad)
+
+1-1-2027, la misma máquina, compilador y glibc (2.39), sobre `7adda31f` más el borrado. `pila.rs` tiene ahora 84 casos: los 77 de antes, con las cifras de arriba, y siete de la sesión (3.11). Lo más hondo sigue siendo empezar a abrir un archivo para un contacto: la bóveda no mueve la `ZONA`.
+
+| Operación | x86_64 | x86_64, por software | arm64 | armv7 |
+|---|---|---|---|---|
+| sesión, abrir con la maestra | 22815 | 17215 | 23548 | 14867 |
+| sesión, abrir con la clave | 23855 | 18255 | 24556 | 15603 |
+| sesión, importar | 23071 | 17471 | 23724 | 14867 |
+| sesión, crear | 22207 | 16591 | 22748 | 13891 |
+| sesión, guardar una entrada | 22511 | 16895 | 23148 | 14131 |
+| sesión, cambiar la maestra | 22031 | 16415 | 22700 | 13859 |
+| sesión, comprobar la maestra y bloquear | 22655 | 17055 | 23356 | 14835 |
+
+A través del puente, con `borrar_pila`. Se mide justo antes de borrar. La JVM, con filtro y con CheckJNI o sin él, igual:
+
+| Entrada | x86_64 | arm64 | armv7 | JVM |
+|---|---|---|---|---|
+| Archivo para un contacto, empezar a abrir (la más honda de las que borran) | 70432 | 69264 | 70608 | 70736 |
+| Mensaje, abrir | 67072 | 65888 | 66928 | 67392 |
+| Identidad nueva | 60928 | 61120 | 60808 | 61216 |
+| Bóveda, abrir su clave | 18584 | 18576 | 17656 | 19216 |
+| Autoprueba, que no borra | 76480 | 75360 | 76392 | 76688 |
+
+**La `ZONA` que sale es 104 KiB** (70 736 por 1,5 son 106 104; 104 KiB son 106 496). El umbral es 70 997: **sobran 261 bytes.** Falta ART, que mide la CI; si pasa, se sube a 108 KiB con la cifra en el *commit* (R74).
+
+**Tras borrar,** en las cuatro configuraciones: 0 trozos de cualquier secreto en toda la pila, también en el marco de la prueba; la zona a cero salvo los marcos del borrado y de la espera (31 bytes en x86_64, 60 en arm64 y 27 en armv7), y «no cabe», 0 veces.
+
+**La clave de los datos sí queda en la pila** al abrir y al importar con la sesión, entera en las cuatro configuraciones y hasta a 23 847 bytes de quien llama (x86_64); antes de la 3.11 no se había visto. El borrado la quita.
+
+**Lo que cuesta borrar** (`cargo bench --bench medidas -- pila`, x86_64, con la máquina cargada): 2,63 µs por llamada (2,07 a 2,66), y 27 µs (17 a 41) la primera de cada hilo, que además mira dónde acaba su pila y toca páginas nuevas. En arm64, `medidas-arm64`: el límite es 20 µs.
+
+**Límites con nombre (R-13),** que el borrado no alcanza: los registros, y lo que una señal guarde de ellos por debajo de la zona (se ha visto en el test de la señal, en x86_64); los marcos por encima de la entrada; las pilas de otros hilos que tocaron el `CharArray`; las copias del Keystore; y una pila en la que la zona no quepa, que se cuenta y el canario exige que sean cero.
+
 ## Las copias
 
 Cada celda: **enteras · trozos de 8 bytes que están / los que hay · a cuántos bytes de quien llama está la más honda.** «rev.» son los trozos con los bytes del revés en cada palabra de 4 u 8. «prueba n/m», los trozos que están en el marco de la prueba, que no cuentan en lo demás. «—», nada.
