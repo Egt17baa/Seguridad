@@ -365,7 +365,13 @@ A través del puente, con `borrar_pila`. Se mide justo antes de borrar. La JVM, 
 
 **La clave de los datos sí queda en la pila** al abrir y al importar con la sesión, entera en las cuatro configuraciones y hasta a 23 847 bytes de quien llama (x86_64); antes de la 3.11 no se había visto. El borrado la quita.
 
-**Lo que cuesta borrar** (`cargo bench --bench medidas -- pila`, x86_64, con la máquina cargada): 2,63 µs por llamada (2,07 a 2,66), y 27 µs (17 a 41) la primera de cada hilo, que además mira dónde acaba su pila y toca páginas nuevas. En arm64, `medidas-arm64`: el límite es 20 µs.
+**Lo que cuesta borrar** (`cargo bench --bench medidas -- pila`, x86_64, con la máquina cargada): 2,63 µs por llamada (2,07 a 2,66), y 27 µs (17 a 41) la primera de cada hilo, que además mira dónde acaba su pila y toca páginas nuevas.
+
+**En arm64** (trabajo `medidas-arm64`, a mano; puerta 1, límite de 20 µs por llamada). Se repite si cambian `ZONA` o `poner_a_cero`, y tras la segunda mitad de la 3.12. Si la primera de un hilo pasa de 20 µs, se le dice al director.
+
+| *Commit* | `ZONA` | Por llamada | La primera de cada hilo |
+|---|---|---|---|
+| pendiente | 104 KiB | — | — |
 
 **Límites con nombre (R-13),** que el borrado no alcanza: los registros, y lo que una señal guarde de ellos por debajo de la zona (se ha visto en el test de la señal, en x86_64); los marcos por encima de la entrada; las pilas de otros hilos que tocaron el `CharArray`; las copias del Keystore; y una pila en la que la zona no quepa, que se cuenta y el canario exige que sean cero.
 
