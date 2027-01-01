@@ -94,7 +94,7 @@ Los cambios que `NucleoFuenteTest` (`:764`) y `WorkflowHardeningTest` tienen que
 
 - Cada entrada de `jni/sesion.rs` usa `entrada(&mut env, …)` como único cuerpo; si devuelve otro tipo de Java, se añade a `SinSecreto` (`pila.rs:41`) y a su test.
 - Cada una necesita su medida en `PilaDelPuente.kt`, en `pila-puente.c` y en `nombres_de_la_pila`, o `CryptoInventarioTest` falla. `comprobar-pila-so.sh` las coge solo.
-- `sesionBloquear` corre en el hilo principal, y el canario da rojo si se borra ahí: hay que decidirlo al escribirla.
+- `sesionBloquear` **no borra:** lo dice el plan (`2026-12-24-clavero-3.0-parte-3.md:288`), y corre en el hilo principal. Usa `entrada_sin_borrar` y se suma, con su motivo, a `entradas_que_no_borran` y `medidas_que_no_borran` (`pila-entradas.sh`) y a los tests que fijan las cinco (`NucleoFuenteTest`, `WorkflowHardeningTest`).
 - `conSuLimite` espera el detalle de `resultado[1]`. Las operaciones de la sesión ya tienen caso en `pila.rs:1293`, sin el puente.
 - Recalcular la `ZONA` con ellas, y marcar los pasos 2 a 4 del plan, que son de las dos mitades.
 
@@ -114,3 +114,21 @@ Los cambios que `NucleoFuenteTest` (`:764`) y `WorkflowHardeningTest` tienen que
 - `unsafe` nuevo en lo publicado: la escritura volátil, siempre dentro de un marco propio (`pila.rs:98`), y las llamadas de `pthread` (`:125`), con su `SAFETY`. Miri pasa sobre la escritura; las de `pthread` no las puede mirar.
 - `trabajo` es `extern "C"` para que la entrada no tenga camino de desenrollado (`pila.rs:66`). Solo la llama Rust, y el *panic* se atrapa antes.
 - Que nada vaya en línea lo prueba la `.so`, no el atributo: el mismo `.text` byte a byte en las tres ABI.
+
+## Arreglos de la revisión (`tarea-3.12a-revision.md`)
+
+| | Arreglo | Visto en rojo |
+|---|---|---|
+| M-1 | `build` y `nucleo` dan el SHA-256 del `.text` de sus tres `.so` (`suma-text.sh`), y un trabajo nuevo, `misma-so`, exige que sean iguales; `firma` lo espera. No compila nada ni tiene permisos. Aquí, las de Gradle (fusionadas y sin símbolos, como van en el APK) son iguales a las examinadas en las tres ABI | sumas distintas, vacías, a medias o repetidas |
+| B-1 | un hilo en el que cabe la zona y no su margen (`pila.rs`, `en_una_pila_corta_se_apunta`) | `MARGEN = 0`: antes pasaba; ahora, «sin margen» |
+| B-2 | `o_nada`, función pura, y la guarda: el final tiene que quedar al menos 4 KiB por encima del principio de la región | «no se sabe» a 1 y la guarda sin sumar: antes pasaban; ahora caen |
+| B-3 | `pila-saltos.sh`: cuentan los saltos internos, las condiciones y toda escritura en `pc` que no sea un retorno | `if … { borrar_pila() }` en Rust: el examen viejo lo daba por bueno en las tres ABI; el nuevo, no |
+| B-4 | el marco de `poner_a_cero` mide al menos `ZONA` y escribe en un bucle, que no es el que toca las páginas nuevas | media zona («53248 bytes») y una sola palabra, en las tres ABI |
+| m-1, m-2 | el comentario de `pk.rs`, y `sesionBloquear`, que no borra, en «Para la segunda mitad» | |
+
+**Un dato nuevo:** en x86_64 el marco de `poner_a_cero` reserva 106 368 bytes, y los 128 que faltan hasta la `ZONA` son la zona roja de la ABI, que es de esa función aunque quede por debajo del puntero de pila. Las señales la respetan. El examen la cuenta y el comentario de `pila.rs` lo dice. En ARM no hay, y el marco es la `ZONA` entera.
+
+**Las dos hipótesis:**
+
+- `comprobar-blake3.sh target`, con `target/simbolos` y `target/pila-puente` dentro: pasa.
+- `medidas-arm64` sí mide el borrado: ejecuta `medidas` sin filtro, con la sección `pila` y la primera llamada de cada hilo aparte. Compilada para arm64 corre (con qemu; el tiempo no vale). **Solo lo enseña en el resumen:** nada falla si pasa de 20 µs, y el trabajo solo va a mano.
