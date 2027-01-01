@@ -9,6 +9,18 @@ import app.seguridad.crypto.KdfParams
 import app.seguridad.crypto.PASSWORD_NOT_TEXT
 import app.seguridad.crypto.PasswordUse
 import app.seguridad.crypto.kdfOutOfMemoryText
+import app.seguridad.vault.ENTRY_TOO_BIG
+import app.seguridad.vault.FIELD_NAME_TOO_LONG
+import app.seguridad.vault.FIELD_VALUE_TOO_LONG
+import app.seguridad.vault.FOLDERS_TOO_DEEP
+import app.seguridad.vault.FOLDER_CYCLE
+import app.seguridad.vault.ORGANIZE_DAMAGED
+import app.seguridad.vault.TOO_MANY_FIELDS
+import app.seguridad.vault.TOO_MANY_FOLDERS
+import app.seguridad.vault.TOO_MANY_TAG_COLORS
+import app.seguridad.vault.TOO_MANY_VIEWS
+import app.seguridad.vault.VAULT_NAME_TOO_LONG
+import app.seguridad.vault.VAULT_TOO_BIG
 import org.jetbrains.annotations.VisibleForTesting
 
 /** How loading the core ended ([Nucleo.estado]): only [LISTO] lets the app start; the others choose its only screen's text. */
@@ -187,6 +199,31 @@ object Nucleo {
         Codigo.FIRMA_NO_VALIDA, Codigo.NOMBRE_NO_VALIDO, Codigo.NOMBRE_CARACTERES, Codigo.CLAVE_PUBLICA_NO_VALIDA,
         Codigo.TEXTO_TRAS_LA_FIRMA, Codigo.COPIA_CON_MALA_FORMA, Codigo.NO_CABE, Codigo.YA_NO_ESTA, Codigo.CAMBIO_MIENTRAS,
         -> e
+    }
+
+    /**
+     * For the entries of the session, what [Codigo.NO_CABE] means with its [detalle], the number of `Limite` in
+     * `nucleo/src/boveda/limites.rs`: the `CryptoFailure` with the text of that limit. Any other number (the 6, of the history, is never
+     * given) is [Codigo.INTERNO], never the text of a limit. With another code the number says nothing, and [e] is returned.
+     */
+    internal fun conSuLimite(e: NucleoException, detalle: Long): Throwable {
+        if (e.codigo != Codigo.NO_CABE) return e
+        val texto = when (detalle) {
+            1L -> VAULT_TOO_BIG
+            2L -> ENTRY_TOO_BIG
+            3L -> TOO_MANY_FIELDS
+            4L -> FIELD_NAME_TOO_LONG
+            5L -> FIELD_VALUE_TOO_LONG
+            7L -> TOO_MANY_FOLDERS
+            8L -> FOLDERS_TOO_DEEP
+            9L -> FOLDER_CYCLE
+            10L -> TOO_MANY_VIEWS
+            11L -> TOO_MANY_TAG_COLORS
+            12L -> ORGANIZE_DAMAGED
+            13L -> VAULT_NAME_TOO_LONG
+            else -> return NucleoException(Codigo.INTERNO)
+        }
+        return CryptoFailure(texto)
     }
 
     /**
