@@ -898,18 +898,27 @@ class WorkflowHardeningTest {
             ) +
             // Part 3, task 3.6, step 2: the only one that uploads, and only if it is asked for.
             emulatorJob(
-                y, "copias-2x", null, emptyList(), listOf("arrancar.sh aosp", "esperar.sh", "copias-2x.sh \"\$VERSION\" ."),
-                "$offMain && inputs.copias_2x", "Copia-${'$'}{{ matrix.version }}",
+                y, "copias-2x", null, emptyList(), listOf("arrancar.sh \"\$IMAGEN\"", "esperar.sh", "copias-2x.sh \"\$VERSION\" . \"\$ROTA\""),
+                "$offMain && inputs.copias_2x", "Copia-${'$'}{{ matrix.copia }}",
             ) + copiesOf2x(y) + inputOfRow18(y)
 
     /** Task 3.6: the published versions, each to the end, and the one step that uploads, whole: the copy and its sum, for three days. */
     private fun copiesOf2x(y: String): List<String> {
         val code = lines(y).filter { it.first == "copias-2x" }.map { it.second.trim() }
         val problems = mutableListOf<String>()
-        for (needed in listOf("fail-fast: false", "version: [2.0.0, 2.1.0, 2.1.1, 2.1.2]", "VERSION: ${'$'}{{ matrix.version }}")) if (needed !in code) problems += "copias-2x without: $needed"
+        // R81: the broken one is the 2.1.2's on Android 13, and only that one is asked to be broken.
+        val rows = listOf(
+            "- { copia: 2.0.0, version: 2.0.0, imagen: aosp, rota: \"\" }",
+            "- { copia: 2.1.0, version: 2.1.0, imagen: aosp, rota: \"\" }",
+            "- { copia: 2.1.1, version: 2.1.1, imagen: aosp, rota: \"\" }",
+            "- { copia: 2.1.2, version: 2.1.2, imagen: aosp, rota: \"\" }",
+            "- { copia: 2.1.2-android13, version: 2.1.2, imagen: aosp33, rota: rota }",
+        )
+        if (code.dropWhile { it != "include:" }.drop(1).takeWhile { it.startsWith("- {") } != rows) problems += "copias-2x, its rows"
+        for (needed in listOf("fail-fast: false", "IMAGEN: ${'$'}{{ matrix.imagen }}", "VERSION: ${'$'}{{ matrix.version }}", "ROTA: ${'$'}{{ matrix.rota }}")) if (needed !in code) problems += "copias-2x without: $needed"
         if (code.count { it.startsWith("if:") || it.startsWith("- if:") } != 1) problems += "copias-2x, a step with if:"
         val upload = listOf(
-            "with:", "name: Copia-${'$'}{{ matrix.version }}", "path: |", "apk-${'$'}{{ matrix.version }}.sgbak", "apk-${'$'}{{ matrix.version }}.sgbak.sha256",
+            "with:", "name: Copia-${'$'}{{ matrix.copia }}", "path: |", "apk-${'$'}{{ matrix.copia }}.sgbak", "apk-${'$'}{{ matrix.copia }}.sgbak.sha256",
             "if-no-files-found: error", "retention-days: 3",
         )
         if (code.takeLast(upload.size) != upload) problems += "copias-2x uploads: ${code.takeLast(upload.size)}"
@@ -993,7 +1002,7 @@ class WorkflowHardeningTest {
             listOf("path: |", "Clavero-sin-firmar.apk", "Clavero-sin-firmar.apk.sha256"), listOf("path: Clavero.apk"),
             listOf("path: ${'$'}{{ runner.temp }}/fuentes"), listOf("path: ${'$'}{{ runner.temp }}/otra-carpeta-para-compilar/Clavero-recompilado.apk"),
             listOf("path: ${'$'}{{ runner.temp }}/Clavero.apk"), listOf("path: Clavero-prueba-abort.apk"),
-            listOf("path: |", "apk-${'$'}{{ matrix.version }}.sgbak", "apk-${'$'}{{ matrix.version }}.sgbak.sha256"), listOf("path: Clavero-prueba-campo.apk"),
+            listOf("path: |", "apk-${'$'}{{ matrix.copia }}.sgbak", "apk-${'$'}{{ matrix.copia }}.sgbak.sha256"), listOf("path: Clavero-prueba-campo.apk"),
             listOf("path: Clavero-canario.apk"),
         )
         assertEquals(expected, uploads(yaml))
@@ -1717,12 +1726,12 @@ class WorkflowHardeningTest {
         needs(
             "copias-2x.sh", "echo \"\$suma  \$publicado\" | sha256sum --check --status || falla ", "[ \"\$huella\" = $OLD_UPLOAD_CERT ] || falla ",
             "github.com/Egt17baa/Seguridad/releases/download/v\$version/Clavero-v\$version.apk\" || falla ", "revision: \\\"\$commit\\\"\\\$\" <<< ",
-            "[[ \"\$esta_en_la_imagen\" == package:* ]] || falla ", "\n(cd \"\$destino\" && sha256sum \"\$nombre\" > \"\$nombre.sha256\")\n",
+            "[[ \"\$esta_en_la_imagen\" == package:* ]] || falla ", "\ntrap di_donde EXIT\n", "ro.build.version.release | tr -d '\\r')\" = 13 ] || aqui_falla ", "; then aqui_falla \"la copia ha salido entera: ", "\n(cd \"\$destino\" && sha256sum \"\$nombre\" > \"\$nombre.sha256\")\n",
         )
         needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
             "adb_ shell 'rm -f /data/tombstones/*'\ndropbox=\"\$(en_dropbox)\"\nadb_ shell kill -ABRT \"\$pid\"\nsin_informe ")
         // R34-3: the lowest Android of 3.0 too.
-        needs("arrancar.sh", "aosp) IMAGEN=\"system-images;android-36;default;x86_64\"; pagina=4096")
+        needs("arrancar.sh", "aosp) IMAGEN=\"system-images;android-36;default;x86_64\"; pagina=4096", "aosp33) IMAGEN=\"system-images;android-33;default;x86_64\"; pagina=4096")
         needs("arrancar.sh", "google) IMAGEN=\"system-images;android-36;google_apis;x86_64\"; pagina=4096", "google33) IMAGEN=\"system-images;android-33;google_apis;x86_64\"; pagina=4096")
         needs("comun.sh", "com.google.android.documentsui")
         // Part 3, task 3.4: the canary. Without its needles, its controls and an end, nothing it says counts; the leaks are only told until the
@@ -2149,12 +2158,15 @@ class WorkflowHardeningTest {
             "      contents: read\n" to "      contents: write\n",
             "    timeout-minutes: " to "    environment: firma\n    timeout-minutes: ",
             "          VERSION: " to "          CLAVE: \${{ secrets.CLAVE }}\n          VERSION: ",
-            "[2.0.0, 2.1.0, 2.1.1, 2.1.2]" to "[2.1.0, 2.1.1, 2.1.2]",
+            "          - { copia: 2.1.0, version: 2.1.0, imagen: aosp, rota: \"\" }\n" to "",
+            "imagen: aosp33, rota: rota" to "imagen: aosp33, rota: \"\"",
+            "imagen: aosp33, rota: rota" to "imagen: aosp, rota: rota",
+            "          ROTA: " to "          OTRA: ",
             "fail-fast: false" to "fail-fast: true",
-            "arrancar.sh aosp" to "arrancar.sh google",
-            "copias-2x.sh \"\$VERSION\" ." to "copias-2x.sh \"\$VERSION\" . || true",
-            "copias-2x.sh \"\$VERSION\" ." to "copias-2x.sh \${{ matrix.version }} .",
-            "            apk-\${{ matrix.version }}.sgbak.sha256\n" to "            apk-\${{ matrix.version }}.sgbak.sha256\n            \${{ runner.temp }}/emulador\n",
+            "arrancar.sh \"\$IMAGEN\"" to "arrancar.sh google",
+            "copias-2x.sh \"\$VERSION\" . \"\$ROTA\"" to "copias-2x.sh \"\$VERSION\" . \"\$ROTA\" || true",
+            "copias-2x.sh \"\$VERSION\" . \"\$ROTA\"" to "copias-2x.sh \${{ matrix.version }} . \"\$ROTA\"",
+            "            apk-\${{ matrix.copia }}.sgbak.sha256\n" to "            apk-\${{ matrix.copia }}.sgbak.sha256\n            \${{ runner.temp }}/emulador\n",
             "if-no-files-found: error" to "if-no-files-found: ignore",
             "retention-days: 3" to "retention-days: 35",
             "      - uses: actions/upload-artifact@" to "      - if: failure()\n        uses: actions/upload-artifact@",

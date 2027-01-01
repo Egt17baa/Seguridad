@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 3.0, part 1 (closing task 1.6), the probe, first half: /dev/kvm is there and usable, and the emulator starts.
 #
-#   ANDROID_HOME=… RUNNER_TEMP=… bash scripts/emulador/arrancar.sh [4k|4k33|16k|google|google33|aosp]
+#   ANDROID_HOME=… RUNNER_TEMP=… bash scripts/emulador/arrancar.sh [4k|4k33|16k|google|google33|aosp|aosp33]
 #
 # Google's own tools only (sdkmanager, avdmanager, emulator). The image is AOSP's for automated tests (aosp_atd, userdebug):
 # it allows `adb root`, which a Play image refuses, and starts with fewer services. API 36 is the app's targetSdk;
@@ -12,7 +12,8 @@
 # With google (task S of 3.0), Google's image with Gboard, TalkBack and the file picker, userdebug too; it is downloaded every
 # time and kept nowhere (O-6 of the Abogado for part 0 bis). With google33 (R34-3), the same with
 # Android 13, the lowest one of 3.0, for the one reduced run of task 0b.10. With aosp (task 3.6 of
-# part 3), AOSP's whole image, userdebug too: the one with AOSP's own search, which copias-2x.sh needs. Then scripts/emulador/esperar.sh.
+# part 3), AOSP's whole image, userdebug too: the one with AOSP's own search, which copias-2x.sh needs; with aosp33,
+# the same with Android 13. Then scripts/emulador/esperar.sh.
 set -euo pipefail
 # shellcheck source=scripts/emulador/comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
@@ -23,7 +24,8 @@ case "${1:-4k}" in
     google) IMAGEN="system-images;android-36;google_apis;x86_64"; pagina=4096 ;;
     google33) IMAGEN="system-images;android-33;google_apis;x86_64"; pagina=4096 ;;
     aosp) IMAGEN="system-images;android-36;default;x86_64"; pagina=4096 ;;
-    *) falla "uso: arrancar.sh [4k|4k33|16k|google|google33|aosp]" ;;
+    aosp33) IMAGEN="system-images;android-33;default;x86_64"; pagina=4096 ;;
+    *) falla "uso: arrancar.sh [4k|4k33|16k|google|google33|aosp|aosp33]" ;;
 esac
 # esperar.sh checks it: the 16 KB run would prove nothing on 4 KB pages.
 echo "$pagina" > "$trabajo/pagina"

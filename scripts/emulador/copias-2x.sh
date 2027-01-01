@@ -35,8 +35,16 @@ partes="$(sed -e '/^titulo "De la 2.1.2 publicada a la 3.0"$/,$d' -e '/^source /
 grep -q '^caso_d() {$' <<< "$partes" || falla "subida.sh ya no se puede leer por partes."
 set -- "$trabajo/publicado.apk" /ninguno
 eval "$partes"
+# di_donde: a command that fails by itself ends this without a word (set -e), and the time limit of the CI too: the step is said always.
+di_donde() {
+    local codigo_de_salida=$?
+    if [ "$codigo_de_salida" != 0 ]; then echo "Copia de la $version${rota:+, rota}: termina con el código $codigo_de_salida, en el paso «$PASO»." >&2; fi
+    borra
+}
+trap di_donde EXIT
 
 titulo "Una copia hecha por la $version publicada"
+PASO="comprobar el APK publicado"
 [ -d "$destino" ] || falla "No está la carpeta $destino."
 curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 300 -o "$publicado" \
     "https://github.com/Egt17baa/Seguridad/releases/download/v$version/Clavero-v$version.apk" || falla "No se ha podido descargar el APK de la $version."
@@ -48,6 +56,7 @@ grep -q "^package: name='$antigua' versionCode='$codigo' versionName='$version' 
 grep -Eq "^ *revision: \"$commit\"\$" <<< "$(unzip -p "$publicado" META-INF/version-control-info.textproto)" || falla "El APK no sale del commit de la v$version."
 di "Publicado: suma, huella de subida de entonces, versionCode $codigo y commit de la v$version."
 
+PASO="mirar la imagen de Android"
 buscador=com.android.quicksearchbox
 esta_en_la_imagen="$(adb_ shell pm path "$buscador" 2> /dev/null | tr -d '\r')" || esta_en_la_imagen=""
 [[ "$esta_en_la_imagen" == package:* ]] || falla "Esta imagen no tiene el buscador de AOSP, de donde se copia la tarjeta: hace falta la de «arrancar.sh aosp»."
@@ -199,5 +208,6 @@ else
 fi
 mv "$copia" "$destino/$nombre"
 (cd "$destino" && sha256sum "$nombre" > "$nombre.sha256")
-adb_ uninstall "$antigua" > /dev/null
+# The copy is made already: what is left in the emulator does not matter.
+adb_ uninstall "$antigua" > /dev/null 2>&1 || true
 di "$nombre: $(stat -c %s "$destino/$nombre") bytes, SHA-256 $(sha256sum < "$destino/$nombre" | cut -d ' ' -f 1). $(adb_ shell getprop ro.build.version.release | tr -d '\r' | sed 's/^/Android /')."

@@ -1361,7 +1361,7 @@ jobs:
 
   # 3.0, part 3, task 3.6, step 2: one real copy of each of these 2.x, made by its own APK as published, with invented data. Only when it
   # is asked for, with the input copias_2x: what it leaves is kept once in app/src/test/resources/seguridad. It needs nothing of this run.
-  # Android 16, AOSP's image: the script takes the clipboard from AOSP's own search, which Google's image does not have. The only
+  # Android 16, and one with Android 13, where the 2.x broke its copies (R81): that one has to come out broken. AOSP's image: the script takes the clipboard from AOSP's own search, which Google's image does not have. The only
   # job with an emulator that uploads something: the copy and its sum, never the image (O-6 of the Abogado), a screen or a log.
   copias-2x:
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.copias_2x
@@ -1372,7 +1372,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [2.0.0, 2.1.0, 2.1.1, 2.1.2]
+        include:
+          - { copia: 2.0.0, version: 2.0.0, imagen: aosp, rota: "" }
+          - { copia: 2.1.0, version: 2.1.0, imagen: aosp, rota: "" }
+          - { copia: 2.1.1, version: 2.1.1, imagen: aosp, rota: "" }
+          - { copia: 2.1.2, version: 2.1.2, imagen: aosp, rota: "" }
+          - { copia: 2.1.2-android13, version: 2.1.2, imagen: aosp33, rota: rota }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1382,7 +1387,9 @@ jobs:
         run: bash scripts/jdk.sh "$RUNNER_TEMP/jdk"
 
       - name: KVM and the emulator with AOSP's whole image
-        run: bash scripts/emulador/arrancar.sh aosp
+        env:
+          IMAGEN: ${{ matrix.imagen }}
+        run: bash scripts/emulador/arrancar.sh "$IMAGEN"
 
       - name: The start and adb root
         timeout-minutes: 15
@@ -1393,14 +1400,15 @@ jobs:
         timeout-minutes: 90
         env:
           VERSION: ${{ matrix.version }}
-        run: bash scripts/emulador/copias-2x.sh "$VERSION" .
+          ROTA: ${{ matrix.rota }}
+        run: bash scripts/emulador/copias-2x.sh "$VERSION" . "$ROTA"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Copia-${{ matrix.version }}
+          name: Copia-${{ matrix.copia }}
           path: |
-            apk-${{ matrix.version }}.sgbak
-            apk-${{ matrix.version }}.sgbak.sha256
+            apk-${{ matrix.copia }}.sgbak
+            apk-${{ matrix.copia }}.sgbak.sha256
           if-no-files-found: error
           retention-days: 3
 
