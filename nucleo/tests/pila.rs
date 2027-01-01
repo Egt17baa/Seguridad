@@ -20,6 +20,9 @@
 //!   suya, en *release* y donde se ha visto ([`se_exige`]). Una señal son [`SENAL`] trozos de 8 bytes, del derecho o del revés: no hace
 //!   falta que esté entera. Además, cada fila exigida tiene que verse en alguna operación. Sin eso, no encontrar nada después de borrar no
 //!   probaría nada, y por eso los pares de operación y secreto sin señal se imprimen como «sin control».
+//! - **El borrado** (tarea 3.12): las mismas operaciones, en el mismo binario, dentro de `con_borrado`. Después no puede quedar nada en
+//!   ningún sitio de la pila, tampoco en el marco de la prueba, y la [`ZONA`] está entera a cero salvo los marcos del borrado y de la espera.
+//!   Cada secreto se busca también con copias suyas puestas adrede, que sin borrar se ven: así cuentan las operaciones sin señal.
 //! - No se fija cuántas copias hay ni dónde: el mismo código deja otras en cuanto el compilador pone otra función en línea, y basta
 //!   añadir un caso a este archivo para verlo. Los casos «el crate» son el mismo cifrado sin el resto del núcleo, para comparar: no son
 //!   operaciones de la app y no entran en el control.
@@ -35,19 +38,30 @@
 
 #[path = "../src/asignador.rs"]
 mod asignador;
-/// El gancho de `formato/sobre.rs` con la *feature* `canario` (R66): aquí no apunta nada.
+/// Los ganchos de `formato/sobre.rs` y `pila.rs` con la *feature* `canario` (R66): aquí no apuntan nada.
 #[cfg(feature = "canario")]
 mod canario {
     pub(crate) fn apuntar_claves(_: &[u8; 32], _: &[u8]) {}
+    pub(crate) fn antes_de_borrar() {}
 }
+#[path = "../src/azar.rs"]
+mod azar;
+#[path = "../src/boveda/mod.rs"]
+mod boveda;
 #[path = "../src/error.rs"]
 mod error;
 #[path = "../src/formato/mod.rs"]
 mod formato;
+#[path = "../src/manejador.rs"]
+mod manejador;
+#[path = "../src/pila.rs"]
+mod pila;
 #[path = "../src/pk/mod.rs"]
 mod pk;
 #[path = "../src/prim/mod.rs"]
 mod prim;
+#[path = "../src/secreto.rs"]
+mod secreto;
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::alloc::System;
@@ -60,23 +74,30 @@ use aes_gcm::aead::{AeadInOut, KeyInit};
 use aes_gcm::aes::Aes256;
 use aes_gcm::aes::cipher::{BlockCipherEncrypt, BlockSizeUser};
 use asignador::AsignadorQueBorra;
+use boveda::cambios::{Cambio, Maestra};
+use boveda::json_escribir::escribir_archivo;
+use boveda::json_leer::leer_datos;
+use boveda::modelo::FORMATO;
+use boveda::sesion::{Sesiones, abrir_con_maestra_si, crear};
+use boveda::texto::Texto;
 use camellia::Camellia256;
 use chacha20poly1305::ChaCha20Poly1305;
 use curve25519_dalek::{EdwardsPoint, MontgomeryPoint, Scalar};
 use ed25519_dalek::{Digest, Sha512, Signer, SigningKey};
 use formato::flujo::{De, Flujo, REGISTRO, Sentido};
-use formato::sobre::{Campos, abrir_clave, envolver_clave};
+use formato::sobre::{Campos, SITIO, abrir_clave, envolver_clave, sellar_datos};
 use hpke::kem::XWingRejectNonContrib as XWing;
 use hpke::{Deserializable, Kem, OpModeR, OpModeS, Serializable};
 use ml_kem::kem::{Decapsulate, Encapsulate};
 use ml_kem::ml_kem_768;
+use pila::{NO_CABE, ZONA, borrar_pila, con_borrado};
 use pk::archivo;
 use pk::archivo_firmado::{self, ArchivoFirmado};
 use pk::identidad::Identidad;
 use pk::mensaje::{self, Destinatario};
 use prim::aead::{Alg, Preparado, abrir, sellar};
 use prim::contrasena::Uso;
-use prim::kdf::{argon2id_del_puente, pbkdf2, scrypt};
+use prim::kdf::{Coste, argon2id_del_puente, pbkdf2, scrypt};
 use prim::resumen::{Resumen, hkdf_sha256, hmac_sha256, hmac_sha512, resumir, sha1_hex_contrasena};
 use rand_core::{TryCryptoRng, TryRng};
 use serpent::Serpent;
@@ -88,10 +109,6 @@ use zeroize::Zeroizing;
 #[global_allocator]
 static ASIGNADOR: AsignadorQueBorra<System> = AsignadorQueBorra::sobre(System);
 
-/// Lo que borrará `borrar_pila` en cada entrada, en bytes. Provisional (R69-2, R71): se fija con la mayor de estas profundidades y las del
-/// puente en ART, y en la 3.12 pasa a `src/pila.rs`.
-const ZONA: usize = 104 * 1024;
-
 /// Lo que hay en la pila antes de empezar.
 const PINTURA: u8 = 0xC7;
 
@@ -101,10 +118,15 @@ const SE_PUEDE: bool = cfg!(any(target_os = "linux", target_os = "android"));
 /// Lo que queda de una operación: la pila desde el byte más hondo que se ha escrito, y a qué distancia de él está quien llama.
 struct Resto {
     bytes: Vec<u8>,
+    /// Lo que hay por encima de quien llama, hasta el principio de la pila. Solo se mira tras borrar.
+    encima: Vec<u8>,
     profundidad: usize,
     /// Cuánto de eso, por arriba, es de la prueba ([`marcar`]).
     marco: usize,
 }
+
+/// Dónde está quien llama a la operación, en el hilo que se mide.
+static BASE: AtomicUsize = AtomicUsize::new(0);
 
 /// Hasta dónde baja el marco de la función de este archivo que llama al núcleo.
 static MARCO: AtomicUsize = AtomicUsize::new(usize::MAX);
@@ -122,10 +144,10 @@ fn marcar() {
 mod hilo {
     use core::ffi::c_void;
     use core::ptr;
-    use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+    use core::sync::atomic::{AtomicU32, Ordering};
     use std::hint::black_box;
 
-    use super::{MARCO, PINTURA, Resto};
+    use super::{BASE, MARCO, PINTURA, Resto, con_borrado};
 
     /// Lo que mide la pila: a ninguna operación le hace falta ni la cuarta parte.
     const PILA: usize = 4 << 20;
@@ -139,8 +161,8 @@ mod hilo {
 
     struct Encargo<'a> {
         operacion: &'a (dyn Fn() + Sync),
-        /// Dónde está la pila de quien llama a la operación.
-        base: AtomicUsize,
+        /// Si se hace como en una entrada que borra la pila.
+        borra: bool,
         estado: AtomicU32,
     }
 
@@ -148,10 +170,12 @@ mod hilo {
         // SAFETY: es el `Encargo` de `medir`, que no lo suelta hasta que este hilo acaba.
         let encargo = unsafe { &*encargo.cast::<Encargo<'_>>() };
         let marca = 0_u8;
-        encargo
-            .base
-            .store(black_box(&raw const marca).addr(), Ordering::Relaxed);
-        (encargo.operacion)();
+        BASE.store(black_box(&raw const marca).addr(), Ordering::Relaxed);
+        if encargo.borra {
+            con_borrado(|| (encargo.operacion)());
+        } else {
+            (encargo.operacion)();
+        }
         encargo.estado.store(ACABADA, Ordering::Release);
         // Quieto, y sin llamar a nada: una llamada escribiría en la pila que se está leyendo. (En *debug* `spin_loop` es una
         // llamada, y escribe su dirección de retorno.)
@@ -161,12 +185,13 @@ mod hilo {
         ptr::null_mut()
     }
 
-    /// Corre `operacion` en un hilo nuevo, con la pila pintada, y da lo que deja en ella.
-    pub(super) fn medir(operacion: &(dyn Fn() + Sync)) -> Resto {
+    /// Corre `operacion` en un hilo nuevo, con la pila pintada, y da lo que deja en ella. Si `borra`, con [`con_borrado`], como una
+    /// entrada: entonces nada es de la prueba, y se mira todo.
+    pub(super) fn medir(operacion: &(dyn Fn() + Sync), borra: bool) -> Resto {
         MARCO.store(usize::MAX, Ordering::Relaxed);
         let encargo = Encargo {
             operacion,
-            base: AtomicUsize::new(0),
+            borra,
             estado: AtomicU32::new(0),
         };
         // SAFETY: pide memoria nueva, sin tocar la que ya hay; se comprueba que la da.
@@ -213,11 +238,10 @@ mod hilo {
             std::thread::yield_now();
         }
 
-        // SAFETY: son bytes nuestros, dentro de los `PILA`, y están escritos desde el principio. Se lee solo por debajo de la variable
-        // local de `correr`; el hilo está en su bucle, que en *release* no escribe en la pila, así que nadie los cambia a la vez.
+        // SAFETY: son bytes nuestros, dentro de los `PILA`, y están escritos desde el principio. El hilo está en su bucle, que en *release* no escribe en la pila, así que nadie los cambia a la vez.
         // Volátil, para leer lo que hay y no lo que el compilador crea que hay.
-        let base = encargo.base.load(Ordering::Relaxed) - pila.addr();
-        let toda: Vec<u8> = (0..base)
+        let base = BASE.load(Ordering::Relaxed) - pila.addr();
+        let mut toda: Vec<u8> = (0..if borra { PILA } else { base })
             .map(|i| unsafe { ptr::read_volatile(pila.cast::<u8>().add(i)) })
             .collect();
         encargo.estado.store(VETE, Ordering::Release);
@@ -232,18 +256,24 @@ mod hilo {
             .position(|&b| b != PINTURA)
             .expect("algo escribe");
         assert!(fondo > PILA / 4 * 3, "la pila se queda corta");
+        let encima = toda.split_off(base);
         Resto {
+            encima,
             bytes: toda[fondo..].to_vec(),
             profundidad: base - fondo,
             // `usize::MAX` es que la operación no ha marcado: entonces todo es suyo.
-            marco: base.saturating_sub(MARCO.load(Ordering::Relaxed).saturating_sub(pila.addr())),
+            marco: if borra {
+                0
+            } else {
+                base.saturating_sub(MARCO.load(Ordering::Relaxed).saturating_sub(pila.addr()))
+            },
         }
     }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 mod hilo {
-    pub(super) fn medir(_: &(dyn Fn() + Sync)) -> super::Resto {
+    pub(super) fn medir(_: &(dyn Fn() + Sync), _: bool) -> super::Resto {
         unreachable!("main lo mira antes")
     }
 }
@@ -400,7 +430,24 @@ struct Caso {
     nombre: String,
     agujas: Vec<Aguja>,
     /// La ejecuta una vez en su pila y da lo que queda.
-    medir: Box<dyn Fn() -> Resto>,
+    medir: Medir,
+}
+
+/// Con qué se ejecuta: lo que va detrás de la operación, si va algo, y si se borra.
+type Medir = Box<dyn Fn(Option<&(dyn Fn() + Sync)>, bool) -> Resto>;
+
+/// La operación sola va tal cual, sin nada de la prueba por en medio: la que borra y la que no son la misma función.
+fn correr(operacion: &(dyn Fn() + Sync), detras: Option<&(dyn Fn() + Sync)>, borra: bool) -> Resto {
+    match detras {
+        None => hilo::medir(operacion, borra),
+        Some(detras) => hilo::medir(
+            &|| {
+                operacion();
+                detras();
+            },
+            borra,
+        ),
+    }
 }
 
 fn caso(
@@ -411,7 +458,7 @@ fn caso(
     Caso {
         nombre: nombre.into(),
         agujas: agujas.into(),
-        medir: Box::new(move || hilo::medir(&operacion)),
+        medir: Box::new(move |detras, borra| correr(&operacion, detras, borra)),
     }
 }
 
@@ -425,9 +472,11 @@ fn caso_con<E: Send>(
     Caso {
         nombre: nombre.into(),
         agujas: agujas.into(),
-        medir: Box::new(move || {
+        medir: Box::new(move |detras, borra| {
             let estado = Mutex::new(preparar());
-            hilo::medir(&|| operacion(&mut estado.lock().unwrap_or_else(PoisonError::into_inner)))
+            let operacion =
+                || operacion(&mut estado.lock().unwrap_or_else(PoisonError::into_inner));
+            correr(&operacion, detras, borra)
         }),
     }
 }
@@ -1240,6 +1289,191 @@ fn boveda() -> Vec<Caso> {
     ]
 }
 
+/// La sesión de la bóveda (tarea 3.11), por la tabla, como la usará el puente: abrir, importar, crear, guardar y cambiar la maestra.
+fn sesion_de_la_boveda() -> Vec<Caso> {
+    const COSTE: (i32, i32, i32) = (1024, 2, 1);
+    const MIA: &str = "una-maestra-inventada-para-la-sesion";
+    const NOTA: &str = "una-nota-inventada-que-no-puede-quedar-en-la-pila";
+    const MONTON: u64 = 1 << 20;
+    let coste = || Coste::del_puente(COSTE.0, COSTE.1, COSTE.2).expect("vale");
+    let base64 = |b: &[u8]| {
+        let mut v = Vec::new();
+        formato::base64::escribir_con_relleno(b, &mut v);
+        v
+    };
+    let maestra = unidades(MIA);
+    let sal: Box<[u8; 16]> = caja(&inventado("sal de la sesión", 16));
+    let dek: Box<[u8; 32]> = caja(&inventado("clave de la sesión", 32));
+    let sal_texto = base64(&sal[..]);
+    let campos = Campos {
+        formato: FORMATO,
+        version: 4,
+        kdf: COSTE,
+        sal: &sal_texto,
+        revision: 3,
+        revisada: 0,
+    };
+    let json = format!(
+        r#"{{"entries":[{{"id":"e1","type":"NOTE","title":"t1","notes":"{NOTA}","createdAt":1,"updatedAt":1}}]}}"#
+    );
+    let envuelta = envolver_clave(&maestra, Uso::Nueva, &sal, MONTON, &campos, &dek, &NONCE);
+    let mut claro = Zeroizing::new(Vec::with_capacity(json.len() + SITIO));
+    claro.extend_from_slice(json.as_bytes());
+    let clave: Zeroizing<[u8; 32]> = Zeroizing::new(*dek);
+    let datos = sellar_datos(&clave, &campos, claro, &NONCE).expect("se sella");
+    let archivo = escribir_archivo(&campos, &base64(&envuelta.expect("se envuelve")), &datos);
+    let archivo = archivo.expect("cabe").clone();
+    let kek = argon2id_del_puente(&maestra, Uso::Existente, &sal, COSTE, 1 << 20, 32);
+    let kek = kek.expect("deriva").to_vec();
+    let agujas = |con_maestra: bool| {
+        let mut agujas = vec![
+            Aguja::nueva("la clave de los datos", &dek[..]),
+            Aguja::nueva("la nota", NOTA.as_bytes()),
+        ];
+        if con_maestra {
+            agujas.push(Aguja::nueva("la maestra", MIA.as_bytes()));
+            agujas.push(Aguja::nueva("la clave derivada de la maestra", &kek));
+        }
+        agujas
+    };
+    let nueva = || {
+        let t = Box::new(Sesiones::nueva());
+        let id = t.reservar_numero().expect("hay sitio");
+        (t, id)
+    };
+    let abierta = {
+        let (archivo, dek) = (archivo.clone(), dek.clone());
+        move || {
+            let (t, id) = nueva();
+            let (s, _) = t.abrir_con_clave(id, &archivo, &dek, 9, 9).expect("abre");
+            let n = s.borrador();
+            t.meter(id, s).expect("entra");
+            t.descartar(id, n);
+            (t, id)
+        }
+    };
+    let (a1, a2, a3, a4) = (
+        archivo.clone(),
+        archivo.clone(),
+        archivo.clone(),
+        archivo.clone(),
+    );
+    let (m1, m2, m3, m4) = (
+        maestra.clone(),
+        maestra.clone(),
+        maestra.clone(),
+        maestra.clone(),
+    );
+    let (d1, abierta_2, abierta_3) = (dek.clone(), abierta.clone(), abierta.clone());
+    let otra = unidades("otra-maestra-inventada-para-la-sesion");
+    // Otra entrada, con la misma nota: lo que se guarda al editar.
+    let una = move || {
+        let mut datos = leer_datos(json.as_bytes(), 4).expect("se lee");
+        Cambio::Guardar(datos.almacen[0].0.take().expect("hay"))
+    };
+    vec![
+        caso_con("sesión, abrir con la maestra", agujas(true), nueva, {
+            move |(t, id): &mut (Box<Sesiones>, i64)| {
+                nucleo(|| {
+                    let c = coste();
+                    let r = t.abrir_con_maestra(*id, &a1, &m1, MONTON, c, 9, 9, &mut false);
+                    t.meter(*id, r.expect("abre").0).expect("entra");
+                });
+                olvidar(());
+            }
+        }),
+        caso_con("sesión, abrir con la clave", agujas(false), nueva, {
+            move |(t, id): &mut (Box<Sesiones>, i64)| {
+                nucleo(|| {
+                    let r = t.abrir_con_clave(*id, &a2, &d1, 9, 9);
+                    t.meter(*id, r.expect("abre").0).expect("entra");
+                });
+                olvidar(());
+            }
+        }),
+        caso_con("sesión, importar", agujas(true), nueva, {
+            move |(t, id): &mut (Box<Sesiones>, i64)| {
+                nucleo(|| {
+                    let c = coste();
+                    let r = t.importar(*id, &a3, &m2, MONTON, c, 9, true, true, &mut 0);
+                    t.meter(*id, r.expect("importa").0).expect("entra");
+                    t.con_y_termina(*id, |s| s.entregar(1)).expect("entrega")
+                });
+                olvidar(());
+            }
+        }),
+        caso_con(
+            "sesión, crear",
+            [Aguja::nueva("la maestra", MIA.as_bytes())],
+            nueva,
+            {
+                move |(t, id): &mut (Box<Sesiones>, i64)| {
+                    nucleo(|| {
+                        let nombre = Texto::de(core::iter::empty()).expect("cabe");
+                        let s = crear(&m3, MONTON, coste(), 9, nombre, &mut 0);
+                        t.meter(*id, s.expect("se crea")).expect("entra");
+                        t.con_y_termina(*id, |s| s.entregar(1)).expect("entrega")
+                    });
+                    olvidar(());
+                }
+            },
+        ),
+        caso_con(
+            "sesión, guardar una entrada",
+            agujas(false),
+            move || (abierta(), Some(una())),
+            move |((t, id), cambio): &mut ((Box<Sesiones>, i64), Option<Cambio>)| {
+                nucleo(|| {
+                    let cambio = cambio.take().expect("una vez");
+                    t.con_y_termina(*id, |s| {
+                        let n = s.preparar(cambio, 9, &mut 0)?.expect("cambia");
+                        s.entregar(n)
+                    })
+                    .expect("se guarda")
+                });
+                olvidar(());
+            },
+        ),
+        caso_con(
+            "sesión, cambiar la maestra",
+            {
+                let mut agujas = agujas(false);
+                agujas.push(Aguja::nueva(
+                    "la maestra nueva",
+                    b"otra-maestra-inventada-para-la-sesion",
+                ));
+                agujas
+            },
+            abierta_2,
+            move |(t, id): &mut (Box<Sesiones>, i64)| {
+                nucleo(|| {
+                    let m = Maestra::nueva(&otra, MONTON, coste(), 9).expect("deriva");
+                    t.con_y_termina(*id, |s| {
+                        let n = s.preparar(Cambio::Maestra(m), 9, &mut 0)?.expect("cambia");
+                        s.entregar(n)
+                    })
+                    .expect("se guarda")
+                });
+                olvidar(());
+            },
+        ),
+        caso_con(
+            "sesión, comprobar la maestra y bloquear",
+            agujas(true),
+            abierta_3,
+            move |(t, id): &mut (Box<Sesiones>, i64)| {
+                nucleo(|| {
+                    let c = coste();
+                    let _ = abrir_con_maestra_si(|| Ok(()), &a4, &m4, MONTON, c, 9, 9, &mut false);
+                    t.bloquear(*id, false);
+                    t.soltar(*id);
+                });
+                olvidar(());
+            },
+        ),
+    ]
+}
+
 /// Las derivaciones que no son Argon2id, con el coste más bajo: el coste cambia las vueltas y no la pila.
 fn otras_derivaciones() -> Vec<Caso> {
     let contrasena = inventado("contraseña de una importación", 40);
@@ -1546,7 +1780,7 @@ fn control() {
     const MARCO: usize = 100_000;
     let secreto = inventado("control", 32);
     let de = |operacion: &(dyn Fn() + Sync)| {
-        let resto = hilo::medir(operacion);
+        let resto = hilo::medir(operacion, false);
         (buscar(&resto, &secreto), resto.profundidad)
     };
     let (nada, _) = de(&|| {
@@ -1596,6 +1830,239 @@ fn control() {
     assert!(de_otra.de_la_prueba == 0 && de_otra.enteras >= 1);
 }
 
+// ---- El borrado (tarea 3.12) ----
+
+/// Lo que ocupan, como mucho, los marcos del borrado y de la espera: lo único de la zona que no queda a cero.
+const TOPE_MARCOS: usize = 512;
+
+/// A qué distancia se vio una copia de verdad, en la glibc de la CI (R77).
+const DE_HIBP: usize = 367;
+
+/// Lo que se pone de cada secreto.
+const PUESTO: usize = 2 * 8;
+
+/// Deja el principio de `secreto` a unos `lejos` bytes por debajo de quien llama a la operación: baja de marco en marco hasta allí.
+#[inline(never)]
+fn poner_a(lejos: usize, secreto: &[u8]) {
+    let mut marco = [0x11_u8; 64];
+    if black_box(&raw mut marco).addr() > BASE.load(Ordering::Relaxed) - lejos {
+        poner_a(lejos, secreto);
+    } else {
+        marco[..PUESTO].copy_from_slice(&secreto[..PUESTO]);
+    }
+    black_box(&mut marco);
+}
+
+/// Los trozos de 8 bytes de `secreto` que hay en todo lo que queda, del derecho o del revés, sin dejar fuera ningún marco.
+fn en_todo(resto: &Resto, secreto: &[u8]) -> usize {
+    let mut formas = vec![secreto.to_vec()];
+    for n in [4, 8] {
+        formas.push(
+            secreto
+                .chunks(n)
+                .flat_map(|p| p.iter().rev().copied())
+                .collect(),
+        );
+    }
+    let todo = [&resto.bytes[..], &resto.encima[..]].concat();
+    let trozos = formas.iter().flat_map(|f| f.as_chunks::<8>().0);
+    trozos
+        .filter(|t| todo.windows(8).any(|v| v == t.as_slice()))
+        .count()
+}
+
+/// Hasta dónde llega, desde quien llama, lo que no está a cero en la zona. Lo demás de la zona lo está.
+fn marcos(resto: &Resto) -> usize {
+    let Some(de_mas) = resto.bytes.len().checked_sub(ZONA) else {
+        return ZONA; // Ni se ha escrito entera.
+    };
+    let zona = &resto.bytes[de_mas..];
+    zona.iter().position(|&b| b != 0).map_or(0, |i| ZONA - i)
+}
+
+/// Lo más que ha dado [`marcos`].
+static MAS_MARCOS: AtomicUsize = AtomicUsize::new(0);
+
+/// Lo que dice el borrado de un caso cuya operación baja `fondo` bytes: los fallos.
+fn tras_borrar(caso: &Caso, fondo: usize) -> Vec<String> {
+    let mut mal = Vec::new();
+    let mut mirar = |que: &str, resto: &Resto| {
+        let m = marcos(resto);
+        MAS_MARCOS.fetch_max(m, Ordering::Relaxed);
+        if m > TOPE_MARCOS {
+            mal.push(format!(
+                "«{}», {que}: a {m} bytes no está a cero",
+                caso.nombre
+            ));
+        }
+        for aguja in &caso.agujas {
+            let n = en_todo(resto, &aguja.bytes);
+            if n > 0 {
+                mal.push(format!(
+                    "«{}», {que}: {n} trozos de {}",
+                    caso.nombre, aguja.nombre
+                ));
+            }
+        }
+        m
+    };
+    let mut arriba = 0;
+    for _ in 0..VECES {
+        arriba = arriba.max(mirar("borrada", &(caso.medir)(None, true)));
+    }
+    // Las copias puestas adrede: en el fondo, a la distancia de la de HIBP y justo debajo de los marcos.
+    let mut sitios = [fondo.max(DE_HIBP), DE_HIBP, arriba + PUESTO];
+    sitios.sort_unstable();
+    sitios.reverse();
+    let mut sin_verse = Vec::new();
+    for aguja in &caso.agujas {
+        let poner = || {
+            sitios
+                .iter()
+                .for_each(|lejos| poner_a(*lejos, &aguja.bytes))
+        };
+        let resto = (caso.medir)(Some(&poner), false);
+        let n = resto.bytes.len();
+        for lejos in sitios {
+            let (desde, hasta) = (n.saturating_sub(lejos + TOPE_MARCOS), n - lejos + PUESTO);
+            if !resto.bytes[desde..hasta]
+                .windows(PUESTO)
+                .any(|v| *v == aguja.bytes[..PUESTO])
+            {
+                sin_verse.push(format!(
+                    "«{}»: {} a {lejos} bytes",
+                    caso.nombre, aguja.nombre
+                ));
+            }
+        }
+        mirar("con copias puestas", &(caso.medir)(Some(&poner), true));
+    }
+    mal.extend(
+        sin_verse
+            .into_iter()
+            .map(|l| format!("{l}, puesta adrede, no se ve")),
+    );
+    mal
+}
+
+/// Una señal que llega en mitad del borrado, en la misma pila: el borrado sigue donde estaba y no queda nada. Su marco va debajo de la zona,
+/// que entonces ya está reservada.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn senal_durante_el_borrado() {
+    const SENAL: i32 = libc::SIGUSR1;
+    /// Las veces que tiene que haber llegado a tiempo, y las que se intenta.
+    const BUENAS: usize = 5;
+    const INTENTOS: usize = 2_000;
+    /// A qué distancia de quien llama estaba la pila cuando llegó, o 0.
+    static LLEGO: AtomicUsize = AtomicUsize::new(0);
+    static HILO: Mutex<Option<libc::pthread_t>> = Mutex::new(None);
+    extern "C" fn manejar(_: i32) {
+        let aqui = 0_u8;
+        let lejos = BASE.load(Ordering::Relaxed) - black_box(&raw const aqui).addr();
+        LLEGO.store(lejos, Ordering::Release);
+    }
+    // SAFETY: `sigaction` es un tipo de C para el que cero es un valor: sin opciones, así que se maneja en la pila del hilo. `manejar` solo
+    // toca dos atómicos. Nadie más usa esa señal en este proceso.
+    unsafe {
+        let mut accion: libc::sigaction = core::mem::zeroed();
+        accion.sa_sigaction = manejar as extern "C" fn(i32) as usize;
+        assert_eq!(
+            libc::sigaction(SENAL, &raw const accion, core::ptr::null_mut()),
+            0
+        );
+    }
+    let secreto = inventado("lo que hay al llegar la señal", 32);
+    let mut buenas = 0;
+    for intento in 0..INTENTOS {
+        LLEGO.store(0, Ordering::Relaxed);
+        let mut resto = std::thread::scope(|s| {
+            s.spawn(|| {
+                let hilo = loop {
+                    if let Some(hilo) = *HILO.lock().unwrap_or_else(PoisonError::into_inner) {
+                        break hilo;
+                    }
+                    core::hint::spin_loop();
+                };
+                // Cada vez en otro momento.
+                for _ in 0..intento * 100 {
+                    core::hint::spin_loop();
+                }
+                // SAFETY: el hilo no acaba hasta que la señal ha llegado.
+                assert_eq!(unsafe { libc::pthread_kill(hilo, SENAL) }, 0);
+            });
+            hilo::medir(
+                &|| {
+                    // SAFETY: no pide nada.
+                    let yo = unsafe { libc::pthread_self() };
+                    *HILO.lock().unwrap_or_else(PoisonError::into_inner) = Some(yo);
+                    // Hasta que llegue: el borrado en el que llega es el último.
+                    while LLEGO.load(Ordering::Acquire) == 0 {
+                        poner_a(ZONA / 2, &secreto);
+                        borrar_pila();
+                    }
+                },
+                false,
+            )
+        });
+        *HILO.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        // Solo cuentan las que han llegado con la zona reservada: las demás escriben en ella después de borrarla, o antes.
+        if LLEGO.load(Ordering::Relaxed) < ZONA {
+            continue;
+        }
+        let m = marcos(&resto);
+        assert!(
+            m <= TOPE_MARCOS,
+            "con una señal, a {m} bytes no está a cero"
+        );
+        // Solo en la zona: por debajo está el marco de la señal, con los registros que había al llegar, y en x86_64 `poner_a` deja el secreto
+        // en uno. Es el límite de los registros (R-13), que tiene nombre en `src/pila.rs`.
+        let zona = Resto {
+            bytes: resto.bytes.split_off(resto.bytes.len() - ZONA),
+            ..resto
+        };
+        assert_eq!(en_todo(&zona, &secreto), 0, "con una señal");
+        buenas += 1;
+        if buenas == BUENAS {
+            println!(
+                "pila: {BUENAS} señales durante el borrado, en {} intentos",
+                intento + 1
+            );
+            return;
+        }
+    }
+    panic!("solo {buenas} señales han llegado durante el borrado");
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn senal_durante_el_borrado() {}
+
+/// Un *panic* en mitad del trabajo, atrapado dentro como hace `jni::entrada`: lo que ya había en la pila también se borra, y lo que baja
+/// desenrollarla cabe en la zona. Sin borrar, se ve.
+fn panico_durante_el_trabajo() {
+    let secreto = inventado("lo que hay al fallar", 32);
+    let falla = || {
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            poner_a(ZONA / 2, &secreto);
+            poner_a(DE_HIBP, &secreto);
+            panic!("adrede");
+        }));
+        assert!(r.is_err());
+    };
+    // Como el del núcleo (`JNI_OnLoad`), que no escribe nada.
+    let gancho = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let sin_borrar = hilo::medir(&falla, false);
+    let borrando = hilo::medir(&falla, true);
+    std::panic::set_hook(gancho);
+    assert!(en_todo(&sin_borrar, &secreto) >= SENAL, "no se ve");
+    let (m, n) = (marcos(&borrando), en_todo(&borrando, &secreto));
+    assert!(
+        m <= TOPE_MARCOS && n == 0,
+        "tras un panic: {m} bytes, {n} trozos"
+    );
+    println!("pila: tras un panic, nada");
+}
+
 /// Las veces que se mide cada caso.
 const VECES: usize = 5;
 
@@ -1617,8 +2084,10 @@ fn main() {
         return;
     }
     control();
+    senal_durante_el_borrado();
+    panico_durante_el_trabajo();
     // Lo que ya escribe el hilo antes de empezar: por debajo de esa cifra la profundidad no es de la operación.
-    let suelo = hilo::medir(&|| olvidar(())).profundidad;
+    let suelo = hilo::medir(&|| olvidar(()), false).profundidad;
     let casos: Vec<Caso> = [
         cifrados(),
         contrasenas(),
@@ -1629,6 +2098,7 @@ fn main() {
         curvas(),
         identidades(),
         boveda(),
+        sesion_de_la_boveda(),
         otras_derivaciones(),
         archivos(),
         archivos_de_clave_publica(),
@@ -1644,8 +2114,9 @@ fn main() {
     let (mut vistas, mut sin_senal, mut justas) = (Vec::new(), Vec::new(), Vec::new());
     let (mut sin_control, mut sin_ninguna) = (Vec::new(), Vec::new());
     let mut mas_honda = (0, "");
+    let (mut sin_borrar, mut por_valor) = (Vec::new(), Vec::new());
     for caso in &casos {
-        let restos: Vec<Resto> = (0..VECES).map(|_| (caso.medir)()).collect();
+        let restos: Vec<Resto> = (0..VECES).map(|_| (caso.medir)(None, false)).collect();
         let entre = |v: &[usize]| {
             let (a, b) = (v.iter().min().expect("hay"), v.iter().max().expect("hay"));
             if a == b {
@@ -1654,6 +2125,8 @@ fn main() {
                 format!("{a} a {b}")
             }
         };
+        let fondo = restos.iter().map(|r| r.profundidad).max().expect("hay");
+        sin_borrar.extend(tras_borrar(caso, fondo));
         let hondas: Vec<usize> = restos.iter().map(|r| r.profundidad).collect();
         let profundidad = entre(&hondas);
         mas_honda = mas_honda.max((*hondas.iter().max().expect("hay"), caso.nombre.as_str()));
@@ -1688,6 +2161,9 @@ fn main() {
                 de(|h| h.de_la_prueba),
                 de(|h| h.honda),
             );
+            if h.iter().all(|h| h.de_la_prueba >= SENAL) {
+                por_valor.push(format!("{}: {}", caso.nombre, aguja.nombre));
+            }
             if h.iter().all(Hallazgo::es_senal) {
                 vistas.extend(aguja.fila);
             } else {
@@ -1715,6 +2191,16 @@ fn main() {
     println!(
         "pila: una operación vacía baja {suelo} bytes; por debajo de eso no se distingue nada"
     );
+    let no_cabe = NO_CABE.load(Ordering::Relaxed);
+    println!("pila: lo que se recibe por valor y se ve en el marco de la prueba: {por_valor:?}");
+    println!(
+        "pila: tras borrar, {} fallos; los marcos del borrado y de la espera, {} bytes; «no cabe», {no_cabe} veces",
+        sin_borrar.len(),
+        MAS_MARCOS.load(Ordering::Relaxed)
+    );
+    for fallo in &sin_borrar {
+        println!("pila: tras borrar: {fallo}");
+    }
     let (bytes, operacion) = mas_honda;
     println!(
         "pila: la más honda baja {bytes} bytes («{operacion}»); por 1,5, a 4 KiB: {} KiB",
@@ -1747,6 +2233,19 @@ fn main() {
         cfg!(debug_assertions) || (mal.is_empty() && sin_senal.is_empty()),
         "el control de la 3.12 ya no vale, se piden {SENAL} trozos: operaciones {sin_senal:?}, filas que no se ven en ninguna {mal:?}"
     );
+    assert!(
+        sin_borrar.is_empty() && no_cabe == 0,
+        "el borrado no alcanza"
+    );
+    // Que lo de arriba ha mirado también una privada recibida por valor, y la contraseña de HIBP (R77).
+    assert!(
+        cfg!(debug_assertions)
+            || por_valor
+                .iter()
+                .any(|p| p == "identidad, de su semilla: la privada de X-Wing"),
+        "ningún caso recibe ya una privada por valor: {por_valor:?}"
+    );
+    assert!(casos.iter().any(|c| c.nombre == "SHA-1 de HIBP"));
     assert!(
         cfg!(debug_assertions) || bytes * 3 <= ZONA * 2,
         "«{operacion}» baja {bytes} bytes: por 1,5 no cabe en la ZONA de {ZONA}"

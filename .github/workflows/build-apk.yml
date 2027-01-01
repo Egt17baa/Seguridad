@@ -50,6 +50,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       sha256: ${{ steps.sin-firmar.outputs.sha256 }}
+      text: ${{ steps.text.outputs.text }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,6 +130,13 @@ jobs:
             echo "::error::El APK ya no lleva lib/x86/: un móvil x86 de 32 bits no podrá instalarlo (Ruling de la tarea 0.6)."
             exit 1
           fi
+
+      # Part 3, task 3.12 (M-1 of its review): misma-so compares it with the one that nucleo examined.
+      - name: The .text of the .so in the APK
+        id: text
+        run: |
+          text="$(bash scripts/nucleo/suma-text.sh "$RUNNER_TEMP/so/lib")"
+          echo "text=$text" >> "$GITHUB_OUTPUT"
 
       # 3.0, part 0 bis (H-4 of the review of task 0b.3): no class of the test variant pruebaCampo, renamed by R8 or not.
       - name: No code of the test field in the APK
@@ -378,7 +386,7 @@ jobs:
   firma:
     if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
     environment: firma
-    needs: [build, nucleo, miri, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
+    needs: [build, nucleo, misma-so, miri, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -737,6 +745,8 @@ jobs:
   nucleo:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
+    outputs:
+      text: ${{ steps.text.outputs.text }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -901,6 +911,11 @@ jobs:
           cargo test --locked --release --target aarch64-unknown-linux-gnu
           bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --release --target armv7-unknown-linux-gnueabihf
 
+      # Part 3, task 3.12 (R69, R74): through the bridge, on x86_64 and with the same qemu, every entry that wipes its stack leaves the zone a
+      # margin, and the wiping leaves none of the copies that are put there on purpose. On ART, emulador-canario (pila.sh).
+      - name: The stack through the bridge, without ART
+        run: bash scripts/nucleo/pila-puente.sh
+
       - name: Licences, bans, sources and advisories (cargo-deny)
         working-directory: nucleo
         run: cargo deny --locked check
@@ -931,6 +946,21 @@ jobs:
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/arm64-v8a/libclavero_nucleo.so" aarch64-linux-android
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/armeabi-v7a/libclavero_nucleo.so" armv7-linux-androideabi
           bash ../scripts/nucleo/comprobar-so.sh "$RUNNER_TEMP/jniLibs/x86_64/libclavero_nucleo.so" x86_64-linux-android
+
+      # Part 3, task 3.12 (R71, R74, R75): in those three .so, each entry of the bridge with secrets does its work in a function of its own and
+      # then wipes the stack. The script has the control: the entry of the canary that does not wipe is refused.
+      - name: Every entry of the .so wipes its stack
+        working-directory: nucleo
+        run: |
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="$NUCLEO_RUSTFLAGS" CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="$NUCLEO_RUSTFLAGS" CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="$NUCLEO_RUSTFLAGS"
+          bash ../scripts/nucleo/comprobar-pila-so.sh "$RUNNER_TEMP/jniLibs"
+
+      # For misma-so, which compares it with the one of the APK.
+      - name: The .text of the .so that were examined
+        id: text
+        run: |
+          text="$(bash scripts/nucleo/suma-text.sh "$RUNNER_TEMP/jniLibs")"
+          echo "text=$text" >> "$GITHUB_OUTPUT"
 
       # 3.0, part 1 (task 1.1; hardened in task 1.1 bis, the director's ruling of 9-12-2026): blake3 is pure Rust in the
       # three ABIs (its build script runs, but with `pure` it links nothing and turns on no cfg that builds C), and the
@@ -1054,6 +1084,26 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Part 3, task 3.12 (R71, M-1 of its review): the entries of the bridge were examined in the .so that nucleo made, and the APK has the one
+  # that build made. Their .text is the same, or nothing is signed. A sum that is missing or is not a sum does not pass.
+  misma-so:
+    needs: [build, nucleo]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: The .so of the APK is the one that was examined
+        env:
+          DEL_APK: ${{ needs.build.outputs.text }}
+          EXAMINADA: ${{ needs.nucleo.outputs.text }}
+        run: |
+          sumas='^arm64-v8a=[0-9a-f]{64} armeabi-v7a=[0-9a-f]{64} x86_64=[0-9a-f]{64}$'
+          if [[ ! "$DEL_APK" =~ $sumas ]] || [ "$DEL_APK" != "$EXAMINADA" ]; then
+            echo "::error::El .text del núcleo del APK ($DEL_APK) no es el que se ha examinado ($EXAMINADA)."
+            exit 1
+          fi
+          echo "El .text del núcleo del APK es el que se ha examinado: $DEL_APK"
+
   # R90 of the director (from 50 min on): Miri, apart from nucleo, on the allocator, the secrets, the key derivations and
   # the rest below (M-8, AD-06). It runs whenever nucleo does, and firma waits for both. The test variants
   # (prueba-abort, prueba-campo and canario) and the emulators do not wait for it: nothing of theirs is published.
@@ -1068,6 +1118,7 @@ jobs:
   # Part 2: the table of handles, with its threads, the encrypted files, the envelope of the vault (what derives is
   # skipped) and the identity's keys, wiped when it is dropped.
   # Part 3 (task 3.8, M-8): the text, the reader and the writer of the JSON of the vault, and the block of the bridge.
+  # Task 3.12: the writes of the wiping of the stack.
   miri:
     name: miri (${{ matrix.parte }})
     runs-on: ubuntu-26.04
@@ -1093,6 +1144,7 @@ jobs:
               --lib prim::resumen
               --lib boveda::sesion
               --lib bloque::
+              --lib pila
               --features prueba-campo --lib campo
               --features prueba-campo --lib secreto
     steps:

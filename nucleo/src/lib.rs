@@ -47,6 +47,7 @@ mod formato;
 mod jni;
 mod manejador;
 mod marcadores;
+mod pila;
 mod pk;
 pub mod prim;
 #[cfg(feature = "prueba-abort")]

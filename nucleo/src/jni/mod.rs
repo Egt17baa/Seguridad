@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 //! El puente con Kotlin (JNI): `JNI_OnLoad`, `RegisterNatives` y las entradas.
 //!
-//! - Cada entrada pasa por [`entrada`]: un *panic* se captura y llega a Kotlin
+//! - Cada entrada pasa por [`entrada`], que al salir borra la pila (`pila.rs`), o por [`entrada_sin_borrar`]: un *panic* se captura y llega a Kotlin
 //!   como `NucleoException(INTERNO)`; un `Err(c)`, como `NucleoException(c)`.
 //!   El mensaje de un *panic* nunca sale de Rust.
 //! - `JNI_OnLoad` instala un *hook* de *panic* vacío: nada se escribe en
@@ -29,6 +29,7 @@ use jni::{Env, EnvUnowned, JValue, JavaVM, NativeMethod, Outcome, jni_sig, jni_s
 use zeroize::Zeroizing;
 
 use crate::error::Codigo;
+use crate::pila::{SinSecreto, con_borrado};
 use crate::prim::aead::{Alg, abrir, sellar};
 use crate::prim::contrasena::Uso;
 use crate::prim::kdf::{
@@ -58,10 +59,31 @@ impl From<jni::errors::Error> for Codigo {
     }
 }
 
-/// Ejecuta una entrada: captura un *panic* y convierte un `Err` en una
-/// excepción de Kotlin. Lo que devuelve con error es `R::default()`, que
-/// Kotlin no ve porque hay una excepción pendiente.
-pub(crate) fn entrada<'local, R: Default>(
+/// Ejecuta una entrada: captura un *panic*, convierte un `Err` en una excepción de Kotlin y, pase lo que pase, borra la pila que ha usado
+/// ([`con_borrado`]). Lo que devuelve con error es `R::default()`, que Kotlin no ve porque hay una excepción pendiente.
+///
+/// Es la de todas, menos las de [`entrada_sin_borrar`]. El cuerpo de una entrada es solo esta llamada: lo que se hiciera fuera quedaría en
+/// un marco que nadie borra (`NucleoFuenteTest`).
+#[allow(clippy::inline_always)] // Como `con_borrado`: su marco es el de la entrada.
+#[inline(always)]
+pub(crate) fn entrada<'local, R: Default + SinSecreto>(
+    env: &mut EnvUnowned<'local>,
+    f: impl FnOnce(&mut Env<'local>) -> Result<R, Codigo>,
+) -> R {
+    con_borrado(|| atender(env, f))
+}
+
+/// [`entrada`] sin borrar la pila: solo para las que no tocan ningún secreto. Cuáles son y por qué, en `scripts/nucleo/pila-entradas.sh`
+/// (`entradas_que_no_borran`), que comparan `NucleoFuenteTest` y el examen de la `.so`.
+pub(crate) fn entrada_sin_borrar<'local, R: Default>(
+    env: &mut EnvUnowned<'local>,
+    f: impl FnOnce(&mut Env<'local>) -> Result<R, Codigo>,
+) -> R {
+    atender(env, f)
+}
+
+/// Lo de las dos: el trabajo, el *panic* y la excepción.
+fn atender<'local, R: Default>(
     env: &mut EnvUnowned<'local>,
     f: impl FnOnce(&mut Env<'local>) -> Result<R, Codigo>,
 ) -> R {
@@ -113,7 +135,7 @@ extern "system" fn version<'local>(
     mut env: EnvUnowned<'local>,
     _: JClass<'local>,
 ) -> JString<'local> {
-    entrada(&mut env, |env| Ok(env.new_string(crate::version())?))
+    entrada_sin_borrar(&mut env, |env| Ok(env.new_string(crate::version())?))
 }
 
 /// Los bytes que se leen de un `byte[]` en cada `GetByteArrayRegion`: un trozo fijo en la pila, que se pone a cero.
@@ -150,6 +172,10 @@ fn hay_sitio(copia: &Vec<u8>, n: usize) -> Result<(), Codigo> {
 
 /// Añade a `copia` los `n` bytes de `array` que hay desde `en`, por trozos. `copia` ya trae el sitio ([`hay_sitio`]):
 /// aquí no se reserva.
+///
+/// Sin ponerse en línea, como [`escribir_tramo`]: así su búfer no se suma a lo más hondo de quien la llama (R71, R75). Que siga siendo así lo
+/// mira `scripts/nucleo/comprobar-pila-so.sh`.
+#[inline(never)]
 fn anadir_tramo(
     env: &Env<'_>,
     array: &JByteArray<'_>,
@@ -171,6 +197,7 @@ fn anadir_tramo(
 }
 
 /// Deja `datos` en `array` desde `en`, por trozos y sin `unsafe`, como [`anadir_tramo`].
+#[inline(never)]
 fn escribir_tramo(
     env: &Env<'_>,
     array: &JByteArray<'_>,
@@ -435,7 +462,7 @@ extern "system" fn pbkdf2_entrada<'local>(
 /// algún caso no da lo esperado, `NucleoException(INTERNO)`: Kotlin (`Nucleo.cargar`) no da el núcleo por cargado y la
 /// app se queda en la pantalla de fallo del núcleo. Con `test-rng`, el caso que haya roto `probarRomperAutoprueba`.
 extern "system" fn autoprueba_entrada<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>) {
-    entrada(&mut env, |_: &mut Env<'local>| {
+    entrada_sin_borrar(&mut env, |_: &mut Env<'local>| {
         #[cfg(feature = "test-rng")]
         let romper = crate::prim::autoprueba::romper::caso();
         #[cfg(not(feature = "test-rng"))]

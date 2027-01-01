@@ -117,6 +117,7 @@ static void *de(const char *n) {
 static jclass clase;
 typedef void (*Nada)(JNIEnv *, jclass);
 typedef jint (*Leer)(JNIEnv *, jclass, jboolean);
+typedef jbyteArray (*Dada)(JNIEnv *, jclass);
 static Nada pintar;
 static Leer leer;
 /// La entrada `n`, dentro de MIDE: así cuenta `CryptoInventarioTest` las que se miden. Buscarla baja muy poco.
@@ -407,6 +408,14 @@ static void *medir(void *nada) {
     vacio = bytes(0, 0);
     poco = bytes(0, 16);
     frase = letras("maestra inventada");
+    // Las cuatro copias que deja cada una están en la pila, o no, y las veces que la zona no cabía: la primera línea de `borrados`.
+    Leer quedan = (Leer)de("quedan");
+    pintar(&env_, clase);
+    ((Nada)de("dejarSinBorrar"))(e, clase);
+    printf("Copias sin borrar: %d\n", quedan(e, clase, JNI_FALSE));
+    pintar(&env_, clase);
+    ((Nada)de("dejarYBorrar"))(e, clase);
+    printf("Copias tras borrar: %d\n", quedan(e, clase, JNI_FALSE));
     MIDE("Control de 64 KiB", , LA(Nada, "fondo")(e, clase), );
     MIDE("Control disperso", , LA(Nada, "disperso")(e, clase), );
     MIDE("Entrada vacía", , LA(Nada, "vacia")(e, clase), );
@@ -423,13 +432,14 @@ static void *medir(void *nada) {
     firmas(yo);
     mensajes(yo, ana);
     contacto(yo, ana);
+    printf("No cabe: %d\n", atoi(((Array *)((Dada)de("borrados"))(e, clase))->datos));
     puts("FIN");
     return NULL;
 }
 
 int main(int argc, char **argv) {
-    static struct JNINativeInterface_ t;
-    static struct JNIInvokeInterface_ v;
+    static struct JNINativeInterface t;
+    static struct JNIInvokeInterface v;
     if (argc != 2) MAL("uso: pila-puente <libclavero_nucleo.so>\n");
     void **sitios = (void **)&t;
 #define PON(n) sitios[n] = (void *)falta##n;

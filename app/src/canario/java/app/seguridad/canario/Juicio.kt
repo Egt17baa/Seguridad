@@ -239,6 +239,30 @@ internal fun sinReservas(tope: Int): String {
     return "Reservas de kotlinx.serialization: ninguna."
 }
 
+/** Lo que dice `NucleoCanario.borrados()`: las veces que la zona no cabía en la pila, y en cada hilo, cuántas se ha ido a borrar. */
+internal class Borrados(val noCabe: Int, val hilos: Map<String, Int>)
+
+internal fun leerBorrados(bytes: ByteArray): Borrados {
+    val lineas = String(bytes, Charsets.US_ASCII).removeSuffix("\n").split("\n")
+    val hilos = lineas.drop(1).map { l -> l.split(" ").also { require(it.size == 2 && it[1].toInt() > 0) { "hilos" } } }
+    return Borrados(lineas[0].toInt(), hilos.associate { it[0] to it[1].toInt() }.also { require(it.size == hilos.size) { "hilos" } })
+}
+
+/** El hilo en el que la app llama al núcleo (`Dispatchers.Default` e `IO`), con los 15 caracteres que guarda Linux. */
+internal const val DE_LA_APP = "DefaultDispatch"
+
+/**
+ * Los hilos que pueden borrar la pila (tarea 3.12): los de la app y los dos de la prueba. En el principal, nunca: son 8 MiB que no se
+ * han tocado y no lleva secretos al núcleo.
+ */
+internal val HILOS_QUE_BORRAN = setOf(DE_LA_APP, "canario", "recorrido")
+
+/** Por qué no vale: la zona no cabía alguna vez, la app no ha borrado ninguna o lo ha hecho un hilo que no está en la lista. */
+internal fun sinBorrar(b: Borrados): List<String> = listOfNotNull(
+    if (b.noCabe == 0) null else "la zona no cabía ${b.noCabe} veces",
+    if (DE_LA_APP in b.hilos) null else "la app no ha borrado la pila ninguna vez",
+) + (b.hilos.keys - HILOS_QUE_BORRAN).map { "se ha borrado en un hilo que no está en la lista: $it" }
+
 internal val ZONAS = mapOf('n' to "nativas", 'p' to "pilas", 'j' to "Java", 'h' to "volcado de Java")
 
 /** El nombre de cada forma de `canario.rs`, por su número. */
