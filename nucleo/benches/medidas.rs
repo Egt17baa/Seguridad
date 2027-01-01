@@ -8,7 +8,7 @@
 //! ```
 //!
 //! Secciones: `autoprueba` (R8-4), `argon2` (con AD-17), `cifrados` (los seis), `cascada` (por capas, R-14) y `memoria`
-//! (el pico de memoria nativa, AD-15 y R-11), `flujo` (V3 de la parte 2: un `.sgenc` por lotes) y `bloqueo` (tareas 3.11 y 3.11 bis: de
+//! (el pico de memoria nativa, AD-15 y R-11), `flujo` (V3 de la parte 2: un `.sgenc` por lotes) y `bloqueo` (tareas 3.11, 3.11 bis y 3.11 ter: de
 //! bloquear a la clave borrada y al fin de soltar, con una bóveda de 24 MiB; `bloqueo` de `Medidas.kt` es lo mismo en la 2.1.2).
 //!
 //! - Compila los mismos archivos de `src/` dentro de este binario (`#[path]`), con el perfil de *release* del APK: así
@@ -568,6 +568,7 @@ fn medianas<const N: usize>(mut f: impl FnMut() -> [f64; N]) -> [Medida; N] {
 ///
 /// «Reemplazar los datos» da dos cifras (R92, L-3.11b). La primera recibe los datos ya leídos: cuenta compararlos con los que hay, soltar
 /// los que sobran, ajustar y sellar. «Con la lectura» cuenta además leer el JSON entero, que es lo que hará `reemplazarDatosTemporal`.
+/// Tampoco es la operación completa: falta que Kotlin escriba ese JSON y que se copie a Rust, unos 24 MiB.
 fn medir_bloqueo() {
     for (que, notas) in [("entradas de 60 KB", 60_000), ("entradas de 1 KB", 1_000)] {
         let json = boveda_de_24_mib(notas);

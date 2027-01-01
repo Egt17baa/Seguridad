@@ -157,10 +157,11 @@ mod tests {
     }
 
     /// Una sola diferencia se ve en cualquier sitio de cualquier largo, y dos iguales no se anulan. Hasta 70 unidades, para pasar por
-    /// el bucle vectorizado y por lo que le sobra.
+    /// el bucle vectorizado y por lo que le sobra; con Miri, hasta 20, que ahí no hay nada más que ver y tarda minutos.
     #[test]
     fn iguales_en_cada_sitio() {
-        for largo in 0..=70 {
+        let hasta = if cfg!(miri) { 20 } else { 70 };
+        for largo in 0..=hasta {
             let uno: Vec<u16> = (0x61..).take(largo).collect();
             let t = |u: &[u16]| Texto::de(u.iter().copied()).expect("cabe");
             let a = t(&uno);
