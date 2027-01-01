@@ -387,7 +387,7 @@ Las 23 entradas de la sesión (segunda mitad de la 3.12), medidas igual; `sesion
 | Sesión, la lista temporal | 19896 | 19968 | 19188 | 20496 |
 | Sesión, reemplazar los datos | 21656 | 21776 | 19540 | 22696 |
 
-**La `ZONA` que sale es 104 KiB** (70 736 por 1,5 son 106 104; 104 KiB son 106 496). El umbral es 70 997: **sobran 261 bytes.** Falta ART, que mide la CI; si pasa, se sube a 108 KiB con la cifra en el *commit* (R74).
+**La `ZONA` que sale es 104 KiB** (70 736 por 1,5 son 106 104; 104 KiB son 106 496). El umbral es 70 997: **sobran 261 bytes.** **En ART** (CI #228, Android 13 y 16, con CheckJNI y sin él), la más honda de las que borran es la misma, con 70 768: cabe, y sobran 229. Son cifras de antes de las entradas de la sesión: la CI siguiente las repite. Si alguna pasa, se sube a 108 KiB con la cifra en el *commit* (R74).
 
 **Tras borrar,** en las cuatro configuraciones: 0 trozos de cualquier secreto en toda la pila, también en el marco de la prueba; la zona a cero salvo los marcos del borrado y de la espera (31 bytes en x86_64, 60 en arm64 y 27 en armv7), y «no cabe», 0 veces.
 
@@ -399,7 +399,7 @@ Las 23 entradas de la sesión (segunda mitad de la 3.12), medidas igual; `sesion
 
 | *Commit* | `ZONA` | Por llamada | La primera de cada hilo |
 |---|---|---|---|
-| pendiente | 104 KiB | — | — |
+| `8f8f6962` (CI #228) | 104 KiB | 3,98 µs (3,97 a 4,00) | 5,10 µs (4,56 a 7,95) |
 
 **Límites con nombre (R-13),** que el borrado no alcanza: los registros, y lo que una señal guarde de ellos por debajo de la zona (se ha visto en el test de la señal, en x86_64); los marcos por encima de la entrada; las pilas de otros hilos que tocaron el `CharArray`; las copias del Keystore; y una pila en la que la zona no quepa, que se cuenta y el canario exige que sean cero.
 

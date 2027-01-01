@@ -168,3 +168,130 @@ La propiedad está ya en `core/Json.kt`. Tres pasadas seguidas de `canario.sh �
 - `java` da BIEN 3 de 3, y también los seis exigidos. `bloqueada` sigue en rojo por la copia nativa de abrir y la clave de los datos en las pilas.
 - El volcado de más no cambia lo que se ve después: tras abrir hay de 23 a 46 copias nativas, dentro de lo de otras tandas (de 0 a 46). Sí se leen unos 14 MiB más en cada barrido.
 - **Tiempo:** De 302 a 388 s por pasada en el contenedor, con otras tareas compilando. En la CI, sin medir con el volcado de más.
+
+## Tarea 3.6: el formato de la 2.x (R28-5, punto 1)
+
+`git diff --stat v2.0.0 v2.1.2 -- app/src/main/java/app/seguridad/vault` (27-12-2026) da 12 archivos. Los cuatro que escriben la bóveda y la copia, `VaultData.kt`, `Backup.kt`, `Vault.kt` y `Attachments.kt`, no están entre ellos: son idénticos, byte a byte.
+
+Esos cuatro usan código de `core` y de `crypto`, así que se mira también (1-1-2027): `git diff --stat v2.0.0 v2.1.2 -- app/src/main/java/app/seguridad/core app/src/main/java/app/seguridad/crypto` da 6 archivos. En `Crypto.kt`, `KdfLock.kt`, `FileCrypto.kt` y `Generator.kt` solo cambian comentarios. `AtomicFile.kt` borra el archivo temporal si la escritura falla; lo que escribe es lo mismo. `FileMessage.kt` es de los archivos para un contacto, no de la bóveda ni de la copia. El JSON (`appJson`) no cambia. Entre versiones cambia qué datos puede haber, no cómo se escriben.
+
+Lo que el oráculo de la JVM no ve, R8 y Android escribiendo, lo cubren las copias `apk-2.0.0.sgbak`, `apk-2.1.0.sgbak`, `apk-2.1.1.sgbak` y `apk-2.1.2.sgbak`, hechas por cada APK publicado (`CopiasReales2xTest`; su origen, en `app/src/test/resources/seguridad/README.txt`).
+
+### R81: qué se rompe en Android 13 (27-12-2026)
+
+En Android 13, cambiar el nivel de un `Deflater` ya usado y seguir escribiendo da datos dañados. La 2.x lo hacía en cada copia, antes del primer adjunto. La causa, zlib 1.2.11, está en `barrido-plataforma.md` §2.
+
+**Máquina:** el contenedor (4 núcleos, sin KVM), con emuladores x86_64. Un programa de Java en `app_process64` escribe el ZIP con las mismas llamadas que `writeBackup` y lo lee con otras.
+
+**Qué Android, con un solo adjunto por copia:**
+
+| Android (imagen) | Copias rotas |
+|---|---|
+| 13 (`default`) | 600 de 600 con 1 000 bytes o más; ninguna con 100. Sin cambiar el nivel, 0 de 720 |
+| 13 (`google_apis`) | falla igual |
+| 14, 15 y 16 | 0 |
+
+**Qué adjunto, en Android 13 (`default`), 40 copias por caso y un `vault.json` de unos 5,7 KB.** Los adjuntos van en el orden en que se escriben, que es el de su id:
+
+| Tamaños, en bytes | Rotos, por orden | Copias que se leen seguidas |
+|---|---|---|
+| 4 613 | 40 | 0 |
+| 4 613, cinco veces | 40, 0, 0, 0, 0 | 0 |
+| 300 000, cinco veces | 40, 0, 0, 0, 0 | 0 |
+| 4 613, 100 y 4 613 | 40, 0, 0 | 0 |
+| 100 y cuatro de 4 613 | ninguno | 40 |
+| 100 y cuatro de 300 000 | ninguno | 40 |
+| 100, 100, 4 613 y 4 613 | ninguno | 40 |
+| 400 y 4 613 | ninguno | 40 |
+| 0, 4 613 y 4 613 | ninguno | 40 |
+
+- **Solo se rompe el primer adjunto,** y ninguno si ese mide 400 bytes o menos.
+- **Lo demás se recupera por el directorio central.** Leída seguida, la copia falla al llegar al roto y se pierde también lo que va detrás.
+- **El límite no está medido:** con 512 bytes se rompe (`copiaIdaYVuelta`); entre 400 y 512 no se ha mirado.
+- **Falta** el caso de 510 bytes delante de dos de 4 613 y el de cinco de 100: la ejecución se cortó por tiempo (`salida 124`). No se repite: la 3.6 bis guarda sin comprimir.
+
+**`copiaIdaYVuelta`, con el código de la app:** en Android 13 y con `setLevel` puesto, 12 de 16 copias rotas, las que llevan primero 512 bytes o más. Sin él, ninguna, en Android 13 y 16 (`default`).
+
+## Tarea 3.6, paso 3: la bóveda abierta, punto de partida (`medidas=boveda3`, 1-1-2027)
+
+**Máquina:** el contenedor x86_64 (4 núcleos), con Java 21.0.13.1 y los intrínsecos de la JVM encendidos (`env -u _JAVA_OPTIONS`). Cada caso, en procesos propios con 256 MiB de montón. En frío, 20 procesos nuevos; en caliente, 20 muestras tras 3 s. En ms si no se dice otra cosa: **mediana (de menos a más; percentil 95)**. Es la JVM, no ART.
+
+**Segunda medida, 1-1-2027, que sustituye a la primera** (revisión de la 3.6, M-1 y B-6):
+- **El AES de la JVM se calienta antes en los dos lados** en las filas «en caliente», como en las demás secciones. En la primera medida no se hacía, y la 2.1.2 salía más lenta de lo que es.
+- **La 2.1.2 ya no carga la `.so`,** que no lleva. Hoy la carga antes de empezar a contar, como hace la app al arrancar: «en frío, abrir» no la incluye (la mide la sección `carga`), y el de la 2.1.2 sí incluye el arranque de su criptografía de Java.
+- **Sin ruido:** ninguna fila salió «CON RUIDO», y en las muestras de cada 10 s no hubo ningún otro proceso por encima del 15 % de un procesador. Una pasada anterior, a la vez que otro agente compilaba Rust, salió con ruido en todas las filas en frío y en dos en caliente con 10 000, y no se usa.
+
+**100 entradas**
+
+| Qué | v2.1.2 | Hoy | Hoy / v2.1.2 |
+|---|---|---|---|
+| en frío, abrir | 240,86 (228,13 a 248,46; 247,80) | 63,08 (60,73 a 65,33; 65,11) | 0,26 |
+| en frío, guardar | 16,76 (16,12 a 17,83; 17,58) | 35,22 (33,74 a 37,00; 36,63) | 2,10 |
+| en frío, ordenar, con el índice de la primera búsqueda | 61,64 (58,56 a 68,64; 65,38) | 69,65 (65,75 a 71,99; 71,47) | 1,13 |
+| en frío, buscar | 2,76 (2,52 a 5,19; 3,82) | 2,43 (2,17 a 2,76; 2,68) | 0,88 |
+| en caliente, abrir | 0,33 (0,30 a 0,40; 0,38) | 0,30 (0,26 a 0,36; 0,34) | 0,92 |
+| en caliente, guardar | 0,22 (0,20 a 0,29; 0,26) | 0,26 (0,23 a 0,31; 0,31) | 1,21 |
+| en caliente, ordenar, con el índice de la primera búsqueda | 1,06 (1,00 a 1,15; 1,14) | 1,07 (1,02 a 1,27; 1,13) | 1,01 |
+| en caliente, buscar | 0,12 (0,05 a 0,21; 0,20) | 0,13 (0,05 a 0,18; 0,18) | 1,07 |
+| el pico del montón de Java, con su basura, MiB | 41,6 (41,6 a 41,6) | 20,9 (20,9 a 20,9) | 0,50 |
+| la memoria residente máxima, Java y nativa, MiB | 100,0 (97,2 a 101,5) | 73,6 (73,1 a 74,1) | 0,74 |
+| montón mínimo para todo seguido, MiB | 13 | 3 | 0,23 |
+
+**1 000 entradas**
+
+| Qué | v2.1.2 | Hoy | Hoy / v2.1.2 |
+|---|---|---|---|
+| en frío, abrir | 288,87 (262,79 a 301,07; 298,08) | 102,38 (96,08 a 107,68; 106,37) | 0,35 |
+| en frío, guardar | 42,02 (36,65 a 53,62; 49,02) | 55,62 (49,71 a 60,55; 60,26) | 1,32 |
+| en frío, ordenar, con el índice de la primera búsqueda | 135,20 (130,12 a 148,44; 140,66) | 125,13 (118,88 a 130,87; 128,93) | 0,93 |
+| en frío, buscar | 6,15 (5,15 a 6,70; 6,70) | 7,37 (6,62 a 8,32; 8,24) | 1,20 |
+| en caliente, abrir | 2,14 (1,95 a 2,33; 2,23) | 2,35 (2,24 a 2,60; 2,50) | 1,10 |
+| en caliente, guardar | 2,02 (1,87 a 2,21; 2,11) | 2,47 (2,33 a 2,85; 2,75) | 1,23 |
+| en caliente, ordenar, con el índice de la primera búsqueda | 9,09 (8,55 a 12,49; 10,96) | 8,89 (8,53 a 9,01; 9,00) | 0,98 |
+| en caliente, buscar | 1,16 (0,60 a 1,94; 1,87) | 1,12 (0,62 a 1,97; 1,94) | 0,97 |
+| el pico del montón de Java, con su basura, MiB | 67,8 (67,7 a 67,8) | 42,7 (42,7 a 43,8) | 0,63 |
+| la memoria residente máxima, Java y nativa, MiB | 138,0 (134,3 a 143,4) | 104,2 (101,8 a 105,6) | 0,76 |
+| montón mínimo para todo seguido, MiB | 15 | 7 | 0,47 |
+
+**10 000 entradas**
+
+| Qué | v2.1.2 | Hoy | Hoy / v2.1.2 |
+|---|---|---|---|
+| en frío, abrir | 409,70 (397,59 a 452,79; 420,94) | 192,72 (179,30 a 269,56; 228,69) | 0,47 |
+| en frío, guardar | 159,69 (145,83 a 217,02; 183,77) | 126,86 (118,75 a 179,56; 144,82) | 0,79 |
+| en frío, ordenar, con el índice de la primera búsqueda | 339,55 (328,18 a 363,19; 351,38) | 373,20 (356,72 a 472,44; 388,98) | 1,10 |
+| en frío, buscar | 100,73 (67,45 a 120,31; 119,56) | 64,48 (37,60 a 79,26; 75,66) | 0,64 |
+| en caliente, abrir | 23,58 (22,80 a 32,35; 24,91) | 23,58 (22,48 a 25,21; 24,68) | 1,00 |
+| en caliente, guardar | 29,16 (27,31 a 33,10; 30,32) | 29,65 (28,24 a 31,14; 30,66) | 1,02 |
+| en caliente, ordenar, con el índice de la primera búsqueda | 124,97 (119,94 a 130,85; 129,00) | 122,74 (119,51 a 125,40; 124,99) | 0,98 |
+| en caliente, buscar | 11,18 (4,63 a 23,53; 23,16) | 11,10 (4,59 a 26,81; 25,10) | 0,99 |
+| el pico del montón de Java, con su basura, MiB | 97,5 (97,3 a 97,6) | 92,4 (84,0 a 92,5) | 0,95 |
+| la memoria residente máxima, Java y nativa, MiB | 191,3 (187,0 a 193,1) | 185,4 (177,7 a 194,7) | 0,97 |
+| montón mínimo para todo seguido, MiB | 55 | 55 | 1,00 |
+
+**Lo que cambia frente a la primera medida** (v2.1.2 / hoy, medianas en caliente, en ms). Las demás filas en caliente siguen igual, salvo lo que varía de una pasada a otra:
+
+| Qué | Primera | Segunda |
+|---|---|---|
+| abrir, 1 000 | 6,17 / 2,10 (0,34) | 2,14 / 2,35 (1,10) |
+| guardar, 1 000 | 2,00 / 2,04 (1,02) | 2,02 / 2,47 (1,23) |
+| abrir, 10 000 | 59,85 / 22,40 (0,37) | 23,58 / 23,58 (1,00) |
+| guardar, 10 000 | 64,60 / 28,14 (0,44) | 29,16 / 29,65 (1,02) |
+
+**En caliente, hoy no es más rápida que la 2.1.2 al abrir ni al guardar:** la ventaja de la primera medida era el AES frío. En frío sí abre antes. En frío también guarda más despacio: 2,10 con 100 entradas y 1,32 con 1 000. Con 1 000 entradas en caliente, hoy tarda 0,2 ms más en abrir y 0,45 ms más en guardar. Pero el lado de hoy, que cifra en Rust, también sube entre las dos medidas: al abrir, de 2,10 a 2,35, y al guardar, de 2,04 a 2,47.
+
+**¿Es el calentamiento?** Una tercera medida, sin ruido, calentó solo el lado de la 2.1.2 (medianas en caliente, en ms; no sustituye a la tabla):
+
+| Qué | v2.1.2 / hoy |
+|---|---|
+| abrir, 1 000 | 2,37 / 2,19 (0,92) |
+| guardar, 1 000 | 2,07 / 2,36 (1,14) |
+| abrir, 10 000 | 21,93 / 23,33 (1,06) |
+| guardar, 10 000 | 29,60 / 29,49 (1,00) |
+| ordenar, 10 000 | 118,79 / 149,79 (1,26) |
+
+No lo explica: sin calentar, hoy no vuelve a 2,10 ni a 2,04. Lo que se ve es que la relación cambia de una pasada a otra sin tocar el código medido: abrir 1 000, de 1,10 a 0,92, y ordenar 10 000, de 0,98 a 1,26. Las 20 muestras en caliente de cada lado salen de un solo proceso, y eso no mide lo que cambia entre procesos. **Con una sola pasada, una relación de 1,10 no distingue una regresión de esa variación.** Guardar 1 000 ha salido siempre más lento hoy (1,02, 1,23 y 1,14).
+
+**Con 24 MiB de entradas (33,5 MB en el disco) ninguna de las dos cabe en 256 MiB.** Abren, pero guardar da `OutOfMemoryError`; no es un tope de tiempo, porque la medida no lo tiene. El montón mínimo para abrir, guardar, ordenar y buscar seguido es de **475 MiB en la v2.1.2 y de 375 MiB hoy**, como en la primera. Con 1 MiB menos, las dos fallan al guardar. No hay tiempos de este tamaño: la referencia de 256 MiB no se cambia.
+
+**Pendiente, «boveda3 en arm64»:** sin medir. La da `medidas-arm64` en la CI siguiente a la unión, que es la primera con esta sección. Hay que ver también que el trabajo cabe en sus 150 minutos.

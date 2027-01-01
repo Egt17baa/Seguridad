@@ -230,7 +230,9 @@ def botones_propios(raiz, propio, fijos):
             continue
         todos = rotulos(n)
         apagado = "" if activo else " (desactivado)"
-        suyos = [f"«{t}»" for t in todos if t in fijos]
+        # A text with no box is under something or out of what uiautomator reads: «nodo» does not find it.
+        con_caja = {t for h in n.iter("node") if caja(h) or h.get("bounds") is None for t in (h.get("text"), h.get("content-desc")) if t}
+        suyos = [f"«{t}»" + ("" if t in con_caja else " (su texto no se ve)") for t in todos if t in fijos]
         if suyos:
             dichos.append(" ".join(suyos) + apagado)
         elif todos:
@@ -308,6 +310,12 @@ APP = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rota
 <node text="USE THIS FOLDER" content-desc="" package="app.selector" resource-id="android:id/button1" clickable="true" class="android.widget.Button" enabled="false" bounds="[0,1900][1000,2000]" />
 <node text="Allow Prueba to access files in Copias-1?" content-desc="" package="app.selector" class="android.widget.TextView" enabled="true" bounds="[0,900][1000,1000]" />
 </node></hierarchy>"""
+# Two tabs as Android 13 gives them, with its made-up camera: cut at 2146, the text of the first one, from 2179 to 2216, is left with no box.
+CORTADA = ET.fromstring("""<h><node package="app.prueba" clickable="true" bounds="[409,2074][597,2146]">
+<node package="app.prueba" text="Contactos" bounds="[0,0][0,0]" /></node><node package="app.prueba" clickable="true" bounds="[800,2054][1000,2146]">
+<node package="app.prueba" text="Ajustes" bounds="[800,2080][1000,2120]" /></node></h>""")
+
+
 def maestras(una, otra):
     campo_de = lambda y, e, t: (f'<node package="app.prueba" class="{CAMPO}" text="{t}" hint="{e}" bounds="[0,{y}][1000,{y + 100}]"><node package="app.prueba" '
                                 f'class="android.view.View" clickable="true" bounds="[800,{y}][1000,{y + 100}]"><node package="app.prueba" text="Ver" bounds="[800,{y}][1000,{y + 100}]" /></node></node>')
@@ -409,6 +417,8 @@ def autoprueba():
          "de los textos conocidos: «Crear» (desactivado), «Use this folder» (desactivado); botones: android:id/button1 (desactivado)",)),
         ("donde, los botones propios", donde(ET.fromstring(BOTONES), "app.prueba", "x", fijos={"Bloquear", "Más", "Guardar", "Etiqueta"})[0].partition("ninguno; ")[2],
          "botones de Clavero: «Bloquear», «Más» (desactivado), sin nombre en 800,1850; y 1 con un texto que no es fijo"),
+        ("donde, un botón cortado por abajo", donde(CORTADA, "app.prueba", "x", fijos={"Contactos", "Ajustes"})[0].partition("ninguno; ")[2], "botones de Clavero: «Contactos» (su texto no se ve), «Ajustes»"),
+        ("nodo, un botón cortado por abajo", [sale(nodo, CORTADA, "app.prueba", t) for t in ("Contactos", "Ajustes")], ["no", (900, 2100, 1)]),
         ("los textos fijos", sorted(fijos_de('a("Uno", "Dos $x") // "\\"Tres\\""\n"${y} z"')), ["Uno"]),
         ("donde, nada conocido", donde(ET.fromstring('<h><node package="app.prueba" text="secreto" /></h>'), "app.prueba", "Crear"),
          ("En la ventana: app.prueba (1 nodos, 0 campos); de los textos conocidos: ninguno",)),

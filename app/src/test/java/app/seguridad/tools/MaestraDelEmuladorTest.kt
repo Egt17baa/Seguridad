@@ -91,17 +91,54 @@ class MaestraDelEmuladorTest {
             [ -e "§trabajo/teclado" ] && echo encendido || echo apagado
             exit 0
         fi
+        if [ "§CAMARA" != no ]; then
+            # Android 13 with the made-up camera of the pixel_6: the text of the tab is left with no box. It may take CAMARA tries.
+            echo "§CAMARA" > "§trabajo/camara"
+            VISTO=0
+            adb_() {
+                local n
+                n="§(cat "§trabajo/camara")"
+                case "§MAL: §*" in
+                    "version: shell getprop "*) return 1 ;;
+                    "lista: shell cmd overlay list") return 1 ;;
+                    "lista vacia: shell cmd overlay list") return 0 ;;
+                    "lista a medias: shell cmd overlay list") echo "[x] com.android.networkstack.tethering.emulator"; return 1 ;;
+                    "lista una vez: shell cmd overlay list") if [ ! -e "§trabajo/fallo" ]; then touch "§trabajo/fallo"; return 1; fi ;;
+                esac
+                case "§*" in
+                    "shell getprop ro.build.version.release") echo "§VERSION_DE_ANDROID" ;;
+                    "shell cmd overlay list") echo "[ ] com.android.internal.emulation.pixel_5"; if [ "§n" -gt 0 ]; then echo "[x] com.android.internal.emulation.pixel_6"; fi; echo "[x] com.android.networkstack.tethering.emulator" ;;
+                    "shell cmd overlay disable com.android.internal.emulation.pixel_6") echo §((n - 1)) > "§trabajo/camara" ;;
+                    "shell cmd overlay disable "*) echo "otra" > "§trabajo/camara" ;;
+                    "shell dumpsys window displays") echo "    init=1080x2400 420dpi cur=1080x2400 app=1080x§([ "§n" -gt 0 ] && echo 2146 || echo 2274) rng=1080x1048-2274x2242" ;;
+                    "shell input tap 503 "*) VISTO=1 ;;
+                esac
+            }
+            pantalla() {
+                local caja="[432,2179][574,2216]"
+                if [ "§(cat "§trabajo/camara")" != 0 ]; then caja="[0,0][0,0]"; fi
+                if [ "§VISTO" = 1 ]; then
+                    echo "<h><node package='app.prueba' text='Abrir lo recibido' bounds='[0,0][9,9]' /></h>"
+                else
+                    echo "<h><node package='app.prueba' clickable='true' bounds='[409,2074][597,2146]'><node package='app.prueba' text='Contactos' bounds='§caja' /></node></h>"
+                fi > "§trabajo/ui.xml"
+            }
+            [ "§QUITA" = no ] || quita_la_camara
+            pulsa "§paquete" "Contactos" nodo "§paquete" "Abrir lo recibido"
+            echo "en Contactos"
+            exit 0
+        fi
         elige_maestra "§LA_MAESTRA" "Crear bóveda"
         [ "§CREADA" = 1 ] && [ "§A" = "§LA_MAESTRA" ] && [ "§B" = "§LA_MAESTRA" ] && echo "creada con ella, escrita §ESCRITAS veces"
     """.trimIndent().replace("§", "${'$'}")
 
     /** The code and what it says, which never has the master. */
-    private fun elige(dumpsys: String = ANDROID_16, teclado: Int = 0, tuerce: String = "0", leeMal: Int = 0, vuelve: String = "no"): Pair<Int, String> {
+    private fun elige(dumpsys: String = ANDROID_16, teclado: Int = 0, tuerce: String = "0", leeMal: Int = 0, vuelve: String = "no", camara: String = "no", quita: String = "si", version: String = "13", mal: String = "no"): Pair<Int, String> {
         val guion = tmp.newFile().apply { writeText(android) }
         val p = ProcessBuilder("bash", guion.path).directory(repo).redirectErrorStream(true).also {
             it.environment() += mapOf(
                 "RUNNER_TEMP" to tmp.newFolder().path, "ANDROID_HOME" to "/no-existe", "EMULADOR_ESPERA" to "3", "LANG" to "C.UTF-8", "LC_ALL" to "C.UTF-8", "DUMPSYS" to dumpsys,
-                "HAY_TECLADO" to "$teclado", "TUERCE" to tuerce, "LEE_MAL" to "$leeMal", "LA_MAESTRA" to maestra, "VUELVE" to vuelve,
+                "HAY_TECLADO" to "$teclado", "TUERCE" to tuerce, "LEE_MAL" to "$leeMal", "LA_MAESTRA" to maestra, "VUELVE" to vuelve, "CAMARA" to camara, "QUITA" to quita, "VERSION_DE_ANDROID" to version, "MAL" to mal,
             )
             it.environment() -= "GITHUB_STEP_SUMMARY"
         }.start()
@@ -146,6 +183,35 @@ class MaestraDelEmuladorTest {
     @Test fun theKeyboardThatComesBackIsTurnedOffAgain() {
         for (veces in listOf("0", "1", "3")) assertEquals(veces, 0 to "apagado\n", elige(vuelve = veces))
         assertEquals(0 to "Android no deja apagar su teclado: se cierra cada vez que sale.\nencendido\n", elige(vuelve = "9"))
+    }
+
+    /** In the run #225, «Contactos» was in the window and its text was not: with the made-up camera, uiautomator cuts 128 pixels too soon. */
+    @Test fun withoutTheMadeUpCameraTheTabsAreRead() {
+        val (codigo, dice) = elige(camara = "1", quita = "no")
+        assertEquals(dice, 1, codigo)
+        assertTrue(dice, "en 3 s no se ha visto «Contactos» de Clavero" in dice && "«Contactos» (su texto no se ve)" in dice)
+        for (veces in listOf("0", "1", "3")) assertEquals(veces, 0 to "Android 13, sin cámara simulada: las apps tienen 2274 píxeles de alto.\nen Contactos\n", elige(camara = veces))
+        val (otro, queda) = elige(camara = "9")
+        assertEquals(queda, 1, otro)
+        assertTrue(queda, "Android 13 no deja quitar la cámara simulada" in queda)
+        // Any other Android is left as it is.
+        assertEquals(0 to "en Contactos\n", elige(camara = "0", version = "16"))
+    }
+
+    /** B-1 of its review: what could not be read is never taken for «there is no camera» nor for «it is not Android 13». */
+    @Test fun aCameraThatCannotBeLookedForIsNotTakenForNone() {
+        for (mal in listOf("lista", "lista vacia", "lista a medias")) for (camara in listOf("0", "1")) {
+            val (codigo, dice) = elige(camara = camara, mal = mal)
+            assertEquals("$mal: $dice", 1, codigo)
+            assertTrue("$mal: $dice", "no se ha podido leer si Android 13 simula una cámara" in dice && "sin cámara simulada" !in dice)
+        }
+        for ((version, mal) in listOf("13" to "version", "16" to "version", "" to "no", "trece" to "no")) {
+            val (codigo, dice) = elige(camara = "1", version = version, mal = mal)
+            assertEquals("$version, $mal: $dice", 1, codigo)
+            assertTrue("$version, $mal: $dice", "Android no dice su versión" in dice)
+        }
+        // One reading that fails is made again.
+        assertEquals(0 to "Android 13, sin cámara simulada: las apps tienen 2274 píxeles de alto.\nen Contactos\n", elige(camara = "1", mal = "lista una vez"))
     }
 
     private companion object {

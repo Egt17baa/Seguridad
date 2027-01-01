@@ -305,9 +305,9 @@ class PublicarTest {
         says("the required checks", read("docs/PUBLICAR.md"), "añade a mano a esas comprobaciones ${rows.joinToString(" y ")}, con la misma fuente.")
         says("README.md", read("README.md"), "Va en dos partes a la vez, ${rows.joinToString(" y ")}.")
         // R37-3: with the input fila_18, only the job of that row.
-        val only = Regex("""\n    if: github\.event_name == 'workflow_dispatch' && github\.ref != 'refs/heads/main'(?: && inputs\.(?:fila_18 [!=]= ''|copias_2x))?\n""")
+        val only = Regex("""\n    if: github\.event_name == 'workflow_dispatch' && github\.ref != 'refs/heads/main'(?: && inputs\.fila_18 [!=]= '')?\n""")
         val offMain = jobs.filterValues { only in "\n$it" }.keys
-        assertEquals(setOf("medidas-arm64", "prueba-abort", "prueba-campo", "emulador", "emulador-16k", "emulador-subida", "emulador-campo", "emulador-fila-18", "canario", "emulador-canario", "copias-2x"), offMain)
+        assertEquals(setOf("medidas-arm64", "prueba-abort", "prueba-campo", "emulador", "emulador-16k", "emulador-subida", "emulador-campo", "emulador-fila-18", "canario", "emulador-canario"), offMain)
         val row = read("README.md").lines().single { it.startsWith("| A mano desde otra rama o desde una etiqueta |") }
         assertEquals(emptyList<String>(), offMain.filter { "**$it**" !in row })
     }

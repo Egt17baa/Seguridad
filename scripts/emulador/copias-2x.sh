@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 # 3.0, part 3, task 3.6, step 2 (R28-5, point 3): one real copy of each published 2.x, made by its own APK as downloaded from Releases,
-# with invented data. By hand and once (here or in the job copias-2x, which only runs if it is asked for): what it leaves is kept in app/src/test/resources/seguridad and read by
-# CopiasReales2xTest. What the oracle of the JVM's tests cannot see is R8 and Android writing them.
+# with invented data. It is run by hand, in an emulator; no job of the CI does it. The copies kept in app/src/test/resources/seguridad, which
+# CopiasReales2xTest reads, were made with it. What the oracle of the JVM's tests cannot see is R8 and Android writing them.
 #
 #   ANDROID_HOME=… RUNNER_TEMP=… bash scripts/emulador/copias-2x.sh <2.0.0|2.1.0|2.1.1|2.1.2> <folder> [rota]
 #
@@ -67,6 +67,7 @@ read -r ANCHO ALTO <<< "$medida"
 apaga_teclados
 CASO="Copia de la $version"
 espera_calma
+quita_la_camara
 papelera="$(texto_de MOVE_TO_TRASH app/src/main/java/app/seguridad/vault/TrashTexts.kt)"
 # The card of «Ana», the invented contact of app/src/test/resources/formatos/boveda-v4-contactos.json.
 TARJETA="SGK1:U0cCAQG36RBCK22CwC_3IUSGL9TFXwig42Qufx_7lNGmNIXZnipQyhIIRelor1kUiT_3jUgRMv8nQpRSKPZ1Ax8KT08RMC42jSewRGqkqKmqClSHzoyVlPMphFSrEIMDE5i6JE9sswbDLK0iZv2llTz7HLBXaxzBXMRSuHaSEcLCpNRZoa7KRZ44P4z6pmnruFT7AfY6vQ0Myx71UIqTPAerVCUycKjknGO5BiGiggL6y3JQfiWMNeEghu20B0rHHRlysygCPc-ydossW9rZTjqHdWXERbpqzQSAyYA1WEWZN5bqWAcoSIWzZghyPOlIdkwBq_HAADNByV1bG00VQxtgLeTmhWPCoOjRnyQZjvf5i1RFKoljRn0jYOi8fZmsXlKQwquIvcxsY59XM3PnlwfGbe_LXEksCmIJzPgAbjLyZZI2Aa7pHmaiPtEGayAMcAUkxAFxM2wnavpksgCgq1Z0B0S8FaHki2P6rCHLeVbTxFcJO_gZi5e1PFvXihMDd98WsOFCUZNpt332Roz5PuZKQvJqW8FxjHcLcdwxpZPifz2SWnJxxN5zXqaKRj5pjbULObdke1gyGo7xmNqgCdZDQwvqVagpQBWsLjrAyGUCoNLBhmp0JGZ7iuukLq_6bmOmu-IbIWUXmVaggmO0FDa7HXYaETosV4HGctSDeQzqL40yvPoZFSxVyN3VfgVUz1IgJfEMlFWpCd7FQloDYMX5Z_wDmk2qxEpFiMW4lXxQsyTDTaE6exIMiDrSUWZWMfqZUZBUn5XMfP0cjJTWRDQmNR3YXy4TQlicUaHKCn9Uy-R1b6MEy3o6ZxYzFfVrNvpSl-cTlr-AnXIxm8IVntiQI8klDm-mYLiVoJBSkqBwVPYcRNUnVoi3atViPfHJg6AFpewBPNIpIc3XjY0MYXiXFVGic8Q5mkfSg8sbclhLDJtDMOwBXP_DjoSGNV0ixpP0FN_3iRE2BvgXh7jVbLikBNwcbI_Vg9m7TCLcuCH6fnRjaycJkNA1nYglsvAUMpDJzl1VK-IwMqdXRVFmPMRKu4yEMSi0jF4Wb0cxHrGZjyHjpH53ZdkpW3gol5akgJcMO6dFOGarBz5Yr_gDY4q4ybxlcWZyfdXExNgFLXAaN2snXQxkcvOqVjjWTpwaCmhkEjL4zIysOxC1otwaGU4HKC4pVHVBY0yGS7t1QODQiihCX_BTlTTajqsmoNlFjkQbDoCSS29pWHZWBZKZubCgBjXArYfIV2WWJ-dcVYr8GQS4H-tIPp7ZXuYlsdVaQFCRphbbcaD3fdX0Z335xZvRwBsqNHeTTGokKdr3tm7AMzLVvqfof1o8U3exYCwgJ6z0bZdXF_9xPvGIfyOzGHzqsm9FuHiUegElxziLOZ-Sm8gpHGjEHjlzSL-JnoM4cVTQT5hIIvDsRQSsMEU1B8vyNpT2ba7oRXToxE3Fk6L4Kah2sYSnJz65gAmWQTGXDYA3YKKrBb-LxQrmSI9xT8Lxkw-VgDoRTvV3yIsjoXESYvoTQb-RZ6p0xAk0FS2qOnICSbRpj1lClEPbbBd6IOQKSW6QZoCGR1_pGtvhX4H6bJoqVkbxF8cKyWl0lwWMoGsAoi1KWFRTife2dJNWlIE7QeacZnu-a-VlZLouyHy2f2TobEIk-OzTwic3AzH9YglGcAMDQW5hpH8MF6-IlEprVxeIGoaXDoX-C54YqNrbvXlq5WhzuD6LpGVcAkOEd8tHfq3fo92ipws1HyBp2LleQE8GaztzAA"
@@ -225,7 +226,11 @@ else
     nombre="apk-$version-android13.sgbak"
     espera_archivo "$COPIA_UNA"
     trae "$RUTA" "$copia"
-    if sale="$(sub copia "$copia" "$boveda_una" 2>&1)"; then aqui_falla "la copia ha salido entera: $sale"; fi
+    lectura=0
+    sale="$(sub copia "$copia" "$boveda_una" 2>&1)" || lectura=$?
+    [ "$lectura" != 0 ] || aqui_falla "la copia ha salido entera: $sale"
+    # 3: something in the copy cannot be read. Which, CopiasReales2xTest says of the one that is kept.
+    [ "$lectura" = 3 ] || aqui_falla "la copia no está dañada como se esperaba (código $lectura): $sale"
 fi
 mv "$copia" "$destino/$nombre"
 (cd "$destino" && sha256sum "$nombre" > "$nombre.sha256")
