@@ -908,9 +908,6 @@ class WorkflowHardeningTest {
         val problems = mutableListOf<String>()
         // R81: the broken one is the 2.1.2's on Android 13, and only that one is asked to be broken.
         val rows = listOf(
-            "- { copia: 2.0.0, version: 2.0.0, imagen: aosp, rota: \"\" }",
-            "- { copia: 2.1.0, version: 2.1.0, imagen: aosp, rota: \"\" }",
-            "- { copia: 2.1.1, version: 2.1.1, imagen: aosp, rota: \"\" }",
             "- { copia: 2.1.2, version: 2.1.2, imagen: aosp, rota: \"\" }",
             "- { copia: 2.1.2-android13, version: 2.1.2, imagen: aosp33, rota: rota }",
         )
@@ -1721,7 +1718,7 @@ class WorkflowHardeningTest {
         needs(
             "copias-2x.sh", "echo \"\$suma  \$publicado\" | sha256sum --check --status || falla ", "[ \"\$huella\" = $OLD_UPLOAD_CERT ] || falla ",
             "github.com/Egt17baa/Seguridad/releases/download/v\$version/Clavero-v\$version.apk\" || falla ", "revision: \\\"\$commit\\\"\\\$\" <<< ",
-            "[[ \"\$esta_en_la_imagen\" == package:* ]] || falla ", "\ntrap di_donde EXIT\n", "ro.build.version.release | tr -d '\\r')\" = 13 ] || aqui_falla ", "; then aqui_falla \"la copia ha salido entera: ", "\n(cd \"\$destino\" && sha256sum \"\$nombre\" > \"\$nombre.sha256\")\n",
+            "[[ \"\$esta_en_la_imagen\" == package:* ]] || falla ", "\ntrap di_donde EXIT\n", "\nespera_calma\n", "if pantalla_sin_avisos && grep -qF \"package=", "ro.build.version.release | tr -d '\\r')\" = 13 ] || aqui_falla ", "; then aqui_falla \"la copia ha salido entera: ", "\n(cd \"\$destino\" && sha256sum \"\$nombre\" > \"\$nombre.sha256\")\n",
         )
         needs("fa0-08.sh", "comprobar_apk", "~~R8{", "falla \"Control: sin el núcleo", "falla \"Clavero enseña la pantalla de fallo del núcleo", "detectores_ven \"Control\" \"\$paquete\" \"\$pid\" \"\$dropbox\"",
             "adb_ shell 'rm -f /data/tombstones/*'\ndropbox=\"\$(en_dropbox)\"\nadb_ shell kill -ABRT \"\$pid\"\nsin_informe ")
@@ -1933,7 +1930,7 @@ class WorkflowHardeningTest {
     private val exactFunctions = mapOf(
         "mira" to """
             local sale r=0
-            pantalla || return 2
+            pantalla_sin_avisos || return 2
             sale="§(sub "§1" "§trabajo/ui.xml" "§{@:2}" 2> /dev/null)" || r=§?
             [ "§r" != 1 ] || return 1
             [ "§r" = 0 ] && [[ "§sale" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)§ ]] || return 2
@@ -1980,6 +1977,24 @@ class WorkflowHardeningTest {
             mira nodo "§de" "§{nombres[@]}" || r=§?
             if [ "§r" = 0 ] && [ "§DATO" = 1 ]; then toca_ahi; fi
             espera_ver cualquiera "§@"
+        """,
+        // Task 3.6: Android's notice that an app does not respond. Never waited for if it is of Clavero, and never without an end.
+        "pantalla_sin_avisos" to """
+            local xy de
+            pantalla || return 1
+            xy="§(sub aviso "§trabajo/ui.xml" 2> /dev/null)" || return 0
+            de="§(adb_ shell dumpsys window windows 2> /dev/null | tr -d '\r' | sed -n 's/^.*Application Not Responding: \([A-Za-z0-9._:]*\).*§/\1/p' | sort -u | paste -sd ' ')" || de=""
+            sin_pantalla="hay un aviso de que §{de:-una app que no se sabe} no responde"
+            case "§de" in
+                "") return 1 ;;
+                *"§antigua"* | *"§nueva"*) aqui_falla "Clavero no responde, según Android" ;;
+            esac
+            AVISOS=§((AVISOS + 1))
+            [ "§AVISOS" -le 5 ] || aqui_falla "Android ha avisado más de 5 veces de que otra app no responde; la última, §de"
+            adb_ shell input tap §xy > /dev/null 2>&1 || aqui_falla "Android no admite un toque"
+            di "§CASO, paso «§PASO»: Android avisa de que §de no responde; se toca «Wait» (§AVISOS de 5)."
+            sleep 2
+            return 1
         """,
     ).mapValues { (_, b) -> b.trimIndent().replace("§", "${'$'}").lines().joinToString("\n") { "    $it" } }
 
@@ -2035,6 +2050,8 @@ class WorkflowHardeningTest {
         )
         if ("importa " in body(update, "comprueba_una_copia") || "\nGUARDADA=\"backup-2.1.2.sgbak\"\n" !in update) problems += "subida.sh checks another copy, or imports it"
         // B-4 of the review of the block: what the cases of task P.1 saw of 3.0 in the release APK, now at the end of this one.
+        inOrder("escribe_una_vez", "con_foco \"\$1\" || aqui_falla ", "adb_ shell input text \"\$2\"")
+        inOrder("elige_maestra", "    escribe \"\$una\" \"\$1\"", "    escribe \"Repítela\" \"\$1\"", "    if ! mira nodo \"\$paquete\" \"No coinciden\"", "    [ \"\$vez\" != 3 ] || aqui_falla ", "pulsa \"\$paquete\" \"\$2\"")
         inOrder("crea_otra", "abre_bovedas\n", "pulsa \"\$paquete\" \"\$boveda_nueva\"", "escribe \"\$nombre_boveda\" \"\$1\"", "elige_maestra \"\$2\" \"\$crear\"")
         inOrder(
             "la_30_por_su_cuenta", "apunta_bovedas\n", "crea_otra \"\$TERCERA\" \"\$TERCERA_MAESTRA\"", "crea_entrada \"Nota\" \"\$TRES\" \"Nota\" \"\$TEXTO_TRES\"",
@@ -2058,6 +2075,7 @@ class WorkflowHardeningTest {
         for ((name, once) in listOf("desde_cero" to 1, "desinstala_la_antigua" to 1, "instala_al_lado" to 1, "la_30_por_su_cuenta" to 1)) if (Regex("(?m)^ +$name$").findAll(update).count() != once) problems += "subida.sh does $name another number of times"
         if (Regex("adb_ install (\\S+)").findAll(update).map { it.groupValues[1] }.toList() != listOf("\"\$@\"") || Regex("(?m)^ +pon (.*)$").findAll(update).map { it.groupValues[1] }.toList() != listOf("\"\$publicado\"", "\"\$nuevo\"")) problems += "subida.sh installs in another way"
         for (bad in listOf("pm clear \"\$paquete\"", "pm clear \"\$nueva\"", "pm clear \"\$antigua\"", "pm uninstall", "    instala ", "/data/data/\$paquete/files -", "cat \"\$trabajo", "di \"\$(cat", " pull ")) if (bad in update) problems += "subida.sh uses $bad"
+        if ("\napaga_teclados\nespera_calma\n" !in update) problems += "subida.sh does not wait for Android to calm down"
         if (!update.trimEnd().endsWith("\nVECES=0\ncaso_d\ndi \"Caso D: bien.\"")) problems += "subida.sh does not run the case"
         // The invented master passwords are only typed, never said.
         if (update.lines().any { l -> ("\$MAESTRA" in l || "\$GUARDADA_MAESTRA" in l || "\$OTRA_MAESTRA" in l || "\$TERCERA_MAESTRA" in l) && listOf("di ", "falla ", "echo ").any { it in l } }) problems += "subida.sh says a password"
@@ -2153,7 +2171,7 @@ class WorkflowHardeningTest {
             "      contents: read\n" to "      contents: write\n",
             "    timeout-minutes: " to "    environment: firma\n    timeout-minutes: ",
             "          VERSION: " to "          CLAVE: \${{ secrets.CLAVE }}\n          VERSION: ",
-            "          - { copia: 2.1.0, version: 2.1.0, imagen: aosp, rota: \"\" }\n" to "",
+            "          - { copia: 2.1.2, version: 2.1.2, imagen: aosp, rota: \"\" }\n" to "",
             "imagen: aosp33, rota: rota" to "imagen: aosp33, rota: \"\"",
             "imagen: aosp33, rota: rota" to "imagen: aosp, rota: rota",
             "          ROTA: " to "          OTRA: ",
@@ -2257,6 +2275,12 @@ class WorkflowHardeningTest {
             "cmp -s \"\$original\" \"\$vuelto\" || aqui_falla" to "cmp -s \"\$original\" \"\$vuelto\" || di",
             "&& cmp -s \"\$boveda_dos\" \"\$copia\" || aqui_falla" to "|| aqui_falla",
             "\nmira() {\n" to "\nmira() {\n    return 0\n",
+            "    pantalla_sin_avisos || return 2\n" to "    pantalla || return 2\n",
+            "aqui_falla \"Clavero no responde, según Android\"" to "true",
+            "[ \"\$AVISOS\" -le 5 ] || aqui_falla" to "true || aqui_falla",
+            "    con_foco \"\$1\" || aqui_falla" to "    con_foco \"\$1\" || true || aqui_falla",
+            "[ \"\$vez\" != 3 ] || aqui_falla" to "true || aqui_falla",
+            "apaga_teclados\nespera_calma\n" to "apaga_teclados\n",
             " && [ \"\${alli%% *}\" = \"\${aqui%% *}\" ] || aqui_falla" to " || aqui_falla",
             "\ncomprobar_apk \"\$nuevo\" \"\$nueva\"\n" to "\n",
             "\ncaso_d\n" to "\nexit 0\ncaso_d\n",
