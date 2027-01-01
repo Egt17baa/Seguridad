@@ -431,7 +431,8 @@ private fun BackupTargetSettings.withImportCopiesLeft(r: AutoBackupResult): Back
 
 /**
  * The pending request after [r]: done when [r] replaced the old copies (CR-1: AutoBackup says so only when every target
- * and leftover temporary copy went); otherwise kept, with the targets left (M4) and the failure it told added (M2).
+ * and leftover temporary copy went, or these were counted as unlisted, R92); otherwise kept, with the targets left (M4) and the
+ * failure it told added (M2).
  */
 private fun BackupTargetSettings.replaceAfter(r: AutoBackupResult): BackupTargetSettings {
     // Round 4: a replacement saves its result for its request, whether the request was saved (asked while locked) or not

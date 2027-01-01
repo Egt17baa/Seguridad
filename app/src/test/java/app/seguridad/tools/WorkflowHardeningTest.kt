@@ -93,7 +93,7 @@ class WorkflowHardeningTest {
         |  firma:
         |    if: TRUST
         |    environment: firma
-        |    needs: [build, nucleo, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
+        |    needs: [build, nucleo, miri, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]
         |    runs-on: ubuntu-26.04
         |    timeout-minutes: 15
         |    permissions:
@@ -438,7 +438,7 @@ class WorkflowHardeningTest {
         if (environments != listOf("firma" to "    environment: firma", "publicar" to "    environment: publicacion")) problems += "environments: $environments"
         val miri = "- name: Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)"
         for ((job, l) in code) {
-            if (job != "firma" && (Regex("""\bsecrets\b""", RegexOption.IGNORE_CASE).containsMatchIn(l) && l.trim() != miri || l.contains("SEGURIDAD_", ignoreCase = true))) problems += "$job: ${l.trim()}"
+            if (job != "firma" && (Regex("""\bsecrets\b""", RegexOption.IGNORE_CASE).containsMatchIn(l) && !(job == "miri" && l.trim() == miri) || l.contains("SEGURIDAD_", ignoreCase = true))) problems += "$job: ${l.trim()}"
         }
         // DP-7: no job of Google Play, that is, no second door to the key.
         if (code.any { (_, l) -> "bundleRelease" in l || ".aab" in l || "play-" in l }) problems += "a job of Google Play"
@@ -779,13 +779,11 @@ class WorkflowHardeningTest {
     }
 
     /**
-     * 3.0, end of part 1: three steps of the nucleo job, these lines and no other. Info-1 of the review of task 1.7 ter: with
-     * `panic = "abort"` the core does not build, and for that reason (NucleoFuenteTest only reads the guard). AD-06: Miri also
-     * runs on the key derivations, whose probe of the memory is `unsafe`. RA-3 and RA-4 of the branch review of part 1: also
-     * on the tests that read the memory of a cipher after it is dropped, and a filter that finds no test fails.
+     * 3.0, end of part 1: steps of the nucleo job, these lines and no other. Info-1 of the review of task 1.7 ter: with
+     * `panic = "abort"` the core does not build, and for that reason (NucleoFuenteTest only reads the guard).
      */
     private val nucleoSteps = mapOf(
-        // Part 0 bis: the buffer of the test field too, whose code only exists with its feature (here and in Miri, below).
+        // Part 0 bis: the buffer of the test field too, whose code only exists with its feature (here and in [miriJob]).
         "Tests" to """
             working-directory: nucleo
             run: |
@@ -803,52 +801,25 @@ class WorkflowHardeningTest {
             fi
             grep -F 'must be built with panic = "unwind"' "@RUNNER_TEMP/abort.txt"
         """,
-        // The audit of part 1: the passwords and the digests too, with few cases of proptest and Miri's isolation in place.
-        // Part 2: the table of handles and the envelope of the vault.
-        // Part 3: the JSON of the vault and the block of the bridge.
-        "Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)" to """
-            working-directory: nucleo
-            run: |
-            set -o pipefail
-            export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
-            for tests in "--test asignador" "--lib secreto" "--lib prim::kdf" "--lib borra" "--lib manejador" "--lib flujo" "--lib formato::sobre" "--lib pk::identidad" "--lib prim::contrasena" "--lib prim::resumen" "--lib boveda::" "--lib bloque::" "--features prueba-campo --lib campo" "--features prueba-campo --lib secreto"; do
-            cargo +nightly-2026-11-15 miri test --locked @tests | tee "@RUNNER_TEMP/miri.txt"
-            if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "@RUNNER_TEMP/miri.txt"; then
-            echo "::error::Miri ran no test with «@tests»"
-            exit 1
-            fi
-            done
-        """,
         // RA-9 of the branch review.
         "Licences, bans, sources and advisories (cargo-deny)" to """
             working-directory: nucleo
             run: cargo deny --locked check
         """,
-    ).mapValues { (_, v) -> v.trimIndent().replace("@R", "${'$'}R").replace("@tests", "${'$'}tests").lines() }.mapValues { (_, v) -> v.map { it.trim() } }
+    ).mapValues { (_, v) -> v.trimIndent().replace("@R", "${'$'}R").lines() }.mapValues { (_, v) -> v.map { it.trim() } }
 
     private fun nucleoStepProblems(y: String): List<String> = nucleoSteps.mapNotNull { (name, expected) ->
         val found = step(y, "nucleo", name)?.drop(1)?.map { it.trim() }?.filter { it.isNotEmpty() }
         if (found == expected) null else "«$name»: $found"
     }
 
-    @Test fun theCoreRefusesAbortAndMiriSeesTheKeyDerivations() {
+    @Test fun theCoreRefusesAbort() {
         assertEquals(emptyList<String>(), nucleoStepProblems(yaml))
         for ((from, to) in listOf(
             "if CARGO_PROFILE_DEV_PANIC=abort cargo check" to "if cargo check",
             "            exit 1\n          fi\n          grep -F 'must be built" to "          fi\n          grep -F 'must be built",
-            " \"--lib borra\" " to " ",
-            " \"--lib manejador\" " to " ",
-            " \"--lib flujo\" " to " ",
-            " \"--lib formato::sobre\" " to " ",
-            " \"--lib prim::contrasena\" " to " ",
-            " \"--lib prim::resumen\" " to " ",
-            " \"--features prueba-campo --lib campo\" " to " ",
-            " \"--features prueba-campo --lib secreto\"; do" to "; do",
             "          cargo test --locked --features prueba-campo\n" to "",
             "bash ../scripts/nucleo/todos-con-tests.sh cargo test --locked --features canario" to "cargo test --locked --features canario",
-            "          set -o pipefail\n          export MIRIFLAGS" to "          export MIRIFLAGS",
-            "[1-9][0-9]* passed" to "[0-9]* passed",
-            "miri test --locked \$tests | tee" to "miri test --locked \$tests || true | tee",
             // RA-9: the licences and the sources have no other check.
             "        run: cargo deny --locked check\n" to "        run: cargo deny --locked check || true\n",
             "        run: cargo deny --locked check\n" to "        run: cargo deny --locked check bans\n",
@@ -857,6 +828,103 @@ class WorkflowHardeningTest {
             assertTrue(from, from in yaml)
             assertTrue(from, nucleoStepProblems(yaml.replaceFirst(from, to)).isNotEmpty())
         }
+    }
+
+    /**
+     * R90 of the director: Miri in its own job, these lines and no other, so nothing skips it, hides its failure or gives it more
+     * than reading. AD-06: also on the key derivations, whose probe of the memory is `unsafe`. RA-3 and RA-4 of the branch review
+     * of part 1: also on the tests that read the memory of a cipher after it is dropped, and a filter that finds no test fails.
+     */
+    private val miriJob = """
+        |  miri:
+        |    name: miri (¤{{ matrix.parte }})
+        |    runs-on: ubuntu-26.04
+        |    timeout-minutes: 45
+        |    strategy:
+        |      fail-fast: false
+        |      matrix:
+        |        include:
+        |ROWS
+        |    steps:
+        |      - uses: CHECKOUT
+        |        with:
+        |          persist-credentials: false
+        |      - name: Install the nightly with Miri
+        |        run: rustup toolchain install nightly-2026-11-15 --profile minimal --component miri,rust-src
+        |      - name: Miri (the allocator, the secrets, the primitives with unsafe or passwords and the wiping)
+        |        working-directory: nucleo
+        |        env:
+        |          TESTS: ¤{{ matrix.tests }}
+        |        run: |
+        |          set -o pipefail
+        |          export MIRIFLAGS="-Zmiri-env-set=PROPTEST_CASES=8 -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=true"
+        |          mapfile -t filtros <<< "¤TESTS"
+        |          for tests in "¤{filtros[@]}"; do
+        |            cargo +nightly-2026-11-15 miri test --locked ¤tests | tee "¤RUNNER_TEMP/miri.txt"
+        |            if ! grep -qE '^test result: ok[.] [1-9][0-9]* passed' "¤RUNNER_TEMP/miri.txt"; then
+        |              echo "::error::Miri ran no test with «¤tests»"
+        |              exit 1
+        |            fi
+        |          done
+    """.trimMargin().replace("CHECKOUT", "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1").replace('¤', '$').trimEnd().lines()
+
+    /** What Miri ran when it was a step of nucleo (run 223): between all the rows, all of it, and each filter once. */
+    private val miriTests = listOf(
+        "--test asignador", "--lib secreto", "--lib prim::kdf", "--lib borra", "--lib manejador", "--lib flujo", "--lib formato::sobre", "--lib pk::identidad",
+        "--lib prim::contrasena", "--lib prim::resumen", "--lib boveda::", "--lib bloque::", "--features prueba-campo --lib campo", "--features prueba-campo --lib secreto",
+    )
+
+    private fun miriProblems(y: String): List<String> {
+        val problems = mutableListOf<String>()
+        val job = lines(y).filter { it.first == "miri" }.map { it.second.trimEnd() }
+        val rows = job.dropWhile { it != "        include:" }.drop(1).takeWhile { it.startsWith("          ") }
+        val around = job.toMutableList().also { j -> val at = j.indexOf("        include:") + 1; repeat(rows.size) { j.removeAt(at) }; j.add(at, "ROWS") }
+        if (around != miriJob) problems += "miri is not its lines: ${around - miriJob.toSet()}, without ${miriJob - around.toSet()}"
+        if (rows.any { !Regex("""          - parte: [a-z]+|            tests: \|-|              --\S.*""").matches(it) }) problems += "rows: $rows"
+        if (rows.count { "- parte: " in it } < 2 || rows.count { "- parte: " in it } != rows.count { it.endsWith("tests: |-") }) problems += "parts: $rows"
+        // One filter cuts `boveda::` in two: what one half skips is what the other runs, whatever modules there are.
+        val (half, other) = "--lib boveda:: -- --skip boveda::sesion" to "--lib boveda::sesion"
+        val filters = rows.filter { it.startsWith("              ") }.map { it.trim() }
+        val whole = if (half in filters && other in filters) filters - half - other + "--lib boveda::" else filters
+        if (whole.sorted() != miriTests.sorted()) problems += "missing: ${miriTests - whole.toSet()}, extra: ${whole - miriTests.toSet()}"
+        // nucleo no longer brings what only Miri used, and the emulators do not wait for it.
+        for ((name, l) in lines(y)) {
+            if (name != "miri" && Regex("""\bnightly\b|\bmiri\s+test\b""").containsMatchIn(l)) problems += "$name: ${l.trim()}"
+            if (name != "firma" && Regex("""^    needs:.*\bmiri\b""").containsMatchIn(l)) problems += "$name waits for miri"
+        }
+        return problems
+    }
+
+    @Test fun miriRunsAllItsTestsInItsOwnJob() {
+        assertEquals(emptyList<String>(), miriProblems(yaml))
+        val at = yaml.indexOf("\n  miri:\n") + 1
+        fun refused(from: String, to: String) {
+            assertTrue(from, at > 0 && from in yaml.substring(at).split(Regex("""\n  [a-z0-9-]+:\n""")).first())
+            assertTrue("$from -> $to", miriProblems(yaml.substring(0, at) + yaml.substring(at).replaceFirst(from, to)).isNotEmpty())
+        }
+        // A group less, one by one, and a whole row less.
+        val filters = miriTests - "--lib boveda::" + "--lib boveda:: -- --skip boveda::sesion" + "--lib boveda::sesion"
+        for (filter in filters) refused("              $filter\n", "")
+        refused("          - parte: boveda\n            tests: |-\n              --lib boveda:: -- --skip boveda::sesion\n", "")
+        refused("--skip boveda::sesion\n", "--skip boveda::\n")
+        refused("              --lib boveda::sesion\n", "              --lib boveda::sesion::tests\n")
+        // Its failure, ignored.
+        val head = "    runs-on: ubuntu-26.04\n"
+        for (more in listOf("    continue-on-error: true\n", "    if: github.event_name != 'push'\n", "    permissions:\n      contents: write\n", "    needs: [nucleo]\n")) refused(head, head + more)
+        refused("        working-directory: nucleo\n", "        working-directory: nucleo\n        continue-on-error: true\n")
+        refused("          set -o pipefail\n", "")
+        refused("miri test --locked \$tests | tee", "miri test --locked \$tests || true | tee")
+        refused("[1-9][0-9]* passed", "[0-9]* passed")
+        refused("              exit 1\n", "")
+        refused("nightly-2026-11-15 --profile", "nightly --profile")
+        refused("PROPTEST_CASES=8", "PROPTEST_CASES=1")
+        refused("    timeout-minutes: 45\n", "")
+        refused("      fail-fast: false\n", "")
+        val install = "          (cd nucleo && rustup toolchain install)\n"
+        assertTrue(install in yaml)
+        assertTrue(miriProblems(yaml.replaceFirst(install, "$install          rustup toolchain install nightly-2026-11-15\n")).isNotEmpty())
+        assertTrue("    needs: [nucleo]\n" in yaml)
+        assertTrue(miriProblems(yaml.replaceFirst("    needs: [nucleo]\n", "    needs: [nucleo, miri]\n")).isNotEmpty())
     }
 
     /**
@@ -960,7 +1028,7 @@ class WorkflowHardeningTest {
             "campo-contrato.sh Clavero-prueba-campo.apk \"\$VECES\"" to "campo-contrato.sh Clavero-prueba-campo.apk ${'$'}{{ inputs.fila_18 }}",
             campo to campo.replace(" && inputs.fila_18 == ''", ""),
             "    needs: [prueba-campo]\n" to "    needs: [build, prueba-campo]\n",
-            "      fail-fast: false\n" to "",
+            "      # One Android in red does not cut the other.\n      fail-fast: false\n" to "",
             "imagen: [google33, google]" to "imagen: [google]",
             "    if: $offMain && inputs.fila_18 != ''\n" to "    if: inputs.fila_18 != ''\n",
             "\n  jvm-check:\n" to "\n  jvm-check:\n    if: inputs.fila_18 == ''\n",
@@ -2431,9 +2499,9 @@ class WorkflowHardeningTest {
 
     /** RA-9: no continue-on-error and no other shell by default, anywhere in the jobs firma needs (the lines of the others are fixed, [signingJobs]) or for the whole workflow. */
     private fun hiddenFailures(y: String): List<String> = lines(y).filter { (job, l) ->
-        (job == null || job in listOf("build", "nucleo", "jvm-check")) &&
+        (job == null || job in listOf("build", "nucleo", "miri", "jvm-check")) &&
             ("continue-on-error" in l || "defaults" in l || Regex("""^\s*(- )?["']?(if|shell)["']?\s*:""").containsMatchIn(l) || Regex("""\bset\s+(-\S+\s+)*\+|(?<![&>])&(?!&)(?=\s|;|$)""").containsMatchIn(l) || Regex("""\|\|\s*(true|:|exit 0|echo)(\s|$|\))|\bset \+e|;\s*(true|:)\s*$""").containsMatchIn(l) && l.trim() !in forgiven)
-    }.map { (job, l) -> "$job: ${l.trim()}" } + listOf("build", "nucleo", "jvm-check").flatMap { job -> steps(y, job).flatMap { hiddenByAPipe(it) }.map { "$job: $it" } }
+    }.map { (job, l) -> "$job: ${l.trim()}" } + listOf("build", "nucleo", "miri", "jvm-check").flatMap { job -> steps(y, job).flatMap { hiddenByAPipe(it) }.map { "$job: $it" } }
 
     /** RP5-5 of the repaso of P.5: the pipes whose first command may fail with no one knowing, because something after sees it. */
     private val forgivenPipes = listOf(
@@ -2576,7 +2644,7 @@ class WorkflowHardeningTest {
             assertTrue(from, from in yaml)
             assertTrue(to, hiddenFailures(yaml.replaceFirst(from, to)).isNotEmpty())
         }
-        for (job in listOf("build", "nucleo", "jvm-check")) {
+        for (job in listOf("build", "nucleo", "miri", "jvm-check")) {
             val at = yaml.indexOf("\n  $job:\n") + 1
             fun altered(from: String, to: String) = yaml.substring(0, at) + yaml.substring(at).replaceFirst(from, to)
             val head = "  $job:\n"
@@ -2818,7 +2886,7 @@ class WorkflowHardeningTest {
         found
     }
 
-    private val withoutJava = setOf("puerta", "publicar", "dependency-metadata", "nucleo")
+    private val withoutJava = setOf("puerta", "publicar", "dependency-metadata", "nucleo", "miri")
 
     /**
      * R72 and R74 of the director: one JDK, the one of sdk-versions.properties, checked with its SHA-256 by scripts/jdk.sh, in every
@@ -3024,7 +3092,7 @@ class WorkflowHardeningTest {
 
     @Test fun nothingOfTheChainChangesOrGoesAwayWhileItWaits() {
         assertEquals(
-            setOf("build", "nucleo", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta", "firma", "comprobar-firma", "publicar", "comprobar-publicada"),
+            setOf("build", "nucleo", "miri", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta", "firma", "comprobar-firma", "publicar", "comprobar-publicada"),
             chain(yaml, "publicar", "comprobar-publicada"),
         )
         assertEquals(emptyList<String>(), acrossTheApproval(yaml))
@@ -3095,14 +3163,14 @@ class WorkflowHardeningTest {
             assertTrue("$job: $to", secrets(yaml.substring(0, at) + yaml.substring(at).replaceFirst(from, to)).isNotEmpty())
         }
         val steps = "    steps:\n"
-        for (job in listOf("build", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta", "comprobar-firma", "publicar", "comprobar-publicada")) {
+        for (job in listOf("build", "miri", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta", "comprobar-firma", "publicar", "comprobar-publicada")) {
             refused(job, steps, "    environment: firma\n$steps")
             refused(job, steps, "    env:\n      X: \${{ secrets.SEGURIDAD_KEY_PASSWORD }}\n$steps")
             refused(job, steps, "    env:\n      X: \${{ toJSON(secrets) }}\n$steps")
         }
         refused("build", steps, "    if: github.event_name != 'push'\n$steps")
-        val needs = "    needs: [build, nucleo, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]\n"
-        for (without in listOf("build", "nucleo", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta")) refused("firma", needs, needs.replace(Regex("$without, |, $without"), ""))
+        val needs = "    needs: [build, nucleo, miri, jvm-check, reproducible, ensayo-firma, ensayo-publicar, puerta]\n"
+        for (without in listOf("build", "nucleo", "miri", "jvm-check", "reproducible", "ensayo-firma", "ensayo-publicar", "puerta")) refused("firma", needs, needs.replace(Regex("$without, |, $without"), ""))
         refused("firma", "    environment: firma\n", "")
         refused("firma", "    if: ${trust.removeSurrounding("(", ")")}\n", "    if: always()\n")
         for (run in listOf("./gradlew :app:assembleRelease", "cargo build", "rustup show", "bash scripts/android-sdk.sh \"\$RUNNER_TEMP/android-sdk\"")) {

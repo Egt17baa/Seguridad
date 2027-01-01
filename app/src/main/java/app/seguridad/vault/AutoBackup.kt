@@ -106,7 +106,8 @@ const val AUTO_BACKUP_PREFIX = "seguridad-auto-"
 private const val SUFFIX = ".sgbak"
 private const val TEMP_SUFFIX = ".tmp"
 
-/** The temporary names this class writes: the only files it deletes by name (cut copies, never complete ones). */
+/** The temporary names this class writes: the only files it deletes by name. They are cut copies, unless the
+ * folder shows a complete one with the name of before its rename (R92: [AutoBackup] then deletes none). */
 private val TEMP_NAME = Regex("seguridad-auto-[0-9]{8}-[0-9]{6}\\.sgbak\\.tmp")
 
 /** The names of complete copies: only counted (COPIAS-2), never deleted by name (NV-2). */
@@ -272,8 +273,9 @@ data class AutoBackupResult(
     val copies: List<String>? = null,
     /**
      * This copy replaced the old ones ([AutoBackup.replaceOldCopies]): written, and every target and every leftover
-     * temporary copy (which may be a complete one under the old password) deleted (CR-1, M3). Once recorded, the saved
-     * request is done. False when any was left ([error] then says so): the request stays.
+     * temporary copy (which may be a complete one under the old password) deleted (CR-1, M3), or, where the
+     * folder shows the names of before, counted in [unlistedLeft] (R92). Once recorded, the saved request is done. False
+     * when any was left ([error] then says so): the request stays.
      */
     val replaced: Boolean = false,
     /** Nothing was written: [AutoBackup.replaceOldCopies] was asked while the vault was locked, to be done after the next unlock. */
@@ -293,8 +295,8 @@ data class AutoBackupResult(
      */
     val generation: Long? = null,
     /**
-     * After [replaced]: the files left in the folder with exactly a copy's name that are not on the list (made before
-     * 1.2.1, before choosing another folder and coming back, by another vault, or by someone else). Never deleted, only
+     * After [replaced]: the files left in the folder with exactly a copy's name (R92: or with its temporary one, where the
+     * folder shows the new copy so) that are not on the list (made before 1.2.1, before choosing another folder and coming back, by another vault, or by someone else). Never deleted, only
      * counted, so the text does not claim more than was done (COPIAS-2).
      */
     val unlistedLeft: Int = 0,
@@ -360,8 +362,8 @@ sealed interface CopyResult {
  * complete copy is deleted to make room. A target only ever deletes the copies it made itself (its own
  * [BackupTargetSettings.copies], by id, never by name alone) and temporary files with exactly this class's names (2.1.2,
  * R-16: only this copy's own, or one begun more than 24 hours from now, as a nearer one may be another vault's; final
- * review, B1-4: any, when no other vault copies to that folder), never the copy
- * just written, and only after a copy was written and checked.
+ * review, B1-4: any, when no other vault copies to that folder; R92: none while the folder shows the copy just written with a
+ * temporary name), never the copy just written, and only after a copy was written and checked.
  *
  * Copies are only made from an open vault, where [VaultStore.exportBackup] checks every attachment against its SHA-256:
  * a copy due while the vault is locked waits, and is made as soon as the vault is opened again. A lock in the middle
@@ -375,8 +377,8 @@ sealed interface CopyResult {
  * [onResult] ([AutoBackupResult.replaceRequested]) to be saved with the ids listed at that moment, its targets (M4); the
  * first copy of that target after the next unlock, even after a restart, whatever its calendar, deletes them. The request
  * is done in a target ([AutoBackupResult.replaced], which clears it there) only when every target and every leftover
- * temporary copy is gone (CR-1, M3), and the target then saves its result for the request ([BackupTargetSettings.replaceDone],
- * with the request's id, round 4). What is told comes from [a6Summary] and [a6Text] only, kept in [replaceOutcome] until the
+ * temporary copy is gone (CR-1, M3) or, R92, counted as unlisted, and the target then saves its result for the
+ * request ([BackupTargetSettings.replaceDone], with the request's id, round 4). What is told comes from [a6Summary] and [a6Text] only, kept in [replaceOutcome] until the
  * user has been told ([replaceOutcomeShown]); each different failure is told once per request (M2).
  *
  * Nothing here can close the app or touch the vault: every outcome goes to [onResult], failures as a fixed Spanish
@@ -1047,8 +1049,8 @@ class AutoBackup(
                     val done = rotation.replaceDone && stillAsked
                     val error = if (replaceAll && rotation.error == null && !stillAsked) AUTO_BACKUP_OLD_NOT_DELETED_NO_RETRY else rotation.error
                     // CR-1: «replaced» (which clears the saved request) only when every target and every leftover temporary
-                    // copy went. Otherwise the request stays with the targets left, and the next copy (after a change, or
-                    // the next unlock) tries again.
+                    // copy went, or was counted as unlisted (R92). Otherwise the request stays with the targets
+                    // left, and the next copy (after a change, or the next unlock) tries again.
                     AutoBackupResult(
                         uri, at, error, rotation.mine, replaced = replaceAll && done,
                         generation = generation, unlistedLeft = rotation.unlistedLeft,
@@ -1274,7 +1276,8 @@ class AutoBackup(
 
     /**
      * What [rotate] did: [mine] null when the vault was replaced meanwhile (it stopped deleting). For a replacement,
-     * [targetsLeft] the targets still in the folder and [replaceDone] whether every target and leftover temporary copy went.
+     * [targetsLeft] the targets still in the folder and [replaceDone] whether every target and leftover temporary copy went,
+     * or these were counted as unlisted (R92).
      */
     private class Rotation(
         val error: String?,
@@ -1385,6 +1388,10 @@ class AutoBackup(
      * R91: the list may be waited for, so the target is read again after it, and before each deletion. No longer a target, or
      * not readable: IOException and nothing deleted, or no more deleted and the list of after decides. No setting is read
      * after the last deletion. A copy on a list of the app is never a temporary one, whatever name the folder shows.
+     *
+     * R92: with the new copy, by its id, shown under a temporary name, no temporary copy of that list is deleted: one may be a
+     * whole copy on no list (an import forgets them all). If either list shows it so, they do not hold a replacement up: they
+     * are counted as unlisted copies ([Rotation.unlistedLeft]), by their names without the suffix.
      */
     private suspend fun rotate(uri: String, folder: BackupTarget, owned: List<String>, newest: BackupEntry, targets: List<String>?, generation: Long): Rotation {
         val witness = { l: List<BackupEntry> -> l.any { it.id == newest.id } }
@@ -1413,6 +1420,8 @@ class AutoBackup(
         // Import copies: never rotated, only deleted as targets of a replacement (A6), by id from their own list.
         val imports = current.importCopies.filter { it != newest.id }.distinct()
         val listed = (others + imports + newest.id).toHashSet()
+        // R92: whether [list] shows the copy just written with a temporary name: then its names say nothing.
+        fun oldNames(list: List<BackupEntry>) = list.any { it.id == newest.id && it.name.endsWith(TEMP_SUFFIX) }
         // The temporary copies of [list] to delete, and whether a nearer one is there.
         fun temps(list: List<BackupEntry>): Pair<List<String>, Boolean> {
             val leftovers = ArrayList<String>()
@@ -1431,7 +1440,7 @@ class AutoBackup(
             return leftovers to fresh
         }
         val old = (others + imports).distinct().filter { it in doomed }
-        val toDelete = (old.filter { it in seen } + surplus + temps(before).first).distinct()
+        val toDelete = (old.filter { it in seen } + surplus + if (oldNames(before)) emptyList() else temps(before).first).distinct()
         for (id in toDelete) {
             val still = targetOr(uri, null) != null
             if (store.generation != generation) return Rotation(null, null, 0)
@@ -1452,12 +1461,15 @@ class AutoBackup(
         if (targets == null) {
             return Rotation(if (toDelete.any { it in left }) AUTO_BACKUP_OLD_NOT_DELETED else null, mine, 0, importsLeft = importsLeft)
         }
-        val (leftovers, freshTemps) = temps(last)
+        // R92: with the names of before in either list, a temporary one counts as the copy it may be: told, never holding A6 up.
+        val namesLost = oldNames(before) || oldNames(last)
+        val (leftovers, freshTemps) = if (namesLost) emptyList<String>() to false else temps(last)
         val ownedIds = owned.toHashSet()
         val importIds = imports.toHashSet()
         val unlisted = last.count {
+            val name = if (namesLost) it.name.removeSuffix(TEMP_SUFFIX) else it.name
             it.id != newest.id &&
-                (COPY_NAME.matches(it.name) && it.id !in ownedIds || (IMPORT_COPY_NAME.matches(it.name) || UPGRADE_COPY_NAME.matches(it.name)) && it.id !in importIds)
+                (COPY_NAME.matches(name) && it.id !in ownedIds || (IMPORT_COPY_NAME.matches(name) || UPGRADE_COPY_NAME.matches(name)) && it.id !in importIds)
         }
         val targetsLeft = old.filter { it in left }
         val done = targetsLeft.isEmpty() && leftovers.isEmpty() && !freshTemps

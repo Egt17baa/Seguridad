@@ -157,7 +157,7 @@ Antes de publicar, todo se puede repetir. Después, solo cabe otra versión.
 
 | Dónde se paró | Qué ha pasado | Qué hacer |
 |---|---|---|
-| **build**, **nucleo**, **jvm-check**, **reproducible**, **ensayo-firma** o **ensayo-publicar** | Nada se ha firmado | Si fue la red, *Re-run failed jobs*. Si es el código, hace falta un arreglo en `main` y otra etiqueta mayor |
+| **build**, **nucleo**, **miri**, **jvm-check**, **reproducible**, **ensayo-firma** o **ensayo-publicar** | Nada se ha firmado | Si fue la red, *Re-run failed jobs*. Si es el código, hace falta un arreglo en `main` y otra etiqueta mayor |
 | **puerta** | La etiqueta no se puede publicar o un entorno no está bien, y dice por qué. Nada se ha firmado | Si la etiqueta está mal, bórrala y pon la buena. Si ya hay una *release* con ese nombre, saca otra versión. Si es un entorno, corrígelo (apartado 5) y repite el trabajo; si no se ha podido leer, repítelo |
 | **firma** | No hay APK firmado | Mira qué secreto falta (el mensaje da su nombre, nunca su valor) y repite el trabajo |
 | **comprobar-firma** | El APK firmado no es el que se comprobó, o la huella no es la de la clave nueva (apartado 1) | No apruebes `publicacion`. Si la huella es otra, revisa los secretos del entorno |
@@ -184,6 +184,7 @@ Los pasos, uno a uno, están en el README, [Entorno de firma](../README.md#entor
 - [ ] **La etiqueta `apache-2.0-final`,** protegida con un *ruleset* que impida borrarla, moverla y hacer *force push*, y lo mismo con `web-apache-2.0-final` cuando exista. La CI (`scripts/check-etiqueta-licencia.sh`) detecta el cambio, pero no lo impide.
 - [ ] ***Secret scanning* y *push protection*,** activados (*Settings → Advanced Security*): sin ellos, ningún control pararía la subida de un secreto por error.
 - [ ] **`main` protegida:** sin nadie en la lista de omisión, sin borrar ni *force push*, con PR obligatorio (0 aprobaciones, solo *Merge*) y con `build`, `jvm-check` y `nucleo` como comprobaciones obligatorias, con la fuente *GitHub Actions*.
+- [ ] **`miri` obligatoria, al preparar el PR de la 3.0:** añade a mano a esas comprobaciones `miri (boveda)` y `miri (resto)`, con la misma fuente. Son dos nombres: uno que diga solo `miri` no llegaría nunca y bloquearía el PR. Antes no, porque en `main` ese trabajo aún no existe.
 - [ ] **Ningún `SEGURIDAD_*` en los secretos del repositorio** (apartado 1).
 - [ ] **La prueba de una rama** con `PRESENTE`/`VACIO` da `VACIO`, y un push directo a `main` se rechaza.
 
