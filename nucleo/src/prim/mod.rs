@@ -41,6 +41,7 @@ pub(crate) mod fallos {
 
     /// Antes de la reserva número `n` de este hilo, contando desde la siguiente, corre `f`, que no reserva; 0 lo apaga. Da las que le
     /// faltaban a la de antes: 0 si ya corrió, o si no había.
+    #[cfg(feature = "test-rng")]
     pub(crate) fn al_reservar(n: u32, f: fn()) -> u32 {
         AL_RESERVAR.replace((n, f)).0
     }

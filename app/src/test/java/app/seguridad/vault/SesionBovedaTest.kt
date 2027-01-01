@@ -39,12 +39,26 @@ class SesionBovedaTest {
     /** Los números que pide cada test, para que ninguno se quede abierto: la tabla es una para todo el proceso. */
     private val pedidos = CopyOnWriteArrayList<Long>()
 
-    @Before fun conElNucleo() = assertTrue(Nucleo.cargar())
+    @Before fun conElNucleo() {
+        assertTrue(Nucleo.cargar())
+        // Aquí, y no a mitad de un test: hacerlo pide un número.
+        assertTrue(archivo.isNotEmpty())
+    }
 
     @After fun sueltaTodo() {
         NucleoNativo.probarReservaFalla(0)
         NucleoNativo.probarBloquearEnReserva(0, false, 0)
         pedidos.forEach(NucleoSesion::sesionSoltar)
+        // Ningún test se deja un número: caben dos a la vez. Lo de `soltarLuego` va por su hilo, y se le espera.
+        val hasta = System.nanoTime() + 20_000_000_000
+        while (true) {
+            val dos = ArrayList<Long>()
+            val fallo = codigo { repeat(2) { dos += NucleoSesion.sesionReservar() } }
+            dos.forEach(NucleoSesion::sesionSoltar)
+            if (fallo == null) break
+            assertTrue("un número sin soltar", System.nanoTime() < hasta)
+            Thread.sleep(1)
+        }
     }
 
     private fun reserva() = NucleoSesion.sesionReservar().also { pedidos += it }
@@ -256,7 +270,8 @@ class SesionBovedaTest {
         val revision = LongArray(1)
         val json = String(NucleoSesion.entradasParaKotlinTemporal(id, revision))
         assertEquals(1L, revision[0])
-        assertTrue(json, json.contains(""""name":"c\ud83d ñ🔑""""))
+        // El nombre viene del archivo, donde el suelto ya es un «?».
+        assertTrue(json, json.contains(""""name":"$NOMBRE""""))
         // Lo mismo no es un cambio.
         assertNull(reemplazar(id, json, 1))
         assertEquals(Codigo.CAMBIO_MIENTRAS, codigo { reemplazar(id, json, 0) })
@@ -305,8 +320,9 @@ class SesionBovedaTest {
         assertEquals(Codigo.AUTENTICACION, codigo { conMaestra(reserva(), archivo, "mala", sucesos = sucesos) })
         assertEquals(0L, sucesos[4])
         pedidos.forEach(NucleoSesion::sesionSoltar)
+        val puntos = ultimaReserva { conMaestra(reserva(), archivo) }
         val n = reserva()
-        NucleoNativo.probarBloquearEnReserva(n, false, ultimaReserva { conMaestra(reserva(), archivo) })
+        NucleoNativo.probarBloquearEnReserva(n, false, puntos)
         assertEquals(Codigo.BLOQUEADA, codigo { conMaestra(n, archivo, sucesos = sucesos) })
         assertEquals(1L, sucesos[4])
     }
@@ -555,11 +571,18 @@ class SesionBovedaTest {
         abre().soltarLuego()
         // Y si se cancela dentro de la propia reserva, la suelta ella.
         repeat(5) {
-            val quien = CompletableDeferred<Unit>()
-            val hilo = AlDespachar(despues = { quien.complete(Unit) })
-            val r = launch { SesionBoveda.reservar(hilo) }
-            hilo.alAcabar = { r.cancel() }
+            // Se cancela con el número ya reservado, justo antes de que `reservar` siga.
+            val alVolver = object : CoroutineDispatcher() {
+                var veces = 0
+
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    if (++veces == 2) context.job.cancel()
+                    NucleoHilos.sesion.dispatch(context, block)
+                }
+            }
+            val r = launch(alVolver) { SesionBoveda.reservar(AlDespachar()) }
             r.join()
+            assertEquals(2, alVolver.veces)
             assertTrue(r.isCancelled)
         }
         abre().soltarLuego()
@@ -618,20 +641,17 @@ class SesionBovedaTest {
     }
 
     /** El hilo del núcleo, que apunta dónde corre cada trabajo y puede no admitirlo, como sin memoria. */
-    private class AlDespachar(private val despues: () -> Unit = {}) : CoroutineDispatcher() {
+    private class AlDespachar : CoroutineDispatcher() {
         val hechos = CopyOnWriteArrayList<Thread>()
 
         @Volatile var falla = false
 
-        @Volatile var alAcabar: () -> Unit = {}
-
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             if (falla) throw OutOfMemoryError("de prueba")
             NucleoHilos.sesion.dispatch(context) {
-                block.run()
-                alAcabar()
+                // Antes: quien espera puede seguir en cuanto acaba.
                 hechos += Thread.currentThread()
-                despues()
+                block.run()
             }
         }
     }

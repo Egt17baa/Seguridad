@@ -406,7 +406,10 @@ extern "system" fn sesion_confirmar<'local>(
     id: jlong,
     borrador: jlong,
 ) {
-    entrada(&mut env, |_| SESIONES.confirmar(id, borrador));
+    entrada(&mut env, |_| {
+        SESIONES.confirmar(id, borrador)?;
+        Ok(())
+    });
 }
 
 /// `NucleoSesion.sesionDescartar(id, borrador)`: no se ha escrito ([`Sesiones::descartar`]). Nunca lanza.

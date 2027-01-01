@@ -600,7 +600,8 @@ class CryptoInventarioTest {
         val derivan = setOf("sesionNuevaCreada", "sesionNuevaMaestra", "sesionNuevaImportada", "sesionComprobarMaestra", "sesionNombreConMaestra", "sesionCambiarMaestra")
         assertEquals(derivan, metodos.filterValues { it.tomaContrasena() }.keys)
         assertEquals(23, metodos.size)
-        for (m in metodos.keys) assertEquals(m, m !in derivan, sinContrasena("s.usar { NucleoSesion.$m(it) }", fuentes))
+        // Releasing one is no call of a lane at all (SOLO_SUELTAN).
+        for (m in metodos.keys - "sesionSoltar") assertEquals(m, m !in derivan, sinContrasena("s.usar { NucleoSesion.$m(it) }", fuentes))
     }
 
     /** What is not a call stays out: a comment that names one, and a listed call with a comment or in two lines. */
