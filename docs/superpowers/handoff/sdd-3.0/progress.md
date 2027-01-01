@@ -1095,3 +1095,4 @@ Task 0.10: complete (revisión final, code-review, security-review, auditoría y
 - **CI #223, `nucleo`: 49 min,** 30 de ellos de Miri, y la 3.11 ter le suma casi 3: se aplica R90 y Miri pasa a su propio trabajo.
 - **3.11 ter, hecha** (`1e0c8f08` y `b7141e88`, `local/parte-3-ter`), en revisión. 516 tests de las clases tocadas, 0 fallos. Faltan la medida y la batería.
 - **CI #224** (`53095752205`, `1d88cb6e`), lanzada con `copias_2x`: las dos copias que faltan de la 2.1.2, con los guiones arreglados. Antes: `jvm-check` entero y los tests de `tools`, en verde.
+- **Revisión de la 3.11 ter: «se une con arreglos», todos bajos** (`tarea-3.11ter-revision.md`, B-1 a B-5): un test más, el texto de A6 con nombres que cambian entre dos listas, comentarios y menos largos con Miri. T-1, un efecto de L-3.3b-5 que el límite no dice, al director.
