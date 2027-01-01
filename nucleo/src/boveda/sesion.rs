@@ -15,12 +15,12 @@ use zeroize::{Zeroize, Zeroizing};
 use super::cambios::{Cambio, Maestra, Nuevo, hacer};
 use super::forma::comprobar_forma;
 use super::json_escribir::{escribir_archivo, escribir_datos};
-use super::json_leer::{leer_archivo, leer_datos};
+use super::json_leer::{base64_del_archivo, leer_archivo, leer_datos};
 use super::limites::{
-    NoAjusta, comprobar_copia, comprobar_organizacion, pasar_a_version_4, vaciar_caducadas,
+    NoAjusta, comprobar_copia, comprobar_organizacion, en, pasar_a_version_4, vaciar_caducadas,
 };
 use super::modelo::{
-    Adjunto, Archivo, Datos, DatosRef, Estado, FORMATO, Hueco, Organizacion, Sobre, VERSION,
+    Adjunto, Archivo, Datos, DatosRef, Estado, FORMATO, Hueco, Organizacion, Sobre, Tipo, VERSION,
 };
 use super::texto::Texto;
 use crate::azar;
@@ -244,7 +244,7 @@ impl Sesion {
     }
 
     /// Los adjuntos de lo confirmado y los del borrador (R6). Uno que está en los dos puede salir dos veces.
-    pub(crate) fn adjuntos(&self) -> impl Iterator<Item = &Adjunto> {
+    pub(crate) fn adjuntos(&self) -> impl Iterator<Item = &Adjunto> + Clone {
         // Los huecos llenos son los de los dos estados, y ni uno más ([`Sesion::con_borrador`]).
         let entradas = self.almacen.iter().filter_map(|h| h.0.as_ref());
         entradas.flat_map(|e| &e.adjuntos)
@@ -264,6 +264,57 @@ impl Sesion {
             return Err(Codigo::CambioMientras);
         }
         sellar(&self.dek, &self.almacen, &self.disco, sigue)
+    }
+
+    /// Lo que no es secreto de lo confirmado (`sesionEstado`): la versión, la revisión, la hora de la maestra, la memoria, las pasadas, los
+    /// carriles, cuántas entradas vivas hay y cuántas en la papelera, cuándo se comprobó una copia y si hay una identidad viva.
+    pub(crate) fn estado(&self) -> Result<[i64; 10], Codigo> {
+        let d = self.confirmado()?;
+        let (mut vivas, mut papelera, mut identidad) = (0, 0, false);
+        for i in d.orden {
+            let ficha = &en(d.almacen, *i)?.ficha;
+            if ficha.borrada.is_some() {
+                papelera += 1;
+            } else {
+                vivas += 1;
+                identidad |= ficha.tipo == Tipo::Identidad;
+            }
+        }
+        let (memoria, pasadas, carriles) = self.disco.sobre.kdf;
+        Ok([
+            VERSION.into(),
+            self.disco.revision,
+            self.disco.sobre.revisada,
+            memoria.into(),
+            pasadas.into(),
+            carriles.into(),
+            vivas,
+            papelera,
+            d.organizacion.copia_comprobada,
+            identidad.into(),
+        ])
+    }
+
+    /// Una copia de la clave de los datos, para guardarla con la huella. Es la de lo confirmado.
+    pub(crate) fn copia_de_la_clave(&self) -> Result<Zeroizing<[u8; 32]>, Codigo> {
+        self.confirmado()?;
+        Ok(Zeroizing::new(*self.dek.exponer()))
+    }
+
+    /// Una copia de lo que hace falta para comprobar la maestra ([`Sobre::es_su_maestra`]) sin el turno.
+    pub(crate) fn sobre(&self) -> Result<Sobre, Codigo> {
+        self.confirmado()?;
+        self.disco.sobre.copiar()
+    }
+
+    /// Si ahora se puede preparar un cambio; si no, [`Codigo::CambioMientras`]. Para no derivar ni copiar en balde: [`Sesion::preparar`]
+    /// lo vuelve a mirar.
+    pub(crate) fn admite_un_cambio(&self) -> Result<(), Codigo> {
+        if self.guardada && self.borrador.is_none() {
+            Ok(())
+        } else {
+            Err(Codigo::CambioMientras)
+        }
     }
 
     /// Pone a cero la clave ahí mismo. Es lo único de la sesión que se borra al bloquear; el resto, al soltarla. No reserva.
@@ -341,23 +392,57 @@ fn cabecera<'a>(archivo: &'a [u8], versiones: &[i32]) -> Result<Archivo<'a>, Cod
 
 /// La clave de los datos, con la maestra. El orden es el de la 2.1.2: el coste, la sal, derivar y la clave envuelta, y con esta mala se
 /// deriva igual (R73). Una sal que no mide 16 bytes no es una maestra mala: es [`Codigo::ArgumentoInvalido`].
-fn clave_de(a: &Archivo<'_>, maestra: &[u16], monton: u64) -> Result<Zeroizing<[u8; 32]>, Codigo> {
-    let (memoria, pasadas, carriles) = a.kdf;
+fn clave_de(
+    campos: &Campos<'_>,
+    envuelta_texto: &[u8],
+    maestra: &[u16],
+    monton: u64,
+) -> Result<Zeroizing<[u8; 32]>, Codigo> {
+    let (memoria, pasadas, carriles) = campos.kdf;
     kdf::comprobar(&Coste::del_puente(memoria, pasadas, carriles)?, monton)?;
-    let sal = a.sal()?;
+    let sal = base64_del_archivo(campos.sal)?;
     let sal =
         <&[u8; LARGO_SAL]>::try_from(sal.as_slice()).map_err(|_| Codigo::ArgumentoInvalido)?;
-    let envuelta = match a.envuelta() {
+    let envuelta = match base64_del_archivo(envuelta_texto) {
         Err(Codigo::Autenticacion) => Zeroizing::new(Vec::new()),
         r => r?,
     };
-    let abierta = abrir_clave(maestra, sal, monton, &a.campos(), envuelta)?;
+    let abierta = abrir_clave(maestra, sal, monton, campos, envuelta)?;
     let mut dek = Zeroizing::new([0; 32]);
     if abierta.len() != dek.len() {
         return Err(Codigo::Interno);
     }
     dek.copy_from_slice(&abierta);
     Ok(dek)
+}
+
+impl Sobre {
+    /// Si `maestra` abre la clave de los datos. Deriva: se llama sin el turno de ninguna sesión.
+    pub(crate) fn es_su_maestra(&self, maestra: &[u16], monton: u64) -> Result<bool, Codigo> {
+        // La revisión no va en los datos asociados de la clave.
+        match clave_de(&self.campos(0), &self.envuelta_texto, maestra, monton) {
+            Ok(_) => Ok(true),
+            Err(Codigo::Autenticacion) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// El nombre que lleva dentro el archivo de una bóveda, con su maestra: la comprueba sin abrirla, para borrarla (CR-7). También el de las
+/// versiones de antes, que no lo tienen: vacío.
+pub(crate) fn nombre_con_maestra(
+    archivo: &[u8],
+    maestra: &[u16],
+    monton: u64,
+) -> Result<Texto, Codigo> {
+    let a = cabecera(archivo, DE_UNA_COPIA)?;
+    let dek = clave_de(&a.campos(), &a.envuelta_texto, maestra, monton)?;
+    Ok(datos_de(&a, &dek, false)?.0.organizacion.nombre)
+}
+
+/// Lo que está a la vista en el archivo de una bóveda o de una copia, sin abrirlo.
+pub(crate) fn a_la_vista(archivo: &[u8]) -> Result<Archivo<'_>, Codigo> {
+    cabecera(archivo, DE_UNA_COPIA)
 }
 
 /// Envuelve `dek` con la maestra y una sal nueva.
@@ -507,7 +592,7 @@ pub(crate) fn abrir_con_maestra_si(
     maestra_buena: &mut bool,
 ) -> Result<(Sesion, Sucesos), Codigo> {
     let a = cabecera(archivo, &[VERSION])?;
-    let dek = clave_de(&a, maestra, monton)?;
+    let dek = clave_de(&a.campos(), &a.envuelta_texto, maestra, monton)?;
     *maestra_buena = true;
     let reenvoltura = Reenvoltura {
         maestra,
@@ -596,9 +681,11 @@ pub(crate) fn importar_si(
     etiqueta_nueva: bool,
     con_adjuntos: bool,
     detalle: &mut i64,
+    maestra_buena: &mut bool,
 ) -> Result<(Sesion, Sucesos), Codigo> {
     let a = cabecera(archivo, DE_UNA_COPIA)?;
-    let dek = clave_de(&a, maestra, monton)?;
+    let dek = clave_de(&a.campos(), &a.envuelta_texto, maestra, monton)?;
+    *maestra_buena = true;
     sigue()?;
     let (mut datos, version) = datos_de(&a, &dek, true)?;
     if datos.organizacion.etiqueta.es_vacio() {
@@ -928,6 +1015,16 @@ impl Sesiones {
     /// con [`Marca::Cerrando`], la guarda: es la de una creación o una importación en curso. Un número tiene una sesión como mucho: la
     /// segunda es [`Codigo::ArgumentoInvalido`], también si la primera ya se ha borrado.
     pub(crate) fn meter(&self, id: i64, s: Sesion) -> Result<(), Codigo> {
+        self.guardar(id, s, Marca::Cerrando)
+    }
+
+    /// [`Sesiones::meter`] la de una bóveda que se ha abierto: con [`Marca::Cerrando`] tampoco entra, porque abrir no es un guardado.
+    pub(crate) fn meter_abierta(&self, id: i64, s: Sesion) -> Result<(), Codigo> {
+        self.guardar(id, s, Marca::Libre)
+    }
+
+    /// Guarda la sesión si la marca no pasa de `hasta`.
+    fn guardar(&self, id: i64, s: Sesion, hasta: Marca) -> Result<(), Codigo> {
         // Va antes que el cerrojo: si no entra, se suelta después de él.
         let mut sesion = Vec::new();
         reservar(&mut sesion, 1)?;
@@ -935,7 +1032,7 @@ impl Sesiones {
         let mut t = self.tomar();
         let sitio = t.busca(id)?;
         let sitio = &mut t.sitios[sitio];
-        if sitio.marca == Marca::Bloqueada {
+        if sitio.marca > hasta {
             return Err(Codigo::Bloqueada);
         }
         if sitio.tuvo {
@@ -946,8 +1043,14 @@ impl Sesiones {
         Ok(())
     }
 
-    /// Para los tramos largos de una apertura, una creación o una importación: [`Codigo::Bloqueada`] si ya no hay que seguir.
-    fn sigue_abriendo(&self, id: i64) -> Result<(), Codigo> {
+    /// Que `id` es el número de una sesión que no se ha soltado, bloqueada o no: [`Codigo::Bloqueada`] si se soltó.
+    pub(crate) fn existe(&self, id: i64) -> Result<(), Codigo> {
+        self.tomar().busca(id).map(|_| ())
+    }
+
+    /// Para los tramos largos de una creación o una importación: [`Codigo::Bloqueada`] si ya no hay que seguir. Abrir no es ninguna de las
+    /// dos, y mira [`Sesiones::sigue`]; un guardado mira [`Sesion::admite_un_cambio`].
+    pub(crate) fn sigue_abriendo(&self, id: i64) -> Result<(), Codigo> {
         let t = self.tomar();
         if t.sitios[t.busca(id)?].marca == Marca::Bloqueada {
             return Err(Codigo::Bloqueada);
@@ -971,7 +1074,7 @@ impl Sesiones {
         marca: i64,
         maestra_buena: &mut bool,
     ) -> Result<(Sesion, Sucesos), Codigo> {
-        let sigue = || self.sigue_abriendo(id);
+        let sigue = || self.sigue(id);
         abrir_con_maestra_si(
             sigue,
             archivo,
@@ -993,7 +1096,7 @@ impl Sesiones {
         ahora: i64,
         marca: i64,
     ) -> Result<(Sesion, Sucesos), Codigo> {
-        abrir_con_clave_si(|| self.sigue_abriendo(id), archivo, clave, ahora, marca)
+        abrir_con_clave_si(|| self.sigue(id), archivo, clave, ahora, marca)
     }
 
     /// [`importar_si`], mirando la marca de `id`.
@@ -1012,6 +1115,7 @@ impl Sesiones {
         etiqueta_nueva: bool,
         con_adjuntos: bool,
         detalle: &mut i64,
+        maestra_buena: &mut bool,
     ) -> Result<(Sesion, Sucesos), Codigo> {
         let sigue = || self.sigue_abriendo(id);
         importar_si(
@@ -1024,10 +1128,11 @@ impl Sesiones {
             etiqueta_nueva,
             con_adjuntos,
             detalle,
+            maestra_buena,
         )
     }
 
-    /// Para los tramos largos de una lectura: [`Codigo::Bloqueada`] si se ha bloqueado, de la forma que sea.
+    /// Para los tramos largos de una lectura o de una apertura: [`Codigo::Bloqueada`] si se ha bloqueado, de la forma que sea.
     pub(crate) fn sigue(&self, id: i64) -> Result<(), Codigo> {
         let t = self.tomar();
         if t.sitios[t.busca(id)?].marca == Marca::Libre {
@@ -1389,8 +1494,8 @@ mod tests {
         DEK, MAESTRA, MINIMO, MONTON, abierta, archivo, boveda, entrada, json, nota, utf16,
     };
     use super::{
-        Sesion, Sesiones, Sucesos, VERSION, abrir_con_clave_si, abrir_con_maestra_si, crear,
-        huella, importar_si,
+        Sesion, Sesiones, Sucesos, VERSION, a_la_vista, abrir_con_clave_si, abrir_con_maestra_si,
+        crear, huella, importar_si, nombre_con_maestra,
     };
     use crate::asignador::pruebas::{borrados, fallando_la, pico_de, sin_borrar};
     use crate::boveda::cambios::{Cambio, Maestra};
@@ -1631,7 +1736,10 @@ mod tests {
         let importando = |coste| {
             miradas(|sigue| {
                 let d = &mut 0;
-                importar_si(sigue, &bytes, &m, MONTON, coste, 9, true, false, d).err()
+                importar_si(
+                    sigue, &bytes, &m, MONTON, coste, 9, true, false, d, &mut false,
+                )
+                .err()
             })
         };
         // Antes de descifrar, antes de derivar otra vez y los tres de sellar.
@@ -2130,7 +2238,74 @@ mod tests {
             nueva,
             false,
             detalle,
+            &mut false,
         )
+    }
+
+    /// Lo que se lee sin secretos, la clave y la maestra de una bóveda abierta. Con un cambio a medias, lo confirmado.
+    #[test]
+    fn lo_que_se_lee_de_la_sesion() {
+        let identidad = r#"{"id":"i","type":"IDENTITY","title":"t","createdAt":1,"updatedAt":1}"#;
+        let borrada = nota("b", r#","deletedAt":7"#);
+        let entradas = [nota("a", ""), borrada, nota("c", "")].join(",");
+        let datos = |mas: &str| {
+            let fin = r#""lastCheckedBackupAt":77,"vaultTag":"e","name":"n""#;
+            format!(r#"{{"entries":[{entradas}{mas}],{fin}}}"#)
+        };
+        let s = abierta(&datos(""));
+        let esperado = [4, 5, 1000, 8, 1, 1, 2, 1, 77, 0];
+        assert_eq!(s.estado(), Ok(esperado));
+        let mut s = abierta(&datos(&format!(",{identidad}")));
+        assert_eq!(s.estado(), Ok([4, 5, 1000, 8, 1, 1, 3, 1, 77, 1]));
+        assert_eq!(*s.copia_de_la_clave().expect("la da"), DEK);
+        // Una en la papelera no cuenta.
+        let borrada = identidad.replace('}', r#","deletedAt":7}"#);
+        let con_ella = abierta(&datos(&format!(",{borrada}")));
+        assert_eq!(con_ella.estado(), Ok([4, 5, 1000, 8, 1, 1, 2, 2, 77, 0]));
+        assert_eq!(s.admite_un_cambio(), Ok(()));
+        let c = Cambio::Papelera(vec![texto("a")]);
+        s.preparar(c, 9, &mut 0).expect("se prepara");
+        assert_eq!(s.estado().map(|e| (e[1], e[6], e[7])), Ok((5, 3, 1)));
+        assert_eq!(s.admite_un_cambio(), Err(Codigo::CambioMientras));
+    }
+
+    /// Al crear, nada confirmado: ni estado, ni clave, ni maestra, ni otro cambio.
+    #[test]
+    fn sin_confirmar_no_se_lee_nada() {
+        let nombre = Texto::vacio();
+        let s = crear(&utf16(MAESTRA), MONTON, MINIMO, 1, nombre, &mut 0).expect("se crea");
+        let no = Codigo::CambioMientras;
+        assert_eq!(s.estado(), Err(no));
+        assert_eq!(s.copia_de_la_clave().err(), Some(no));
+        assert_eq!(s.sobre().err(), Some(no));
+        assert_eq!(s.admite_un_cambio(), Err(no));
+    }
+
+    /// La maestra se comprueba con una copia de lo que está a la vista, y el nombre, sin abrir la bóveda.
+    #[test]
+    fn comprobar_la_maestra() {
+        let (buena, mala) = (utf16(MAESTRA), utf16("otra"));
+        for version in [2, 3, 4] {
+            let datos = if version == 4 {
+                r#"{"name":"casa"}"#
+            } else {
+                "[]"
+            };
+            let bytes = archivo(datos, version, Some(MAESTRA));
+            let n = nombre_con_maestra(&bytes, &buena, MONTON).expect("abre");
+            let dice = if version == 4 { "casa" } else { "" };
+            assert!(n.unidades().eq(dice.encode_utf16()), "{version}");
+            let e = nombre_con_maestra(&bytes, &mala, MONTON).err();
+            assert_eq!(e, Some(Codigo::Autenticacion));
+            assert_eq!(a_la_vista(&bytes).map(|a| a.version), Ok(version));
+        }
+        let bytes = archivo("{}", 4, Some(MAESTRA));
+        let (s, _) = abrir_con_clave_si(|| Ok(()), &bytes, &DEK, 9, 9).expect("se abre");
+        let sobre = s.sobre().expect("se copia");
+        assert_eq!(sobre.es_su_maestra(&buena, MONTON), Ok(true));
+        assert_eq!(sobre.es_su_maestra(&mala, MONTON), Ok(false));
+        let otra = archivo("{}", 9, None);
+        assert_eq!(a_la_vista(&otra).err(), Some(Codigo::FormatoNoCompatible));
     }
 
     /// Lo que se rechaza al importar lleva su detalle.
@@ -2210,7 +2385,9 @@ mod tests {
             });
             let escrito = guardando.expect("se prepara");
             let id = t.reservar_numero().expect("hay sitio");
-            let r = t.importar(id, &bytes, &m, MONTON, MINIMO, 50, true, false, &mut 0);
+            let r = t.importar(
+                id, &bytes, &m, MONTON, MINIMO, 50, true, false, &mut 0, &mut false,
+            );
             assert_eq!(r.as_ref().err().copied(), espera);
             if let Ok((s, _)) = r {
                 t.meter(id, s).expect("entra");
@@ -2316,6 +2493,7 @@ mod tests {
                             true,
                             false,
                             &mut 0,
+                            &mut false,
                         ),
                     };
                     r.map(drop)
@@ -2647,6 +2825,41 @@ mod tests_de_la_tabla {
         assert_eq!(con_la_maestra("otra"), (Some(Codigo::Autenticacion), false));
     }
 
+    /// Abrir no es un guardado: con [`Marca::Cerrando`] se corta igual que con la otra, en cuanto se sabe si la maestra era buena.
+    #[test]
+    #[cfg_attr(miri, ignore = "deriva")]
+    fn abrir_se_corta_con_las_dos_marcas() {
+        let bytes = archivo(&datos(), VERSION, Some(MAESTRA));
+        let m = utf16(MAESTRA);
+        for guardando in [false, true] {
+            let t = Sesiones::nueva();
+            let id = t.reservar_numero().expect("hay sitio");
+            t.bloquear(id, guardando);
+            let buena = &mut false;
+            let r = t.abrir_con_maestra(id, &bytes, &m, MONTON, MINIMO, 9, 9, buena);
+            assert_eq!((r.err(), *buena), (Some(Codigo::Bloqueada), true));
+            let r = t.abrir_con_clave(id, &bytes, &DEK, 9, 9);
+            assert_eq!(r.err(), Some(Codigo::Bloqueada));
+        }
+    }
+
+    /// La de una bóveda que se ha abierto no entra con ninguna de las dos marcas.
+    #[test]
+    fn una_abierta_no_entra_bloqueada() {
+        for (marca, entra) in [
+            (None, Ok(())),
+            (Some(true), Err(Codigo::Bloqueada)),
+            (Some(false), Err(Codigo::Bloqueada)),
+        ] {
+            let t = Sesiones::nueva();
+            let id = t.reservar_numero().expect("hay sitio");
+            if let Some(guardando) = marca {
+                t.bloquear(id, guardando);
+            }
+            assert_eq!(t.meter_abierta(id, abierta("{}")), entra);
+        }
+    }
+
     /// Importar mira la marca igual; si es la de un guardado en curso, sigue, y la sesión entra.
     #[test]
     #[cfg_attr(miri, ignore = "deriva")]
@@ -2657,7 +2870,11 @@ mod tests_de_la_tabla {
             let t = Sesiones::nueva();
             let id = t.reservar_numero().expect("hay sitio");
             t.bloquear(id, guardando);
-            let r = t.importar(id, &bytes, &m, MONTON, MINIMO, 9, true, false, &mut 0);
+            let buena = &mut false;
+            let r = t.importar(
+                id, &bytes, &m, MONTON, MINIMO, 9, true, false, &mut 0, buena,
+            );
+            assert!(*buena);
             if !guardando {
                 assert_eq!(r.err(), Some(Codigo::Bloqueada));
                 continue;

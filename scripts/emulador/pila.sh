@@ -22,7 +22,7 @@ comprobar_apk "$apk" "$paquete"
 instala "$apk" "$paquete"
 instalado="$(adb_ shell pm path "$paquete" | tr -d '\r' | sed -n 's/^package://p')"
 [[ "$instalado" =~ ^/data/app/[^\ \']+/base\.apk$ ]] || falla "No se sabe dónde está el APK de prueba."
-# Each run measures 126 things eight times: more than ESPERA gives. Two at the most are 7 minutes, and the step has 10.
+# Each run measures 149 things eight times: more than ESPERA gives. Two at the most are 7 minutes, and the step has 10.
 tope="${EMULADOR_ESPERA:-180}"
 for opcion in "" -Xcheck:jni; do
     que="La pila, $([ -z "$opcion" ] && echo "sin CheckJNI" || echo "con CheckJNI")"

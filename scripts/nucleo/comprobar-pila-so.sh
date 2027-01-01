@@ -12,7 +12,8 @@
 #   - each entry that wipes only calls `trabajo`, its own, and then `borrar_pila`, always: no other jump, also inside, and no condition;
 #   - `poner_a_cero` has the whole ZONA in its frame and writes in a loop;
 #   - nothing else calls `borrar_pila`, and the ones of entradas_que_no_borran (pila-entradas.sh) do not;
-#   - `anadir_tramo` and `escribir_tramo` are functions of their own, and `flujo_lote` calls them: their 16 KiB are not in its frame.
+#   - `anadir_tramo` and `escribir_tramo` are functions of their own, and `flujo_lote` calls them: their 16 KiB are not in its frame. Nor are
+#     those of `escribir_utf16` in the one of `entradas_para_kotlin_temporal`.
 # The control is the test .so of the canary: its `dejar_y_borrar` passes and its `dejar_sin_borrar`, which does not wipe, must not.
 #
 # It fails closed: no llvm-objdump, an entry that is not found, or one more or one less than the ones src/jni/ registers, is a failure.
@@ -106,9 +107,9 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
     # The other way: who calls borrar_pila, or poner_a_cero, in the whole .so.
     diff <(sort -u "$tmp/borran") <(awk -F '\t' '("|" $2 "|") ~ /\|[?]?pila::borrar_pila\|/ { print $1 }' "$tmp/saltos" | sort) || falla "$abi: los que llaman a borrar_pila no son las entradas que borran"
     [ "$(awk -F '\t' '("|" $2 "|") ~ /\|[?]?pila::poner_a_cero\|/ { print $1 }' "$tmp/saltos")" = pila::borrar_pila ] || falla "$abi: poner_a_cero no está aparte"
-    for f in anadir_tramo escribir_tramo; do
-        awk -F '\t' -v f="jni::$f" '$1 == f { esta++ } $1 ~ /jni::formatos::flujo_lote/ && index("|" $2 "|", "|" f "|") { llama++ } END { exit !(esta == 1 && llama) }' "$tmp/saltos" ||
-            falla "$abi: $f no está aparte, o flujo_lote no la llama"
+    for par in anadir_tramo=formatos::flujo_lote escribir_tramo=formatos::flujo_lote sesion::escribir_utf16=sesion::entradas_para_kotlin_temporal; do
+        awk -F '\t' -v f="jni::${par%=*}" -v quien="jni::${par#*=}" '$1 == f { esta++ } index($1, quien) && index("|" $2 "|", "|" f "|") { llama++ } END { exit !(esta == 1 && llama) }' "$tmp/saltos" ||
+            falla "$abi: ${par%=*} no está aparte, o ${par#*=} no la llama"
     done
     # The control: what has to pass, passes, and what does not wipe does not.
     saltos "$tmp/canario/$abi/libclavero_nucleo.so"

@@ -785,7 +785,7 @@ class WorkflowHardeningTest {
         assertEquals("pasan de la zona ($zona bytes) entre 1,5: ${cabe + 1} Argon2id", mal(conLaMas("Argon2id", cabe + 1).values + otra))
         // Those that do not wipe do not count, and only those.
         val noBorran = corre("medidas_que_no_borran").lines()
-        assertEquals(listOf("Versión", "Autoprueba, que no borra", "Huella", "Archivo firmado, nuevo", "Archivo firmado, empezar a comprobar"), noBorran)
+        assertEquals(listOf("Versión", "Autoprueba, que no borra", "Huella", "Archivo firmado, nuevo", "Archivo firmado, empezar a comprobar", "Sesión, bloquear"), noBorran)
         for (n in nombres.filterNot { it.startsWith("Control ") }) assertEquals(n, n in noBorran, mal(conLaMas(n, 200_000).values + otra).isEmpty())
         assertEquals("La más honda de las que borran: Argon2id, 70000 bytes; por 1,5, a 4 KiB: 104 KiB", corre("la_mas_honda \"$(cat)\"", conLaMas("Argon2id", 70_000).values.joinToString("\n")))
     }

@@ -4,13 +4,6 @@
 //!
 //! Un `u32` LE con el número de partes y, por parte, un `u32` LE con su largo y sus bytes. Un texto va en UTF-16LE, porque la
 //! bóveda admite sustitutos sueltos, y los números, en `i64` LE.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "lo usan las entradas de la sesión, desde la tarea 3.12"
-    )
-)]
 
 use zeroize::Zeroizing;
 
@@ -132,6 +125,10 @@ impl<'a> Iterator for Partes<'a> {
 }
 
 /// Los números de una parte; si no son `i64` enteros, [`Codigo::ArgumentoInvalido`].
+#[cfg_attr(
+    not(any(test, feature = "test-rng")),
+    expect(dead_code, reason = "lo usan las consultas, desde la tarea 3.15")
+)]
 pub(crate) fn numeros(parte: &[u8]) -> Result<impl ExactSizeIterator<Item = i64>, Codigo> {
     let (numeros, sobra) = parte.as_chunks();
     if sobra.is_empty() {

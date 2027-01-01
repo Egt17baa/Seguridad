@@ -14,12 +14,14 @@ autoprueba: solo usa vectores públicos (R74)
 huella: solo recibe dos claves públicas
 firmaArchivoNueva: no recibe nada
 firmaArchivoNuevaVerificar: solo recibe una firma, que es pública
+sesionBloquear: corre en el hilo principal (D3-1); solo recibe un número y pone la clave a cero en su sitio, sin copiarla
 FIN
 }
 
-# The measures of those five: their figure does not count for the zone.
+# The measures of those six: their figure does not count for the zone.
 medidas_que_no_borran() {
-    printf '%s\n' "Versión" "Autoprueba, que no borra" "Huella" "Archivo firmado, nuevo" "Archivo firmado, empezar a comprobar"
+    printf '%s\n' "Versión" "Autoprueba, que no borra" "Huella" "Archivo firmado, nuevo" "Archivo firmado, empezar a comprobar" \
+        "Sesión, bloquear"
 }
 
 # The bytes that the core wipes, as src/pila.rs says it.
@@ -42,6 +44,11 @@ nombres_de_la_pila() {
         "Archivo firmado, nuevo" "Archivo firmado, sus datos" "Archivo firmado, firmar" "Archivo firmado, empezar a comprobar" \
         "Archivo firmado, comprobar" "Archivo firmado, soltar" \
         "Archivo para un contacto, cerrarlo" "Archivo para un contacto, comprobar el final"
+    printf 'Sesión, %s\n' "cabecera de un archivo" "reservar" "crear" "abrir con la maestra" "abrir con la clave" \
+        "importar" "dar el borrador" "confirmar" "descartar" "bloquear" \
+        "soltar" "su estado" "sus textos" "copiar la clave" "comprobar la maestra" \
+        "nombre con la maestra" "cambiar la maestra" "es lo guardado" "sellar" "sus adjuntos" \
+        "cambiar" "la lista temporal" "reemplazar los datos"
     for n in 1 2 3 4 5 6; do
         printf '%s\n' "Resumen $n" "Cifrado $n, cifrar" "Cifrado $n, abrir" "Texto con el cifrado $n, cifrar" "Texto con el cifrado $n, abrir"
     done

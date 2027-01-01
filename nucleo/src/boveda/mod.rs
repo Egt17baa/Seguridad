@@ -6,7 +6,10 @@
 //! pasa por [`reservar`].
 #![cfg_attr(
     not(test),
-    expect(dead_code, reason = "el puente no la llama hasta la tarea 3.12")
+    expect(
+        dead_code,
+        reason = "los cambios que faltan llegan al puente con las tareas 3.17 y 3.19"
+    )
 )]
 
 use crate::error::Codigo;

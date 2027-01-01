@@ -2,10 +2,12 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.canario
 
+import app.seguridad.nucleo.Bloque
 import app.seguridad.nucleo.NucleoBoveda
 import app.seguridad.nucleo.NucleoFormatos
 import app.seguridad.nucleo.NucleoNativo
 import app.seguridad.nucleo.NucleoPk
+import app.seguridad.nucleo.NucleoSesion
 import java.io.FileDescriptor
 import java.io.FileOutputStream
 import java.util.Base64
@@ -142,6 +144,7 @@ private class Medida(private val escribe: (String) -> Unit) {
         firmas(yo)
         mensajes(yo, ana)
         contacto(yo, ana)
+        sesion()
         NucleoPk.identidadSoltar(yo.id)
         NucleoPk.identidadSoltar(ana.id)
         escribe("No cabe: ${leerBorrados(NucleoCanario.borrados()).noCabe}")
@@ -304,5 +307,56 @@ private class Medida(private val escribe: (String) -> Unit) {
         mide("$que, comprobar el final", { alFinal(abrir(), sellado, lote, dieciseis.size + 16, claro) }, suelta) { NucleoPk.contactoCerrar(it, 0, final) }
         mide("$que, soltar", { nuevo() }) { NucleoPk.contactoSoltar(it) }
         for (id in listOf(cifra, abre, otro)) NucleoPk.contactoSoltar(id)
+    }
+    /** La bóveda abierta (tarea 3.12), con dos entradas y un adjunto. Cada vez que algo la cambia o la acaba, es otra. */
+    private fun sesion() {
+        val coste = intArrayOf(1024, 1, 1)
+        val datos = DATOS.toByteArray()
+        val nombre = Bloque.escribir(Bloque.Parte.texto("casa"))
+        val entrada = Bloque.escribir(Bloque.Parte.texto("a"))
+        val otra = "otra maestra".toCharArray()
+        val sucesos = LongArray(6)
+        val resultado = LongArray(2)
+        val revision = LongArray(1)
+        val suelta = { id: Long, _: Any? -> NucleoSesion.sesionSoltar(id) }
+        fun reservada() = NucleoSesion.sesionReservar()
+        fun creada() = reservada().also { check(NucleoSesion.sesionNuevaCreada(it, frase, MONTON_KIB, coste, 1, nombre) == 1L) }
+        fun entregada() = creada().also { NucleoSesion.sesionBorrador(it, 1) }
+        val primera = entregada()
+        NucleoSesion.sesionConfirmar(primera, 1)
+        val archivo = checkNotNull(NucleoSesion.reemplazarDatosTemporal(primera, 0, datos, 9, resultado))
+        NucleoSesion.sesionSoltar(primera)
+        fun abierta() = reservada().also { NucleoSesion.sesionDescartar(it, NucleoSesion.sesionNuevaMaestra(it, archivo, frase, MONTON_KIB, coste, 9, 9, sucesos)) }
+        val id = abierta()
+        val clave = NucleoSesion.sesionCopiaClave(id)
+        mide("Sesión, cabecera de un archivo") { NucleoSesion.archivoCabecera(archivo) }
+        mide("Sesión, reservar", despues = { _, n -> NucleoSesion.sesionSoltar(n as Long) }) { NucleoSesion.sesionReservar() }
+        mide("Sesión, crear", { reservada() }, suelta) { NucleoSesion.sesionNuevaCreada(it, frase, MONTON_KIB, coste, 1, nombre) }
+        mide("Sesión, abrir con la maestra", { reservada() }, suelta) { NucleoSesion.sesionNuevaMaestra(it, archivo, frase, MONTON_KIB, coste, 9, 9, sucesos) }
+        mide("Sesión, abrir con la clave", { reservada() }, suelta) { NucleoSesion.sesionNuevaClave(it, archivo, clave, 9, 9, sucesos) }
+        mide("Sesión, importar", { reservada() }, suelta) { NucleoSesion.sesionNuevaImportada(it, archivo, frase, MONTON_KIB, coste, 9, true, true, sucesos) }
+        mide("Sesión, dar el borrador", { creada() }, suelta) { NucleoSesion.sesionBorrador(it, 1) }
+        mide("Sesión, confirmar", { entregada() }, suelta) { NucleoSesion.sesionConfirmar(it, 1) }
+        mide("Sesión, descartar", { entregada() }, suelta) { NucleoSesion.sesionDescartar(it, 1) }
+        mide("Sesión, bloquear", { abierta() }, suelta) { NucleoSesion.sesionBloquear(it, false) }
+        mide("Sesión, soltar", { abierta() }) { NucleoSesion.sesionSoltar(it) }
+        mide("Sesión, su estado") { NucleoSesion.sesionEstado(id) }
+        mide("Sesión, sus textos") { NucleoSesion.sesionTextos(id) }
+        mide("Sesión, copiar la clave") { NucleoSesion.sesionCopiaClave(id) }
+        mide("Sesión, comprobar la maestra") { NucleoSesion.sesionComprobarMaestra(id, frase, MONTON_KIB) }
+        mide("Sesión, nombre con la maestra") { NucleoSesion.sesionNombreConMaestra(archivo, frase, MONTON_KIB) }
+        mide("Sesión, cambiar la maestra", { abierta() }, suelta) { NucleoSesion.sesionCambiarMaestra(it, otra, MONTON_KIB, coste, 9, resultado) }
+        mide("Sesión, es lo guardado") { NucleoSesion.sesionEsLoGuardado(id, archivo) }
+        mide("Sesión, sellar") { NucleoSesion.sesionSellar(id) }
+        mide("Sesión, sus adjuntos") { NucleoSesion.sesionAdjuntos(id) }
+        mide("Sesión, cambiar", { abierta() }, suelta) { NucleoSesion.sesionCambiar(it, 11, entrada, 50, resultado) }
+        mide("Sesión, la lista temporal") { NucleoSesion.entradasParaKotlinTemporal(id, revision) }
+        mide("Sesión, reemplazar los datos", { abierta() }, suelta) { NucleoSesion.reemplazarDatosTemporal(it, revision[0], OTROS.toByteArray(), 9, resultado) }
+        NucleoSesion.sesionSoltar(id)
+    }
+
+    private companion object {
+        const val DATOS = """{"entries":[{"id":"a","type":"LOGIN","title":"uno","password":"inventada","createdAt":1,"updatedAt":1,"attachments":[{"id":"0123456789abcdef0123456789abcdef","name":"foto","size":3,"sha256":"abababababababababababababababababababababababababababababababab","key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]},{"id":"b","type":"NOTE","title":"dos","notes":"nota","createdAt":1,"updatedAt":1}],"vaultTag":"0123456789abcdef0123456789abcdef","name":"casa"}"""
+        val OTROS = DATOS.replace("uno", "otro")
     }
 }

@@ -359,7 +359,35 @@ A través del puente, con `borrar_pila`. Se mide justo antes de borrar. La JVM, 
 | Bóveda, abrir su clave | 18584 | 18576 | 17656 | 19216 |
 | Autoprueba, que no borra | 76480 | 75360 | 76392 | 76688 |
 
-**La `ZONA` que sale es 104 KiB** (70 736 por 1,5 son 106 104; 104 KiB son 106 496). El umbral es 70 997: **sobran 261 bytes.** **En ART** (CI #228, Android 13 y 16, con CheckJNI y sin él), la más honda de las que borran es la misma, con 70 768: cabe, y sobran 229. Si alguna pasa, se sube a 108 KiB con la cifra en el *commit* (R74).
+Las 23 entradas de la sesión (segunda mitad de la 3.12), medidas igual; `sesionBloquear` no borra, porque corre en el hilo principal. Ninguna mueve lo más hondo:
+
+| Entrada | x86_64 | arm64 | armv7 | JVM |
+|---|---|---|---|---|
+| Sesión, cabecera de un archivo | 18088 | 18192 | 17348 | 18640 |
+| Sesión, reservar | 4096 | 4096 | 4096 | 4096 |
+| Sesión, crear | 21208 | 20560 | 19008 | 21960 |
+| Sesión, abrir con la maestra | 22328 | 20832 | 19548 | 22760 |
+| Sesión, copiar la clave | 18840 | 18976 | 18272 | 19424 |
+| Sesión, abrir con la clave | 21384 | 20752 | 19420 | 21768 |
+| Sesión, importar | 22744 | 21056 | 19148 | 23160 |
+| Sesión, dar el borrador | 18088 | 18176 | 17356 | 18688 |
+| Sesión, confirmar | 4096 | 4096 | 4096 | 4096 |
+| Sesión, descartar | 4096 | 4096 | 4096 | 4096 |
+| Sesión, bloquear | 4096 | 4096 | 4096 | 4096 |
+| Sesión, soltar | 4096 | 4096 | 4096 | 4096 |
+| Sesión, su estado | 9528 | 9584 | 8972 | 9912 |
+| Sesión, sus textos | 19128 | 19280 | 18436 | 19712 |
+| Sesión, comprobar la maestra | 17728 | 14768 | 12528 | 18064 |
+| Sesión, nombre con la maestra | 19016 | 18352 | 17460 | 19336 |
+| Sesión, cambiar la maestra | 21656 | 21776 | 19564 | 22712 |
+| Sesión, es lo guardado | 18200 | 18272 | 17420 | 18800 |
+| Sesión, sellar | 18168 | 18304 | 17468 | 19128 |
+| Sesión, sus adjuntos | 18728 | 18816 | 18132 | 19312 |
+| Sesión, cambiar | 21592 | 21680 | 19476 | 22616 |
+| Sesión, la lista temporal | 19896 | 19968 | 19188 | 20496 |
+| Sesión, reemplazar los datos | 21656 | 21776 | 19540 | 22696 |
+
+**La `ZONA` que sale es 104 KiB** (70 736 por 1,5 son 106 104; 104 KiB son 106 496). El umbral es 70 997: **sobran 261 bytes.** **En ART** (CI #228, Android 13 y 16, con CheckJNI y sin él), la más honda de las que borran es la misma, con 70 768: cabe, y sobran 229. Son cifras de antes de las entradas de la sesión: la CI siguiente las repite. Si alguna pasa, se sube a 108 KiB con la cifra en el *commit* (R74).
 
 **Tras borrar,** en las cuatro configuraciones: 0 trozos de cualquier secreto en toda la pila, también en el marco de la prueba; la zona a cero salvo los marcos del borrado y de la espera (31 bytes en x86_64, 60 en arm64 y 27 en armv7), y «no cabe», 0 veces.
 

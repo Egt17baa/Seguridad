@@ -41,7 +41,7 @@ const COLORES: usize = 200;
 const NOMBRE: usize = 100;
 
 /// Lo que los datos de una copia pueden pasar de [`BOVEDA`] (`COPY_DATA_MARGIN_BYTES`): lo que añade abrir una bóveda que está justa.
-const MARGEN: usize = 4 * 1024;
+pub(crate) const MARGEN: usize = 4 * 1024;
 /// El nombre de una carpeta o de una vista (`ORGANIZE_NAME_MAX`). En lo que ya está en la bóveda no se mira.
 const NOMBRE_DE_CARPETA: usize = 60;
 /// El id de una entrada, en unidades UTF-16 (`MAX_ENTRY_ID_CHARS`).

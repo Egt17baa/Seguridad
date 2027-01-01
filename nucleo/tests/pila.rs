@@ -1395,7 +1395,7 @@ fn sesion_de_la_boveda() -> Vec<Caso> {
             move |(t, id): &mut (Box<Sesiones>, i64)| {
                 nucleo(|| {
                     let c = coste();
-                    let r = t.importar(*id, &a3, &m2, MONTON, c, 9, true, true, &mut 0);
+                    let r = t.importar(*id, &a3, &m2, MONTON, c, 9, true, true, &mut 0, &mut false);
                     t.meter(*id, r.expect("importa").0).expect("entra");
                     t.con_y_termina(*id, |s| s.entregar(1)).expect("entrega")
                 });

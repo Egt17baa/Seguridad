@@ -72,6 +72,8 @@ static jobject llama(JNIEnv *e, jobject o, jmethodID m, const jvalue *v) { (void
 static jstring cadena(JNIEnv *e, const char *t) { (void)e; return (jstring)texto(t); }
 static jsize largo(JNIEnv *e, jarray a) { (void)e; return ((Array *)a)->n; }
 static jbyteArray nuevo_array(JNIEnv *e, jsize n) { (void)e; return (jbyteArray)array(n, 1); }
+static jcharArray nuevo_array_c(JNIEnv *e, jsize n) { (void)e; return (jcharArray)array(n, 2); }
+static jlongArray nuevo_array_j(JNIEnv *e, jsize n) { (void)e; return (jlongArray)array(n, 8); }
 static void lee(jarray a, jsize en, jsize n, void *d) {
     Array *x = (Array *)a;
     if (en < 0 || n < 0 || en > x->n - n) MAL("fuera del array\n");
@@ -84,9 +86,12 @@ static void escribe(jarray a, jsize en, jsize n, const void *d) {
 }
 static void lee_b(JNIEnv *e, jbyteArray a, jsize en, jsize n, jbyte *d) { (void)e; lee(a, en, n, d); }
 static void lee_c(JNIEnv *e, jcharArray a, jsize en, jsize n, jchar *d) { (void)e; lee(a, en, n, d); }
+static void lee_i(JNIEnv *e, jintArray a, jsize en, jsize n, jint *d) { (void)e; lee(a, en, n, d); }
 static void lee_j(JNIEnv *e, jlongArray a, jsize en, jsize n, jlong *d) { (void)e; lee(a, en, n, d); }
 static void escribe_b(JNIEnv *e, jbyteArray a, jsize en, jsize n, const jbyte *d) { (void)e; escribe(a, en, n, d); }
 static void escribe_i(JNIEnv *e, jintArray a, jsize en, jsize n, const jint *d) { (void)e; escribe(a, en, n, d); }
+static void escribe_c(JNIEnv *e, jcharArray a, jsize en, jsize n, const jchar *d) { (void)e; escribe(a, en, n, d); }
+static void escribe_j(JNIEnv *e, jlongArray a, jsize en, jsize n, const jlong *d) { (void)e; escribe(a, en, n, d); }
 static jint registra(JNIEnv *e, jclass c, const JNINativeMethod *m, jint n) {
     (void)e; (void)c;
     for (jint i = 0; i < n; i++, cuantos++) {
@@ -180,6 +185,20 @@ typedef jint (*Lote)(E, jlong, B, jint, jboolean, B);
 typedef B (*Aead)(E, jint, jboolean, B, B, B, B);
 typedef B (*Envolver)(E, jcharArray, jint, B, jlong, jlongArray, B, B, B, B);
 typedef B (*AbrirClave)(E, jcharArray, B, jlong, jlongArray, B, B, B);
+typedef jlong (*Crear)(E, jlong, jcharArray, jlong, jintArray, jlong, B);
+typedef jlong (*ConMaestra)(E, jlong, B, jcharArray, jlong, jintArray, jlong, jlong, jlongArray);
+typedef jlong (*ConClave)(E, jlong, B, B, jlong, jlong, jlongArray);
+typedef jlong (*Importar)(E, jlong, B, jcharArray, jlong, jintArray, jlong, jboolean, jboolean, jlongArray);
+typedef void (*IdId)(E, jlong, jlong);
+typedef void (*Bloquear)(E, jlong, jboolean);
+typedef jlongArray (*Estado)(E, jlong);
+typedef jboolean (*ComprobarMaestra)(E, jlong, jcharArray, jlong);
+typedef B (*NombreConMaestra)(E, B, jcharArray, jlong);
+typedef B (*CambiarMaestra)(E, jlong, jcharArray, jlong, jintArray, jlong, jlongArray);
+typedef jboolean (*EsLoGuardado)(E, jlong, B);
+typedef B (*Cambiar)(E, jlong, jint, B, jlong, jlongArray);
+typedef jcharArray (*Lista)(E, jlong, jlongArray);
+typedef B (*Reemplazar)(E, jlong, jlong, B, jlong, jlongArray);
 #undef E
 
 static B de_base64url(B token, int salta) {
@@ -398,6 +417,90 @@ static void contacto(Alguien yo, Alguien ana) {
     soltar(e, clase, abre);
 }
 
+/// Un bloque de una parte, con ese texto en UTF-16LE.
+static B bloque_de(const char *t) {
+    Array *a = array(8 + 2 * (jsize)strlen(t), 1);
+    a->datos[0] = 1;
+    a->datos[4] = (char)(2 * strlen(t));
+    for (size_t i = 0; t[i]; i++) a->datos[8 + 2 * i] = t[i];
+    return (B)a;
+}
+
+#define DATOS(titulo) "{\"entries\":[{\"id\":\"a\",\"type\":\"LOGIN\",\"title\":\"" titulo "\",\"password\":\"inventada\",\"createdAt\":1,\"updatedAt\":1," \
+    "\"attachments\":[{\"id\":\"0123456789abcdef0123456789abcdef\",\"name\":\"foto\",\"size\":3,\"sha256\":\"abababababababababababababababababababababababababababababababab\"," \
+    "\"key\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"}]},{\"id\":\"b\",\"type\":\"NOTE\",\"title\":\"dos\",\"notes\":\"nota\",\"createdAt\":1," \
+    "\"updatedAt\":1}],\"vaultTag\":\"0123456789abcdef0123456789abcdef\",\"name\":\"casa\"}"
+static jintArray coste;
+static jlongArray sucesos, resultado;
+static B archivo;
+
+static jlong reservada(void) { return ((Nuevo)de("sesionReservar"))(e, clase); }
+static jlong creada(void) {
+    jlong id = reservada();
+    if (((Crear)de("sesionNuevaCreada"))(e, clase, id, frase, MONTON, coste, 1, bloque_de("casa")) != 1) MAL("no se crea\n");
+    return id;
+}
+static jlong entregada(void) {
+    jlong id = creada();
+    ((DeIdId)de("sesionBorrador"))(e, clase, id, 1);
+    return id;
+}
+static jlong abierta(void) {
+    jlong id = reservada();
+    jlong n = ((ConMaestra)de("sesionNuevaMaestra"))(e, clase, id, archivo, frase, MONTON, coste, 9, 9, sucesos);
+    ((IdId)de("sesionDescartar"))(e, clase, id, n);
+    return id;
+}
+
+/// La bóveda abierta (tarea 3.12), con dos entradas y un adjunto. Cada vez que algo la cambia o la acaba, es otra.
+static void sesion(void) {
+    Soltar soltar = (Soltar)de("sesionSoltar");
+    coste = (jintArray)array(3, 4);
+    memcpy(((Array *)coste)->datos, (jint[]){1024, 1, 1}, 12);
+    sucesos = (jlongArray)array(6, 8);
+    resultado = (jlongArray)array(2, 8);
+    jlongArray revision = (jlongArray)array(1, 8);
+    B nombre = bloque_de("casa"), entrada = bloque_de("a"), otros = texto(DATOS("otro")), clave_suya = NULL, sale = NULL;
+    jcharArray otra = letras("otra maestra"), lista = NULL;
+    jboolean bien = JNI_FALSE;
+    jlong id = entregada(), otro = 0;
+    ((IdId)de("sesionConfirmar"))(e, clase, id, 1);
+    archivo = ((Reemplazar)de("reemplazarDatosTemporal"))(e, clase, id, 0, texto(DATOS("uno")), 9, resultado);
+    if (!archivo) MAL("no hay archivo\n");
+    soltar(e, clase, id);
+    id = abierta();
+    MIDE("Sesión, cabecera de un archivo", , LA(De1, "archivoCabecera")(e, clase, archivo), );
+    MIDE("Sesión, reservar", , otro = LA(Nuevo, "sesionReservar")(e, clase), soltar(e, clase, otro));
+    MIDE("Sesión, crear", otro = reservada(), LA(Crear, "sesionNuevaCreada")(e, clase, otro, frase, MONTON, coste, 1, nombre), soltar(e, clase, otro));
+    MIDE("Sesión, abrir con la maestra", otro = reservada(), LA(ConMaestra, "sesionNuevaMaestra")(e, clase, otro, archivo, frase, MONTON, coste, 9, 9, sucesos), soltar(e, clase, otro));
+    MIDE("Sesión, copiar la clave", , clave_suya = LA(DeId, "sesionCopiaClave")(e, clase, id), );
+    MIDE("Sesión, abrir con la clave", otro = reservada(), LA(ConClave, "sesionNuevaClave")(e, clase, otro, archivo, clave_suya, 9, 9, sucesos), soltar(e, clase, otro));
+    MIDE("Sesión, importar", otro = reservada(), LA(Importar, "sesionNuevaImportada")(e, clase, otro, archivo, frase, MONTON, coste, 9, JNI_TRUE, JNI_TRUE, sucesos), soltar(e, clase, otro));
+    MIDE("Sesión, dar el borrador", otro = creada(), LA(DeIdId, "sesionBorrador")(e, clase, otro, 1), soltar(e, clase, otro));
+    MIDE("Sesión, confirmar", otro = entregada(), LA(IdId, "sesionConfirmar")(e, clase, otro, 1), soltar(e, clase, otro));
+    MIDE("Sesión, descartar", otro = entregada(), LA(IdId, "sesionDescartar")(e, clase, otro, 1), soltar(e, clase, otro));
+    MIDE("Sesión, bloquear", otro = abierta(), LA(Bloquear, "sesionBloquear")(e, clase, otro, JNI_FALSE), soltar(e, clase, otro));
+    MIDE("Sesión, soltar", otro = abierta(), LA(Soltar, "sesionSoltar")(e, clase, otro), );
+    MIDE("Sesión, su estado", , LA(Estado, "sesionEstado")(e, clase, id), );
+    MIDE("Sesión, sus textos", , LA(DeId, "sesionTextos")(e, clase, id), );
+    MIDE("Sesión, comprobar la maestra", , bien = LA(ComprobarMaestra, "sesionComprobarMaestra")(e, clase, id, frase, MONTON), );
+    if (!bien) MAL("no es su maestra\n");
+    MIDE("Sesión, nombre con la maestra", , sale = LA(NombreConMaestra, "sesionNombreConMaestra")(e, clase, archivo, frase, MONTON), );
+    iguales(sale, nombre, ((Array *)nombre)->n);
+    MIDE("Sesión, cambiar la maestra", otro = abierta(), LA(CambiarMaestra, "sesionCambiarMaestra")(e, clase, otro, otra, MONTON, coste, 9, resultado), soltar(e, clase, otro));
+    MIDE("Sesión, es lo guardado", , bien = LA(EsLoGuardado, "sesionEsLoGuardado")(e, clase, id, archivo), );
+    if (!bien) MAL("no es lo guardado\n");
+    MIDE("Sesión, sellar", , LA(DeId, "sesionSellar")(e, clase, id), );
+    MIDE("Sesión, sus adjuntos", , LA(DeId, "sesionAdjuntos")(e, clase, id), );
+    MIDE("Sesión, cambiar", otro = abierta(), sale = LA(Cambiar, "sesionCambiar")(e, clase, otro, 11, entrada, 50, resultado), soltar(e, clase, otro));
+    if (!sale) MAL("no ha cambiado\n");
+    MIDE("Sesión, la lista temporal", , lista = LA(Lista, "entradasParaKotlinTemporal")(e, clase, id, revision), );
+    if (((Array *)lista)->n != (jsize)strlen(DATOS("uno"))) MAL("no es la lista\n");
+    MIDE("Sesión, reemplazar los datos", otro = abierta(), sale = LA(Reemplazar, "reemplazarDatosTemporal")(e, clase, otro, 1, otros, 9, resultado), soltar(e, clase, otro));
+    if (!sale) MAL("no ha cambiado\n");
+    soltar(e, clase, id);
+}
+
 static void *medir(void *nada) {
     (void)nada;
     pintar = (Nada)de("pintar");
@@ -432,6 +535,7 @@ static void *medir(void *nada) {
     firmas(yo);
     mensajes(yo, ana);
     contacto(yo, ana);
+    sesion();
     printf("No cabe: %d\n", atoi(((Array *)((Dada)de("borrados"))(e, clase))->datos));
     puts("FIN");
     return NULL;
@@ -462,11 +566,16 @@ int main(int argc, char **argv) {
     t.NewStringUTF = cadena;
     t.GetArrayLength = largo;
     t.NewByteArray = nuevo_array;
+    t.NewCharArray = nuevo_array_c;
+    t.NewLongArray = nuevo_array_j;
     t.GetByteArrayRegion = lee_b;
     t.GetCharArrayRegion = lee_c;
+    t.GetIntArrayRegion = lee_i;
     t.GetLongArrayRegion = lee_j;
     t.SetByteArrayRegion = escribe_b;
+    t.SetCharArrayRegion = escribe_c;
     t.SetIntArrayRegion = escribe_i;
+    t.SetLongArrayRegion = escribe_j;
     t.RegisterNatives = registra;
     t.GetJavaVM = da_vm;
     t.GetObjectRefType = tipo_de_ref;
