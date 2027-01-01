@@ -251,11 +251,14 @@ internal fun leerBorrados(bytes: ByteArray): Borrados {
 /** El hilo en el que la app llama al núcleo (`Dispatchers.Default` e `IO`), con los 15 caracteres que guarda Linux. */
 internal const val DE_LA_APP = "DefaultDispatch"
 
+/** Los dos hilos de la bóveda abierta (`NucleoHilos`), «clavero-nucleo-1» y «-2», con esos 15 caracteres: los dos se llaman igual. */
+internal const val DE_LA_BOVEDA = "clavero-nucleo-"
+
 /**
  * Los hilos que pueden borrar la pila (tarea 3.12): los de la app y los dos de la prueba. En el principal, nunca: son 8 MiB que no se
  * han tocado y no lleva secretos al núcleo.
  */
-internal val HILOS_QUE_BORRAN = setOf(DE_LA_APP, "canario", "recorrido")
+internal val HILOS_QUE_BORRAN = setOf(DE_LA_APP, DE_LA_BOVEDA, "canario", "recorrido")
 
 /** Por qué no vale: la zona no cabía alguna vez, la app no ha borrado ninguna o lo ha hecho un hilo que no está en la lista. */
 internal fun sinBorrar(b: Borrados): List<String> = listOfNotNull(

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.canario
 
+import app.seguridad.nucleo.NucleoHilos
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -233,9 +235,11 @@ class JuicioTest {
     /** Tarea 3.12: la pila se ha borrado siempre que hacía falta, y solo en los hilos de la lista. */
     @Test
     fun laPilaSeBorraEnLosHilosDeLaLista() {
-        assertEquals(setOf("DefaultDispatch", "canario", "recorrido"), HILOS_QUE_BORRAN)
+        assertEquals(setOf("DefaultDispatch", "clavero-nucleo-", "canario", "recorrido"), HILOS_QUE_BORRAN)
+        val deLaBoveda = runBlocking(NucleoHilos.sesion) { Thread.currentThread().name }
+        assertEquals("con los 15 caracteres de Linux", DE_LA_BOVEDA, deLaBoveda.take(15))
         fun juzga(texto: String) = sinBorrar(leerBorrados(texto.toByteArray()))
-        assertEquals(emptyList<String>(), juzga("0\nDefaultDispatch 7\ncanario 2\nrecorrido 1\n"))
+        assertEquals(emptyList<String>(), juzga("0\nDefaultDispatch 7\nclavero-nucleo- 3\ncanario 2\nrecorrido 1\n"))
         assertEquals(listOf("la zona no cabía 2 veces"), juzga("2\nDefaultDispatch 7\n"))
         assertEquals(listOf("la app no ha borrado la pila ninguna vez"), juzga("0\ncanario 7\n"))
         assertEquals(listOf("se ha borrado en un hilo que no está en la lista: principal"), juzga("0\nDefaultDispatch 7\nprincipal 1\n"))

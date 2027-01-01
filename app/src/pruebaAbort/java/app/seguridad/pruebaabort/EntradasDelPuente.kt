@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Egt17baa. Additional terms (GNU GPL v3, section 7): see NOTICE.
 package app.seguridad.pruebaabort
 
+import app.seguridad.nucleo.Bloque
 import app.seguridad.nucleo.Codigo
 import app.seguridad.nucleo.NucleoBoveda
 import app.seguridad.nucleo.NucleoException
 import app.seguridad.nucleo.NucleoFormatos
 import app.seguridad.nucleo.NucleoNativo
 import app.seguridad.nucleo.NucleoPk
+import app.seguridad.nucleo.NucleoSesion
 import java.security.MessageDigest
 import java.util.Base64
 
@@ -27,6 +29,8 @@ internal val ENTRADAS: List<Pair<String, () -> Boolean>> = listOf(
     "textos cifrados" to ::textosCifrados,
     "archivos cifrados" to ::archivosCifrados,
     "bóveda" to ::boveda,
+    "bóveda abierta" to ::bovedaAbierta,
+    "bóveda importada" to ::bovedaImportada,
     "identidad y tarjeta" to ::identidadYTarjeta,
     "textos firmados" to ::textosFirmados,
     "archivos firmados" to ::archivosFirmados,
@@ -209,6 +213,90 @@ private fun boveda(): Boolean {
 }
 
 internal const val VERSION_11 = 2L
+
+private val COSTE = intArrayOf(1024, 1, 1)
+
+/** Runs [f] with the number of a vault, and always releases it. */
+private fun conNumero(f: (Long) -> Boolean): Boolean {
+    val id = NucleoSesion.sesionReservar()
+    val bien = try {
+        f(id)
+    } finally {
+        NucleoSesion.sesionSoltar(id)
+    }
+    return bien && bloqueada { NucleoSesion.sesionEstado(id) }
+}
+
+private fun bloqueada(llama: () -> Unit): Boolean = try {
+    llama()
+    false
+} catch (e: NucleoException) {
+    e.codigo == Codigo.BLOQUEADA
+}
+
+private fun texto(t: String) = Bloque.escribir(Bloque.Parte.texto(t))
+
+private fun textosDe(bloque: ByteArray, n: Int) = Bloque.leer(bloque, n).map { Bloque.texto(it) }
+
+/** One note, with a lone surrogate in its title: in the JSON of Kotlin it is escaped. */
+private const val NOTA = """{"entries":[{"id":"a","type":"NOTE","title":"ñ 🔐 \ud83d","createdAt":1,"updatedAt":1}],"vaultTag":"e","name":"casa"}"""
+
+/** A vault is created, changed, sealed, read, opened again in the two ways, and given another master. */
+private fun bovedaAbierta(): Boolean {
+    fun maestra() = "maestra-de-prueba".toCharArray()
+    val resultado = LongArray(2)
+    val revision = LongArray(1)
+    val sucesos = LongArray(6)
+    var archivo = NADA
+    var clave = NADA
+    val creada = conNumero { id ->
+        val borrador = NucleoSesion.sesionNuevaCreada(id, maestra(), MONTON_KIB, COSTE, 1, texto("casa"))
+        NucleoSesion.sesionBorrador(id, borrador)
+        NucleoSesion.sesionConfirmar(id, borrador)
+        archivo = NucleoSesion.reemplazarDatosTemporal(id, 0, NOTA.toByteArray(), 2, resultado)!!
+        NucleoSesion.sesionConfirmar(id, resultado[0])
+        clave = NucleoSesion.sesionCopiaClave(id)
+        NucleoSesion.entradasParaKotlinTemporal(id, revision).concatToString() == NOTA && revision[0] == 1L &&
+            NucleoSesion.sesionEstado(id).toList() == listOf(4L, 1, 1, 1024, 1, 1, 1, 0, 0, 0) && textosDe(NucleoSesion.sesionTextos(id), 2) == listOf("casa", "e") &&
+            NucleoSesion.sesionComprobarMaestra(id, maestra(), MONTON_KIB) && NucleoSesion.sesionEsLoGuardado(id, archivo) &&
+            Bloque.leer(NucleoSesion.sesionAdjuntos(id), 0).isEmpty() && !NucleoSesion.sesionEsLoGuardado(id, NucleoSesion.sesionSellar(id))
+    }
+    val deMaestra = conNumero { id ->
+        // What was not written is discarded, and locking in the middle of a save lets it end.
+        NucleoSesion.sesionDescartar(id, NucleoSesion.sesionNuevaMaestra(id, archivo, maestra(), MONTON_KIB, COSTE, 9, 9, sucesos))
+        NucleoSesion.sesionBloquear(id, true)
+        val usada = NucleoSesion.sesionCambiar(id, 11, texto("a"), 50, resultado)
+        NucleoSesion.sesionConfirmar(id, resultado[0])
+        sucesos[4] == 1L && usada != null && bloqueada { NucleoSesion.sesionTextos(id) }
+    }
+    return creada && deMaestra && conNumero { id ->
+        NucleoSesion.sesionNuevaClave(id, archivo, clave, 9, 9, sucesos)
+        NucleoSesion.sesionDescartar(id, 1)
+        val otro = NucleoSesion.sesionCambiarMaestra(id, "otra maestra".toCharArray(), MONTON_KIB, COSTE, 9, resultado)
+        NucleoSesion.sesionConfirmar(id, resultado[0])
+        textosDe(NucleoSesion.sesionNombreConMaestra(otro, "otra maestra".toCharArray(), MONTON_KIB), 1) == listOf("casa")
+    }
+}
+
+/** The vault of version 1.1.1, imported: what is written is opened with the same master, in version 4. */
+private fun bovedaImportada(): Boolean {
+    val copia = """{"format":"seguridad-vault","version":$VERSION_11,"kdf":{"memoryKiB":1024,"iterations":1,"parallelism":1},"salt":"$SAL_11",""" +
+        """"wrappedKey":"$CLAVE_11","data":"$DATOS_11","masterCheckedAt":1790000000000,"revision":3}"""
+    fun maestra() = "maestra-de-prueba".toCharArray()
+    val (numeros, formato, sal) = Bloque.leer(NucleoSesion.archivoCabecera(copia.toByteArray()), 3)
+    var archivo = NADA
+    val sucesos = LongArray(6)
+    return Bloque.numeros(numeros).toList() == listOf(VERSION_11, 1024, 1, 1, 3, 1_790_000_000_000) && Bloque.texto(formato) == "seguridad-vault" &&
+        Bloque.bytes(sal).contentEquals(deBase64(SAL_11)) && conNumero { id ->
+            val borrador = NucleoSesion.sesionNuevaImportada(id, copia.toByteArray(), maestra(), MONTON_KIB, COSTE, 9, true, false, sucesos)
+            archivo = NucleoSesion.sesionBorrador(id, borrador)
+            NucleoSesion.sesionConfirmar(id, borrador)
+            "clave-1.1" in NucleoSesion.entradasParaKotlinTemporal(id, LongArray(1)).concatToString()
+        } && conNumero { id ->
+            NucleoSesion.sesionNuevaMaestra(id, archivo, maestra(), MONTON_KIB, COSTE, 9, 9, sucesos)
+            "clave-1.1" in NucleoSesion.entradasParaKotlinTemporal(id, LongArray(1)).concatToString() && NucleoSesion.sesionEstado(id)[0] == 4L
+        }
+}
 
 // The vectors of vectors/seguridad-pk.json, made outside Clavero: who signs has the seed 00 to 1f, and Ana, who receives, a0 to bf. Here
 // goes the SHA-256 of each one.

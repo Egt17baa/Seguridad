@@ -205,6 +205,10 @@ private val BORRADOS = """
     detectPasted | for ((bip, form) in seeds.readers) | entropy.fill(0)
     # vault/PkActions.kt
     saveReceivedFile | finally | buffer.fill(0)
+    # vault/SesionBoveda.kt
+    borrar | when (hecho) | is ByteArray -> hecho.fill(0)
+    borrar | when (hecho) | is CharArray -> hecho.fill('\u0000')
+    borrar | when (hecho) | is LongArray -> hecho.fill(0)
     # vault/TotpImport.kt
     totpKeyOf |  | base32Decode(secret)?.let { b -> hexLower(b).also { b.fill(0) } }
     # vault/Vault.kt

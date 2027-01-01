@@ -102,6 +102,15 @@ internal object NucleoNativo {
     @JvmStatic external fun probarReservaFalla(n: Int)
 
     /**
+     * Locks the vault [id] (`sesionBloquear` with [guardando]) just before allocation number [n] of this thread, an array for Kotlin
+     * included; 0 turns it off. Gives how many were left of the one before: 0 if it did happen (task 3.12).
+     */
+    @JvmStatic external fun probarBloquearEnReserva(id: Long, guardando: Boolean, n: Int): Int
+
+    /** What was not wiped in the last array the core withdrew on this thread since [probarBloquearEnReserva]; -1 if it withdrew none. */
+    @JvmStatic external fun probarSinBorrar(): Long
+
+    /**
      * The bytes the core's allocator has wiped on this thread so far. The difference between two calls is what was allocated
      * and freed in between: a test sees with it a copy too many of a big buffer (task 2.6, B-3), with no measure of the
      * process.

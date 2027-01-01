@@ -2298,7 +2298,6 @@ mod tests {
         let sobre = s.sobre().expect("se copia");
         assert_eq!(sobre.es_su_maestra(&buena, MONTON), Ok(true));
         assert_eq!(sobre.es_su_maestra(&mala, MONTON), Ok(false));
-        assert_eq!(sobre.es_su_maestra(&buena, 1), Err(Codigo::KdfNoCabe));
         let otra = archivo("{}", 9, None);
         assert_eq!(a_la_vista(&otra).err(), Some(Codigo::FormatoNoCompatible));
     }

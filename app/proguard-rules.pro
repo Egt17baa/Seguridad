@@ -18,4 +18,5 @@
 -keep class app.seguridad.nucleo.NucleoFormatos { native <methods>; }
 -keep class app.seguridad.nucleo.NucleoBoveda { native <methods>; }
 -keep class app.seguridad.nucleo.NucleoPk { native <methods>; }
+-keep class app.seguridad.nucleo.NucleoSesion { native <methods>; }
 -keep class app.seguridad.nucleo.NucleoException { <init>(int); }

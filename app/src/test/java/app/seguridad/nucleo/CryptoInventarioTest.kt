@@ -219,6 +219,8 @@ class CryptoInventarioTest {
         // The vault seals in the core since task 2.6: Vault.kt draws NONCE_BYTES and Rust takes no other size
         // (SobreDiferencialTest.losCodigos); on opening, Rust takes the nonce from what is sealed.
         "vault/Vault.kt" to listOf(ABRIR_CLAVE, ENVOLVER_CLAVE, ABRIR_DATOS, SELLAR_DATOS),
+        // The open vault (part 3, task 3.12): its nonces are the core's own, from the system's random bytes (`nucleo/src/boveda/sesion.rs`).
+        "vault/SesionBoveda.kt" to listOf(RESERVAR, BLOQUEAR),
     )
 
     /** What is wrong with the calls of `aead` in [de]: one not listed, one gone or repeated, or a way to hide one. */
@@ -340,6 +342,10 @@ class CryptoInventarioTest {
         Derivacion("vault/VaultStore.kt", "derive = kekDerive, onCostKept = { costKept = true },", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("vault/VaultStore.kt", "derive = kekDerive, onCostKept = { costKept = true }, copy = true,", Guarda.EN_QUIEN_LA_LLAMA),
         Derivacion("AppContainer.kt", "kekDerive = vaultKekDerive,", Guarda.EN_QUIEN_LA_LLAMA),
+        // The open vault in the core (part 3, task 3.12): what derives runs in SesionBoveda.derivar, on the core's thread.
+        Derivacion("vault/SesionBoveda.kt", "suspend fun <T> derivar(borrar: (T) -> Unit, block: (Long) -> T): T = KdfLock.derive(hilo, borrar) { block(id) }", Guarda.AQUI, "KdfLock.derive(hilo, borrar) {"),
+        Derivacion("vault/SesionBoveda.kt", RESERVAR, Guarda.NO_DERIVA),
+        Derivacion("vault/SesionBoveda.kt", BLOQUEAR, Guarda.NO_DERIVA),
         // «Comprobar una copia»: the default unlock, run inside KdfLock.derive(compute) { key = unlock(...) }.
         Derivacion("vault/BackupCheck.kt", "unlock: (VaultFile, CharArray) -> ByteArray = { file, pw -> VaultCrypto.unlock(file, pw) },", Guarda.EN_EL_ARCHIVO, "KdfLock.derive(compute) { key = unlock(incoming, master) }"),
         Derivacion("vault/BackupCheck.kt", "KdfLock.derive(compute) { key = unlock(incoming, master) }", Guarda.AQUI, "KdfLock.derive(compute) {"),
@@ -545,7 +551,7 @@ class CryptoInventarioTest {
      */
     @Test
     fun losCarrilesDelPuenteSeVen() {
-        val sondas = listOf("NucleoFormatos" to "textoAbrir", "NucleoBoveda" to "bovedaAbrirClave", "NucleoPk" to "loQueSea").flatMap { (clase, metodo) ->
+        val sondas = listOf("NucleoFormatos" to "textoAbrir", "NucleoBoveda" to "bovedaAbrirClave", "NucleoPk" to "loQueSea", "NucleoSesion" to "sesionNuevaMaestra").flatMap { (clase, metodo) ->
             val import = "import app.seguridad.nucleo.$clase"
             listOf(
                 "called" to con("vault/Trash.kt", "$clase.$metodo(t, 0, pw)", import),
@@ -581,6 +587,20 @@ class CryptoInventarioTest {
             assertTrue(l, apuntada(l).isNotEmpty())
         // Releasing a handle derives nothing, and neither does the import.
         assertEquals(emptyList<String>(), problemasDeDerivacion(con("vault/Trash.kt", "NucleoFormatos.flujoSoltar(id)", "import app.seguridad.nucleo.NucleoFormatos")))
+    }
+
+    /**
+     * Part 3, task 3.12: the entries of the open vault that derive are those with a master, and a line that calls one can never be listed as one
+     * that derives nothing.
+     */
+    @Test
+    fun lasDeLaSesionQueDerivan() {
+        val carril = fuentes.getValue("nucleo/NucleoSesion.kt")
+        val metodos = Regex("""external fun (\w+)\(([^)]*)\)""").findAll(carril).associate { it.groupValues[1] to it.groupValues[2] }
+        val derivan = setOf("sesionNuevaCreada", "sesionNuevaMaestra", "sesionNuevaImportada", "sesionComprobarMaestra", "sesionNombreConMaestra", "sesionCambiarMaestra")
+        assertEquals(derivan, metodos.filterValues { it.tomaContrasena() }.keys)
+        assertEquals(23, metodos.size)
+        for (m in metodos.keys) assertEquals(m, m !in derivan, sinContrasena("s.usar { NucleoSesion.$m(it) }", fuentes))
     }
 
     /** What is not a call stays out: a comment that names one, and a listed call with a comment or in two lines. */
@@ -659,12 +679,16 @@ class CryptoInventarioTest {
         )
         const val SELLAR_DATOS = "b64.encodeToString(Nucleo.llamar(NO_DERIVATION) { NucleoBoveda.bovedaSellarDatos(dek, open.numbers, open.format, open.salt, plain, nonce) })"
 
+        /** The lines of vault/SesionBoveda.kt that call the core, but the release. */
+        const val RESERVAR = "Nucleo.llamar(Nucleo.Contexto.OTRA) { conDueno(NucleoSesion.sesionReservar(), hilo) }.also { hecha = it }"
+        const val BLOQUEAR = "fun bloquear(guarda: Boolean) = NucleoSesion.sesionBloquear(id, guarda)"
+
         /** The functions that derive a key from a password, or call one that does. */
         const val DERIVAN = "encryptText|decryptText|encryptStream|decryptStream|argon2id\\w*|scrypt\\w*|pbkdf2\\w*|" +
             "readImport|openAegis|openTwoFas|openBitwarden|splitSecret|combineShares|feistel"
 
-        /** The classes of the bridge of part 2, one per lane (task 2.3). */
-        const val CARRILES = "NucleoFormatos|NucleoBoveda|NucleoPk"
+        /** The classes of the bridge of parts 2 and 3, one per lane (task 2.3). */
+        const val CARRILES = "NucleoFormatos|NucleoBoveda|NucleoPk|NucleoSesion"
 
         /** The members of a lane that release a handle, by the names NucleoFuenteTest asks for (`cadaManejadorSeSuelta`). */
         const val SOLO_SUELTAN = "\\w*[Ss]oltar"
@@ -729,7 +753,7 @@ class CryptoInventarioTest {
 
     @Test
     fun puenteSoloLlamaACadaEntrada() {
-        assertTrue("the four classes are read", entradas().map { it.substringBefore('.') }.toSet() == setOf("NucleoNativo") + CARRILES.split("|"))
+        assertTrue("the five classes are read", entradas().map { it.substringBefore('.') }.toSet() == setOf("NucleoNativo") + CARRILES.split("|"))
         val codigo = if (entradasDelPuente.isFile) entradasDelPuente.readText() else puenteSolo.readText()
         assertEquals("every entry of the bridge is called on ART", emptyList<String>(), sinLlamar(codigo))
         assertEquals("every check is in the list that runs", emptyList<String>(), fueraDeLaLista(codigo))
@@ -814,11 +838,11 @@ class CryptoInventarioTest {
         assertTrue("the calls are there", "        firmas(yo)\n" in enArt && "    firmas(yo);\n" in enC)
         assertTrue("NucleoPk.huella" in faltan(enArt.replace("        firmas(yo)\n", "")))
         assertTrue("huella" in faltanEnC(enC.replace("    firmas(yo);\n", "")))
-        // The names that the scripts ask for (pila-entradas.sh) are those of these measures: 123, and three more on ART.
+        // The names that the scripts ask for (pila-entradas.sh) are those of these measures: 146, and three more on ART.
         val p = ProcessBuilder("bash", "-c", "source scripts/nucleo/pila-entradas.sh; nombres_de_la_pila").directory(repo).redirectErrorStream(true).start()
         val nombres = p.inputStream.readBytes().decodeToString().trim().lines()
         val soloEnArt = File(repo, "scripts/emulador/pila.sh").readText().substringAfter("(mal_la_pila \"\$lineas\" ").substringBefore(")").split(" ")
-        assertEquals("$nombres", listOf(0, 123, 126), listOf(p.waitFor(), nombres.toSet().size, (nombres + soloEnArt).toSet().size))
+        assertEquals("$nombres", listOf(0, 146, 149), listOf(p.waitFor(), nombres.toSet().size, (nombres + soloEnArt).toSet().size))
         fun sinNombre(codigo: String): Pair<List<String>, List<String>> {
             val medidas = lineasQueMiden(codigo).map { Regex("""\bmide\("([^"]*)"""").find(it)!!.groupValues[1] }
             val formas = medidas.associateWith { n -> Regex(n.split(Regex("""\$\w+""")).joinToString(".+") { Regex.escape(it) }) }
