@@ -91,6 +91,7 @@ hazlo="$(texto_de BACKUP_CHECK_RUN "$comprobacion")"
 sin_problemas="$(texto_de BACKUP_CHECK_OK "$comprobacion")"
 importar="Importar una copia exportada"
 contrasena_de_la_copia="Contraseña maestra de la copia"
+una_maestra="Contraseña maestra (mínimo 10 caracteres)"
 bloqueada="🔒 Bóveda bloqueada"
 # The picker's, in English (the image) and in Spanish.
 raices=("Show roots" "Mostrar raíces")
@@ -109,6 +110,7 @@ CASO="Preparación"
 PASO="empezar"
 NOTA=""
 AVISOS=0
+MAESTRA_PUESTA=""
 
 # --- Reading and touching ---
 
@@ -165,12 +167,14 @@ mira() {
 
 # aqui_falla <reason>: with the case, the step and the screen there is at that moment, read again.
 aqui_falla() {
-    local donde="La pantalla de ese momento no se ha podido leer."
+    local donde="La pantalla de ese momento no se ha podido leer." maestras=""
+    if [ -n "$MAESTRA_PUESTA" ]; then maestras="$(en_que_difieren "$MAESTRA_PUESTA")" || maestras=""; fi
     for _ in 1 2 3; do
         if pantalla && donde="$(sub donde "$trabajo/ui.xml" "$paquete" "${conocidos[@]}" 2> /dev/null)."; then break; fi
         donde="La pantalla de ese momento no se ha podido leer."
         sleep 1
     done
+    donde="${maestras:+$maestras }$donde"
     falla "$CASO, paso «$PASO»: $1.$NOTA $donde"
 }
 
@@ -253,19 +257,32 @@ pulsa() {
 # The keyboards are off (apaga_teclados), so what is typed goes straight to the field and nothing covers the buttons. If one
 # comes up anyway, Back closes it: only after Android says that it is shown, and only once.
 cierra_teclado() {
-    local estado
-    estado="$(adb_ shell dumpsys input_method 2> /dev/null | tr -d '\r')" || return 0
-    if grep -Eq '^ *mInputShown=true *$' <<< "$estado"; then
+    if teclado_a_la_vista; then
         adb_ shell input keyevent KEYCODE_BACK > /dev/null 2>&1 || true
         sleep 1
     fi
 }
+# teclado_a_la_vista: Android 13 says it in the middle of a line, with other values, and Android 16 in one of its own. uiautomator
+# does not show the keyboard, and a touch on a button that is under it writes a letter.
+teclado_a_la_vista() {
+    local estado
+    estado="$(adb_ shell dumpsys input_method 2> /dev/null | tr -d '\r')" || return 1
+    grep -Eq '(^|[[:space:]])mInputShown=true([[:space:]]|$)' <<< "$estado"
+}
+# apaga_teclados: seconds after starting, Android 13 turns its own on again if it was turned off too soon. So until a reading some
+# seconds later still has none, five times at most; if one stays, cierra_teclado closes it each time.
 apaga_teclados() {
     local lista id
-    lista="$(adb_ shell ime list -s 2> /dev/null | tr -d '\r')" || lista=""
-    while read -r id; do
-        if [[ "$id" =~ ^[A-Za-z0-9._]+/[A-Za-z0-9._]+$ ]]; then adb_ shell ime disable "$id" < /dev/null > /dev/null 2>&1 || true; fi
-    done <<< "$lista"
+    for _ in 1 2 3 4 5; do
+        lista="$(adb_ shell ime list -s 2> /dev/null | tr -d '\r')" || lista=""
+        while read -r id; do
+            if [[ "$id" =~ ^[A-Za-z0-9._]+/[A-Za-z0-9._]+$ ]]; then adb_ shell ime disable "$id" < /dev/null > /dev/null 2>&1 || true; fi
+        done <<< "$lista"
+        sleep 6
+        lista="$(adb_ shell ime list -s 2> /dev/null | tr -d '\r')" || continue
+        if [ -z "$lista" ]; then return 0; fi
+    done
+    di "Android no deja apagar su teclado: se cierra cada vez que sale."
 }
 
 # escribe <label> <text>: in the empty field with that label. An Android that has just started loses some keys: a field that ends with
@@ -308,7 +325,7 @@ teclado() {
     local cual visible=no
     cual="$(adb_ shell settings get secure default_input_method 2> /dev/null | tr -d '\r')" || cual=""
     if [[ ! "$cual" =~ ^[A-Za-z0-9._]+/[A-Za-z0-9._]+$ ]]; then cual="ninguno"; fi
-    if adb_ shell dumpsys input_method 2> /dev/null | tr -d '\r' | grep -E '^ *mInputShown=true *$' > /dev/null; then visible="sí"; fi
+    if teclado_a_la_vista; then visible="sí"; fi
     echo "teclado: $cual; a la vista: $visible"
 }
 
@@ -503,25 +520,67 @@ primera_vez() {
     pulsa "$paquete" "$saltar" nodo "$paquete" "Crea tu bóveda"
 }
 
+# maestras_distintas: whether the app says that the two masters are not the same. A reading that could not be made is not a «no», and
+# the notice may come a little later than the last key: «no» takes two readings.
+maestras_distintas() {
+    local r veces=0
+    for _ in {1..20}; do
+        r=0
+        mira nodo "$paquete" "No coinciden" || r=$?
+        if [ "$r" = 0 ]; then return 0; fi
+        if [ "$r" = 1 ]; then veces=$((veces + 1)); fi
+        if [ "$veces" = 2 ]; then return 1; fi
+        sleep 1
+    done
+    aqui_falla "no se ha podido leer si las dos maestras coinciden"
+}
+
+# en_que_difieren <master>: if the app says that they are not the same, what each field has against it, shown with its «Ver» and hidden
+# again: lengths, a place and a kind of character, never the text. It decides nothing and never fails.
+en_que_difieren() {
+    local campo dice sale=""
+    MAESTRA_PUESTA=""
+    mira nodo "$paquete" "No coinciden" || return 0
+    for campo in "$una_maestra" "Repítela"; do
+        dice="no se ha podido mirar"
+        if mira ver "$paquete" "$campo"; then
+            adb_ shell input tap "$X" "$Y" > /dev/null 2>&1 || true
+            sleep 1
+            if pantalla; then dice="$(sub difiere "$trabajo/ui.xml" "$paquete" "$campo" "$1" 2> /dev/null)" || dice="no se ha podido mirar"; fi
+            if mira ver "$paquete" "$campo"; then adb_ shell input tap "$X" "$Y" > /dev/null 2>&1 || true; fi
+        fi
+        sale+=" «$campo»: $dice."
+    done
+    rm -f "$trabajo/ui.xml"
+    echo "Las dos maestras no coinciden ($(teclado)).$sale"
+}
+
 # elige_maestra <master> <button>: the two fields, the notice and the button that makes a vault; it ends in the empty list. The app
 # itself says if the two are not the same, which the lengths cannot tell: then both are emptied and written again, twice at most.
 elige_maestra() {
-    local vez una="Contraseña maestra (mínimo 10 caracteres)"
+    local vez una="$una_maestra"
     for vez in 1 2 3; do
         NOTA=""
         baja_hasta campo "$paquete" "$una"
         escribe "$una" "$1"
         baja_hasta campo "$paquete" "Repítela"
         escribe "Repítela" "$1"
-        if ! mira nodo "$paquete" "No coinciden"; then break; fi
-        [ "$vez" != 3 ] || aqui_falla "las dos maestras no coinciden tras escribirlas 3 veces ($(teclado))"
-        di "$CASO, paso «$PASO»: las dos maestras no coinciden ($(teclado)); se vacían y se escriben otra vez."
+        if ! maestras_distintas; then break; fi
+        MAESTRA_PUESTA="$1"
+        [ "$vez" != 3 ] || aqui_falla "las dos maestras no coinciden tras escribirlas 3 veces"
+        di "$CASO, paso «$PASO»: se vacían las dos maestras y se escriben otra vez. $(en_que_difieren "$1")"
+        MAESTRA_PUESTA=""
         vacia "Repítela" && vacia "$una" || aqui_falla "no se han podido vaciar los campos de la maestra"
     done
     baja_hasta nodo "$paquete" "Entiendo que si olvido la contraseña maestra nadie puede recuperar lo que guarde."
     toca_ahi
     baja_hasta nodo "$paquete" "$2"
+    # Until the vault is made, a failure says in what they differ.
+    MAESTRA_PUESTA="$1"
+    cierra_teclado
+    if maestras_distintas; then aqui_falla "las dos maestras han dejado de coincidir antes de tocar «$2»"; fi
     pulsa "$paquete" "$2" nodo "$paquete" "$crear_primera"
+    MAESTRA_PUESTA=""
 }
 
 abre_bovedas() { pulsa_final "$cambiar" nodo "$paquete" "Bóvedas"; }

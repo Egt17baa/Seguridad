@@ -149,6 +149,8 @@ otra_entrada() {
 }
 
 desde_cero
+# Again: by now Android has finished starting.
+apaga_teclados
 copia_la_tarjeta
 primera_vez
 PASO="crear la bóveda"
