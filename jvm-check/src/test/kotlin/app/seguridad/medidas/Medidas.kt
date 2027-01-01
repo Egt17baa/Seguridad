@@ -283,7 +283,13 @@ private fun boveda() {
 
 // ---- boveda3: the starting point of part 3 (task 3.6, step 3)
 
+/** Cold: processes for each side, one sample each. */
 private const val MUESTRAS_DE_BOVEDA3 = 20
+
+/** Hot (R94-4): clean processes for each side, how many may be run to get them, and the samples of each one. */
+internal const val PROCESOS = 5
+internal const val PROCESOS_COMO_MUCHO = 10
+private const val MUESTRAS_EN_CALIENTE = 10
 
 /** What is done with a vault, in the order of a day's use, so that in a new process each one is the first of its kind. */
 private val PASOS = listOf("abrir", "guardar", "ordenar, con el índice de la primera búsqueda", "buscar")
@@ -311,34 +317,107 @@ private fun entradaInventada(i: Int) = VaultEntry(
     password = "clave-inventada-$i", url = "https://www.sitio$i.example/entrar", notes = "nota inventada ".repeat(3), tags = listOf("etiqueta ${i % 20}"), createdAt = 1, updatedAt = 1L + i,
 )
 
-private val TAMANOS = listOf<Pair<String, () -> List<VaultEntry>>>(
-    "100 entradas" to { List(100, ::entradaInventada) },
-    "1 000 entradas" to { List(1_000, ::entradaInventada) },
-    "10 000 entradas" to { List(10_000, ::entradaInventada) },
-    // The same vault as in «boveda».
-    "24 MiB" to { List(6 * 1024) { VaultEntry("$it", EntryType.NOTE, "Nota $it", notes = "inventada ".repeat(400), createdAt = 1, updatedAt = 1) } },
+/** A size of the vault: the heap of the processes that are timed, in MiB, and the limit of each of the [PASOS], hot. */
+internal class Tamano(val que: String, val monton: Int, val limites: List<Limite?>, val entradas: () -> List<VaultEntry>)
+
+/** 1.10, or at most 1 ms more than the 2.1.2 (R94-5). «buscar» has no limit here. */
+private val DE_R94 = Limite(1.10, 1.0).let { listOf(it, it, it, null) }
+
+internal val TAMANOS = listOf(
+    Tamano("100 entradas", 256, listOf(null, null, null, null)) { List(100, ::entradaInventada) },
+    Tamano("1 000 entradas", 256, DE_R94) { List(1_000, ::entradaInventada) },
+    Tamano("10 000 entradas", 256, DE_R94) { List(10_000, ::entradaInventada) },
+    // The same vault as in «boveda», and its heap: neither side saves it with 256 MiB (R94-7).
+    Tamano("24 MiB", 1024, Limite(1.25, 0.0).let { listOf(it, it, null, null) }) { List(6 * 1024) { VaultEntry("$it", EntryType.NOTE, "Nota $it", notes = "inventada ".repeat(400), createdAt = 1, updatedAt = 1) } },
 )
+
+internal fun mediana(ms: List<Double>) = ms.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
+private fun p95(ms: List<Double>) = ms.sorted()[(ms.size * 95 + 99) / 100 - 1]
+
+/** One process of one side, hot: whether it had too few clean samples of some step, and the milliseconds of each sample of each step. */
+internal class Proceso(val ruido: Boolean, val pasos: List<List<Double>>)
+
+/** What one side gives, hot. With [ruido] there were not enough clean processes, and these are all of them. */
+internal class Lado(val procesos: List<Proceso>, val ruido: Boolean) {
+    /** One step, as it is written: the median of the medians of its processes, the least and the most of them, and the percentile 95 of every sample. */
+    fun texto(paso: Int): String {
+        val muestras = procesos.map { it.pasos[paso] }
+        val medianas = muestras.map(::mediana)
+        return f("%.2f ms (medianas de %.2f a %.2f; p95 %.2f; %d procesos, n = %d)", mediana(medianas), medianas.min(), medianas.max(), p95(muestras.flatten()), muestras.size, muestras.sumOf { it.size })
+    }
+}
+
+/**
+ * [PROCESOS] clean processes for each of [cuales], by turns, so that what the machine does in those minutes falls on both. A noisy one is
+ * repeated, up to [PROCESOS_COMO_MUCHO] for each side in all. Null for the one whose process gives no figures.
+ */
+internal fun porTurnos(cuales: List<String>, uno: (String) -> Proceso?): Map<String, Lado?> {
+    val hechos = cuales.associateWith { mutableListOf<Proceso>() }
+    val sinCifras = mutableSetOf<String>()
+    fun faltan(cual: String) = cual !in sinCifras && hechos.getValue(cual).let { todos -> todos.count { !it.ruido } < PROCESOS && todos.size < PROCESOS_COMO_MUCHO }
+    while (cuales.any(::faltan)) for (cual in cuales.filter(::faltan)) uno(cual)?.let { hechos.getValue(cual) += it } ?: sinCifras.add(cual)
+    return cuales.associateWith { cual ->
+        val limpios = hechos.getValue(cual).filterNot { it.ruido }
+        if (cual in sinCifras) null else if (limpios.size < PROCESOS) Lado(hechos.getValue(cual), true) else Lado(limpios, false)
+    }
+}
+
+/** One step, hot: the figure of each side is the median of the medians of its processes (R94-4). */
+internal class Fila(private val deLa212: Lado, private val deHoy: Lado, private val paso: Int) {
+    val ruido = deLa212.ruido || deHoy.ruido
+    val viejo = mediana(deLa212.procesos.map { mediana(it.pasos[paso]) })
+    val nuevo = mediana(deHoy.procesos.map { mediana(it.pasos[paso]) })
+
+    override fun toString() = "v2.1.2: ${deLa212.texto(paso)} | hoy: ${deHoy.texto(paso)} | hoy / v2.1.2: ${f("%.2f, %+.2f ms", nuevo / viejo, nuevo - viejo)}${if (ruido) " CON RUIDO" else ""}"
+}
+
+/** Kept with [veces] times the 2.1.2 or with [ms] more than it: only passing both is passing it. */
+internal class Limite(val veces: Double, val ms: Double) {
+    fun sePasa(fila: Fila) = fila.nuevo > fila.viejo * veces && fila.nuevo > fila.viejo + ms
+
+    override fun toString() = f("%.2f", veces) + if (ms > 0) f(" o %.0f ms más", ms) else ""
+}
+
+/** Measures every step and, if a row passes its limit, once more: the first and the second, or null if there was no need. */
+internal fun hastaDosVeces(limites: List<Limite?>, medir: () -> List<Fila?>): Pair<List<Fila?>, List<Fila?>?> {
+    val primera = medir()
+    val otraVez = primera.zip(limites).any { (fila, limite) -> fila != null && limite != null && !fila.ruido && limite.sePasa(fila) }
+    return primera to if (otraVez) medir() else null
+}
+
+/** A limit counts only if it is passed in the two measurements, and a noisy row does not decide (R94-4). */
+internal fun veredicto(limite: Limite, primera: Fila, segunda: Fila?) = when {
+    primera.ruido -> "CON RUIDO, no decide"
+    !limite.sePasa(primera) -> "cumple"
+    segunda == null || segunda.ruido -> "se pasa en la primera y la segunda NO DECIDE"
+    limite.sePasa(segunda) -> "SE PASA LAS DOS VECES"
+    else -> "cumple: solo se pasa en la primera"
+}
 
 /**
  * Today's app against the v2.1.2, each in processes of its own with 256 MiB of heap: a fixed reference to compare 3.0 with, not the heap of
- * any phone. What does not fit in it is said, and the smallest heap of each one. Cold is the first time in a new process, one process for each sample; hot, after 3 s of the same step. No Argon2id: the open key.
+ * any phone; 24 MiB of entries, with 1 GiB. What does not fit in it is said, and the smallest heap of each one, with the resident memory with that heap.
+ * Cold is the first time in a new process, one process for each sample; hot, after 3 s of the same step, [PROCESOS] processes for each side, and it is the one
+ * with limits (R94). Passing one twice is written, and it is for whoever reads it: it does not end in red. No Argon2id: the open key.
+ * In «bloqueo», whose two sides are two programs, the second measurement of a limit that is passed is run by hand.
  */
-private fun boveda3(tamanos: List<Pair<String, () -> List<VaultEntry>>> = TAMANOS) {
-    println("\n## La bóveda abierta, hoy y en la v2.1.2: montón de 256 MiB, $MUESTRAS_DE_BOVEDA3 muestras (mediana, de menos a más y percentil 95)")
+private fun boveda3(tamanos: List<Tamano> = TAMANOS) {
+    println("\n## La bóveda abierta, hoy y en la v2.1.2. En frío, $MUESTRAS_DE_BOVEDA3 procesos (mediana, de menos a más y percentil 95); en caliente, $PROCESOS procesos por lado de $MUESTRAS_EN_CALIENTE muestras (mediana de sus medianas, la menor y la mayor, y percentil 95 de todas)")
     val carpeta = java.nio.file.Files.createTempDirectory("medidas").toFile()
     try {
-        for ((que, entradas) in tamanos) {
+        for (tamano in tamanos) {
+            val que = tamano.que
             val nueva = VaultCrypto.createWithData("una maestra inventada".toCharArray(), 1, KdfParams(1024, 1, 1))
-            val texto = VaultCrypto.encodeFile(VaultCrypto.write(nueva.file, nueva.dek, nueva.data.copy(entries = entradas())))
+            val texto = VaultCrypto.encodeFile(VaultCrypto.write(nueva.file, nueva.dek, nueva.data.copy(entries = tamano.entradas())))
             File(carpeta, "vault").writeText(texto)
             File(carpeta, "dek").writeBytes(nueva.dek)
-            println("\n### $que (${f("%.1f", texto.length / 1e6)} MB en el disco)")
+            println("\n### $que (${f("%.1f", texto.length / 1e6)} MB en el disco), montón de ${tamano.monton} MiB")
             val cuales = listOf("v2.1.2", "nucleo")
-            // The ones without figures, because they do not fit in 256 MiB or the oracle fails, and what is written instead: the other one is measured.
+            // The ones without figures, because they do not fit in the heap or the oracle fails, and what is written instead: the other one is measured.
             val noCabe = mutableMapOf<String, String>()
-            fun conLaReferencia(cual: String, modo: String): String? = hijo(256, "hijo-boveda3", cual, carpeta.path, modo)?.trim() ?: run {
+            fun conLaReferencia(cual: String, modo: String): String? = hijo(tamano.monton, "hijo-boveda3", cual, carpeta.path, modo)?.trim() ?: run {
                 noCabe[cual] = sinMedir(cual, "$que, $modo", errorDelHijo)
-                if (noCabe[cual] == NO_CABE) println("$cual, $modo: NO CABE en 256 MiB ($errorDelHijo)")
+                if (noCabe[cual] == NO_CABE) println("$cual, $modo: NO CABE en ${tamano.monton} MiB ($errorDelHijo)")
                 null
             }
             // By turns, so what the machine does in those minutes falls on both.
@@ -349,18 +428,28 @@ private fun boveda3(tamanos: List<Pair<String, () -> List<VaultEntry>>> = TAMANO
                 val una = conLaReferencia(cual, "frio")?.split(' ')?.map { it.toDouble() } ?: continue
                 (if (una[0] <= 0.02) frias else sucias).getValue(cual) += una.drop(1)
             }
-            fun mediana(ms: List<Double>) = ms.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
-            fun di(cual: String, ms: List<Double>?) = ms?.sorted()?.let { f("%.2f ms (%.2f a %.2f; p95 %.2f; n = %d)", mediana(it), it.first(), it.last(), it[(it.size * 95 + 99) / 100 - 1], it.size) } ?: noCabe[cual]
+            fun di(cual: String, ms: List<Double>?) = ms?.sorted()?.let { f("%.2f ms (%.2f a %.2f; p95 %.2f; n = %d)", mediana(it), it.first(), it.last(), p95(it), it.size) } ?: noCabe[cual]
             fun fila(paso: String, viejo: List<Double>?, nuevo: List<Double>?, ruido: Boolean) = println(
                 "$paso | v2.1.2: ${di("v2.1.2", viejo)} | hoy: ${di("nucleo", nuevo)} | hoy / v2.1.2: ${if (viejo == null || nuevo == null) "sin comparar" else f("%.2f", mediana(nuevo) / mediana(viejo))}${if (ruido) " CON RUIDO" else ""}",
             )
             val conRuido = cuales.any { it !in noCabe && frias.getValue(it).size < MUESTRAS_DE_BOVEDA3 }
             val enFrio = cuales.associateWith { c -> if (c in noCabe) null else frias.getValue(c).let { if (it.size < MUESTRAS_DE_BOVEDA3) it + sucias.getValue(c) else it } }
             PASOS.forEachIndexed { i, paso -> cuales.map { c -> enFrio[c]?.map { it[i] } }.let { (viejo, nuevo) -> fila("en frío, $paso", viejo, nuevo, conRuido) } }
-            val calientes = cuales.associateWith { c -> if (c in noCabe) null else conLaReferencia(c, "caliente")?.lines()?.map { l -> l.split(' ').map { it.toDouble() } } }
+            val (primera, segunda) = hastaDosVeces(tamano.limites) {
+                val lados = porTurnos(cuales) { c ->
+                    if (c in noCabe) null else conLaReferencia(c, "caliente")?.lines()?.map { l -> l.split(' ').map { it.toDouble() } }?.let { pasos -> Proceso(pasos.any { it[0] > 0 }, pasos.map { it.drop(1) }) }
+                }
+                val (viejo, nuevo) = cuales.map { lados[it] }
+                if (viejo != null && nuevo != null) return@hastaDosVeces PASOS.indices.map { Fila(viejo, nuevo, it) }
+                // The one that has figures is written too.
+                PASOS.forEachIndexed { i, paso -> println("en caliente, $paso | v2.1.2: ${viejo?.texto(i) ?: noCabe["v2.1.2"]} | hoy: ${nuevo?.texto(i) ?: noCabe["nucleo"]} | hoy / v2.1.2: sin comparar") }
+                PASOS.map { null }
+            }
             PASOS.forEachIndexed { i, paso ->
-                val (viejo, nuevo) = cuales.map { calientes[it]?.get(i) }
-                fila("en caliente, $paso", viejo?.drop(1), nuevo?.drop(1), (viejo?.get(0) ?: 0.0) + (nuevo?.get(0) ?: 0.0) > 0)
+                val fila = primera[i] ?: return@forEachIndexed
+                println("en caliente, $paso | $fila")
+                if (segunda != null) println("  segunda medida | ${segunda[i] ?: "sin comparar"}")
+                tamano.limites[i]?.let { println("  límite de $it: ${veredicto(it, fila, segunda?.get(i))}") }
             }
             for ((i, m) in listOf("el pico del montón de Java, con su basura", "la memoria residente máxima, Java y nativa").withIndex()) {
                 val (viejo, nuevo) = cuales.map { c -> enFrio[c]?.map { it[PASOS.size + i] }?.sorted()?.let { f("%.1f MiB (%.1f a %.1f)", mediana(it), it.first(), it.last()) } ?: noCabe[c] }
@@ -369,7 +458,9 @@ private fun boveda3(tamanos: List<Pair<String, () -> List<VaultEntry>>> = TAMANO
             // The smallest heap with which it ends, and why the one just below does not: above 256 MiB too, up to 4 GiB.
             buscar@ for (cual in cuales) {
                 var falla = false
-                fun cabe(mib: Int) = (hijo(mib, "hijo-boveda3", cual, carpeta.path, "frio") != null).also { if (!it) falla = sinMedir(cual, "$que, $mib MiB", errorDelHijo) == SIN_MEDIR }
+                // The resident memory of the last one that fits, which is the smallest: with more heap it would count garbage (R94-7).
+                var residente = 0.0
+                fun cabe(mib: Int) = (hijo(mib, "hijo-boveda3", cual, carpeta.path, "frio")?.also { residente = it.trim().substringAfterLast(' ').toDouble() } != null).also { if (!it) falla = sinMedir(cual, "$que, $mib MiB", errorDelHijo) == SIN_MEDIR }
                 var no = 1
                 var si = 256
                 var porQue = ""
@@ -381,7 +472,7 @@ private fun boveda3(tamanos: List<Pair<String, () -> List<VaultEntry>>> = TAMANO
                     check(si <= 4096) { "$que, $cual: it does not fit in 4 GiB: $porQue" }
                 }
                 while (si - no > 1) ((si + no) / 2).let { if (cabe(it)) si = it else { if (falla) continue@buscar; no = it; porQue = errorDelHijo } }
-                println("montón mínimo para todo seguido | ${if (cual == "nucleo") "hoy" else cual}: $si MiB | con $no: ${porQue.ifEmpty { "sin probar" }}")
+                println("montón mínimo para todo seguido | ${if (cual == "nucleo") "hoy" else cual}: $si MiB, con ${f("%.1f", residente)} MiB de memoria residente máxima | con $no: ${porQue.ifEmpty { "sin probar" }}")
             }
         }
     } finally {
@@ -452,7 +543,7 @@ private fun hijoBoveda3(cual: String, carpeta: String, modo: String) {
         // The same in both. Its code is the oracle's: if it fails in today's process, that is not a fault of the core, and the 2.1.2's tells it.
         try { calentarElAesDeLaJvm() } catch (e: Throwable) { if (cual == "v2.1.2") throw e }
         pasos.indices.forEach(::haz)
-        for (paso in pasos) medir(MUESTRAS_DE_BOVEDA3, paso).let { m -> println((listOf(if (m.conRuido) 1 else 0) + m.segundos.map { it * 1e3 }).joinToString(" ")) }
+        for (paso in pasos) medir(MUESTRAS_EN_CALIENTE, paso).let { m -> println((listOf(if (m.conRuido) 1 else 0) + m.segundos.map { it * 1e3 }).joinToString(" ")) }
         return
     }
     val sinCpu = espera()

@@ -294,4 +294,202 @@ No lo explica: sin calentar, hoy no vuelve a 2,10 ni a 2,04. Lo que se ve es que
 
 **Con 24 MiB de entradas (33,5 MB en el disco) ninguna de las dos cabe en 256 MiB.** Abren, pero guardar da `OutOfMemoryError`; no es un tope de tiempo, porque la medida no lo tiene. El montón mínimo para abrir, guardar, ordenar y buscar seguido es de **475 MiB en la v2.1.2 y de 375 MiB hoy**, como en la primera. Con 1 MiB menos, las dos fallan al guardar. No hay tiempos de este tamaño: la referencia de 256 MiB no se cambia.
 
-**Pendiente, «boveda3 en arm64»:** sin medir. La da `medidas-arm64` en la CI siguiente a la unión, que es la primera con esta sección. Hay que ver también que el trabajo cabe en sus 150 minutos.
+**«boveda3» en arm64:** medido en la CI #229 con el método anterior; está más abajo, en el paso 4.
+
+## Tarea 3.6, paso 4: `boveda3` con el método de R94 (1-1-2027)
+
+**Qué cambia (R94-4, R94-5 y R94-7):**
+- **En caliente, cinco procesos por lado, por turnos,** de 10 muestras cada uno. La cifra de un lado es la mediana de sus cinco medianas. Un proceso con ruido se repite, hasta 10 por lado.
+- **Un límite cuenta si se pasa en dos medidas.** En `bloqueo`, cuyos dos lados son dos programas distintos, la segunda medida se lanza a mano.
+- **Con 24 MiB, los tiempos se miden con 1 GiB de montón en los dos lados.** Los demás tamaños siguen con 256 MiB.
+- **La memoria residente se da con el montón mínimo de cada lado,** de un solo proceso: el último que cabe al buscarlo.
+
+**Máquina:** el contenedor x86_64 (4 núcleos), con Java 21.0.13.1 y los intrínsecos de la JVM encendidos. Es la JVM, no ART.
+
+**Dos pasadas seguidas:**
+
+| | Primera | Segunda |
+|---|---|---|
+| Carga al empezar (1, 5 y 15 min) | 0,32, 1,21 y 1,30 | 0,44, 0,99 y 1,21 |
+| Carga al acabar | 1,37, 1,28 y 1,32 | 2,22, 1,67 y 1,51 |
+| Carga de 1 min durante la pasada, mediana y máxima | 1,28 y 1,90 | 1,54 y 2,26 |
+| Otros procesos por encima del 15 % de un procesador, mirando cada 10 s | Ninguno | Ninguno |
+| Filas «CON RUIDO» | Ninguna | Ninguna |
+| Segundas medidas por pasarse de un límite | Ninguna | Ninguna |
+| Lo que tarda la orden entera | 16 min 5 s | 16 min 53 s |
+
+La segunda fue más lenta en los dos lados en casi todas las filas en caliente, sin que se viera otro proceso. No sé por qué.
+
+### Comprobación del método: cumple con cinco procesos
+
+La relación hoy / v2.1.2 no puede cambiar más de 0,10 entre las dos pasadas con 10 000 entradas y con 24 MiB. Calculado con las medianas de las tablas de abajo:
+
+| Qué | Primera | Segunda | Cambio |
+|---|---|---|---|
+| abrir, 10 000 entradas | 1,091 | 1,038 | 0,052 |
+| guardar, 10 000 entradas | 1,061 | 1,073 | 0,012 |
+| ordenar, con el índice de la primera búsqueda, 10 000 entradas | 0,990 | 1,034 | 0,044 |
+| buscar, 10 000 entradas | 1,003 | 0,965 | 0,038 |
+| abrir, 24 MiB | 1,118 | 1,021 | 0,097 |
+| guardar, 24 MiB | 1,038 | 1,090 | 0,052 |
+| ordenar, con el índice de la primera búsqueda, 24 MiB | 0,987 | 0,951 | 0,036 |
+| buscar, 24 MiB | 0,977 | 1,037 | 0,060 |
+
+**Abrir 24 MiB cumple por muy poco:** 0,097 de 0,10.
+
+### En caliente
+
+En ms: **mediana de las medianas (la menor a la mayor; percentil 95 de las 50 muestras)**. La diferencia es hoy menos v2.1.2.
+
+**100 entradas**
+
+| Qué | Pasada | v2.1.2 | Hoy | Hoy / v2.1.2 | Diferencia |
+|---|---|---|---|---|---|
+| abrir | 1.ª | 0,30 (0,29 a 0,34; 0,38) | 0,30 (0,29 a 0,33; 0,38) | 0,99 | −0,00 |
+| abrir | 2.ª | 0,33 (0,30 a 0,38; 0,50) | 0,34 (0,30 a 0,40; 0,45) | 1,02 | +0,01 |
+| guardar | 1.ª | 0,20 (0,20 a 0,23; 0,26) | 0,23 (0,20 a 0,25; 0,30) | 1,15 | +0,03 |
+| guardar | 2.ª | 0,27 (0,23 a 0,31; 0,34) | 0,28 (0,24 a 0,36; 0,40) | 1,04 | +0,01 |
+| ordenar, con el índice de la primera búsqueda | 1.ª | 1,03 (1,01 a 1,06; 1,19) | 1,05 (0,99 a 1,11; 1,20) | 1,02 | +0,02 |
+| ordenar, con el índice de la primera búsqueda | 2.ª | 1,15 (1,07 a 1,27; 1,50) | 1,14 (1,07 a 1,20; 1,41) | 0,99 | −0,01 |
+| buscar | 1.ª | 0,12 (0,11 a 0,15; 0,19) | 0,12 (0,12 a 0,15; 0,19) | 1,05 | +0,01 |
+| buscar | 2.ª | 0,15 (0,13 a 0,16; 0,24) | 0,14 (0,13 a 0,17; 0,22) | 0,98 | −0,00 |
+
+**1 000 entradas**
+
+| Qué | Pasada | v2.1.2 | Hoy | Hoy / v2.1.2 | Diferencia |
+|---|---|---|---|---|---|
+| abrir | 1.ª | 2,10 (2,03 a 2,19; 2,26) | 2,22 (2,17 a 2,34; 2,65) | 1,06 | +0,12 |
+| abrir | 2.ª | 2,37 (2,30 a 2,78; 3,50) | 2,40 (2,40 a 2,91; 3,42) | 1,01 | +0,04 |
+| guardar | 1.ª | 1,68 (1,60 a 1,83; 1,96) | 1,98 (1,87 a 2,01; 2,11) | 1,18 | +0,30 |
+| guardar | 2.ª | 2,14 (1,89 a 2,54; 2,93) | 2,47 (2,27 a 2,97; 3,38) | 1,15 | +0,32 |
+| ordenar, con el índice de la primera búsqueda | 1.ª | 8,64 (8,29 a 9,16; 11,88) | 8,83 (8,47 a 9,23; 9,71) | 1,02 | +0,18 |
+| ordenar, con el índice de la primera búsqueda | 2.ª | 9,78 (9,34 a 12,28; 13,33) | 9,74 (9,39 a 11,24; 12,78) | 1,00 | −0,04 |
+| buscar | 1.ª | 1,14 (1,10 a 1,25; 1,95) | 1,06 (0,97 a 1,31; 1,84) | 0,93 | −0,08 |
+| buscar | 2.ª | 1,26 (1,14 a 1,46; 2,51) | 1,32 (1,11 a 1,36; 2,04) | 1,05 | +0,06 |
+
+**10 000 entradas**
+
+| Qué | Pasada | v2.1.2 | Hoy | Hoy / v2.1.2 | Diferencia |
+|---|---|---|---|---|---|
+| abrir | 1.ª | 18,70 (17,63 a 22,13; 22,75) | 20,40 (19,48 a 22,14; 28,10) | 1,09 | +1,70 |
+| abrir | 2.ª | 22,62 (20,72 a 25,37; 33,19) | 23,49 (22,60 a 33,43; 34,28) | 1,04 | +0,87 |
+| guardar | 1.ª | 20,87 (19,54 a 22,66; 24,43) | 22,15 (21,82 a 22,61; 23,29) | 1,06 | +1,28 |
+| guardar | 2.ª | 26,22 (23,00 a 29,39; 35,65) | 28,13 (26,18 a 31,57; 35,92) | 1,07 | +1,91 |
+| ordenar, con el índice de la primera búsqueda | 1.ª | 107,27 (103,41 a 112,93; 117,07) | 106,20 (105,08 a 110,29; 115,26) | 0,99 | −1,07 |
+| ordenar, con el índice de la primera búsqueda | 2.ª | 124,94 (115,23 a 128,87; 144,89) | 129,15 (117,13 a 142,71; 155,13) | 1,03 | +4,21 |
+| buscar | 1.ª | 10,97 (10,72 a 11,12; 23,43) | 11,00 (10,60 a 11,04; 23,76) | 1,00 | +0,03 |
+| buscar | 2.ª | 12,20 (11,36 a 12,66; 32,83) | 11,77 (11,24 a 12,92; 28,00) | 0,96 | −0,44 |
+
+**24 MiB**
+
+| Qué | Pasada | v2.1.2 | Hoy | Hoy / v2.1.2 | Diferencia |
+|---|---|---|---|---|---|
+| abrir | 1.ª | 119,70 (110,01 a 133,07; 134,22) | 133,77 (126,36 a 146,64; 152,55) | 1,12 | +14,07 |
+| abrir | 2.ª | 141,13 (122,42 a 161,41; 170,26) | 144,04 (137,71 a 146,18; 164,58) | 1,02 | +2,90 |
+| guardar | 1.ª | 207,83 (189,23 a 230,65; 321,39) | 215,65 (207,66 a 251,97; 333,90) | 1,04 | +7,83 |
+| guardar | 2.ª | 243,45 (221,44 a 273,19; 381,80) | 265,35 (231,43 a 276,52; 348,70) | 1,09 | +21,90 |
+| ordenar, con el índice de la primera búsqueda | 1.ª | 16,49 (15,96 a 16,73; 17,95) | 16,27 (15,76 a 17,07; 18,54) | 0,99 | −0,22 |
+| ordenar, con el índice de la primera búsqueda | 2.ª | 18,35 (16,66 a 19,85; 22,71) | 17,45 (16,94 a 22,11; 29,58) | 0,95 | −0,91 |
+| buscar | 1.ª | 1,32 (1,23 a 1,34; 1,86) | 1,29 (1,25 a 1,54; 1,77) | 0,98 | −0,03 |
+| buscar | 2.ª | 1,35 (1,30 a 1,64; 2,23) | 1,40 (1,25 a 1,60; 2,16) | 1,03 | +0,04 |
+
+**Todos los límites se cumplen en las dos pasadas:** 1,10 o como mucho 1 ms más con 1 000 y 10 000 entradas (abrir, guardar y primera búsqueda), y 1,25 con 24 MiB (abrir y guardar, la operación entera). «Buscar» y las 100 entradas no tienen límite. Guardar 1 000 pasa de 1,10 en las dos, pero son 0,30 y 0,32 ms.
+
+### Montón mínimo y memoria residente máxima con ese montón, en MiB
+
+| Tamaño | Pasada | v2.1.2, montón | v2.1.2, residente | Hoy, montón | Hoy, residente |
+|---|---|---|---|---|---|
+| 100 entradas | 1.ª | 13 | 77,9 | 3 | 61,2 |
+| 100 entradas | 2.ª | 13 | 76,7 | 3 | 61,2 |
+| 1 000 entradas | 1.ª | 15 | 83,9 | 7 | 73,3 |
+| 1 000 entradas | 2.ª | 15 | 90,0 | 7 | 72,9 |
+| 10 000 entradas | 1.ª | 55 | 140,0 | 55 | 138,4 |
+| 10 000 entradas | 2.ª | 55 | 141,5 | 55 | 140,2 |
+| 24 MiB | 1.ª | 475 | 499,1 | 375 | 450,1 |
+| 24 MiB | 2.ª | 475 | 495,9 | 375 | 449,4 |
+
+Con 24 MiB, hoy necesita menos que la 2.1.2 en las dos cuentas.
+
+### En frío (se apunta; manda el caliente)
+
+Mediana de 20 procesos, en ms, v2.1.2 / hoy (relación):
+
+| Qué | Primera | Segunda |
+|---|---|---|
+| abrir, 100 entradas | 233,84 / 64,27 (0,27) | 258,06 / 69,80 (0,27) |
+| guardar, 100 entradas | 16,50 / 35,31 (2,14) | 17,82 / 38,12 (2,14) |
+| ordenar, con el índice de la primera búsqueda, 100 entradas | 59,54 / 69,52 (1,17) | 68,92 / 73,30 (1,06) |
+| buscar, 100 entradas | 2,62 / 2,64 (1,01) | 2,79 / 2,53 (0,91) |
+| abrir, 1 000 entradas | 282,10 / 98,62 (0,35) | 315,96 / 110,29 (0,35) |
+| guardar, 1 000 entradas | 43,08 / 53,78 (1,25) | 46,67 / 60,43 (1,29) |
+| ordenar, con el índice de la primera búsqueda, 1 000 entradas | 130,84 / 122,56 (0,94) | 151,47 / 139,42 (0,92) |
+| buscar, 1 000 entradas | 5,92 / 7,08 (1,20) | 7,08 / 7,86 (1,11) |
+| abrir, 10 000 entradas | 401,45 / 185,83 (0,46) | 416,40 / 191,73 (0,46) |
+| guardar, 10 000 entradas | 148,37 / 119,08 (0,80) | 169,98 / 125,70 (0,74) |
+| ordenar, con el índice de la primera búsqueda, 10 000 entradas | 330,64 / 349,51 (1,06) | 341,08 / 370,64 (1,09) |
+| buscar, 10 000 entradas | 94,06 / 57,03 (0,61) | 93,48 / 48,97 (0,52) |
+| abrir, 24 MiB | 856,27 / 352,04 (0,41) | 979,65 / 430,89 (0,44) |
+| guardar, 24 MiB | 718,64 / 381,18 (0,53) | 824,90 / 466,76 (0,57) |
+| ordenar, con el índice de la primera búsqueda, 24 MiB | 104,29 / 121,36 (1,16) | 119,49 / 148,89 (1,25) |
+| buscar, 24 MiB | 10,45 / 9,59 (0,92) | 11,46 / 11,54 (1,01) |
+
+### arm64, con el método anterior (CI #229, `a8e69129`, 1-1-2027)
+
+**No comprueba los límites de R94.** Es el código de antes de este paso: en caliente, un solo proceso por lado con 20 muestras. Es un servidor arm64 con una JVM, no un móvil. En ms si no se dice otra cosa: mediana (de menos a más; percentil 95).
+
+**100 entradas**
+
+| Qué | v2.1.2 | Hoy | Hoy / v2.1.2 |
+|---|---|---|---|
+| en frío, abrir | 253,89 (244,03 a 270,80; 261,31) | 76,01 (70,69 a 78,78; 78,76) | 0,30 |
+| en frío, guardar | 19,99 (18,97 a 23,04; 20,81) | 39,07 (36,72 a 41,92; 41,15) | 1,95 |
+| en frío, ordenar, con el índice de la primera búsqueda | 65,73 (62,55 a 69,41; 68,86) | 74,62 (68,99 a 80,60; 79,04) | 1,14 |
+| en frío, buscar | 2,69 (2,48 a 3,10; 2,98) | 2,84 (2,68 a 3,91; 3,26) | 1,05 |
+| en caliente, abrir | 0,46 (0,34 a 0,51; 0,51) | 0,45 (0,33 a 0,50; 0,48) | 0,97 |
+| en caliente, guardar | 0,21 (0,20 a 0,25; 0,25) | 0,23 (0,22 a 0,27; 0,26) | 1,06 |
+| en caliente, ordenar, con el índice de la primera búsqueda | 1,36 (1,07 a 1,41; 1,39) | 1,32 (1,01 a 1,34; 1,33) | 0,97 |
+| en caliente, buscar | 0,12 (0,06 a 0,18; 0,17) | 0,12 (0,06 a 0,19; 0,16) | 0,98 |
+| el pico del montón de Java, con su basura, MiB | 41,4 (41,4 a 41,4) | 22,3 (22,3 a 22,3) | 0,54 |
+| la memoria residente máxima, Java y nativa, MiB | 97,9 (96,0 a 99,1) | 72,0 (71,6 a 72,3) | 0,74 |
+| montón mínimo para todo seguido, MiB | 13 | 3 | 0,23 |
+
+**1 000 entradas**
+
+| Qué | v2.1.2 | Hoy | Hoy / v2.1.2 |
+|---|---|---|---|
+| en frío, abrir | 300,34 (286,47 a 307,62; 306,28) | 118,29 (109,97 a 122,69; 121,80) | 0,39 |
+| en frío, guardar | 44,43 (41,93 a 49,38; 47,04) | 59,77 (54,85 a 73,83; 73,26) | 1,35 |
+| en frío, ordenar, con el índice de la primera búsqueda | 124,18 (118,49 a 127,58; 126,88) | 134,93 (126,90 a 139,89; 137,35) | 1,09 |
+| en frío, buscar | 6,46 (5,75 a 11,99; 7,98) | 6,63 (6,06 a 8,36; 7,68) | 1,03 |
+| en caliente, abrir | 3,08 (2,34 a 3,12; 3,12) | 3,20 (2,43 a 3,24; 3,23) | 1,04 |
+| en caliente, guardar | 1,68 (1,65 a 1,73; 1,72) | 1,87 (1,81 a 1,92; 1,90) | 1,11 |
+| en caliente, ordenar, con el índice de la primera búsqueda | 9,69 (9,19 a 9,98; 9,82) | 9,38 (8,88 a 9,53; 9,51) | 0,97 |
+| en caliente, buscar | 1,08 (0,46 a 1,90; 1,79) | 1,18 (0,44 a 1,88; 1,86) | 1,10 |
+| el pico del montón de Java, con su basura, MiB | 64,4 (64,4 a 65,7) | 44,9 (43,6 a 45,0) | 0,70 |
+| la memoria residente máxima, Java y nativa, MiB | 127,5 (125,3 a 130,3) | 102,3 (101,1 a 107,1) | 0,80 |
+| montón mínimo para todo seguido, MiB | 15 | 7 | 0,47 |
+
+**10 000 entradas**
+
+| Qué | v2.1.2 | Hoy | Hoy / v2.1.2 |
+|---|---|---|---|
+| en frío, abrir | 416,03 (402,70 a 433,58; 426,88) | 191,35 (182,28 a 204,20; 196,88) | 0,46 |
+| en frío, guardar | 143,24 (125,30 a 155,54; 153,89) | 139,65 (128,04 a 145,65; 144,59) | 0,97 |
+| en frío, ordenar, con el índice de la primera búsqueda | 385,66 (368,26 a 404,86; 404,24) | 369,25 (358,23 a 388,17; 379,85) | 0,96 |
+| en frío, buscar | 60,33 (56,95 a 70,87; 66,00) | 103,71 (58,49 a 123,64; 115,59) | 1,72 |
+| en caliente, abrir | 22,33 (22,21 a 22,74; 22,72) | 24,00 (22,58 a 25,17; 24,88) | 1,07 |
+| en caliente, guardar | 18,85 (18,45 a 19,36; 19,35) | 18,98 (18,74 a 19,20; 19,14) | 1,01 |
+| en caliente, ordenar, con el índice de la primera búsqueda | 130,72 (127,98 a 134,97; 134,26) | 132,15 (126,57 a 136,79; 136,50) | 1,01 |
+| en caliente, buscar | 12,60 (5,68 a 34,07; 30,55) | 10,32 (4,72 a 30,66; 28,76) | 0,82 |
+| el pico del montón de Java, con su basura, MiB | 101,3 (99,5 a 103,1) | 113,0 (91,1 a 113,3) | 1,12 |
+| la memoria residente máxima, Java y nativa, MiB | 193,7 (189,6 a 199,6) | 198,9 (174,4 a 204,3) | 1,03 |
+| montón mínimo para todo seguido, MiB | 55 | 55 | 1,00 |
+
+**24 MiB:** no cabe en 256 MiB en ninguno de los dos lados. El montón mínimo es de 383 MiB en la v2.1.2 y de 375 MiB hoy. Con 1 GiB, desde este paso, habrá tiempos.
+
+**En frío, hoy sale más lento** al guardar con 100 entradas (1,95) y con 1 000 (1,35), y al buscar con 10 000 (1,72). No son límites y no se busca la causa (R94-6).
+
+### Si cabe en los 150 minutos de `medidas-arm64`
+
+- **Medido:** en la CI #229 el trabajo entero tardó 34 minutos, y `boveda3`, 4 min 20 s de ellos. En x86_64, con el método nuevo, `boveda3` tarda de 16 a 17 minutos.
+- **Calculado, sin medir en arm64:** si allí tarda lo mismo que aquí, el trabajo pasa a unos 47 minutos. Si además se repitiera entera, unos 64. Queda lejos de los 120 minutos a partir de los que R94-8 quita las 100 entradas.
