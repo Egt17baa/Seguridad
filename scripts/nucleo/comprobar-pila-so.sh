@@ -7,8 +7,10 @@
 #   bash ../scripts/nucleo/comprobar-pila-so.sh <jniLibs>      # in nucleo/, with the RUSTFLAGS the .so of <jniLibs> were built with
 #
 # The published .so has no symbols, so it is built again with them (the same build, but for what the linker strips) and its .text has to be,
-# byte for byte, the one of <jniLibs>: what is read here is what is published. Then, with llvm-objdump, in each of the three ABIs:
-#   - each entry that wipes only calls `trabajo`, its own, and then `borrar_pila`, and jumps nowhere else;
+# byte for byte, the one of <jniLibs>. That the .text of the APK is this one too, the CI compares (suma-text.sh, job misma-so). Then, with
+# llvm-objdump (pila-saltos.sh), in each of the three ABIs:
+#   - each entry that wipes only calls `trabajo`, its own, and then `borrar_pila`, always: no other jump, also inside, and no condition;
+#   - `poner_a_cero` has the whole ZONA in its frame and writes in a loop;
 #   - nothing else calls `borrar_pila`, and the ones of entradas_que_no_borran (pila-entradas.sh) do not;
 #   - `anadir_tramo` and `escribir_tramo` are functions of their own, and `flujo_lote` calls them: their 16 KiB are not in its frame.
 # The control is the test .so of the canary: its `dejar_y_borrar` passes and its `dejar_sin_borrar`, which does not wipe, must not.
@@ -19,6 +21,8 @@ jni="${1:?uso: comprobar-pila-so.sh <jniLibs>}"
 aqui="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/nucleo/pila-entradas.sh
 source "$aqui/pila-entradas.sh"
+# shellcheck source=scripts/nucleo/pila-saltos.sh
+source "$aqui/pila-saltos.sh"
 cd "$aqui/../../nucleo"
 falla() { echo "comprobar-pila-so: $*" >&2; exit 1; }
 bin="${ANDROID_NDK_HOME:?}/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -59,33 +63,11 @@ FIN
     RUSTC_WRAPPER="$envoltorio" cargo ndk --platform 33 -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$sale" build --release --locked --target-dir target/simbolos "$@"
 }
 
-# saltos <so>: for each function of the core, «name<TAB>what it calls or jumps to, out of itself, in order, with |». `*`: by a register or a
-# table. 0xd4d4 is what the linker of armv7 fills with.
+# saltos <so>: saltos_de of all its functions, in $tmp/saltos; what objdump says stays in $tmp/objdump.
 saltos() {
-    "$bin/llvm-objdump" -d -C "$1" | sed -E 's/ \(?\.llvm\.[0-9]+\)?//; s/clavero_nucleo:://g' | awk -F '\t' '
-        function acaba() { if (quien != "") { print quien "\t" dice; n++ } }
-        /^[0-9a-f]+ <.*>:$/ { acaba(); quien = $0; sub(/^[0-9a-f]+ </, "", quien); sub(/>:$/, "", quien); dice = ""; next }
-        $1 ~ /: d4d4 *$/ { next }
-        {
-            m = $2; gsub(/ /, "", m); o = $3
-            if (m !~ /^(bl|blx|blr|blraaz?|b|br|bx|bxj|b\.[a-z]+|b[a-z][a-z](\.[wn])?|b\.[wn]|bl[a-z][a-z]|cbn?z|tbn?z|tbb|tbh|call[ql]?|jmp[ql]?|j[a-z]+)$/) next
-            if (m == "bx" && o ~ /^lr/) next
-            if (o ~ /^\*/ || o !~ /</) a = "*"
-            else { a = o; sub(/^[^<]*</, "", a); sub(/>[^>]*$/, "", a); sub(/\+0x[0-9a-f]+$/, "", a) }
-            if (a != quien) dice = dice (dice == "" ? "" : "|") a
-        }
-        END { acaba(); if (n < 1000) { print "casi no hay funciones: " n > "/dev/stderr"; exit 1 } }'
-}
-
-# no_borra <list of saltos> <function>: why that entry does not wipe as it has to, or nothing.
-no_borra() {
-    local dice
-    dice="$(awk -F '\t' -v f="$2" '$1 == f { print $2; n++ } END { if (n != 1) print "veces que está: " n + 0 }' "$1")"
-    case "$dice" in
-        *"|"*"|"*) echo "llama a más: $dice" ;;
-        "pila::trabajo::<"*"$2::{closure"*"|pila::borrar_pila") ;;
-        *) echo "no es «trabajo y borrar_pila»: $dice" ;;
-    esac
+    "$bin/llvm-objdump" -d -C "$1" > "$tmp/objdump"
+    saltos_de < "$tmp/objdump" > "$tmp/saltos"
+    [ "$(wc -l < "$tmp/saltos")" -ge 1000 ] || falla "$1: casi no hay funciones"
 }
 
 registradas > "$tmp/registradas"
@@ -102,7 +84,9 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
     "$bin/llvm-objcopy" --dump-section ".text=$tmp/con" "$so" /dev/null
     "$bin/llvm-objcopy" --dump-section ".text=$tmp/sin" "$jni/$abi/libclavero_nucleo.so" /dev/null
     [ -s "$tmp/con" ] && cmp "$tmp/con" "$tmp/sin" || falla "$abi: el .text con símbolos no es el de $jni"
-    saltos "$so" > "$tmp/saltos"
+    saltos "$so"
+    mal="$(no_pone_a_cero "$(zona_de_la_pila)" < "$tmp/objdump")"
+    [ -z "$mal" ] || falla "$abi: poner_a_cero: $mal"
     : > "$tmp/borran"
     while read -r funcion metodo; do
         for par in $fundidas; do
@@ -120,14 +104,14 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
         fi
     done < "$tmp/registradas"
     # The other way: who calls borrar_pila, or poner_a_cero, in the whole .so.
-    diff <(sort -u "$tmp/borran") <(awk -F '\t' '("|" $2 "|") ~ /\|pila::borrar_pila\|/ { print $1 }' "$tmp/saltos" | sort) || falla "$abi: los que llaman a borrar_pila no son las entradas que borran"
-    [ "$(awk -F '\t' '("|" $2 "|") ~ /\|pila::poner_a_cero\|/ { print $1 }' "$tmp/saltos")" = pila::borrar_pila ] || falla "$abi: poner_a_cero no está aparte"
+    diff <(sort -u "$tmp/borran") <(awk -F '\t' '("|" $2 "|") ~ /\|[?]?pila::borrar_pila\|/ { print $1 }' "$tmp/saltos" | sort) || falla "$abi: los que llaman a borrar_pila no son las entradas que borran"
+    [ "$(awk -F '\t' '("|" $2 "|") ~ /\|[?]?pila::poner_a_cero\|/ { print $1 }' "$tmp/saltos")" = pila::borrar_pila ] || falla "$abi: poner_a_cero no está aparte"
     for f in anadir_tramo escribir_tramo; do
         awk -F '\t' -v f="jni::$f" '$1 == f { esta++ } $1 ~ /jni::formatos::flujo_lote/ && index("|" $2 "|", "|" f "|") { llama++ } END { exit !(esta == 1 && llama) }' "$tmp/saltos" ||
             falla "$abi: $f no está aparte, o flujo_lote no la llama"
     done
     # The control: what has to pass, passes, and what does not wipe does not.
-    saltos "$tmp/canario/$abi/libclavero_nucleo.so" > "$tmp/saltos"
+    saltos "$tmp/canario/$abi/libclavero_nucleo.so"
     mal="$(no_borra "$tmp/saltos" canario::medida_pila::dejar_y_borrar)"
     [ -z "$mal" ] || falla "$abi: el control que borra: $mal"
     mal="$(no_borra "$tmp/saltos" canario::medida_pila::dejar_sin_borrar)"
